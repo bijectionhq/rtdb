@@ -1214,6 +1214,16 @@ class StorageShellTests(ShellCase):
 
     def test_a_column_keeps_its_layout_its_rows_and_its_id(self):
         for law, original, mutant in (
+            ("the frame feeds every supplied part to one digest in order",
+             "for part in parts { digest.update(part); }", "for part in parts.into_iter().skip(1) { digest.update(part); }"),
+            ("the execution leaf decodes each unsigned scalar at its original width",
+             "Value::I32(raw_cell_step::signed_word(*raw))", "Value::I64(raw_cell_step::signed_long(*raw as u64))"),
+            ("map admission visits each key and each value and delegates scalar leaves",
+             "admit_execution_value(key)?; admit_execution_value(value)?;", "admit_execution_value(value)?;"),
+            ("the execution layout uses the scalar table and keeps unchanged types",
+             "Some(signed) => T::Scalar(signed)", "Some(signed) => physical.clone()"),
+            ("execution joins union legs only after each leg opens",
+             "legs.iter().map(execution_type)", "legs.iter().cloned()"),
             ("the hash walk requests both map fields and only the rows of each sliced run",
              "Self::Entry(..) => 2,", "Self::Entry(..) => 1,"),
             ("the hash walk requests both map fields and only the rows of each sliced run",

@@ -77,6 +77,14 @@ theorem repeated_child_reads_first_copy (before after : List V) (child : V) :
 def signedCell (bits sign : Int) : Int :=
   if sign ≤ bits then (bits - sign) - sign else bits
 
+/-- Zero extension before opening preserves the value only below the original sign bit. -/
+theorem wider_signed_cell {bits sign wider : Int} (lo : 0 ≤ bits) (hi : bits < 2 * sign)
+    (width : 2 * sign ≤ wider) :
+    signedCell bits sign = signedCell bits wider ↔ bits < sign := by
+  have small : ¬ wider ≤ bits := by omega
+  simp only [signedCell, ite_eq_right small]
+  split <;> omega
+
 /-- Reading a word at its own signed width retains every bit, including the sign bit. -/
 theorem signed_cell_roundtrip {bits sign : Int} (lo : 0 ≤ bits) (hi : bits < 2 * sign) :
     -sign ≤ signedCell bits sign ∧ signedCell bits sign < sign ∧

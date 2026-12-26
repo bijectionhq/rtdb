@@ -33,6 +33,7 @@
     "proof::raw_cell_step::signed_short": "rust/crates/columnar/src/raw_cell_step.rs",
     "proof::raw_cell_step::signed_word": "rust/crates/columnar/src/raw_cell_step.rs",
     "proof::raw_cell_step::signed_long": "rust/crates/columnar/src/raw_cell_step.rs",
+    "proof::laws::a_wider_read_changes_exactly_the_high_half": "verification/verus/w21_c10_steps/laws.rs",
     "proof::operations_step::pipeline_length": "rust/crates/geometry/src/operations_step.rs",
     "proof::operations_step::resource_count": "rust/crates/geometry/src/operations_step.rs",
     "proof::operations_step::increasing_extent": "rust/crates/geometry/src/operations_step.rs",
@@ -225,6 +226,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w21_c10_widen_before_opening": {
+      "defect": "The reader treats a 32-bit word as a 64-bit value before interpreting the sign.",
+      "mutate": [{"file": "verification/verus/w21_c10_steps/laws.rs", "find": "let w = cell::signed_word(word);", "replace": "let w = cell::signed_long(word as u64);"}],
+      "expect": [{"file": "verification/verus/w21_c10_steps/laws.rs", "function": "a_wider_read_changes_exactly_the_high_half", "category": "assertion failed"}]
     },
     "w21_c10_raw_cell_row_exists": {
       "defect": "Admits the first out-of-bounds offset.",

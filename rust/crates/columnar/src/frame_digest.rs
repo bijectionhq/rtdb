@@ -11,6 +11,15 @@ pub fn frame_digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> [u8; FRAME
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_frame_keeps_part_order_across_empty_slices() {
+        use sha2::{Digest, Sha256};
+
+        let expected: [u8; 32] = Sha256::digest(b"headerbodyfooter").into();
+        let parts: [&[u8]; 4] = [b"header", b"", b"body", b"footer"];
+        assert_eq!(super::frame_digest(parts), expected);
+    }
+
+    #[test]
     fn page_frame_hash_matches_the_legacy_backend_across_chunks() {
         use sha2::{Digest, Sha256};
 

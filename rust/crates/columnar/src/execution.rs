@@ -9,7 +9,10 @@ use crate::raw_cell::raw_cell_step;
 pub fn execution_type(physical: &LogicalType) -> LogicalType {
     use LogicalType as T;
     match physical {
-        T::Scalar(scalar) => T::Scalar(rtdb_value::scalar_table::signed_type(scalar).unwrap_or_else(|| scalar.clone())),
+        T::Scalar(scalar) => match rtdb_value::scalar_table::signed_type(scalar) {
+            Some(signed) => T::Scalar(signed),
+            None => physical.clone(),
+        },
         T::Maybe(value) => execution_type(value).maybe(),
         T::RunEndEncoded { width, value } => T::RunEndEncoded { width: *width, value: Box::new(execution_type(value)) },
         T::List { kind, element } => T::List { kind: kind.clone(), element: Box::new(execution_type(element)) },
@@ -27,11 +30,6 @@ pub fn execution_field_type(field: &Field) -> Result<LogicalType> { Ok(execution
 /// Calendar objects are first narrowed by the vector object writer's storage rules.
 pub fn admit_execution_value(value: &mut Value) -> Result<()> {
     match value {
-        Value::Date(date) => *value = date.object_value()?,
-        Value::U8(raw) => *value = Value::I8(raw_cell_step::signed_byte(*raw)),
-        Value::U16(raw) => *value = Value::I16(raw_cell_step::signed_short(*raw)),
-        Value::U32(raw) => *value = Value::I32(raw_cell_step::signed_word(*raw)),
-        Value::U64(raw) => *value = Value::I64(raw_cell_step::signed_long(*raw)),
         Value::List(values) | Value::FixedSizeList(values) => {
             if let Some(values) = values.values_mut() {
                 values.iter_mut().try_for_each(admit_execution_value)?;
@@ -42,6 +40,18 @@ pub fn admit_execution_value(value: &mut Value) -> Result<()> {
         Value::Set(values) => values.iter_mut().try_for_each(admit_execution_value)?,
         Value::Struct(fields) => fields.values_mut().try_for_each(admit_execution_value)?,
         Value::Map { entries, .. } => for (key, value) in entries { admit_execution_value(key)?; admit_execution_value(value)?; },
+        scalar => admit_execution_scalar(scalar)?,
+    }
+    Ok(())
+}
+
+fn admit_execution_scalar(value: &mut Value) -> Result<()> {
+    match value {
+        Value::Date(date) => *value = date.object_value()?,
+        Value::U8(raw) => *value = Value::I8(raw_cell_step::signed_byte(*raw)),
+        Value::U16(raw) => *value = Value::I16(raw_cell_step::signed_short(*raw)),
+        Value::U32(raw) => *value = Value::I32(raw_cell_step::signed_word(*raw)),
+        Value::U64(raw) => *value = Value::I64(raw_cell_step::signed_long(*raw)),
         _ => (),
     }
     Ok(())
@@ -66,6 +76,30 @@ pub fn read_execution_value(field: &Field, array: &dyn Array, index: usize) -> R
 mod tests {
     use super::*;
     use crate::Raw;
+
+    #[test]
+    fn a_map_opens_the_same_bits_at_each_declared_width_once() {
+        let mut map = Value::Map {
+            entries: vec![
+                (Value::U8(128), Value::U16(128)),
+                (Value::U16(32768), Value::U32(32768)),
+                (Value::U32(1 << 31), Value::U64(1 << 31)),
+            ],
+            sorted: false,
+        };
+        let expected = Value::Map {
+            entries: vec![
+                (Value::I8(i8::MIN), Value::I16(128)),
+                (Value::I16(i16::MIN), Value::I32(32768)),
+                (Value::I32(i32::MIN), Value::I64(1 << 31)),
+            ],
+            sorted: false,
+        };
+        admit_execution_value(&mut map).unwrap();
+        assert_eq!(map, expected);
+        admit_execution_value(&mut map).unwrap();
+        assert_eq!(map, expected);
+    }
 
     #[test]
     fn execution_and_raw_cells_agree_at_each_sign_boundary() {

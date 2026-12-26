@@ -84,6 +84,12 @@
     "theorem": "link_child_position_spec"
   },
   {
+    "name": "widening_preserves_the_sign_bit",
+    "find": "decode_signed_spec bits wider ↔ bits < sign",
+    "replace": "decode_signed_spec bits wider ↔ bits ≤ sign",
+    "theorem": "widening_before_opening"
+  },
+  {
     "name": "the_high_bit_keeps_its_positive_weight",
     "file": "rust/crates/columnar/src/raw_cell_step.rs",
     "find": "if value < sign { value } else { value - 2 * sign }",

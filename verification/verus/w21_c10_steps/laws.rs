@@ -22,6 +22,18 @@ proof fn a_mask_hides_both_bit_values()
 {
 }
 
+fn a_wider_read_changes_exactly_the_high_half(byte: u8, short: u16, word: u32) {
+    let b = cell::signed_byte(byte);
+    let wide_b = cell::signed_short(byte as u16);
+    let s = cell::signed_short(short);
+    let wide_s = cell::signed_word(short as u32);
+    let w = cell::signed_word(word);
+    let wide_w = cell::signed_long(word as u64);
+    assert((b as int == wide_b as int) <==> byte < 128);
+    assert((s as int == wide_s as int) <==> short < 32768);
+    assert((w as int == wide_w as int) <==> word < 2147483648);
+}
+
 proof fn every_signed_cell_fits_the_final_total(value: u64, sign: int, clamp: bool)
     requires 1 <= sign <= 9223372036854775808, (value as int) < 2 * sign,
     ensures

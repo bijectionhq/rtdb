@@ -2,6 +2,25 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/columnar/src/frame_digest.rs"
+      ],
+      "require": {
+        "the frame feeds every supplied part to one digest in order": "let mut digest = Sha256::new\\(\\);\\s+for part in parts \\{ digest\\.update\\(part\\); \\}\\s+digest\\.finalize\\(\\)\\.into\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/columnar/src/execution.rs"
+      ],
+      "require": {
+        "the execution leaf decodes each unsigned scalar at its original width": "Value::U8\\(raw\\) => \\*value = Value::I8\\(raw_cell_step::signed_byte\\(\\*raw\\)\\),\\s+Value::U16\\(raw\\) => \\*value = Value::I16\\(raw_cell_step::signed_short\\(\\*raw\\)\\),\\s+Value::U32\\(raw\\) => \\*value = Value::I32\\(raw_cell_step::signed_word\\(\\*raw\\)\\),\\s+Value::U64\\(raw\\) => \\*value = Value::I64\\(raw_cell_step::signed_long\\(\\*raw\\)\\),",
+        "map admission visits each key and each value and delegates scalar leaves": "Value::Map \\{ entries, \\.\\. \\} => for \\(key, value\\) in entries \\{ admit_execution_value\\(key\\)\\?; admit_execution_value\\(value\\)\\?; \\},\\s+scalar => admit_execution_scalar\\(scalar\\)\\?,",
+        "the execution layout uses the scalar table and keeps unchanged types": "T::Scalar\\(scalar\\) => match rtdb_value::scalar_table::signed_type\\(scalar\\) \\{\\s+Some\\(signed\\) => T::Scalar\\(signed\\),\\s+None => physical\\.clone\\(\\),",
+        "execution joins union legs only after each leg opens": "T::Union\\(legs\\) => T::join_all\\(&legs\\.iter\\(\\)\\.map\\(execution_type\\)\\.collect::<Vec<_>>\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/columnar/src/hash.rs"
       ],
       "require": {

@@ -1600,7 +1600,7 @@ rust/crates/columnar/src/entity_id.rs	ordered_selection	verus	keep	r-w4-query	RT
 rust/crates/columnar/src/entity_id.rs	w20_c03_steps	verus	keep	r-w1-core	W20-C03: Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays. (w20_c03_steps)	inferred	active
 rust/crates/columnar/src/entity_id/id_step.rs	w20_c03_steps	verus	keep	r-w1-core	W20-C03: Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays. (w20_c03_steps)	design	active
 rust/crates/columnar/src/execution.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	inferred	active
-rust/crates/columnar/src/execution.rs	w21_c10_steps	verus	keep	r-w1-core	Execution and raw cells interpret unsigned words at the same signed width	inferred	active
+rust/crates/columnar/src/execution.rs	w21_c10_steps	verus	keep	r-w1-core	Execution and raw cells interpret unsigned words at the same signed width, since widening first would alter the upper half of the source range	design	active
 rust/crates/columnar/src/float_vector.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 rust/crates/columnar/src/float_vector.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	inferred	active
 rust/crates/columnar/src/float_vector.rs	w13_c04_steps	verus	keep	r-w1-core	W13-C04: columnar kernel bounds, document shapes, interleaving, float vectors, read checks and physical relayout (w13_c04_steps)	inferred	active

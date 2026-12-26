@@ -7672,7 +7672,10 @@ rust/crates/columnar/src/entity_id.rs	is_same_integer	shell	compares the width a
 rust/crates/columnar/src/entity_id.rs	read_entity_id	shell	reads an id without owning its bytes
 rust/crates/columnar/src/entity_id.rs	read_id	shell	reads the logical type of a cell and borrows its id
 rust/crates/columnar/src/entity_id.rs	read_owned_entity_id	shell	reads an id that may own its bytes
+rust/crates/columnar/src/execution.rs	admit_execution_scalar	shell	Forwards dates to the calendar object writer and each unsigned word to its matching raw_cell_step decoder, leaving other scalars unchanged.
+rust/crates/columnar/src/execution.rs	admit_execution_value	shell	Walks owned children including both map fields, delegating packed lists to admit_signed and leaves to admit_execution_scalar.
 rust/crates/columnar/src/execution.rs	execution_field_type	shell	passes the field decoder's result directly to execution_type
+rust/crates/columnar/src/execution.rs	execution_type	shell	Rebuilds each container with the same names, widths and list kinds, using signed_type on leaves and join_all to merge opened union legs.
 rust/crates/columnar/src/execution.rs	read_execution_value	shell	admit_execution_value processes the value returned by read_value
 rust/crates/columnar/src/execution.rs	read_execution_value_as	shell	admit_execution_value processes the value returned by read_value_as
 rust/crates/columnar/src/float_vector.rs	accepts_row	shell	Delegates to float_vector_step::null_target_leg
@@ -7737,6 +7740,7 @@ rust/crates/columnar/src/float_vector.rs	vector_components	shell	Arrow vector co
 rust/crates/columnar/src/float_vector.rs	vector_masks	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vector.rs	vector_width	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vectors.rs	arrow_error	shell	translates the Arrow error into the typed invalid Arrow anomaly
+rust/crates/columnar/src/frame_digest.rs	frame_digest	shell	Feeds each borrowed frame part to sha2 in iteration order and returns the fixed-size digest.
 rust/crates/columnar/src/funded.rs	admit_raw	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	admit_relayout	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	admit_transport	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks

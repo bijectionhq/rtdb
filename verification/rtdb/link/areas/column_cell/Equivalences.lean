@@ -144,6 +144,14 @@ theorem link_decode_signed_spec (bits sign : Int) :
     omega
   · simp [decode_signed_spec, signedCell, high, Int.lt_of_not_ge high]
 
+theorem widening_before_opening {bits sign wider : Int} (lo : 0 ≤ bits) (hi : bits < 2 * sign)
+    (width : 2 * sign ≤ wider) :
+    decode_signed_spec bits sign = decode_signed_spec bits wider ↔ bits < sign := by
+  rw [link_decode_signed_spec, link_decode_signed_spec]
+  exact wider_signed_cell lo hi width
+
+#print axioms widening_before_opening
+
 theorem distinct_words_stay_distinct {a b sign : Int} (alo : 0 ≤ a) (ahi : a < 2 * sign)
     (blo : 0 ≤ b) (bhi : b < 2 * sign) (apart : a ≠ b) :
     decode_signed_spec a sign ≠ decode_signed_spec b sign := by

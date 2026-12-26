@@ -53,6 +53,7 @@ pub(crate) fn decode_signed(value: u64, sign: i128) -> i64 {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out as int == decode_signed_spec(value as int, 128),
+        out < 0 <==> value >= 128,
 ))]
 pub(crate) fn signed_byte(value: u8) -> i8 {
     decode_signed(value as u64, 128) as i8
@@ -60,6 +61,7 @@ pub(crate) fn signed_byte(value: u8) -> i8 {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out as int == decode_signed_spec(value as int, 32768),
+        out < 0 <==> value >= 32768,
 ))]
 pub(crate) fn signed_short(value: u16) -> i16 {
     decode_signed(value as u64, 32768) as i16
@@ -67,6 +69,7 @@ pub(crate) fn signed_short(value: u16) -> i16 {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out as int == decode_signed_spec(value as int, 2147483648),
+        out < 0 <==> value >= 2147483648,
 ))]
 pub(crate) fn signed_word(value: u32) -> i32 {
     decode_signed(value as u64, 2147483648) as i32
@@ -74,6 +77,7 @@ pub(crate) fn signed_word(value: u32) -> i32 {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out as int == decode_signed_spec(value as int, 9223372036854775808),
+        out < 0 <==> value >= 9223372036854775808,
 ))]
 pub(crate) fn signed_long(value: u64) -> i64 {
     decode_signed(value, 9223372036854775808)
