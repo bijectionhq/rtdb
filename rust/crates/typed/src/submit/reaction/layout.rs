@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::changes::lanes::{LaneCount, Layout};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 pub struct LayoutRead {
@@ -49,7 +50,7 @@ impl LayoutWitness {
             read_image(bytes).map_err(|_| LayoutToken::invalid())?;
         let (observed, id, generation) = (Version(observed), Uuid::from_bytes(id), Version(generation));
         let count = LaneCount::try_from(count).map_err(|_| LayoutToken::invalid())?;
-        if id.is_nil() || generation == Version(0) || generation > observed {
+        if !stored::visible_layout(id.as_u128(), generation.0, observed.0) {
             return Err(LayoutToken::invalid());
         }
         Ok(Self { incarnation, observed, principal, id, layout: Layout { generation, count } })
@@ -75,6 +76,15 @@ mod tests {
         assert_eq!(LayoutWitness::decode(&bytes).unwrap().encode(), bytes);
         for end in 0..bytes.len() { assert!(LayoutWitness::decode(&bytes[..end]).is_err(), "{end}"); }
         assert!(LayoutWitness::decode(&[&bytes[..], &[0]].concat()).is_err());
+        let exact = LayoutWitness { layout: Layout { generation: Version(9), count }, ..witness.clone() };
+        assert_eq!(LayoutWitness::decode(&exact.encode()).unwrap().layout.generation, witness.observed);
+        let unnamed = LayoutWitness { id: Uuid::nil(), ..witness.clone() };
+        assert!(LayoutWitness::decode(&unnamed.encode()).is_err());
+        let zero = LayoutWitness { layout: Layout { generation: Version(0), count }, ..witness.clone() };
+        assert!(LayoutWitness::decode(&zero.encode()).is_err());
+        let mut bad_count = bytes.clone();
+        *bad_count.last_mut().unwrap() = 3;
+        assert!(LayoutWitness::decode(&bad_count).is_err());
         let later = LayoutWitness { layout: Layout { generation: Version(10), count }, ..witness };
         assert!(LayoutWitness::decode(&later.encode()).is_err(), "a layout is not newer than the read");
     }

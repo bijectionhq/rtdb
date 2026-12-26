@@ -7,6 +7,18 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_layout_witness_checks_the_original_observation_and_generation(self):
+        image = "the layout image binds the read cut and owner to the named generation and count"
+        read = "the restored layout checks its lane count and visibility at the witnessed cut"
+        for law, original, mutant in (
+            (image, "observed: self.observed.0", "observed: self.layout.generation.0"),
+            (image, "principal: self.principal", "principal: [0; 32]"),
+            (read, "LaneCount::try_from(count)", "LaneCount::try_from(1_u32)"),
+            (read, "visible_layout(id.as_u128(), generation.0, observed.0)", "visible_layout(id.as_u128(), observed.0, generation.0)"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
+
     def test_stored_refusals_reject_partial_disclosure_and_oversized_owners(self):
         bound = "the stored capacity disclosure validates both contributor lists and withholds only the empty message"
         stage = "a held stage checks the stored owner against the lease limit before returning the refusal"

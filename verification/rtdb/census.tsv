@@ -4878,7 +4878,8 @@ rust/crates/typed/src/submit/reaction/edits.rs	rust/crates/typed	kernel+test	15	
 rust/crates/typed/src/submit/reaction/edits_step.rs	rust/crates/typed	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c19_steps
 rust/crates/typed/src/submit/reaction/enrolled.rs	rust/crates/typed	kernel	4	3	0	1	0	0	0	0	0	0	3	0	reaction_enrolled
 rust/crates/typed/src/submit/reaction/key.rs	rust/crates/typed	kernel+test	9	7	0	0	0	0	0	0	2	0	7	0	reaction_key
-rust/crates/typed/src/submit/reaction/layout.rs	rust/crates/typed	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
+rust/crates/typed/src/submit/reaction/layout.rs	rust/crates/typed	kernel+test	4	0	0	0	0	0	0	3	1	0	0	0	-
+rust/crates/typed/src/submit/reaction/layout/stored.rs	rust/crates/typed	kernel	1	0	1	0	0	0	0	0	0	0	1	0	canonical_codec
 rust/crates/typed/src/submit/reaction/reaction_step.rs	rust/crates/typed	kernel	11	9	0	0	0	0	0	0	0	2	9	0	w7_typed_mem_steps
 rust/crates/typed/src/submit/recorded.rs	rust/crates/typed	kernel+test	27	0	0	6	0	0	0	10	10	1	0	0	-
 rust/crates/typed/src/submit/recorded_step.rs	rust/crates/typed	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c01_steps

@@ -34575,6 +34575,9 @@ rust/crates/typed/src/submit/reaction/decision.rs	require_settled	shell	reads th
 rust/crates/typed/src/submit/reaction/decision.rs	stale	shell	builds one refusal
 rust/crates/typed/src/submit/reaction/decision.rs	tell	shell	finds the address that a loss is told to; decision_step::told_at_its_end decides whether it is told now
 rust/crates/typed/src/submit/reaction/decision.rs	unnamed_losses	shell	names one loss for each enrollment that follows an erased table
+rust/crates/typed/src/submit/reaction/layout.rs	decode	shell	restores the canonical image and delegates count and generation checks to LaneCount and visible_layout
+rust/crates/typed/src/submit/reaction/layout.rs	encode	shell	projects the read and layout fields into the derived witness image
+rust/crates/typed/src/submit/reaction/layout.rs	invalid	shell	forwards the derived read token refusal
 rust/crates/typed/src/submit/recorded.rs	commit	shell	hashes the tag, the blinding and the key of a part in one order
 rust/crates/typed/src/submit/recorded.rs	deadline_edit	shell	looks the operation up; recorded_step::named_place and named_edit decide
 rust/crates/typed/src/submit/recorded.rs	denied_units	shell	gathers the units of the arm that a bound denied

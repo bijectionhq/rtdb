@@ -21,6 +21,15 @@ theorem enrollment_reaches_later_frames {start frame later : Nat}
   simp [enrolled] at observes ⊢
   exact Nat.le_trans observes order
 
+def visibleLayout (id generation observed : Nat) : Prop :=
+  id ≠ 0 ∧ 0 < generation ∧ generation ≤ observed
+
+theorem witnessed_generation_is_enrolled {id generation observed frame : Nat}
+    (seen : visibleLayout id generation observed) (later : observed ≤ frame) :
+    enrolled generation frame = true := by
+  simp [enrolled]
+  exact Nat.le_trans seen.2.2 later
+
 def addressed (coordinate : Option Nat) (erase : Bool) : Option Wake :=
   match coordinate with
   | some h => some (.one h)

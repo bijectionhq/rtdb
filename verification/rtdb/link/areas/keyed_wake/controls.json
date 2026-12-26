@@ -1,5 +1,12 @@
 [
   {
+    "name": "zero_generation_passes_as_visible",
+    "file": "rust/crates/typed/src/submit/reaction/layout/stored.rs",
+    "find": "out == (id != 0 && generation > 0 && generation <= observed)",
+    "replace": "out == (id != 0 && generation <= observed)",
+    "theorem": "link_visible_layout"
+  },
+  {
     "name": "enrollment_starts_one_frame_late",
     "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
     "find": "{ enrolled_at <= at }",

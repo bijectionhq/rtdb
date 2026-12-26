@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/log/src/terminal_memo.rs",
     "rust/crates/format/src/vector_index_spec.rs",
+    "rust/crates/typed/src/submit/reaction/layout.rs",
     "rust/crates/typed-memory/src/durable/checkpoint.rs",
     "rust/crates/typed-memory/src/durable/writer.rs",
     "rust/crates/typed-memory/src/memory/family.rs"
@@ -84,6 +85,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::layout_witness::visible_layout": "rust/crates/typed/src/submit/reaction/layout/stored.rs",
+    "proof::laws::layout_witness_preserves_the_read": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::terminal_memo_layout": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::terminal_memo_round_trip": "verification/verus/canonical_codec/laws.rs",
     "proof::vector_declaration::valid": "rust/crates/format/src/vector_index_spec/stored.rs",
@@ -116,6 +119,16 @@
     "proof::laws::a_restored_arming_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
+    "layout_omits_the_current_generation": {
+      "defect": "A reader cannot see the layout installed at its own cut.",
+      "mutate": [{"file": "rust/crates/typed/src/submit/reaction/layout/stored.rs", "find": "id != 0 && generation != 0 && generation <= observed", "replace": "id != 0 && generation != 0 && generation < observed"}],
+      "expect": [{"file": "rust/crates/typed/src/submit/reaction/layout/stored.rs", "function": "visible_layout", "category": "postcondition not satisfied"}]
+    },
+    "layout_swaps_cut_and_incarnation": {
+      "defect": "The reader and writer agree on the wrong position of the read cut.",
+      "mutate": [{"file": "rust/crates/typed/src/submit/reaction/layout/stored.rs", "find": "pub incarnation: u64,\n    pub observed: u64,", "replace": "pub observed: u64,\n    pub incarnation: u64,"}],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "layout_witness_preserves_the_read", "category": "assertion failed"}]
+    },
     "terminal_decision_version_changes": {
       "defect": "The reader and writer agree on the wrong terminal memo version.",
       "mutate": [{"file": "rust/crates/log/src/terminal_memo/stored.rs", "find": "#[codec(tag = 1)]", "replace": "#[codec(tag = 2)]"}],

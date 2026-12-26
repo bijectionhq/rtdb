@@ -102,6 +102,30 @@ fn terminal_memo_round_trip(memo: &Memo, stored: &[u8]) {
     }
 }
 
+/// The read cut precedes the principal and the enrollment, even when both sides use the same derive.
+pub fn layout_witness_preserves_the_read(written: &Witness) {
+    let bytes = image(written);
+    proof {
+        reveal(Witness::__codec_pack);
+        reveal(Pair::__ahead);
+        let layout = written.generation.ahead(written.count.ahead(Seq::<u8>::empty()));
+        let owner = written.principal@ + (written.id@ + layout);
+        assert(bytes@ == written.incarnation.ahead(written.observed.ahead(owner)));
+    }
+    let read = read_image::<Witness>(bytes.as_slice());
+    assert(read is Ok);
+    if let Ok(value) = read {
+        proof {
+            image_exact(written, &value);
+            reveal(Witness::__codec_pack);
+            reveal(Pair::__same);
+            assert(value.incarnation == written.incarnation && value.observed == written.observed);
+            assert(value.principal@ == written.principal@ && value.id@ == written.id@);
+            assert(value.generation == written.generation && value.count == written.count);
+        }
+    }
+}
+
 /// What was written of a value reads back as that value, field by field.
 pub fn a_written_record_reads_back<T: CanonicalCodec>(written: &T) {
     let bytes = image(written);

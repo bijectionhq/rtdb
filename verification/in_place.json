@@ -94889,6 +94889,7 @@
         "rtdb_typed::submit::reaction::key::start_of": "rust/crates/typed/src/submit/reaction/key.rs",
         "rtdb_typed::submit::reaction::key::start_of_layout": "rust/crates/typed/src/submit/reaction/key.rs",
         "rtdb_typed::submit::reaction::key::write": "rust/crates/typed/src/submit/reaction/key.rs",
+        "rtdb_typed::submit::reaction::layout::stored::visible_layout": "rust/crates/typed/src/submit/reaction/layout/stored.rs",
         "rtdb_typed::submit::reaction::reaction_step::arm_is_gated": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
         "rtdb_typed::submit::reaction::reaction_step::event_bytes_need_tweak": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
         "rtdb_typed::submit::reaction::reaction_step::family_len_valid": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
@@ -99863,6 +99864,12 @@
           "file": "rust/crates/typed/src/filter/operand_step.rs",
           "find": "    valid && (!held || shown)\n",
           "replace": "    valid && shown\n"
+        },
+        "layout_accepts_an_unnamed_enrollment": {
+          "function": "rtdb_typed::submit::reaction::layout::stored::visible_layout",
+          "file": "rust/crates/typed/src/submit/reaction/layout/stored.rs",
+          "find": "    id != 0 && generation != 0 && generation <= observed\n",
+          "replace": "    generation != 0 && generation <= observed\n"
         },
         "w19_c13_series_asks_ids": {
           "function": "rtdb_typed::read::series::series_step::asks_ids",
