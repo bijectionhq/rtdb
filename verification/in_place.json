@@ -52034,6 +52034,8 @@
         "rtdb_log::head_step::publish_birth_eligible": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::read_slot_receipt": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::recovered_cut_in_range": "rust/crates/log/src/head_step.rs",
+        "rtdb_log::held_votes::entry::append": "rust/crates/log/src/held_votes/entry.rs",
+        "rtdb_log::held_votes::entry::read": "rust/crates/log/src/held_votes/entry.rs",
         "rtdb_log::held_votes::ledger::Kept::latest": "rust/crates/log/src/held_votes/ledger.rs",
         "rtdb_log::held_votes::ledger::Ledger::empty": "rust/crates/log/src/held_votes/ledger.rs",
         "rtdb_log::held_votes::ledger::Ledger::keep": "rust/crates/log/src/held_votes/ledger.rs",
@@ -52741,6 +52743,18 @@
           "file": "rust/crates/log/src/head_step.rs",
           "find": "    same_pool && is_cold\n}",
           "replace": "    same_pool\n}"
+        },
+        "held_votes_entry_loses_end": {
+          "function": "rtdb_log::held_votes::entry::append",
+          "file": "rust/crates/log/src/held_votes/entry.rs",
+          "find": "field::put(out, &big_endian::encode(last));",
+          "replace": "field::put(out, &big_endian::encode(0));"
+        },
+        "held_votes_entry_loses_suffix": {
+          "function": "rtdb_log::held_votes::entry::read",
+          "file": "rust/crates/log/src/held_votes/entry.rs",
+          "find": "Some((segment, last, votes, rest))\n}",
+          "replace": "Some((segment, last, votes, votes))\n}"
         },
         "held_votes_ledger_latest_keeps_older": {
           "function": "rtdb_log::held_votes::ledger::Kept::latest",

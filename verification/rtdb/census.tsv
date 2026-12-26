@@ -2881,7 +2881,8 @@ rust/crates/log/src/head_annex/control.rs	rust/crates/log	kernel+test	9	7	0	0	0	
 rust/crates/log/src/head_annex/optional.rs	rust/crates/log	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	byte_fields
 rust/crates/log/src/head_annex/standing.rs	rust/crates/log	kernel	5	0	0	0	0	2	0	0	0	3	0	0	-
 rust/crates/log/src/head_step.rs	rust/crates/log	kernel	19	13	0	0	0	0	0	0	0	6	13	0	log_engine_steps
-rust/crates/log/src/held_votes.rs	rust/crates/log	kernel+test	13	0	0	0	0	8	1	1	3	0	0	0	-
+rust/crates/log/src/held_votes.rs	rust/crates/log	kernel+test	13	0	0	0	0	5	1	4	3	0	0	0	-
+rust/crates/log/src/held_votes/entry.rs	rust/crates/log	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	byte_fields
 rust/crates/log/src/held_votes/ledger.rs	rust/crates/log	kernel	5	5	0	0	0	0	0	0	0	0	5	0	seat_custody
 rust/crates/log/src/held_votes/quorum_step.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	kept_votes;seat_custody
 rust/crates/log/src/keeper/directory.rs	rust/crates/log	kernel	3	0	0	1	0	1	1	0	0	0	0	0	-

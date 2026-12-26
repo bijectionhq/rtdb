@@ -19644,7 +19644,10 @@ rust/crates/log/src/fresh.rs	quorum_head	shell	Wraps the two positions of the se
 rust/crates/log/src/fresh.rs	rounds	shell	Acquires the rounds mutex and recovers its guard after poisoning.
 rust/crates/log/src/fresh.rs	upgrade	shell	Wraps a successful weak reference upgrade as a probe.
 rust/crates/log/src/given_up.rs	by_loss	shell	the certificate's verify decides
+rust/crates/log/src/held_votes.rs	encode	shell	Writes the ledger tag and hands each opaque vote set to entry::append.
 rust/crates/log/src/held_votes.rs	keep_votes	shell	passes the store of the votes to before_fence; open callees: before_fence (this file), store_votes (this file)
+rust/crates/log/src/held_votes.rs	ledger_key	shell	Forwards the database and fixed ledger name to the Logkeeper annex locator.
+rust/crates/log/src/held_votes.rs	of	shell	Pairs the end of the verified append with HeldVotes::of from the same append.
 rust/crates/log/src/keeper/read_only.rs	get	shell	passes the call to the inner port
 rust/crates/log/src/keeper/read_only.rs	get_if_changed	shell	passes the call to the inner port
 rust/crates/log/src/keeper/read_only.rs	key	shell	forwards the identity digest from the wrapped port

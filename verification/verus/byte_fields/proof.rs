@@ -11,6 +11,9 @@ mod big_endian;
 #[path = "../../../rust/crates/log/src/head_annex/optional.rs"]
 mod optional;
 
+#[path = "../../../rust/crates/log/src/held_votes/entry.rs"]
+mod entry;
+
 mod laws;
 
 fn main() {}

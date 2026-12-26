@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/log/src/head_annex.rs",
     "rust/crates/log/src/head_annex/bounded.rs",
+    "rust/crates/log/src/held_votes.rs",
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/bloom.rs",
     "rust/crates/format/src/entity_history.rs",
@@ -24,6 +25,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::entry::append": "rust/crates/log/src/held_votes/entry.rs",
+    "proof::entry::read": "rust/crates/log/src/held_votes/entry.rs",
+    "proof::laws::held_votes_round_trip": "verification/verus/byte_fields/laws.rs",
     "proof::optional::put_optional": "rust/crates/log/src/head_annex/optional.rs",
     "proof::optional::read_optional": "rust/crates/log/src/head_annex/optional.rs",
     "proof::optional::write": "rust/crates/log/src/head_annex/optional.rs",
@@ -52,6 +56,21 @@
     "proof::laws::written_numbers_are_read": "verification/verus/byte_fields/laws.rs"
   },
   "controls": {
+    "votes_lose_their_end": {
+      "defect": "Write zero in place of the last acknowledged position.",
+      "mutate": [{"file": "rust/crates/log/src/held_votes/entry.rs", "find": "field::put(out, &big_endian::encode(last));", "replace": "field::put(out, &big_endian::encode(0));"}],
+      "expect": [{"file": "rust/crates/log/src/held_votes/entry.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "votes_consume_the_next_entry": {
+      "defect": "Return the payload as the suffix in place of the next entry.",
+      "mutate": [{"file": "rust/crates/log/src/held_votes/entry.rs", "find": "Some((segment, last, votes, rest))\n}", "replace": "Some((segment, last, votes, votes))\n}"}],
+      "expect": [{"file": "rust/crates/log/src/held_votes/entry.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "votes_round_trip_forgets_segment": {
+      "defect": "Replace the recovered segment with the all-zero identity.",
+      "mutate": [{"file": "verification/verus/byte_fields/laws.rs", "find": "    Some((id, end))", "replace": "    Some(([0u8; 16], end))"}],
+      "expect": [{"file": "verification/verus/byte_fields/laws.rs", "function": "held_votes_round_trip", "category": "postcondition not satisfied"}]
+    },
     "annex_unknown_tag_is_absent": {
       "defect": "Read an unknown field tag as an absent field.",
       "mutate": [{"file": "rust/crates/log/src/head_annex/optional.rs", "find": "        _ => None,", "replace": "        _ => Some(None),"}],

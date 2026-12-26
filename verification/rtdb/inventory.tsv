@@ -4563,7 +4563,9 @@ rust/crates/log/src/head_annex/collection.rs	segment_collection	verus	keep	r-w3-
 rust/crates/log/src/head_annex/control.rs	segment_collection	verus	keep	r-w3-reclaim	Bounded control encoding, exclusive preparation for move, resume and terminal operations, and the versions a selection keeps	design	active
 rust/crates/log/src/head_annex/optional.rs	byte_fields	verus	keep	r-w1-core	Optional head fields read back with unrelated flags and following bytes preserved	design	active
 rust/crates/log/src/head_step.rs	log_engine_steps	verus	keep	r-w1-core	LOG-ENGINE-STEPS-1..6: pure verified scope, segment, scoped-head and seat transition steps (log_engine_steps)	design	active
+rust/crates/log/src/held_votes.rs	byte_fields	verus	keep	r-w1-core	Kept votes use the same entry framing for ledger storage and lookup	inferred	active
 rust/crates/log/src/held_votes.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
+rust/crates/log/src/held_votes/entry.rs	byte_fields	verus	keep	r-w1-core	M59 preserves the segment, last position, opaque votes and following ledger entries	design	active
 rust/crates/log/src/held_votes/ledger.rs	kept_votes	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active
 rust/crates/log/src/held_votes/ledger.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/held_votes/quorum_step.rs	kept_votes	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active

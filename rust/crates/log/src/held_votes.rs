@@ -21,6 +21,8 @@ use crate::DatabaseLog;
 use ledger::MAX_SEGMENTS;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod entry;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quorum_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -50,11 +52,7 @@ impl VoteLedger {
         for (segment, kept) in &self.sets {
             let mut votes = Vec::new();
             kept.votes.put(&mut votes);
-            bytes.extend_from_slice(&segment.0.to_be_bytes());
-            bytes.extend_from_slice(&kept.last.0.to_be_bytes());
-            // `DatabaseLog::keep_votes` admits no set above `MAX_HELD_BYTES`.
-            bytes.extend_from_slice(&(votes.len() as u32).to_be_bytes());
-            bytes.extend_from_slice(&votes);
+            entry::append(&mut bytes, segment.0.to_be_bytes(), kept.last.0, &votes);
         }
         bytes.into()
     }
@@ -65,12 +63,9 @@ impl VoteLedger {
         let mut sets = Vec::new();
         while !rest.is_empty() {
             if sets.len() == MAX_SEGMENTS { return None; }
-            let (segment, tail) = rest.split_first_chunk::<16>()?;
-            let (last, tail) = tail.split_first_chunk::<8>()?;
-            let (length, tail) = tail.split_first_chunk::<4>()?;
-            let (votes, tail) = tail.split_at_checked(usize::try_from(u32::from_be_bytes(*length)).ok()?)?;
-            let kept = KeptVotes { last: Lsn(u64::from_be_bytes(*last)), votes: HeldVotes::decode(votes)? };
-            sets.push((SegmentId(u128::from_be_bytes(*segment)), kept));
+            let (segment, last, votes, tail) = entry::read(rest)?;
+            let kept = KeptVotes { last: Lsn(last), votes: HeldVotes::decode(votes)? };
+            sets.push((SegmentId(u128::from_be_bytes(segment)), kept));
             rest = tail;
         }
         Some(Self { sets })

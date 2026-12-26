@@ -8,6 +8,37 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59 for a kept vote entry, including every byte after the entry.
+fn held_votes_round_trip(segment: [u8; 16], last: u64, votes: &[u8], suffix: &[u8])
+    -> (out: Option<([u8; 16], u64)>)
+    requires votes@.len() <= u32::MAX,
+    ensures out == Some((segment, last)),
+{
+    let mut bytes = Vec::new();
+    crate::entry::append(&mut bytes, segment, last, votes);
+    crate::field::put(&mut bytes, suffix);
+    proof {
+        assert(bytes@ =~= crate::entry::wire(segment@, last, votes@) + suffix@);
+        assert(bytes@.take(16) =~= segment@);
+        assert(bytes@.skip(16).take(8) =~= big_endian::bytes(last));
+        assert(bytes@.skip(24).take(4) =~= big_endian::bytes32(votes@.len() as u32));
+        big_endian::value_bytes(last);
+        big_endian::value_bytes32(votes@.len() as u32);
+        assert(big_endian::value(bytes@.skip(16)) == last);
+        assert(crate::entry::declared(bytes@) == votes@.len());
+    }
+    let (id, end, payload, rest) = crate::entry::read(bytes.as_slice())?;
+    proof {
+        assert(segment =~= id);
+        assert(bytes@.skip(28).take(votes@.len() as int) =~= votes@);
+        assert(bytes@.skip(28).take(votes@.len() as int) =~= payload@);
+        assert(payload@ == votes@);
+        assert(rest@ =~= bytes@.skip(28 + votes@.len()));
+        assert(rest@ =~= suffix@);
+    }
+    Some((id, end))
+}
+
 /// An inline tag consumes exactly one optional field before an arbitrary suffix.
 fn tagged_round_trip<const N: usize>(value: Option<[u8; N]>, suffix: &[u8]) -> (out: (Option<Option<[u8; N]>>, usize))
     ensures out.0 == Some(value), out.1 == suffix@.len(),
