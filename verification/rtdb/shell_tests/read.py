@@ -1792,6 +1792,15 @@ class ReadShellTests(ShellCase):
             "self.term_score(term, frequency, length)", ("self.term_score(term, 1, length)",),
         )
         self.check_rejected_replacements(
+            "sort-cutoff", "the scalar folds the same term contributions in query order",
+            "score_terms(frequencies, self.idfs.len(), length, 0.0,",
+            ("score_terms(frequencies, 1, length, 0.0,", "score_terms(frequencies, self.idfs.len(), 0, 0.0,"),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "the scalar folds the same term contributions in query order",
+            "total + self.term_score(term, frequency, length)", ("self.term_score(term, frequency, length)",),
+        )
+        self.check_rejected_replacements(
             "sort-cutoff", "the full heap uses its worst surviving occurrence",
             "let cutoff = self.heap.first()?;", ("let cutoff = self.heap.last()?;",),
         )

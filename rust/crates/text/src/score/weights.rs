@@ -62,9 +62,9 @@ impl Weights {
 
     /// The document's score from its stored length and frequencies in query-term order.
     pub fn score(&self, frequencies: &[u32], length: u32) -> f64 {
-        frequencies.iter().take(self.idfs.len()).enumerate().map(|(term, &frequency)| {
-            self.term_score(term, frequency, length)
-        }).fold(0.0, |total, term| total + term)
+        super::counts::score_terms(frequencies, self.idfs.len(), length, 0.0, |total, term, frequency, length| {
+            total + self.term_score(term, frequency, length)
+        })
     }
 
     /// The contribution of one term at its index in query-term order.
@@ -142,6 +142,22 @@ mod tests {
         assert_eq!((stored_length(0), stored_length(1), stored_length(40)), (0, 1, 40));
         assert!(stored_length(1000) <= 1000 && stored_length(1000) > 900);
         assert_eq!(stored_length(stored_length(1000) as usize), stored_length(1000));
+    }
+
+    #[test]
+    fn each_paired_slot_adds_to_the_previous_rounded_total_in_query_order() {
+        let large = (1u64 << 53) as f64;
+        let first = Weights::new(None, vec![large, 1.0, 1.0]);
+        let last = Weights::new(None, vec![1.0, 1.0, large]);
+        assert_eq!(first.score(&[1, 1, 1], 40).to_bits(), large.to_bits());
+        assert_eq!(last.score(&[1, 1, 1], 40).to_bits(), (large + 2.0).to_bits());
+        assert_eq!(last.score(&[1, 1], 40), 2.0);
+        assert_eq!(last.score(&[1, 1, 0, u32::MAX], 40), 2.0);
+        assert_eq!(last.score(&[], 40).to_bits(), 0);
+        assert_eq!(Weights::new(None, vec![]).score(&[1], 40).to_bits(), 0);
+        let distinct = Weights::new(Some(7.0), vec![3.0, 5.0, 11.0]);
+        let expected = contribution(3.0, Some(7.0), 2, 19) + contribution(11.0, Some(7.0), 13, 19);
+        assert_eq!(distinct.score(&[2, 0, 13], 19).to_bits(), expected.to_bits());
     }
 
     #[test]

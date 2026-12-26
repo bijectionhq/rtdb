@@ -123,6 +123,26 @@ pub(super) open spec fn ordered_grid(grid: Seq<u32>) -> bool {
     forall|i: int, j: int| 0 <= i <= j < grid.len() ==> #[trigger] grid[i] <= #[trigger] grid[j]
 }
 
+pub(super) open spec fn paired_terms(width: usize, count: nat) -> int {
+    if width < count { width as int } else { count as int }
+}
+
+/// Slot i adds its own contribution to the rounded total through slot i - 1.
+pub(super) open spec fn scored_slot<S, F: Fn(S, usize, u32, u32) -> S>(
+    add: F, frequencies: Seq<u32>, length: u32, totals: Seq<S>, i: int,
+) -> bool {
+    call_ensures(add, (totals[i], i as usize, frequencies[i], length), totals[i + 1])
+}
+
+pub(super) open spec fn scored_through<S, F: Fn(S, usize, u32, u32) -> S>(
+    add: F, frequencies: Seq<u32>, length: u32, zero: S, terms: int, totals: Seq<S>,
+) -> bool {
+    &&& 0 <= terms <= frequencies.len()
+    &&& totals.len() == terms + 1
+    &&& totals[0] == zero
+    &&& forall|i: int| 0 <= i < terms ==> #[trigger] scored_slot(add, frequencies, length, totals, i)
+}
+
 pub(super) open spec fn in_bands(bounds: &TextBounds, now: &TextStatistics, terms: usize) -> bool {
     &&& valid(now)
     &&& now.frequencies@.len() == terms
@@ -264,6 +284,56 @@ pub(super) fn floor_length(grid: &[u32], tokens: usize) -> u32 {
         }
     }
     best
+}
+
+/// Only paired term slots contribute, in order, even when the frequency and weight widths differ.
+/// No reassociation of the scorer's rounded additions is valid here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|total: S, i: usize| i < width && i < frequencies@.len() ==>
+        #[trigger] call_requires(add, (total, i, frequencies@[i as int], length)),
+    ensures exists|totals: Seq<S>| #[trigger] scored_through(add, frequencies@, length, zero,
+        paired_terms(width, frequencies@.len()), totals)
+        && totals.last() == out,
+))]
+pub(super) fn score_terms<S: Copy, F: Fn(S, usize, u32, u32) -> S>(
+    frequencies: &[u32], width: usize, length: u32, zero: S, add: F,
+) -> S {
+    let mut total = zero;
+    let mut term = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost mut totals = seq![zero]; }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            term <= width, term <= frequencies@.len(),
+            forall|sum: S, i: usize| i < width && i < frequencies@.len() ==>
+                #[trigger] call_requires(add, (sum, i, frequencies@[i as int], length)),
+            scored_through(add, frequencies@, length, zero, term as int, totals),
+            totals.last() == total,
+        decreases width - term,
+    ))]
+    while term < width && term < frequencies.len() {
+        total = add(total, term, frequencies[term], length);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let before = totals;
+            assert(call_ensures(add, (before.last(), term, frequencies@[term as int], length), total));
+            totals = before.push(total);
+            assert forall|i: int| 0 <= i <= term implies #[trigger] scored_slot(add, frequencies@, length, totals, i) by {
+                if i < term {
+                    assert(scored_slot(add, frequencies@, length, before, i));
+                } else {
+                    assert(totals[i] == before.last() && totals[i + 1] == total);
+                    assert(i as usize == term);
+                }
+            }
+        }
+        term += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(term == paired_terms(width, frequencies@.len()));
+    }
+    total
 }
 
 /// A term absent from the document needs no lookup, even for an empty list of weights.

@@ -93383,6 +93383,7 @@
         "rtdb_text::score::counts::raised": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::rank_partition": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::retained": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::score_terms": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::term_index": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::valid_counts": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::within_bands": "rust/crates/text/src/score/counts.rs",
@@ -93439,6 +93440,12 @@
           "file": "rust/crates/text/src/score/counts.rs",
           "find": "                return false;\n            }\n            Climb::Above(high)",
           "replace": "                return true;\n            }\n            Climb::Above(high)"
+        },
+        "a_document_returns_the_initial_total": {
+          "function": "rtdb_text::score::counts::score_terms",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "    total\n}\n\n/// A term absent from the document",
+          "replace": "    zero\n}\n\n/// A term absent from the document"
         },
         "a_short_corpus_uses_too_few_documents": {
           "function": "rtdb_text::score::counts::TextBounds::average_corners",
