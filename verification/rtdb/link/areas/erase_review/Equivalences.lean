@@ -36,6 +36,10 @@ theorem link_retired_after (oldest : Option Nat) (at_ : Nat) (roots : List Image
     retired_after oldest at_ ↔ Images.Accepts roots ⟨reflectedAt, oldest⟩ (.retired at_ dropped) := by
   cases oldest <;> simp [retired_after, Images.Accepts]
 
+theorem link_audit_judged (opened : Bool) (at_ : Nat) (newest : Option Nat) :
+    audit_judged opened at_ newest ↔ ForkScope.auditJudged opened at_ newest = true := by
+  cases opened <;> cases newest <;> simp [audit_judged, ForkScope.auditJudged]
+
 theorem link_starts_clean (walked : Bool) (newest : Option Nat) (held : Bool) (at_ : Nat) :
     starts_clean walked newest held at_ ↔ ForkScope.startsClean walked newest held at_ = true := by
   cases walked <;> cases newest <;> cases held <;> simp [starts_clean, ForkScope.startsClean]
@@ -62,6 +66,7 @@ theorem link_dischargeable (member : Member) :
 #print axioms link_bounds_covered
 #print axioms link_takes_before
 #print axioms link_retired_after
+#print axioms link_audit_judged
 #print axioms link_starts_clean
 #print axioms link_pages
 #print axioms link_next_stop

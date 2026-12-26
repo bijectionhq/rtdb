@@ -60,6 +60,7 @@ pub(super) fn pass_due(covered: Option<u64>, through: u64, judged: &[bool]) -> b
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (opened || (newest matches Some(newest) && at <= newest)),
 ))]
+// lean-link: erase_review = RTDB.Erase.ForkScope.auditJudged
 pub(super) fn audit_judged(opened: bool, at: u64, newest: Option<u64>) -> bool {
     opened || match newest { None => false, Some(newest) => at <= newest }
 }

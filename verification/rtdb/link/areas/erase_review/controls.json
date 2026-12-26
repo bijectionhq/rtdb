@@ -1,5 +1,12 @@
 [
   {
+    "name": "unopened_root_beyond_publication",
+    "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "find": "opened || (newest matches Some(newest) && at <= newest)",
+    "replace": "opened || (newest matches Some(newest) && newest <= at)",
+    "theorem": "link_audit_judged"
+  },
+  {
     "name": "orders_by_the_mask_alone",
     "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "find": "                None => None,\n            },\n            None => None,\n        }\n    } else { mask }),",

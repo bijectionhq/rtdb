@@ -83,6 +83,15 @@ was among those the walk proved, and the root's position. -/
 def startsClean (walked : Bool) (newest : Option Nat) (held : Bool) (at_ : Nat) : Bool :=
   walked && (held || match newest with | none => true | some newest => decide (newest < at_))
 
+/-- A passed audit can release an owed root it did not open only within the published prefix. -/
+def auditJudged (opened : Bool) (at_ : Nat) (newest : Option Nat) : Bool :=
+  opened || match newest with | none => false | some top => decide (at_ ≤ top)
+
+/-- Without direct evidence the audit and the later-root rule cover opposite sides of the same cut. -/
+theorem unopened_root_boundary (at_ : Nat) (newest : Option Nat) :
+    auditJudged false at_ newest = true ↔ startsClean true newest false at_ = false := by
+  cases newest <;> simp [auditJudged, startsClean]
+
 /-- What a recorded walk of one database proves (`EraseProgress::Walked`), `position` giving each root's place in its
 history: the roots it names, and every root its database published past the newest one the walk opened. -/
 structure Walk (owned : Nat → Prop) (position : Nat → Nat) (clean : Nat → Prop) where

@@ -1256,7 +1256,7 @@ rust/crates/erasure/src/passes/erasure/frames/frames_step.rs	rust/crates/erasure
 rust/crates/erasure/src/passes/erasure/holders.rs	rust/crates/erasure	kernel+test	4	0	0	0	0	2	0	0	1	1	0	0	-
 rust/crates/erasure/src/passes/erasure/images.rs	rust/crates/erasure	kernel+test	46	0	0	0	0	2	0	36	6	2	0	0	-
 rust/crates/erasure/src/passes/erasure/images_step.rs	rust/crates/erasure	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w14_c01_steps
-rust/crates/erasure/src/passes/erasure/joins.rs	rust/crates/erasure	kernel+test	13	6	1	0	0	1	0	0	5	0	7	0	erase_joins;outside_readers
+rust/crates/erasure/src/passes/erasure/joins.rs	rust/crates/erasure	kernel+test	13	5	2	0	0	1	0	0	5	0	7	0	erase_joins;outside_readers
 rust/crates/erasure/src/passes/erasure/line_step.rs	rust/crates/erasure	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	line_versions
 rust/crates/erasure/src/passes/erasure/member_due.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	member_due
 rust/crates/erasure/src/passes/erasure/named_rows.rs	rust/crates/erasure	kernel	9	7	0	0	0	0	0	0	0	2	7	0	named_rows
