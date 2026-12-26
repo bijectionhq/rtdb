@@ -1,5 +1,5 @@
 {
-  "summary": "Compound intervals accept whole fields from zero through i32::MAX. Fractional seconds use nine decimal places, padding or truncating on the right. Fields sum under one sign. Single integers scale into the selected component or overflow. Text scratch is eight times the byte length. Decimal seconds select zero, overflow or truncation by bit length and scale. Duration casts cut toward zero before narrowing. A qualifier without a DAY field combines whole days and cut nanoseconds exactly or refuses overflow. Regex captures and BigDecimal arithmetic remain caller obligations.",
+  "summary": "Each of the seven compound qualifiers selects one regex and the capture positions of its whole fields and optional fraction. Compound intervals accept whole fields from zero through i32::MAX. Fractional seconds use nine decimal places, padding or truncating on the right. Fields sum under one sign. Single integers scale into the selected component or overflow. Text scratch is eight times the byte length. Decimal seconds select zero, overflow or truncation by bit length and scale. Duration casts cut toward zero before narrowing. A qualifier without a DAY field combines whole days and cut nanoseconds exactly or refuses overflow. Regex execution, reading the captures and BigDecimal arithmetic remain caller obligations.",
   "caller_sources": [
     "rust/crates/lang/src/interval_cast.rs"
   ],
@@ -7,6 +7,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::interval_fields::compound": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::compound_pattern": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::fraction_slot": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::negative_sign": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::whole_slot": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::duration_nanos": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::field_digits": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::fitting_nanos": "rust/crates/lang/src/interval_fields.rs",
@@ -20,6 +25,71 @@
     "proof::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs"
   },
   "controls": {
+    "plus_is_negative": {
+      "defect": "The leading plus sign negates every field.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "Some(text) => text == \"-\",",
+        "replace": "Some(text) => text == \"+\","
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "negative_sign",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "day_hour_reads_minutes": {
+      "defect": "A DAY TO HOUR input must supply a minute.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "(F::Day, Some(F::Hour)) => Some(Compound::DayHour)",
+        "replace": "(F::Day, Some(F::Hour)) => Some(Compound::DayMinute)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "compound",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "year_month_uses_clock_separator": {
+      "defect": "YEAR TO MONTH accepts a colon between year and month.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "Compound::YearMonth => r\"^([-+]?)([0-9]+)-([0-9]+)$\",",
+        "replace": "Compound::YearMonth => r\"^([-+]?)([0-9]+):([0-9]+)$\","
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "compound_pattern",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "day_second_repeats_minute": {
+      "defect": "DAY TO SECOND reads the minute twice and discards whole seconds.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "(C::DaySecond, F::Second) => Some(5)",
+        "replace": "(C::DaySecond, F::Second) => Some(4)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "whole_slot",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "second_reused_as_fraction": {
+      "defect": "The last whole field supplies the digits behind the decimal point.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "Some(index) => Some(index + 1),",
+        "replace": "Some(index) => Some(index),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "fraction_slot",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "minutes_as_seconds": {
       "defect": "A minute contributes only one second of nanoseconds.",
       "mutate": [{

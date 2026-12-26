@@ -17,8 +17,8 @@ use crate::{
     EvalContext, IntervalField as F, IntervalQualifier,
     errors::{self, overflow},
     interval_fields::{
-        Fields, IntervalParts, SecondScale, duration_nanos, integer_interval, interval_scratch, measured,
-        second_fraction, second_scale, whole_field, with_days,
+        Fields, IntervalParts, SecondScale, compound, compound_pattern, duration_nanos, fraction_slot,
+        integer_interval, interval_scratch, measured, negative_sign, second_fraction, second_scale, whole_field, whole_slot, with_days,
     },
 };
 
@@ -170,39 +170,46 @@ fn invalid(qualifier: &IntervalQualifier) -> Anomaly {
 }
 
 fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
-    let pattern = match (qualifier.start, qualifier.end) {
-        (F::Year, Some(F::Month)) => r"^([-+]?)([0-9]+)-([0-9]+)$",
-        (F::Day, Some(F::Hour)) => r"^([-+]?)([0-9]+) ([0-9]+)$",
-        (F::Day, Some(F::Minute)) => r"^([-+]?)([0-9]+) ([0-9]+):([0-9]+)$",
-        (F::Day, Some(F::Second)) => r"^([-+]?)([0-9]+) ([0-9]+):([0-9]+):([0-9]+)(?:\.([0-9]+))?$",
-        (F::Hour, Some(F::Minute)) => r"^([-+]?)([0-9]+):([0-9]+)$",
-        (F::Hour, Some(F::Second)) => r"^([-+]?)([0-9]+):([0-9]+):([0-9]+)(?:\.([0-9]+))?$",
-        (F::Minute, Some(F::Second)) => r"^([-+]?)([0-9]+):([0-9]+)(?:\.([0-9]+))?$",
-        _ => return Err(invalid(qualifier)),
-    };
-    let regex = Regex::new(pattern)
+    let shape = compound(qualifier.start, qualifier.end).ok_or_else(|| invalid(qualifier))?;
+    let regex = Regex::new(compound_pattern(shape))
         .map_err(|error| Anomaly::from_code(errors::REGEX_LIMIT, error.to_string()))?;
     let captures = regex.captures(text).ok_or_else(|| invalid(qualifier))?;
-    let part = |index| -> Result<i64> {
+    let part = |unit| -> Result<i64> {
+        let Some(index) = whole_slot(shape, unit) else { return Ok(0) };
         let field = captures.get(index).ok_or_else(|| invalid(qualifier))?;
         whole_field(field.as_str().as_bytes()).ok_or_else(overflow)
     };
-    let negative = captures.get(1).is_some_and(|sign| sign.as_str() == "-");
-    let none = Fields::default();
-    let (fields, fraction): (Fields, Option<regex::Match<'_>>) = match (qualifier.start, qualifier.end) {
-        (F::Year, Some(F::Month)) => (Fields { years: part(2)?, months: part(3)?, ..none }, None),
-        (F::Day, Some(F::Hour)) => (Fields { days: part(2)?, hours: part(3)?, ..none }, None),
-        (F::Day, Some(F::Minute)) => (Fields { days: part(2)?, hours: part(3)?, minutes: part(4)?, ..none }, None),
-        (F::Day, Some(F::Second)) =>
-            (Fields { days: part(2)?, hours: part(3)?, minutes: part(4)?, seconds: part(5)?, ..none }, captures.get(6)),
-        (F::Hour, Some(F::Minute)) => (Fields { hours: part(2)?, minutes: part(3)?, ..none }, None),
-        (F::Hour, Some(F::Second)) => (Fields { hours: part(2)?, minutes: part(3)?, seconds: part(4)?, ..none }, captures.get(5)),
-        (F::Minute, Some(F::Second)) => (Fields { minutes: part(2)?, seconds: part(3)?, ..none }, captures.get(4)),
-        _ => return Err(invalid(qualifier)),
+    let negative = negative_sign(captures.get(1).map(|sign| sign.as_str()));
+    let fields = Fields {
+        years: part(F::Year)?, months: part(F::Month)?, days: part(F::Day)?,
+        hours: part(F::Hour)?, minutes: part(F::Minute)?, seconds: part(F::Second)?,
+        billionths: match fraction_slot(shape).and_then(|index| captures.get(index)) {
+            None => 0,
+            Some(part) => second_fraction(part.as_str().as_bytes()).ok_or_else(|| invalid(qualifier))?,
+        },
     };
-    let billionths = match fraction {
-        None => 0,
-        Some(part) => second_fraction(part.as_str().as_bytes()).ok_or_else(|| invalid(qualifier))?,
-    };
-    measured(negative, Fields { billionths, ..fields }).ok_or_else(overflow)
+    measured(negative, fields).ok_or_else(overflow)
+}
+
+#[cfg(test)]
+#[test]
+fn each_compound_reads_its_own_whole_fields_and_fraction_under_one_sign() {
+    use F::*;
+    for (start, end, text, months, days, nanos) in [
+        (Year, Month, "-2-3", -27, 0, 0),
+        (Day, Hour, "+1 2", 0, 1, 7_200_000_000_000),
+        (Day, Minute, "1 2:3", 0, 1, 7_380_000_000_000),
+        (Day, Second, "-1 2:3:4.5", 0, -1, -7_384_500_000_000),
+        (Hour, Minute, "2:3", 0, 0, 7_380_000_000_000),
+        (Hour, Second, "2:3:4.000000005", 0, 0, 7_384_000_000_005),
+        (Minute, Second, "3:4.56", 0, 0, 184_560_000_000),
+        (Minute, Second, "3:4", 0, 0, 184_000_000_000),
+    ] {
+        let qualifier = IntervalQualifier { start, end: Some(end), leading_precision: None, fractional_precision: None };
+        assert_eq!(multi(text, &qualifier), Ok(IntervalParts { months, days, nanos }));
+        assert!(multi(&format!("{text}:"), &qualifier).is_err());
+    }
+    assert_eq!(compound(Year, Some(Day)), None);
+    assert_eq!(compound(Hour, Some(Day)), None);
+    assert_eq!(compound(Second, None), None);
 }

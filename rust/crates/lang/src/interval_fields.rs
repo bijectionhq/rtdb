@@ -5,7 +5,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::interval_field::IntervalField;
+use crate::interval_field::{IntervalField, IntervalField as F};
+use self::Compound as C;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -28,6 +29,123 @@ pub struct Fields {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct IntervalParts { pub months: i32, pub days: i32, pub nanos: i64 }
+
+/// Exactly the seven SQL qualifiers which span more than one field.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Compound { YearMonth, DayHour, DayMinute, DaySecond, HourMinute, HourSecond, MinuteSecond }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match (start, end) {
+        (IntervalField::Year, Some(IntervalField::Month)) => Some(Compound::YearMonth),
+        (IntervalField::Day, Some(IntervalField::Hour)) => Some(Compound::DayHour),
+        (IntervalField::Day, Some(IntervalField::Minute)) => Some(Compound::DayMinute),
+        (IntervalField::Day, Some(IntervalField::Second)) => Some(Compound::DaySecond),
+        (IntervalField::Hour, Some(IntervalField::Minute)) => Some(Compound::HourMinute),
+        (IntervalField::Hour, Some(IntervalField::Second)) => Some(Compound::HourSecond),
+        (IntervalField::Minute, Some(IntervalField::Second)) => Some(Compound::MinuteSecond),
+        _ => None,
+    },
+))]
+pub(crate) fn compound(start: IntervalField, end: Option<IntervalField>) -> Option<Compound> {
+    match (start, end) {
+        (F::Year, Some(F::Month)) => Some(Compound::YearMonth),
+        (F::Day, Some(F::Hour)) => Some(Compound::DayHour),
+        (F::Day, Some(F::Minute)) => Some(Compound::DayMinute),
+        (F::Day, Some(F::Second)) => Some(Compound::DaySecond),
+        (F::Hour, Some(F::Minute)) => Some(Compound::HourMinute),
+        (F::Hour, Some(F::Second)) => Some(Compound::HourSecond),
+        (F::Minute, Some(F::Second)) => Some(Compound::MinuteSecond),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match shape {
+        Compound::YearMonth => r"^([-+]?)([0-9]+)-([0-9]+)$"@,
+        Compound::DayHour => r"^([-+]?)([0-9]+) ([0-9]+)$"@,
+        Compound::DayMinute => r"^([-+]?)([0-9]+) ([0-9]+):([0-9]+)$"@,
+        Compound::DaySecond => r"^([-+]?)([0-9]+) ([0-9]+):([0-9]+):([0-9]+)(?:\.([0-9]+))?$"@,
+        Compound::HourMinute => r"^([-+]?)([0-9]+):([0-9]+)$"@,
+        Compound::HourSecond => r"^([-+]?)([0-9]+):([0-9]+):([0-9]+)(?:\.([0-9]+))?$"@,
+        Compound::MinuteSecond => r"^([-+]?)([0-9]+):([0-9]+)(?:\.([0-9]+))?$"@,
+    },
+))]
+pub(crate) fn compound_pattern(shape: Compound) -> &'static str {
+    match shape {
+        Compound::YearMonth => r"^([-+]?)([0-9]+)-([0-9]+)$",
+        Compound::DayHour => r"^([-+]?)([0-9]+) ([0-9]+)$",
+        Compound::DayMinute => r"^([-+]?)([0-9]+) ([0-9]+):([0-9]+)$",
+        Compound::DaySecond => r"^([-+]?)([0-9]+) ([0-9]+):([0-9]+):([0-9]+)(?:\.([0-9]+))?$",
+        Compound::HourMinute => r"^([-+]?)([0-9]+):([0-9]+)$",
+        Compound::HourSecond => r"^([-+]?)([0-9]+):([0-9]+):([0-9]+)(?:\.([0-9]+))?$",
+        Compound::MinuteSecond => r"^([-+]?)([0-9]+):([0-9]+)(?:\.([0-9]+))?$",
+    },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (sign matches Some(text) && text@ == "-"@),
+))]
+pub(crate) fn negative_sign(sign: Option<&str>) -> bool {
+    match sign {
+        Some(text) => text == "-",
+        None => false,
+    }
+}
+
+/// Capture zero is the entire interval, one is its sign, and the first whole field is two.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match field {
+        IntervalField::Year => if shape is YearMonth { Some(2usize) } else { None },
+        IntervalField::Month => if shape is YearMonth { Some(3usize) } else { None },
+        IntervalField::Day => if shape is DayHour || shape is DayMinute || shape is DaySecond { Some(2usize) } else { None },
+        IntervalField::Hour => match shape {
+            Compound::DayHour | Compound::DayMinute | Compound::DaySecond => Some(3usize),
+            Compound::HourMinute | Compound::HourSecond => Some(2usize),
+            _ => None,
+        },
+        IntervalField::Minute => match shape {
+            Compound::DayMinute | Compound::DaySecond => Some(4usize),
+            Compound::HourMinute | Compound::HourSecond => Some(3usize),
+            Compound::MinuteSecond => Some(2usize),
+            _ => None,
+        },
+        IntervalField::Second => match shape {
+            Compound::DaySecond => Some(5usize),
+            Compound::HourSecond => Some(4usize),
+            Compound::MinuteSecond => Some(3usize),
+            _ => None,
+        },
+    },
+))]
+pub(crate) fn whole_slot(shape: Compound, field: IntervalField) -> Option<usize> {
+    match (shape, field) {
+        (C::YearMonth, F::Year) | (C::DayHour | C::DayMinute | C::DaySecond, F::Day)
+        | (C::HourMinute | C::HourSecond, F::Hour) | (C::MinuteSecond, F::Minute) => Some(2),
+        (C::YearMonth, F::Month) | (C::DayHour | C::DayMinute | C::DaySecond, F::Hour)
+        | (C::HourMinute | C::HourSecond, F::Minute) | (C::MinuteSecond, F::Second) => Some(3),
+        (C::DayMinute | C::DaySecond, F::Minute) | (C::HourSecond, F::Second) => Some(4),
+        (C::DaySecond, F::Second) => Some(5),
+        _ => None,
+    }
+}
+
+/// A fractional field follows the whole second, only when the qualifier ends there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match shape {
+        Compound::DaySecond => Some(6usize),
+        Compound::HourSecond => Some(5usize),
+        Compound::MinuteSecond => Some(4usize),
+        _ => None,
+    },
+))]
+pub(crate) fn fraction_slot(shape: Compound) -> Option<usize> {
+    match whole_slot(shape, IntervalField::Second) {
+        Some(index) => Some(index + 1),
+        None => None,
+    }
+}
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

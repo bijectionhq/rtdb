@@ -4535,7 +4535,7 @@ rust/crates/lang/src/interval_cast.rs	interval_cut	verus	keep	r-w4-query	One int
 rust/crates/lang/src/interval_cast.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
 rust/crates/lang/src/interval_field.rs	interval_fields	verus	keep	r-w4-query	The qualifier measures a single integer in its declared unit (interval_fields).	design	active
 rust/crates/lang/src/interval_field.rs	w8_qlss_steps	verus	keep	r-w1-core	Qualifier validation uses the declared SQL field directly (w8_qlss_steps).	design	active
-rust/crates/lang/src/interval_fields.rs	interval_fields	verus	keep	r-w4-query	Measure fields under one sign, scale a single integer in its declared unit, bound text scratch and guard decimal seconds by coefficient size and scale (interval_fields).	design	active
+rust/crates/lang/src/interval_fields.rs	interval_fields	verus	keep	r-w4-query	Select each compound qualifier's pattern and field positions, measure fields under one sign, scale a single integer, bound text scratch and guard decimal seconds by coefficient size and scale (interval_fields).	design	active
 rust/crates/lang/src/kernel.rs	lang_kernel	verus	keep	r-w4-query	Evaluation invokes the callback selected for the requested row or column (lang_kernel).	design	active
 rust/crates/lang/src/kernel_step.rs	lang_kernel	verus	keep	r-w4-query	Dispatch selects the row or column implementation, bounds arguments and counts, and charges text expansion without wraparound (lang_kernel).	design	active
 rust/crates/lang/src/lift.rs	lang_kernel	verus	keep	r-w4-query	Lifted evaluators use the same constant absence and cancellation rules as native kernels (lang_kernel).	design	active

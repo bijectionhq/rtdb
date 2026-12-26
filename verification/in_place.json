@@ -52484,16 +52484,21 @@
         "rtdb_lang::integer_result::common_width": "rust/crates/lang/src/integer_result.rs",
         "rtdb_lang::integer_result::result_width": "rust/crates/lang/src/integer_result.rs",
         "rtdb_lang::integer_result::sign_changed": "rust/crates/lang/src/integer_result.rs",
+        "rtdb_lang::interval_fields::compound": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::compound_pattern": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::duration_nanos": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::field_digits": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::fitting_nanos": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::fraction_slot": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::integer_interval": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::interval_scratch": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::negative_sign": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::refused_prefix": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::second_fraction": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::second_scale": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::whole_field": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::whole_slot": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::with_days": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::kernel_step::Source::call": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::Source::column": "rust/crates/lang/src/kernel_step.rs",
@@ -52982,6 +52987,36 @@
           "file": "rust/crates/lang/src/interval_fields.rs",
           "find": "cut as i128 + days as i128 * 86_400_000_000_000",
           "replace": "cut as i128 + days as i128 * 3_600_000_000_000"
+        },
+        "interval_fields_plus_is_negative": {
+          "function": "rtdb_lang::interval_fields::negative_sign",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "Some(text) => text == \"-\",",
+          "replace": "Some(text) => text == \"+\","
+        },
+        "interval_fields_wrong_qualifier": {
+          "function": "rtdb_lang::interval_fields::compound",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "(F::Day, Some(F::Hour)) => Some(Compound::DayHour)",
+          "replace": "(F::Day, Some(F::Hour)) => Some(Compound::DayMinute)"
+        },
+        "interval_fields_wrong_separator": {
+          "function": "rtdb_lang::interval_fields::compound_pattern",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "Compound::YearMonth => r\"^([-+]?)([0-9]+)-([0-9]+)$\",",
+          "replace": "Compound::YearMonth => r\"^([-+]?)([0-9]+):([0-9]+)$\","
+        },
+        "interval_fields_read_minutes_twice": {
+          "function": "rtdb_lang::interval_fields::whole_slot",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "(C::DaySecond, F::Second) => Some(5)",
+          "replace": "(C::DaySecond, F::Second) => Some(4)"
+        },
+        "interval_fields_fraction_reuses_second": {
+          "function": "rtdb_lang::interval_fields::fraction_slot",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "Some(index) => Some(index + 1),",
+          "replace": "Some(index) => Some(index),"
         },
         "interval_fields_discard_completed_digits": {
           "function": "rtdb_lang::interval_fields::field_digits",
