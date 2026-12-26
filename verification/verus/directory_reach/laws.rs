@@ -4,6 +4,29 @@ use crate::reach_step::{cell_reach, pool_reach, same_owner, CellHeld, CellRead, 
 
 verus! {
 
+/// A stale resume never reopens the home owner as if it were the initial page.
+pub(crate) fn counter_position(
+    stated: Option<[u8; 24]>, current: [u8; 24], writer: u64, serving: u64, after: u32, visits: usize,
+) {
+    let result = crate::reach_step::counter_resume(stated, current, writer, serving, after);
+    if let Some(owner) = result {
+        assert(stated == Some(current) && writer == serving && owner == after);
+        let first = crate::reach_step::visits_home(Some(owner), visits);
+        assert(!first);
+    } else {
+        assert(stated != Some(current) || writer != serving);
+    }
+}
+
+/// Every uncut feed visit can emit a home wake without exceeding the page.
+pub(crate) fn wake_room(index: usize, used: usize, visits: usize) {
+    let budget = crate::reach_step::wake_budget(index, used, visits);
+    if let Some(limit) = budget {
+        let first = crate::reach_step::visits_home(None, limit);
+        assert(first && index < 8 && used + 1 <= 128 && limit <= visits);
+    }
+}
+
 /// Without a capability of this cell and this pool nothing of the pool is served, whatever else holds.
 pub(crate) fn no_other_capability_reads_a_pool(asked: bool, held: Option<PoolHeld>)
     requires held is None || !held->0.cell || !held->0.pool,

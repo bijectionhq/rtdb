@@ -18,6 +18,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::reach_step::counter_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::reach_step::counter_resume": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::reach_step::wake_budget": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::reach_step::visits_home": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::laws::counter_position": "verification/verus/directory_reach/laws.rs",
+    "proof::laws::wake_room": "verification/verus/directory_reach/laws.rs",
     "proof::reach_step::in_pool": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
     "proof::reach_step::pool_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
     "proof::reach_step::cell_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
@@ -31,6 +37,71 @@
     "proof::laws::a_feed_stays_with_its_owner": "verification/verus/directory_reach/laws.rs"
   },
   "controls": {
+    "counter_foreign_pool": {
+      "defect": "A capability reads the counter archive of a different pool.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "same_pool && capability && unrestricted",
+        "replace": "capability && unrestricted"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "counter_reach",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "counter_old_epoch": {
+      "defect": "A cursor resumes at a new writer without rechecking the epoch.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "if same && writer == serving { Some(after) }",
+        "replace": "if same { Some(after) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "counter_resume",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "counter_foreign_incarnation": {
+      "defect": "A restored database resumes the prior incarnation's cursor.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "if same && writer == serving { Some(after) }",
+        "replace": "if writer == serving { Some(after) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "counter_resume",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "counter_visit_overflow": {
+      "defect": "A database spends the full visit count even when the page has less room.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "Some(if visits < remaining { visits } else { remaining })",
+        "replace": "Some(visits)"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "wake_budget",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "counter_repeats_home": {
+      "defect": "A continuation repeats the home owner.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "after.is_none() && limit != 0",
+        "replace": "limit != 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "visits_home",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_capability_of_another_pool_reads_the_feed": {
       "defect": "A capability of another pool reads the feed of this one.",
       "mutate": [

@@ -159,9 +159,71 @@ pub(super) fn same_owner(expected: Option<u32>, ordinal: u32, same_database: boo
     }
 }
 
+/// The counter view discloses every label in the named pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> capability && unrestricted && same_pool,
+))]
+pub(super) fn counter_reach(capability: bool, unrestricted: bool, same_pool: bool) -> bool {
+    same_pool && capability && unrestricted
+}
+
+/// A resume is scoped by both the database incarnation and the serving writer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> encoded == Some(incarnation) && writer == serving,
+    out matches Some(owner) ==> owner == after,
+))]
+pub(super) fn counter_resume(
+    encoded: Option<[u8; 24]>, incarnation: [u8; 24], writer: u64, serving: u64, after: u32,
+) -> Option<u32> {
+    let Some(stated) = encoded else { return None };
+    let same = stated == incarnation;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if same { assert(stated =~= incarnation); }
+    }
+    if same && writer == serving { Some(after) } else { None }
+}
+
+/// The feed clips the database when either budget runs out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> index < 8 && wakes < 128 && visits > 0,
+    out matches Some(limit) ==> 0 < limit <= visits && wakes + limit <= 128
+        && (limit == visits || wakes + limit == 128),
+))]
+pub(super) fn wake_budget(index: usize, wakes: usize, visits: usize) -> Option<usize> {
+    if index >= 8 || wakes >= 128 || visits == 0 { return None; }
+    let remaining = 128 - wakes;
+    Some(if visits < remaining { visits } else { remaining })
+}
+
+/// The home owner occurs once, at the beginning of a projection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> after is None && limit > 0))]
+pub(super) fn visits_home(after: Option<u32>, limit: usize) -> bool {
+    after.is_none() && limit != 0
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_counter_resume_keeps_zero_and_refuses_a_moved_writer_or_database() {
+        let incarnation = [3; 24];
+        assert_eq!(counter_resume(Some(incarnation), incarnation, 1, 1, 0), Some(0));
+        assert_eq!(counter_resume(Some(incarnation), incarnation, 1, 2, 0), None);
+        assert_eq!(counter_resume(Some([4; 24]), incarnation, 1, 1, 0), None);
+        assert_eq!(counter_resume(None, incarnation, 1, 1, 0), None);
+        assert!(!visits_home(Some(0), 32));
+    }
+
+    #[test]
+    fn wake_visits_stop_at_both_feed_limits() {
+        assert_eq!(wake_budget(7, 0, 32), Some(32));
+        assert_eq!(wake_budget(7, 127, 32), Some(1));
+        assert_eq!(wake_budget(7, 128, 32), None);
+        assert_eq!(wake_budget(8, 0, 32), None);
+        assert_eq!(wake_budget(0, usize::MAX, 32), None);
+    }
 
     #[test]
     fn only_the_same_name_is_the_same_pool() {

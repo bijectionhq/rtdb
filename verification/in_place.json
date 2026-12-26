@@ -2391,6 +2391,10 @@
         "rtdb_adapter_server::cell::heads::route::pool_watch::subscription::subscription_step::seal_shows": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::subscription::subscription_step::successor": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::cell_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "rtdb_adapter_server::cell::heads::route::reach_step::counter_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "rtdb_adapter_server::cell::heads::route::reach_step::counter_resume": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "rtdb_adapter_server::cell::heads::route::reach_step::visits_home": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "rtdb_adapter_server::cell::heads::route::reach_step::wake_budget": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::in_pool": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::pool_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::same_owner": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
@@ -2952,6 +2956,36 @@
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
           "find": "cover || owners != 0",
           "replace": "cover"
+        },
+        "counter_foreign_pool": {
+          "function": "rtdb_adapter_server::cell::heads::route::reach_step::counter_reach",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "same_pool && capability && unrestricted",
+          "replace": "capability && unrestricted"
+        },
+        "counter_old_epoch": {
+          "function": "rtdb_adapter_server::cell::heads::route::reach_step::counter_resume",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "if same && writer == serving { Some(after) }",
+          "replace": "if same { Some(after) }"
+        },
+        "counter_foreign_incarnation": {
+          "function": "rtdb_adapter_server::cell::heads::route::reach_step::counter_resume",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "if same && writer == serving { Some(after) }",
+          "replace": "if writer == serving { Some(after) }"
+        },
+        "counter_visit_overflow": {
+          "function": "rtdb_adapter_server::cell::heads::route::reach_step::wake_budget",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "Some(if visits < remaining { visits } else { remaining })",
+          "replace": "Some(visits)"
+        },
+        "counter_repeats_home": {
+          "function": "rtdb_adapter_server::cell::heads::route::reach_step::visits_home",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "after.is_none() && limit != 0",
+          "replace": "limit != 0"
         },
         "a_capability_of_another_pool_reads_the_feed": {
           "function": "rtdb_adapter_server::cell::heads::route::reach_step::pool_reach",
