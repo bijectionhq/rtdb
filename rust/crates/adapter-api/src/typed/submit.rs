@@ -286,7 +286,7 @@ pub fn submit_to_wire(
 }
 
 /// The guards of a submission, and the globals that it expects. The wire lists the two apart.
-fn premises_to_wire(stated: &[Guard]) -> Result<(Vec<proto::Guard>, Vec<proto::ExpectGlobal>), Status> {
+pub(super) fn premises_to_wire(stated: &[Guard]) -> Result<(Vec<proto::Guard>, Vec<proto::ExpectGlobal>), Status> {
     let (mut guards, mut globals) = (Vec::new(), Vec::new());
     for guard in stated {
         match guard {
@@ -306,7 +306,7 @@ fn window_to_wire(window: HistoryWindow) -> proto::HistoryWindow {
     proto::HistoryWindow::between(not_before, before)
 }
 
-fn condition_to_wire(condition: &Condition) -> Result<proto::alternative::Condition, Status> {
+pub(super) fn condition_to_wire(condition: &Condition) -> Result<proto::alternative::Condition, Status> {
     use proto::alternative::Condition as Wire;
 
     Ok(match condition {
@@ -393,7 +393,7 @@ fn mutations_to_wire<'a>(
 }
 
 /// Each kind of mutation has its place here, so a new one has to say how it is sent.
-fn mutation_to_wire<'a>(
+pub(super) fn mutation_to_wire<'a>(
     mutation: &'a Mutation, puts: &mut BTreeMap<&'a TableName, Vec<rows::SubmitRow>>,
 ) -> Result<proto::Mutation, Status> {
     let op = match mutation {
@@ -650,7 +650,7 @@ fn literal(column: &str, instant: Option<Instant>, terms: &mut Vec<proto::Commit
     }
 }
 
-fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) -> Result<Bytes, Status> {
+pub(super) fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) -> Result<Bytes, Status> {
     let mut values = BTreeMap::<&str, Vec<&Value>>::new();
     for put in &puts {
         for (name, value) in &put.image().columns {

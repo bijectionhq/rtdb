@@ -68,6 +68,7 @@ message RowDueEvent {
   ServingScope scope = 1;
   RowDeadlineAddress address = 2;
   bytes event_id = 4;
+  // The same 16 bytes as event_id, including when restore rekeys the slot.
   bytes edit_generation = 5;
   // COSE_Sign1 over the deterministic CBOR row-deadline attestation.
   bytes ticket = 6;
@@ -282,6 +283,7 @@ message ArmedRowDeadline {
   reserved 1;
   reserved "at_millis";
   bytes event_id = 2;
+  // The same 16 bytes as event_id, including when restore rekeys the slot.
   bytes edit_generation = 3;
   sint64 at_micros = 4;
 }

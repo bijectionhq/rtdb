@@ -1264,3 +1264,11 @@ A cancelled call makes no claim, because its work stays with the writer, and a r
 The field says nothing of other exchanges under the key, from this process or another (`RTDB.Transaction.AppendedNothing`).
 Only a caller that knows this was the key's first send may conclude that the write did not happen.
 `rtdb-adapter-server::cell::service` refuses a served revision set, because Control or another node can apply a lifecycle action.
+
+### Typed publication planning
+
+`rtdb_adapter_api::typed::publication::descriptions` enumerates unresolved placements across both arms of a submission. Read those definitions at one cut. Pass the placement map, the matching publication target and a transport measurement to `plan`. An inline definition determines its own placement. A missing placement, an unsupported operation or a mismatched retry identity stops planning.
+
+Shared guards enter Home first. Each cell receives primary edits, its contribution to the choice and fallback edits in that order. Observations stay at Home. Capacity conditions move to the span only when every group is placed. A schema change after a placed write in the same arm is refused. Erases travel together in `terminal`. Only measured envelope overflow permits a split. The claim travels on the first accepted request, even for an otherwise empty plan.
+
+The installation supplies descriptions, lease deadlines, the decoder budget, transport and cleanup. It retains both ordinal maps with its retry state and verifies the signed response before `Ordinals::apply` restores the selected arm's original positions. A retry reconstructs terminal erases from the original submission without consulting newer placements.

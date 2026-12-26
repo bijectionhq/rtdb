@@ -2631,3 +2631,8 @@ invariant SeriesRemovalVisibleToPriorSubscribers {
 -- Neither raises the lower bound. A logical fixture explicitly uses its ordered clock.
 -- Armed row deadlines identify each edit by the event UUID throughout receipts,
 -- fired pages and cancellation, independently of storage and transport.
+
+-- A staged typed submission has one placement read cut. Shared guards precede
+-- Home and span contributions, followed by terminal erases. Each arm keeps a
+-- permutation back to its original mutation ordinals. Splitting preserves the
+-- concatenated arm and the single fence claim. Resource failure stops planning.
