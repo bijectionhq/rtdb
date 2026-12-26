@@ -11,6 +11,8 @@ mod selector_step;
 
 use std::collections::BTreeSet;
 
+use super::place_step;
+
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 
@@ -87,6 +89,19 @@ proof fn a_walk_meets(all: Seq<&Vec<u8>>, places: Set<Vec<u8>>)
     }
 }
 
+/// The count in the header describes the whole set even while only its prefix has been written.
+pub open spec fn digest_prefix(all: Seq<&Vec<u8>>, count: usize, end: int) -> Seq<u8>
+    recommends 0 <= end <= all.len(),
+    decreases end,
+{
+    if end <= 0 { place_step::header(Some(count)) }
+    else { digest_prefix(all, count, end - 1) + place_step::framed(all[end - 1]@) }
+}
+
+pub open spec fn lists(all: Seq<&Vec<u8>>, places: Set<Vec<u8>>) -> bool {
+    increasing_seq(all.unref()) && all.unref().to_set() == places
+}
+
 impl Selector {
     /// What the standard library keeps of every set that it makes.
     pub open spec fn kept(self) -> bool {
@@ -110,6 +125,14 @@ impl Selector {
         match self {
             Self::Places(places) => exists|chosen: Vec<u8>| #[trigger] places@.contains(chosen) && chosen@ == place,
             Self::Family(family) => in_family(place, family@),
+        }
+    }
+
+    pub open spec fn digest(self, bytes: Seq<u8>) -> bool {
+        match self {
+            Self::Places(places) => exists|all: Seq<&Vec<u8>>| #[trigger] lists(all, places@)
+                && bytes == digest_prefix(all, places@.len() as usize, all.len() as int),
+            Self::Family(family) => bytes == place_step::header(None) + place_step::framed(family@),
         }
     }
 }
@@ -230,6 +253,53 @@ fn has_a_member(places: &BTreeSet<Vec<u8>>, family: &[u8]) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Selector {
+    /// The selector's canonical digest input starts with a tag byte (0 for places, 1 for a family).
+    /// A set carries its count and each place in ascending order.
+    /// Each byte string carries its length, with all counts and lengths big-endian u64.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.kept() ==> self.digest(out@)))]
+    pub fn digest_bytes(&self) -> Vec<u8> {
+        match self {
+            Self::Places(places) => {
+                #[cfg(verus_keep_ghost)]
+                proof! { byte_strings_are_ordered(); }
+                let count = places.len();
+                let mut bytes = place_step::digest_header(Some(count));
+                let entries = places.iter();
+                #[cfg(verus_keep_ghost)]
+                proof_decl! { let ghost all = entries.remaining(); }
+                #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+                    invariant
+                        *self == Selector::Places(*places),
+                        iter.seq() == all,
+                        self.kept() ==> count == places@.len() && lists(all, places@),
+                        bytes@ == digest_prefix(all, count, iter.index@ as int),
+                ))]
+                for place in entries {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert(*all[iter.index@ as int] == *place);
+                        assert(digest_prefix(all, count, iter.index@ as int + 1) == bytes@ + place_step::framed(place@));
+                    }
+                    place_step::append_field(&mut bytes, place.as_slice());
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if self.kept() {
+                        assert(lists(all, places@));
+                        assert(bytes@ == digest_prefix(all, places@.len() as usize, all.len() as int));
+                        assert(self.digest(bytes@));
+                    }
+                }
+                bytes
+            }
+            Self::Family(family) => {
+                let mut bytes = place_step::digest_header(None);
+                place_step::append_field(&mut bytes, family.as_slice());
+                bytes
+            }
+        }
+    }
+
     /// Refuses an empty or oversized place set, a place or family no storage key can hold, and a family holding the
     /// member separator, which no place's family can equal.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.kept() ==> (out is Ok <==> self.lawful())))]

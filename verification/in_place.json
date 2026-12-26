@@ -114975,6 +114975,7 @@
         "rtdb_value::place::range::place_of_range": "rust/crates/value/src/place/range.rs",
         "rtdb_value::place::range::places_of_ranges": "rust/crates/value/src/place/range.rs",
         "rtdb_value::place::selector::Selector::check": "rust/crates/value/src/place/selector.rs",
+        "rtdb_value::place::selector::Selector::digest_bytes": "rust/crates/value/src/place/selector.rs",
         "rtdb_value::place::selector::Selector::overlaps": "rust/crates/value/src/place/selector.rs",
         "rtdb_value::place::selector::family_of": "rust/crates/value/src/place/selector.rs",
         "rtdb_value::place::selector::has_a_member": "rust/crates/value/src/place/selector.rs",
@@ -115962,6 +115963,12 @@
           "file": "rust/crates/value/src/place/selector.rs",
           "find": "let out = has_a_member(right, family.as_slice());",
           "replace": "let out = false;"
+        },
+        "a_family_is_tagged_as_an_empty_list": {
+          "function": "rtdb_value::place::selector::Selector::digest_bytes",
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "let mut bytes = place_step::digest_header(None);",
+          "replace": "let mut bytes = place_step::digest_header(Some(0));"
         },
         "a_member_that_differs_is_the_same": {
           "function": "rtdb_value::same_value::same",

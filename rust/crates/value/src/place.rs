@@ -50,25 +50,6 @@ impl Selector {
             Self::Family(family) => place_step::same_family(family_of(place), family),
         }
     }
-
-    /// The selector's canonical digest input: a tag byte (0 for places, 1 for a family), then for places their count
-    /// and each in ascending order, each byte string preceded by its length, all lengths and counts big-endian u64.
-    pub fn digest_bytes(&self) -> Vec<u8> {
-        match self {
-            Self::Places(places) => {
-                let mut bytes = place_step::digest_header(Some(places.len()));
-                for place in places {
-                    place_step::append_field(&mut bytes, place);
-                }
-                bytes
-            }
-            Self::Family(family) => {
-                let mut bytes = place_step::digest_header(None);
-                place_step::append_field(&mut bytes, family);
-                bytes
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -82,6 +63,11 @@ mod tests {
         let field = [1u64.to_be_bytes().as_slice(), b"x"].concat();
         assert_eq!(places(&[b"x"]).digest_bytes(), [&[0][..], &1u64.to_be_bytes(), &field].concat());
         assert_eq!(Selector::Family(vec![b'x']).digest_bytes(), [&[1][..], &field].concat());
+        let expected = [
+            &[0][..], &3u64.to_be_bytes(), &0u64.to_be_bytes(), &field, &2u64.to_be_bytes(), b"x\0",
+        ].concat();
+        assert_eq!(places(&[b"x\0", b"x", b"", b"x"]).digest_bytes(), expected);
+        assert_eq!(places(&[b"", b"x", b"x\0"]).digest_bytes(), expected);
     }
 
     #[test]

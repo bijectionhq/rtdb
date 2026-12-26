@@ -2,7 +2,9 @@
 
 use crate::{declared, domain_step, effects_step, founder_authority_step, owner_counters_step, place_step, resolve_step};
 use crate::{key::{is_at, one_row, row_key_spec}, range::{complete, holds, place_key_range, place_of_range, places_of_ranges, selected, whole_range}};
-use crate::selector::Selector;
+use crate::selector::{Selector, digest_prefix, lists};
+use std::collections::BTreeSet;
+use vstd::std_specs::btree::btree_set_inv;
 use vstd::{prelude::*, view::DeepView};
 
 verus! {
@@ -144,6 +146,34 @@ fn checked_overlap_is_symmetric(left: &Selector, right: &Selector)
             }
             assert(forward == reverse);
         }
+    }
+}
+
+proof fn place_fields_preserve_the_tag(all: Seq<&Vec<u8>>, count: usize, end: int)
+    requires 0 <= end <= all.len(),
+    ensures
+        digest_prefix(all, count, end).len() > 0,
+        digest_prefix(all, count, end)[0] == place_step::tag(false),
+    decreases end,
+{
+    if end > 0 {
+        place_fields_preserve_the_tag(all, count, end - 1);
+    }
+}
+
+fn digest_separates_families(places: BTreeSet<Vec<u8>>, family: Vec<u8>)
+    requires btree_set_inv(&places),
+{
+    let named = Selector::Places(places);
+    let group = Selector::Family(family);
+    let explicit = named.digest_bytes();
+    let by_family = group.digest_bytes();
+    proof {
+        let all = choose|all: Seq<&Vec<u8>>| #[trigger] lists(all, places@)
+            && explicit@ == digest_prefix(all, places@.len() as usize, all.len() as int);
+        place_fields_preserve_the_tag(all, places@.len() as usize, all.len() as int);
+        assert(explicit@[0] != by_family@[0]);
+        assert(explicit@ != by_family@);
     }
 }
 

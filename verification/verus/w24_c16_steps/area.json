@@ -72,8 +72,11 @@
     "proof::selector::share_a_place": "rust/crates/value/src/place/selector.rs",
     "proof::selector::has_a_member": "rust/crates/value/src/place/selector.rs",
     "proof::selector::Selector::check": "rust/crates/value/src/place/selector.rs",
+    "proof::selector::Selector::digest_bytes": "rust/crates/value/src/place/selector.rs",
     "proof::selector::Selector::overlaps": "rust/crates/value/src/place/selector.rs",
     "proof::laws::checked_overlap_is_symmetric": "verification/verus/w24_c16_steps/laws.rs",
+    "proof::laws::place_fields_preserve_the_tag": "verification/verus/w24_c16_steps/laws.rs",
+    "proof::laws::digest_separates_families": "verification/verus/w24_c16_steps/laws.rs",
     "proof::key::one_row": "rust/crates/value/src/place/key.rs",
     "proof::range::begins": "rust/crates/value/src/place/range.rs",
     "proof::range::place_key_range": "rust/crates/value/src/place/range.rs",
@@ -107,6 +110,32 @@
     "proof::laws::a_family_digest_includes_the_length_and_every_byte": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "a_family_claims_to_be_a_list": {
+      "defect": "The family field follows a header naming zero explicit places.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "find": "let mut bytes = place_step::digest_header(None);",
+        "replace": "let mut bytes = place_step::digest_header(Some(0));"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "function": "digest_bytes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "place_bytes_are_discarded": {
+      "defect": "Each set member contributes an empty field regardless of its bytes.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "find": "place_step::append_field(&mut bytes, place.as_slice());",
+        "replace": "place_step::append_field(&mut bytes, &[]);"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "function": "digest_bytes",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
     "family_includes_the_member": {
       "defect": "The family keeps the separator and every member byte.",
       "mutate": [{
