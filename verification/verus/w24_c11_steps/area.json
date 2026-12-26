@@ -72,6 +72,7 @@
     "proof::laws::parking_invalidates_a_bound_reader": "verification/verus/w24_c11_steps/laws.rs",
     "proof::laws::a_writer_change_invalidates_both_observation_and_wake": "verification/verus/w24_c11_steps/laws.rs",
     "proof::laws::a_covered_source_advances_one_row": "verification/verus/w24_c11_steps/laws.rs",
+    "proof::laws::retention_charges_only_admitted_documents": "verification/verus/w24_c11_steps/laws.rs",
     "proof::laws::an_admitted_erase_is_retained_without_a_document": "verification/verus/w24_c11_steps/laws.rs",
     "proof::laws::a_late_incident_requires_a_strict_lower_bound": "verification/verus/w24_c11_steps/laws.rs",
     "proof::laws::missing_and_straddling_witnesses_owe_the_same_incident": "verification/verus/w24_c11_steps/laws.rs",

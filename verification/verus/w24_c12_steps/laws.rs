@@ -34,6 +34,22 @@ proof fn a_group_covers_every_position_of_a_contained_batch(base: u64, len: usiz
 {
 }
 
+fn a_later_cut_keeps_each_durable_arming(
+    tx: Option<i64>, time: i64, basis: u64, through: i64, newer: u64, later: i64,
+)
+    requires basis <= newer, through <= later,
+{
+    let before = deadlines::durable(tx, time, basis, through);
+    let after = deadlines::durable(tx, time, newer, later);
+    assert(before ==> after);
+    if let Some(position) = tx {
+        assert(position >= 0 ==> (before == (position <= basis)));
+        assert(position < 0 ==> (before == (time <= through)));
+    } else {
+        assert(before == (time <= through));
+    }
+}
+
 proof fn a_position_overrides_the_timestamp(tx: i64, time: i64, basis: u64, through: i64)
     requires tx >= 0,
     ensures deadlines::covered(deadlines::position(tx), time, basis, through) <==> tx <= basis,

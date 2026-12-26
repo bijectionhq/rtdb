@@ -1833,7 +1833,8 @@ rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	rust/crates/fold-p
 rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c02_steps
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	rust/crates/fold-persisted	kernel	11	0	0	1	0	3	0	7	0	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/charge.rs	rust/crates/fold-persisted	kernel	4	0	0	0	0	0	0	4	0	0	0	0	-
-rust/crates/fold-persisted/src/persisted/read_set/deadlines.rs	rust/crates/fold-persisted	kernel	9	0	0	3	0	5	0	1	0	0	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/deadlines.rs	rust/crates/fold-persisted	kernel	11	0	0	3	0	0	0	8	0	0	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs	rust/crates/fold-persisted	kernel+test	9	8	0	0	0	0	0	0	1	0	8	0	w24_c12_steps
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	rust/crates/fold-persisted	kernel+test	68	0	0	3	0	2	0	36	27	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	rust/crates/fold-persisted	kernel+test	19	0	0	0	0	0	0	13	6	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/feed/spans_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c10_steps
@@ -1845,7 +1846,8 @@ rust/crates/fold-persisted/src/persisted/read_set/footprint/footprint_step.rs	ru
 rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs	rust/crates/fold-persisted	kernel+test	13	9	0	0	0	0	0	0	4	0	9	0	read_conflict;write_touch
 rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs	rust/crates/fold-persisted	kernel+test	15	11	0	0	0	0	0	0	3	1	11	0	write_touch
 rust/crates/fold-persisted/src/persisted/read_set/given_up.rs	rust/crates/fold-persisted	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	resolved_posting
-rust/crates/fold-persisted/src/persisted/read_set/histories.rs	rust/crates/fold-persisted	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/histories.rs	rust/crates/fold-persisted	kernel	9	0	0	0	0	0	0	9	0	0	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs	rust/crates/fold-persisted	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w24_c11_steps
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	rust/crates/fold-persisted	kernel	7	0	0	0	0	2	0	3	0	2	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/later.rs	rust/crates/fold-persisted	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	resolved_posting
 rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs	rust/crates/fold-persisted	kernel	4	1	3	0	0	0	0	0	0	0	4	0	primary_walk
@@ -1941,7 +1943,8 @@ rust/crates/fold-persisted/src/snapshot/snapshot_step.rs	rust/crates/fold-persis
 rust/crates/fold-persisted/src/transaction_tests.rs	rust/crates/fold-persisted	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/fold-persisted/src/typed_cell.rs	rust/crates/fold-persisted	kernel+test	8	0	0	1	0	2	0	4	1	0	0	0	-
 rust/crates/fold-persisted/src/typed_cell/layout.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	definition_line
-rust/crates/fold-persisted/src/typed_columns.rs	rust/crates/fold-persisted	kernel+test	21	0	0	2	0	5	0	6	8	0	0	0	-
+rust/crates/fold-persisted/src/typed_columns.rs	rust/crates/fold-persisted	kernel+test	23	0	0	2	0	0	0	13	8	0	0	0	-
+rust/crates/fold-persisted/src/typed_columns/history_step.rs	rust/crates/fold-persisted	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w24_c10_steps
 rust/crates/fold-persisted/src/typed_columns/visibility.rs	rust/crates/fold-persisted	kernel+test	12	7	0	0	0	0	0	0	5	0	7	0	definition_line;w20_c12_steps
 rust/crates/fold-persisted/src/typed_definition.rs	rust/crates/fold-persisted	kernel+test	7	0	0	1	0	2	0	3	1	0	0	0	-
 rust/crates/fold-persisted/src/typed_definition/envelope.rs	rust/crates/fold-persisted	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	definition_line

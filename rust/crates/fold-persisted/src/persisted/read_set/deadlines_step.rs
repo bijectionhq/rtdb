@@ -66,9 +66,10 @@ pub(crate) fn transaction(tx: i64) -> Option<u64> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == covered(at, time, basis, through),
+    ensures out == covered(match tx { Some(n) => position(n), None => None }, time, basis, through),
 ))]
-pub(crate) fn durable(at: Option<u64>, time: i64, basis: u64, through: i64) -> bool {
+pub(crate) fn durable(tx: Option<i64>, time: i64, basis: u64, through: i64) -> bool {
+    let at = match tx { Some(n) => transaction(n), None => None };
     match at {
         Some(p) => basis >= p,
         None => through >= time,
@@ -100,4 +101,15 @@ pub(crate) fn identity<T>(original: T, recorded: Option<Option<T>>) -> Option<T>
         None => Some(original),
         Some(value) => value,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_real_transaction_owns_the_cut_even_when_time_disagrees() {
+    assert!(durable(Some(0), i64::MAX, 0, i64::MIN));
+    assert!(!durable(Some(1), i64::MIN, 0, i64::MAX));
+    assert!(durable(Some(-1), 7, 0, 7));
+    assert!(!durable(Some(i64::MIN), 8, u64::MAX, 7));
+    assert!(!durable(None, 8, u64::MAX, 7));
+    assert!(durable(None, 7, 0, 7));
 }

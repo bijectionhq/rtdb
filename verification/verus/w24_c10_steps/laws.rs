@@ -1,9 +1,18 @@
 //! Laws over the steps of gossip answers, derived tags and family reads.
 
-use crate::{call_step, codec_step, gossip_step};
+use crate::{call_step, codec_step, gossip_step, history_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// A read over the suffix and an explicit read at its head select the same definition history.
+fn an_explicit_head_cut_agrees_with_a_suffix_read(head: u64, own: Option<u64>, untimed: u64) {
+    let suffix = history_step::read_cut(true, head, own, untimed);
+    let explicit = history_step::read_cut(false, head, Some(head), untimed);
+    let fallback = history_step::read_cut(false, head, None, untimed);
+    assert(suffix == explicit && explicit == head);
+    assert(fallback == untimed);
+}
 
 /// Hold the continuation fixed. An overflow at the smaller size must persist at the larger size.
 fn a_longer_query_never_charges_less(short: usize, long: usize, resumed: usize)

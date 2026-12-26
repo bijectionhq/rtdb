@@ -74,8 +74,8 @@ impl ReadSet {
     }
 
     fn collect_arming(&self, event: &StoredEvent, durable: &Cut, armings: &mut UnsettledArmings) -> Result<()> {
-        let at = event.position.and_then(|position| step::transaction(position.transaction.0));
-        if !step::durable(at, event.system_from.0, durable.basis.position(), durable.system_time.0) { return Ok(()); }
+        let tx = event.position.map(|position| position.transaction.0);
+        if !step::durable(tx, event.system_from.0, durable.basis.position(), durable.system_time.0) { return Ok(()); }
         let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
         let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { return Ok(()) };
         let FoldedRowDeadline::Armed { row, role, armed } = decode_folded_row_deadline(bytes)? else { return Ok(()) };

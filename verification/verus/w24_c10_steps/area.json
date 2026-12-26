@@ -29,6 +29,7 @@
     "proof::history_step::retypes": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
     "proof::call_step::family_service": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::read_charge": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::laws::an_explicit_head_cut_agrees_with_a_suffix_read": "verification/verus/w24_c10_steps/laws.rs",
     "proof::laws::only_the_configured_family_router_enters": "verification/verus/w24_c10_steps/laws.rs",
     "proof::laws::a_greater_limit_refuses_no_more": "verification/verus/w24_c10_steps/laws.rs",
     "proof::laws::a_summary_stands_without_its_log": "verification/verus/w24_c10_steps/laws.rs",

@@ -69,6 +69,7 @@
     "proof::laws::checking_both_buckets_cannot_make_one_name_sufficient": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::eviction_is_exactly_the_excess": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::a_group_covers_every_position_of_a_contained_batch": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::a_later_cut_keeps_each_durable_arming": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::a_position_overrides_the_timestamp": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::a_negative_position_uses_time": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::a_missing_slot_is_final": "verification/verus/w24_c12_steps/laws.rs",
@@ -552,6 +553,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w24_c12_absent_position_overrides_time": {
+      "defect": "A missing position behaves like transaction zero, even after the time cut.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs","find":"match tx { Some(n) => transaction(n), None => None }","replace":"match tx { Some(n) => transaction(n), None => Some(0) }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs","function":"durable","category":"postcondition not satisfied"}]
     },
     "w24_c12_deadlines_durable": {
       "defect": "Skips the last durable transaction.",

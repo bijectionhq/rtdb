@@ -49,6 +49,22 @@ proof fn a_covered_source_advances_one_row(first: usize, place: int, reaches: bo
 {
 }
 
+fn retention_charges_only_admitted_documents(admitted: bool, put: bool, erase: bool, overhead: usize, bytes: usize)
+    requires !(put && erase),
+{
+    let projected = histories_step::project_header(admitted, put, erase);
+    let charge = histories_step::charge_document(put, erase);
+    assert(projected <==> (admitted && charge is Some));
+    if projected {
+        let earlier = histories_step::before_erase(erase);
+        assert(earlier == (charge == Some(true)));
+        let total = histories_step::event_charge(overhead, if put { bytes } else { 0 });
+        assert(total >= overhead);
+        assert(erase ==> total == overhead);
+        assert(put ==> total == histories_step::capped(overhead + bytes));
+    }
+}
+
 proof fn an_admitted_erase_is_retained_without_a_document(overhead: usize)
     ensures
         histories_step::projects(true, false, true),
