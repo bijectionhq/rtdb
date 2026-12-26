@@ -6,6 +6,10 @@ write, and `RTDB.Cell.Settlement` states what no sequence of them does. -/
 
 namespace RTDB.Link.control_settlement
 
+theorem link_drop_over (named hidden : Option (Vector UInt8 32)) :
+    drop_over named hidden ↔ Cell.Settlement.dropOver named hidden := by
+  cases hidden <;> simp [drop_over, Cell.Settlement.dropOver]
+
 def installationOf : Cell.Settlement.Installation -> Installation
   | .unrecorded => .Unrecorded
   | .pending own => .Pending own
@@ -31,6 +35,7 @@ theorem link_entry_settles (signed current : Nat) :
   simp [entry_settles, Cell.Settlement.entrySettles]
 
 #print axioms link_install_step
+#print axioms link_drop_over
 #print axioms link_entry_settles
 
 end RTDB.Link.control_settlement

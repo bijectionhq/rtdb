@@ -814,6 +814,29 @@ fn a_hold_decision_drops_only_the_database_it_names() {
 }
 
 #[test]
+fn a_drop_decision_names_the_exact_restore_or_reports_what_now_hides_the_head() {
+    let dropped = Db(Uuid::from_u128(1));
+    let mut other = [3; 32];
+    other[31] = 4;
+    for named in [None, Some([3; 32])] {
+        let order = DropHolds::ordered(HoldStatement {
+            dropped, listed: dropped, restore: named, decision: HoldDecision::TargetOnly,
+        }, dropped).unwrap();
+        for hidden in [None, Some([3; 32]), Some(other)] {
+            let result = order.require_restore(dropped, hidden);
+            if named == hidden {
+                result.unwrap();
+            } else {
+                let refused = result.unwrap_err();
+                assert_eq!(refused.code, crate::errors::DROP_RESTORE);
+                assert_eq!(refused.remedy(), Some(rtdb_value::error::Remedy::HoldsOverRestore { restore: hidden }));
+            }
+        }
+    }
+    assert!(DropHolds::Unbound.require_restore(dropped, Some(other)).is_err());
+}
+
+#[test]
 fn only_a_position_of_the_dropped_database_is_compared_with_its_fence() {
     let (dropped, ledger) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(3)));
     let told = |decision| HoldStatement { dropped, listed: dropped, restore: None, decision }.fence_told();

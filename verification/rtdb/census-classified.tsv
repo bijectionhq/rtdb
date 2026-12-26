@@ -4293,6 +4293,7 @@ rust/crates/cell-records/src/records/drop.rs	drops	shell	opens the DropEvidence 
 rust/crates/cell-records/src/records/drop.rs	fence_told	shell	projects the statement of an order
 rust/crates/cell-records/src/records/drop.rs	forget_drop	shell	one delete of the drop
 rust/crates/cell-records/src/records/drop.rs	ordered	shell	require_dropped decides; open callees: require_dropped (this file)
+rust/crates/cell-records/src/records/drop.rs	require_restore	shell	Projects the order's restore and formats the current retry digest or its absence returned by check_restore.
 rust/crates/cell-records/src/records/drop.rs	require_writer	shell	names_its_writer decides; refuses with without_writer
 rust/crates/cell-records/src/records/drop.rs	stamp	shell	legal_erase_by_bound decides the deadline; fills the record
 rust/crates/cell-records/src/records/drop.rs	without_writer	shell	constructs DROP_WRITER for a missing writer epoch

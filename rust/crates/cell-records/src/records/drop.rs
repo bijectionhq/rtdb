@@ -77,8 +77,8 @@ impl DropHolds {
             Self::Ordered(statement) => statement.restore,
             Self::Unbound => None,
         };
-        if named == hidden { return Ok(()); }
-        Err(Anomaly::from_code(crate::errors::DROP_RESTORE, match hidden {
+        let Err(current) = drop_step::check_restore(named, hidden) else { return Ok(()) };
+        Err(Anomaly::from_code(crate::errors::DROP_RESTORE, match current {
             Some(restore) => format!(
                 "A restore that nobody can finish hides the head of {database}, and the hold decision does not name it. The restore \
                  undoes commits, so a legal hold that was lifted can stand again. Decide about the holds as the restore leaves \
@@ -88,7 +88,7 @@ impl DropHolds {
                 "The hold decision for the drop of {database} was taken over a restore that no longer hides its head: the restore was \
                  finished or given up. Look at the legal holds again, and name no restore"
             ),
-        }).with_remedy(rtdb_value::error::Remedy::HoldsOverRestore { restore: hidden }))
+        }).with_remedy(rtdb_value::error::Remedy::HoldsOverRestore { restore: current }))
     }
 
     /// The holds of an order that drops `database`: `statement`, unless it names another database.

@@ -18752,6 +18752,7 @@
         "rtdb_cell_records::records::domain_media::domain_media_step::readable_members": "rust/crates/cell-records/src/records/domain_media_step.rs",
         "rtdb_cell_records::records::domain_media::domain_media_step::separator": "rust/crates/cell-records/src/records/domain_media_step.rs",
         "rtdb_cell_records::records::domain_media::domain_media_step::still_running": "rust/crates/cell-records/src/records/domain_media_step.rs",
+        "rtdb_cell_records::records::drop::drop_step::check_restore": "rust/crates/cell-records/src/records/drop/drop_step.rs",
         "rtdb_cell_records::records::drop::drop_step::label_fits": "rust/crates/cell-records/src/records/drop/drop_step.rs",
         "rtdb_cell_records::records::drop_row_run::DropRowRun::on": "rust/crates/cell-records/src/records/drop_row_run.rs",
         "rtdb_cell_records::records::drop_row_run::DropRowRun::step": "rust/crates/cell-records/src/records/drop_row_run.rs",
@@ -20642,6 +20643,18 @@
           "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
           "find": "    if !names_node {\n        return",
           "replace": "    if names_node {\n        return"
+        },
+        "drop_accepts_a_different_restore": {
+          "function": "rtdb_cell_records::records::drop::drop_step::check_restore",
+          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "find": "if named == hidden { Ok(()) }",
+          "replace": "if named.is_some() == hidden.is_some() { Ok(()) }"
+        },
+        "drop_remedy_repeats_the_stale_decision": {
+          "function": "rtdb_cell_records::records::drop::drop_step::check_restore",
+          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "find": "else { Err(hidden) }",
+          "replace": "else { Err(named) }"
         },
         "w21_c07_drop_label_fits": {
           "function": "rtdb_cell_records::records::drop::drop_step::label_fits",

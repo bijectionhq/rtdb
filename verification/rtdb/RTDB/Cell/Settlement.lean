@@ -9,6 +9,19 @@ set_option autoImplicit false
 
 namespace RTDB.Cell.Settlement
 
+/-- A hold decision names the pending restore or records that no restore hides the head. -/
+def dropOver {Digest : Type} (named hidden : Option Digest) : Prop :=
+  match hidden with
+  | none => named = none
+  | some retry => named = some retry
+
+theorem a_changed_restore_requires_a_new_decision {Digest : Type} (named before after : Option Digest)
+    (admitted : dropOver named before) (changed : before ≠ after) : ¬ dropOver named after := by
+  have current : named = before := by cases before <;> exact admitted
+  intro accepted
+  have later : named = after := by cases after <;> exact accepted
+  exact changed (current.symm.trans later)
+
 def ownsDrain (compared : Option Bool) : Prop := compared = some true
 
 theorem a_missing_or_foreign_drain_refuses (held : Option Bool) :
@@ -111,6 +124,7 @@ theorem overtaken_entry_does_not_settle {signed current : Nat} (overtaken : sign
   decide_eq_false (Nat.ne_of_lt overtaken)
 
 #print axioms registered_lineage_is_kept
+#print axioms a_changed_restore_requires_a_new_decision
 #print axioms a_missing_or_foreign_drain_refuses
 #print axioms withdrawal_precludes_an_applied_report
 #print axioms a_recorded_feed_key_excludes_the_database_id

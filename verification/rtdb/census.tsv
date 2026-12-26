@@ -573,8 +573,8 @@ rust/crates/cell-records/src/records/damaged.rs	rust/crates/cell-records	kernel+
 rust/crates/cell-records/src/records/damaged/step.rs	rust/crates/cell-records	kernel	8	3	1	0	0	0	0	0	0	4	4	0	record_apart
 rust/crates/cell-records/src/records/domain_media.rs	rust/crates/cell-records	kernel+test	19	0	0	0	0	1	0	11	7	0	0	0	-
 rust/crates/cell-records/src/records/domain_media_step.rs	rust/crates/cell-records	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w22_c16_steps
-rust/crates/cell-records/src/records/drop.rs	rust/crates/cell-records	kernel	14	0	0	1	0	2	0	10	0	1	0	0	-
-rust/crates/cell-records/src/records/drop/drop_step.rs	rust/crates/cell-records	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w21_c07_steps
+rust/crates/cell-records/src/records/drop.rs	rust/crates/cell-records	kernel	14	0	0	1	0	1	0	11	0	1	0	0	-
+rust/crates/cell-records/src/records/drop/drop_step.rs	rust/crates/cell-records	kernel	2	1	1	0	0	0	0	0	0	0	2	0	w21_c07_steps
 rust/crates/cell-records/src/records/drop_row_run.rs	rust/crates/cell-records	kernel	10	5	0	0	0	0	0	0	0	5	4	0	drop_row_run
 rust/crates/cell-records/src/records/due_reports.rs	rust/crates/cell-records	kernel	11	0	0	0	0	0	0	9	0	2	0	0	-
 rust/crates/cell-records/src/records/due_reports_step.rs	rust/crates/cell-records	kernel+test	5	1	1	0	0	0	0	0	1	2	2	0	w25_c05_steps
@@ -639,7 +639,7 @@ rust/crates/cell-records/src/records/store_admission.rs	rust/crates/cell-records
 rust/crates/cell-records/src/records/sweep_step.rs	rust/crates/cell-records	kernel	3	3	0	0	0	0	0	0	0	0	3	0	sweep_tenure
 rust/crates/cell-records/src/records/terminal_evidence_cutover.rs	rust/crates/cell-records	kernel+test	7	0	0	0	0	1	0	1	5	0	0	0	-
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	rust/crates/cell-records	kernel+test	28	0	0	1	0	2	4	11	10	0	0	0	-
-rust/crates/cell-records/src/records/tests.rs	rust/crates/cell-records	test	68	0	0	0	0	0	0	0	68	0	0	0	-
+rust/crates/cell-records/src/records/tests.rs	rust/crates/cell-records	test	69	0	0	0	0	0	0	0	69	0	0	0	-
 rust/crates/cell-records/src/records/witness_step.rs	rust/crates/cell-records	kernel	10	7	1	0	0	0	0	0	0	2	8	0	record_witness
 rust/crates/cell-records/src/registers.rs	rust/crates/cell-records	kernel	7	0	0	2	0	3	0	2	0	0	0	0	-
 rust/crates/cell-records/src/registers_step.rs	rust/crates/cell-records	kernel	3	1	0	0	0	0	0	0	0	2	1	0	registers_step

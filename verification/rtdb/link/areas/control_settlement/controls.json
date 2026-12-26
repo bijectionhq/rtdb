@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_drop_without_a_restore_always_runs",
+    "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+    "find": "    named == hidden\n",
+    "replace": "    named == hidden || named == None\n",
+    "theorem": "link_drop_over"
+  },
+  {
     "name": "pending_lineage_replaced",
     "file": "rust/crates/cell-records/src/settlement.rs",
     "find": "            if registered { InstallStep::Settle } else if own { InstallStep::Create } else { InstallStep::Propose },\n    },",

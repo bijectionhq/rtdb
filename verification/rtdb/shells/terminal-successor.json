@@ -472,7 +472,7 @@
         "rust/crates/cell-records/src/records/drop.rs"
       ],
       "require": {
-        "a hold decision over the head alone, or over another restore, is refused": "Self::Ordered\\(statement\\) => statement\\.restore,\\s*Self::Unbound => None,\\s*\\};\\s*if named == hidden \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(Anomaly::from_code\\(crate::errors::DROP_RESTORE,"
+        "a hold decision over the head alone, or over another restore, is refused": "Self::Ordered\\(statement\\) => statement\\.restore,\\s*Self::Unbound => None,\\s*\\};\\s*let Err\\(current\\) = drop_step::check_restore\\(named, hidden\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*Err\\(Anomaly::from_code\\(crate::errors::DROP_RESTORE, match current \\{[\\s\\S]*?\\.with_remedy\\(rtdb_value::error::Remedy::HoldsOverRestore \\{ restore: current \\}\\)"
       }
     }
   ]

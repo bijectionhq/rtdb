@@ -53,6 +53,7 @@
     "proof::trust_step::holds_key": "rust/crates/identity/src/trust/trust_step.rs",
     "proof::trust_step::shares_key": "rust/crates/identity/src/trust/trust_step.rs",
     "proof::address::address_step::end_agrees": "rust/crates/typed/src/owner_counter/address_step.rs",
+    "proof::drop_step::check_restore": "rust/crates/cell-records/src/records/drop/drop_step.rs",
     "proof::drop_step::label_fits": "rust/crates/cell-records/src/records/drop/drop_step.rs",
     "proof::flat_keys_step::place_word": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
     "proof::flat_keys_step::place_number": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
@@ -681,6 +682,40 @@
         {
           "file": "rust/crates/typed/src/owner_counter/address_step.rs",
           "function": "end_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_accepts_a_different_restore": {
+      "defect": "The hold decision names another restore with different effects on holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "find": "if named == hidden { Ok(()) }",
+          "replace": "if named.is_some() == hidden.is_some() { Ok(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "function": "check_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_remedy_repeats_the_stale_decision": {
+      "defect": "The drop refusal sends the caller back to the restore it already named.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "find": "else { Err(hidden) }",
+          "replace": "else { Err(named) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "function": "check_restore",
           "category": "postcondition not satisfied"
         }
       ]
