@@ -8620,6 +8620,7 @@
         "rtdb_budget::arena::arena_step::chunk_align": "rust/crates/budget/src/arena/arena_step.rs",
         "rtdb_budget::arena::arena_step::chunk_size": "rust/crates/budget/src/arena/arena_step.rs",
         "rtdb_budget::arena::arena_step::counted": "rust/crates/budget/src/arena/arena_step.rs",
+        "rtdb_budget::arena::arena_step::empty_address": "rust/crates/budget/src/arena/arena_step.rs",
         "rtdb_budget::arena::arena_step::first_chunk": "rust/crates/budget/src/arena/arena_step.rs",
         "rtdb_budget::arena::arena_step::may_shrink": "rust/crates/budget/src/arena/arena_step.rs",
         "rtdb_budget::arena::arena_step::needed": "rust/crates/budget/src/arena/arena_step.rs",
@@ -9215,6 +9216,12 @@
           "file": "rust/crates/budget/src/arena/arena_step.rs",
           "find": "{ total + more } else { usize::MAX }",
           "replace": "{ total } else { usize::MAX }"
+        },
+        "w19_c08_arena_empty_address": {
+          "function": "rtdb_budget::arena::arena_step::empty_address",
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "if size == 0 { Some(align) }",
+          "replace": "if size <= 1 { Some(align) }"
         },
         "w19_c08_arena_first_chunk": {
           "function": "rtdb_budget::arena::arena_step::first_chunk",

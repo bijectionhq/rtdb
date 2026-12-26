@@ -2885,13 +2885,14 @@ rust/crates/budget/src/allocation.rs	scope_poisoned	shell	puts one fixed error c
 rust/crates/budget/src/allocation.rs	scratch	shell	opens a scope over a new credit of the same budget and chunk size
 rust/crates/budget/src/allocation.rs	take_direct	shell	handed_over of allocation_step.rs decides what is taken and what is left; stores it under the lock
 rust/crates/budget/src/allocation.rs	with_chunk	shell	gives the budget and the chunk size to a new credit
-rust/crates/budget/src/arena.rs	add	shell	chunk_after and counted decide; keeps the chunk
+rust/crates/budget/src/arena.rs	add	shell	budget-counters checks that insertion precedes accounting for the actual capacity and advancing the growth plan
 rust/crates/budget/src/arena.rs	alloc	shell	places the value and tracks its drop
+rust/crates/budget/src/arena.rs	alloc_layout	shell	budget-counters checks that only empty_address skips storage and that the arena bumps or installs the chunk before counting
 rust/crates/budget/src/arena.rs	alloc_slice_copy	shell	copies the elements of a slice
 rust/crates/budget/src/arena.rs	alloc_str	shell	copies the bytes of a string
 rust/crates/budget/src/arena.rs	arena_budget_exceeded	shell	words the refusal
 rust/crates/budget/src/arena.rs	arena_overflow	shell	words the refusal
-rust/crates/budget/src/arena.rs	bump	shell	try_alloc of the newest chunk
+rust/crates/budget/src/arena.rs	bump	shell	budget-counters checks that only successful placement in the newest chunk adds the requested bytes
 rust/crates/budget/src/arena.rs	chunk_for	shell	budget-counters checks that both attempts use the layout and allocator with sizes from needed, wanted and retry_size
 rust/crates/budget/src/arena.rs	drop	shell	returns the memory once
 rust/crates/budget/src/arena.rs	drop_in_place_erased	shell	drops one value in place

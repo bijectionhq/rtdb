@@ -75,6 +75,21 @@ proof fn a_value_lies_behind_the_used_bytes(base: usize, used: usize, mask: usiz
     assert(top & low <= low) by (bit_vector);
 }
 
+/// Skipping the bump changes no payload count and supplies a nonzero, aligned address.
+fn a_layout_without_storage_keeps_its_alignment_and_count(size: usize, align: usize, total: usize)
+    requires align > 0,
+{
+    let address = arena_step::empty_address(size, align);
+    let counted = arena_step::counted(total, size);
+    if let Some(ptr) = address {
+        assert(ptr > 0 && ptr == align);
+        assert(counted == total);
+    } else {
+        assert(size > 0);
+        assert(total < usize::MAX ==> counted > total);
+    }
+}
+
 /// A smaller retry still fits the value at any base spanning the returned allocation.
 fn a_smaller_chunk_still_fits(base: usize, size: usize, align: usize, planned: usize, refused: bool)
     requires align > 0, base + size + align <= usize::MAX,

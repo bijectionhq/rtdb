@@ -142,9 +142,8 @@ impl FundedArena {
 
     /// Allocates uninitialized space matching `layout` from the arena.
     pub fn alloc_layout(&self, layout: Layout) -> Result<NonNull<u8>> {
-        if layout.size() == 0 {
-            // SAFETY: `layout.align()` is a non-zero power of two.
-            return Ok(unsafe { NonNull::new_unchecked(std::ptr::without_provenance_mut(layout.align())) });
+        if let Some(address) = arena_step::empty_address(layout.size(), layout.align()) {
+            return NonNull::new(std::ptr::without_provenance_mut(address)).ok_or_else(arena_overflow);
         }
         let mut state = self.state.borrow_mut();
         if let Some(ptr) = state.bump(layout) {
@@ -269,6 +268,18 @@ mod tests {
         fn drop(&mut self) {
             self.0.fetch_add(1, Ordering::SeqCst);
         }
+    }
+
+    #[test]
+    fn only_empty_layouts_need_no_storage_and_keep_their_alignment() {
+        let budget = MemoryBudget::new(0);
+        let arena = FundedArena::new(Credit::with_chunk(&budget, 0));
+        for align in [1, 16, 4096] {
+            let ptr = arena.alloc_layout(Layout::from_size_align(0, align).unwrap()).unwrap();
+            assert_eq!(ptr.as_ptr().addr(), align);
+            assert!(arena.alloc_layout(Layout::from_size_align(1, align).unwrap()).is_err());
+        }
+        assert_eq!((arena.allocated_bytes(), arena.chunk_bytes(), budget.used_bytes()), (0, 0, 0));
     }
 
     #[test]

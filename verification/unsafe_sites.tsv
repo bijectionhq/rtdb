@@ -1,5 +1,5 @@
 # Files with unsafe Rust: path, sites by kind, premise, why it stands. Read by unsafe_sites.py.
-rust/crates/budget/src/arena.rs	block=8 fn=1	unsafe-memory	The bump arena: chunks from the charged allocator and the slices that it lends.
+rust/crates/budget/src/arena.rs	block=7 fn=1	unsafe-memory	The bump arena: chunks from the charged allocator and the slices that it lends.
 rust/crates/budget/src/credit.rs	block=5 fn=4 impl=1	unsafe-memory	The allocator that charges a budget, and the frozen vector that keeps its allocation.
 rust/crates/columnar/src/funded.rs	block=5	unsafe-memory	Arrow buffers over allocations that the budget has charged.
 rust/crates/columnar/src/ipc.rs	block=2	unsafe-memory	Reads aligned blocks as bytes.

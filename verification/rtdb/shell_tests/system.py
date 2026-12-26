@@ -390,6 +390,18 @@ class SystemShellTests(ShellCase):
 
     def test_arena_chunk_placement_and_retry(self):
         for law, original, mutant in (
+            ("only the checked empty address bypasses the newest chunk",
+             "arena_step::empty_address(layout.size(), layout.align())", "arena_step::empty_address(0, layout.align())"),
+            ("only the checked empty address bypasses the newest chunk",
+             "std::ptr::without_provenance_mut(address)", "std::ptr::without_provenance_mut(1)"),
+            ("only the checked empty address bypasses the newest chunk",
+             "state.bump(layout)", "None"),
+            ("an existing chunk counts the payload only after placement succeeds",
+             "arena_step::counted(self.allocated_bytes, layout.size())", "arena_step::counted(self.allocated_bytes, layout.align())"),
+            ("a new chunk counts its actual capacity and advances the plan only after insertion",
+             "let bytes = chunk.layout.size();", "let bytes = self.next_chunk_bytes;"),
+            ("a new chunk counts its actual capacity and advances the plan only after insertion",
+             "try_push(&mut self.chunks, chunk)?;", "let _ = try_push(&mut self.chunks, chunk);"),
             ("chunk placement commits the checked end and returns the checked offset",
              "self.used = end;", "self.used = offset;"),
             ("chunk placement commits the checked end and returns the checked offset",

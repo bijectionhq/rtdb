@@ -38,6 +38,15 @@ pub(super) open spec fn larger(one: usize, other: usize) -> usize { if one < oth
 
 }
 
+/// Only an empty layout can use its alignment as an address without backing storage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> size == 0,
+    out matches Some(address) ==> address == align,
+))]
+pub(super) fn empty_address(size: usize, align: usize) -> Option<usize> {
+    if size == 0 { Some(align) } else { None }
+}
+
 /// The bits of `mask` that are set in `address`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

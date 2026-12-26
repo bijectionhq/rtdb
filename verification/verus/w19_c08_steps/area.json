@@ -17,6 +17,7 @@
   ],
   "required_functions": {
     "proof::arena_step::bits_over": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::empty_address": "rust/crates/budget/src/arena/arena_step.rs",
     "proof::arena_step::place": "rust/crates/budget/src/arena/arena_step.rs",
     "proof::arena_step::chunk_size": "rust/crates/budget/src/arena/arena_step.rs",
     "proof::arena_step::chunk_align": "rust/crates/budget/src/arena/arena_step.rs",
@@ -80,6 +81,7 @@
     "proof::laws::a_place_is_aligned": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::a_value_lies_behind_the_used_bytes": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::a_smaller_chunk_still_fits": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::a_layout_without_storage_keeps_its_alignment_and_count": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::the_timer_fires_when_the_sweep_is_due": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::keepers_ahead_hold_nothing_back": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::a_walk_goes_on_from_one_key": "verification/verus/w19_c08_steps/laws.rs",
@@ -328,6 +330,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "arena_skips_storage_for_a_nonempty_value": {
+      "defect": "A one-byte allocation receives an address outside any allocated chunk.",
+      "mutate": [{"file":"rust/crates/budget/src/arena/arena_step.rs","find":"if size == 0 { Some(align) }","replace":"if size <= 1 { Some(align) }"}],
+      "expect": [{"file":"rust/crates/budget/src/arena/arena_step.rs","function":"empty_address","category":"postcondition not satisfied"}]
+    },
+    "arena_loses_the_empty_layout_alignment": {
+      "defect": "An empty layout with a large alignment receives an address aligned only for a byte.",
+      "mutate": [{"file":"rust/crates/budget/src/arena/arena_step.rs","find":"if size == 0 { Some(align) }","replace":"if size == 0 { Some(1) }"}],
+      "expect": [{"file":"rust/crates/budget/src/arena/arena_step.rs","function":"empty_address","category":"postcondition not satisfied"}]
     },
     "w19_c08_arena_chunk_size": {
       "defect": "Allocates an empty chunk.",
