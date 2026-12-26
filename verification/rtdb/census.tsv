@@ -3422,7 +3422,7 @@ rust/crates/plan/src/rules/membership.rs	rust/crates/plan	kernel	3	0	0	0	0	0	0	3
 rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	5	0	0	0	0	0	0	5	0	0	0	0	-
 rust/crates/plan/src/rules_step.rs	rust/crates/plan	kernel	19	18	0	0	0	0	0	0	0	1	18	0	w10_plsx_steps;w24_c03_steps
 rust/crates/plan/src/selection_step.rs	rust/crates/plan	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	rule_shapes;selection_step
-rust/crates/plan/src/side_index.rs	rust/crates/plan	kernel+test	15	0	0	0	0	1	0	6	7	1	0	0	-
+rust/crates/plan/src/side_index.rs	rust/crates/plan	kernel+test	15	0	0	0	0	0	0	7	7	1	0	0	-
 rust/crates/plan/src/sorted_prefix.rs	rust/crates/plan	kernel+test	6	2	0	0	0	0	0	0	4	0	2	0	sorted_prefix;w19_c16_steps
 rust/crates/plan/src/statement.rs	rust/crates/plan	kernel	9	0	0	0	0	0	0	4	0	5	0	0	-
 rust/crates/plan/src/statement_step.rs	rust/crates/plan	kernel+test	7	5	0	0	0	0	0	0	1	1	5	0	w25_c14_steps

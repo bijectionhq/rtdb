@@ -63,6 +63,17 @@ def resolveOrder {α : Type} (requested : Nat) (original : α) : List (Nat × α
     | some found => found
     | none => resolveOrder requested original rest
 
+theorem resolveOrder_findSome {α : Type} (requested : Nat) (original : α) (outputs : List (Nat × α)) :
+    (outputs.findSome? (fun entry => orderSource requested entry.1 entry.2)).getD original =
+      resolveOrder requested original outputs := by
+  induction outputs with
+  | nil => rfl
+  | cons entry tail ih =>
+    rcases entry with ⟨declared, source⟩
+    cases h : orderSource requested declared source <;> simp [List.findSome?, resolveOrder, h, ih]
+
+#print axioms resolveOrder_findSome
+
 theorem unrelated_outputs_preserve_order {α : Type} (requested : Nat) (original : α)
     (unrelated rest : List (Nat × α)) (miss : ∀ entry ∈ unrelated, requested ≠ entry.1) :
     resolveOrder requested original (unrelated ++ rest) = resolveOrder requested original rest := by

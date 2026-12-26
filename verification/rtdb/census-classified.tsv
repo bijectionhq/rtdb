@@ -23589,6 +23589,7 @@ rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Projects relation v
 rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
 rust/crates/plan/src/side_index.rs	literal_top_k	shell	Converts literal expressions to machine counts for bound_reach::literal_rows
 rust/crates/plan/src/side_index.rs	select_claim	shell	Enumerates provider proposals, projects identities for declared_claim over each declaration and applies min_by with claim_order
+rust/crates/plan/src/side_index.rs	substitute_named	shell	Rebuilds unary, binary, call, cast and list sort terms in place. Column leaves use walks::find with order_source and keep the original on a miss. Other variants and selected sources are copied intact.
 rust/crates/plan/src/side_index.rs	translate_order	shell	Maps substitute_named over the sort terms in order and carries each direction and null placement unchanged.
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
 rust/crates/plan/src/statement.rs	retained_bytes	shell	Projects literal measurement results and timestamp capacities into retain and renders SETTINGS_SIZE on overflow.

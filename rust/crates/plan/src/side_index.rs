@@ -176,20 +176,13 @@ fn translate_order(order_by: &[SortExpr], expressions: &[NamedExpr]) -> Vec<Sort
 
 fn substitute_named(expr: &Expr, expressions: &[NamedExpr]) -> Expr {
     match expr {
-        Expr::Column { id, .. } => expressions
-            .iter()
-            .find_map(|named| order_source(id.0, named.field.id.0, &named.expr))
-            .unwrap_or(expr)
-            .clone(),
-        Expr::Unary { op, expr } => Expr::Unary {
-            op: *op,
-            expr: Box::new(substitute_named(expr, expressions)),
-        },
-        Expr::Binary { op, left, right } => Expr::Binary {
-            op: *op,
-            left: Box::new(substitute_named(left, expressions)),
-            right: Box::new(substitute_named(right, expressions)),
-        },
+        Expr::Column { id, .. } => rtdb_value::walks::find(expressions.iter(), |named| {
+            order_source(id.0, named.field.id.0, &named.expr)
+        }).unwrap_or(expr).clone(),
+        Expr::Unary { op, expr } => Expr::unary(*op, substitute_named(expr, expressions)),
+        Expr::Binary { op, left, right } => Expr::binary(
+            *op, substitute_named(left, expressions), substitute_named(right, expressions),
+        ),
         Expr::Call { dispatch, args, return_type } => Expr::Call {
             dispatch: dispatch.clone(),
             args: args.iter().map(|arg| substitute_named(arg, expressions)).collect(),
@@ -240,6 +233,13 @@ mod tests {
         };
         let order = [key(2, false, true), key(3, true, false)];
         assert_eq!(translate_order(&order, &outputs), vec![key(1, false, true), key(3, true, false)]);
+        let nested = |id| Expr::List(vec![
+            Expr::unary(crate::UnaryOp::Not, Expr::binary(
+                crate::BinaryOp::Eq, field(id).expression(), field(3).expression(),
+            )),
+            Expr::Coalesce(vec![field(2).expression(), field(1).expression()]),
+        ]);
+        assert_eq!(substitute_named(&nested(2), &outputs), nested(1));
     }
 
     struct StaticProvider {
