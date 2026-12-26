@@ -1,12 +1,14 @@
 {
   "summary": "SQL syntax binds to the designated scalar for each session value and period predicate. SQL overrides only designated shared builtins. The catalog recognizes bitwise operators and session-sensitive comparisons by scalar identity.",
   "caller_sources": [
+    "rust/crates/plan/src/relation.rs",
     "rust/crates/lang/src/catalog.rs",
     "rust/crates/sql/src/expression.rs"
   ],
   "flags": [
     "--edition", "2024",
     "--no-external-by-default",
+    "--verify-module", "aggregate_op",
     "--verify-module", "scalar_id",
     "--verify-module", "call_step"
   ],
@@ -17,6 +19,9 @@
     "proof::call_step::niladic_function": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::period_predicate": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::sql_rule": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::aggregate_op::AggregateOp::id": "rust/crates/plan/src/relation/aggregate_op.rs",
+    "proof::aggregate_op::AggregateOp::name": "rust/crates/plan/src/relation/aggregate_op.rs",
+    "proof::aggregate_op::AggregateOp::supports_distinct": "rust/crates/plan/src/relation/aggregate_op.rs",
     "proof::scalar_id::ScalarId::compares_in_session_zone": "rust/crates/lang/src/scalar_id.rs",
     "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs"
   },
@@ -50,6 +55,21 @@
       "defect": "An immediate predecessor is allowed to end before the other period starts.",
       "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "P::ImmediatelyPrecedes => B::PeriodImmediatelyPrecedes,", "replace": "P::ImmediatelyPrecedes => B::PeriodPrecedes,"}],
       "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "period_predicate", "category": "postcondition not satisfied"}]
+    },
+    "sample_as_population": {
+      "defect": "Sample variance takes the population aggregate's catalog entry.",
+      "mutate": [{"file": "rust/crates/plan/src/relation/aggregate_op.rs", "find": "Self::VarianceSample => I::VarSamp,", "replace": "Self::VarianceSample => I::VarPop,"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/aggregate_op.rs", "function": "id", "category": "postcondition not satisfied"}]
+    },
+    "discrete_explained_as_continuous": {
+      "defect": "A discrete percentile is described as interpolating.",
+      "mutate": [{"file": "rust/crates/plan/src/relation/aggregate_op.rs", "find": "Discrete, .. } => \"percentile_disc\",", "replace": "Discrete, .. } => \"percentile_cont\","}],
+      "expect": [{"file": "rust/crates/plan/src/relation/aggregate_op.rs", "function": "name", "category": "postcondition not satisfied"}]
+    },
+    "distinct_star": {
+      "defect": "COUNT(*) admits DISTINCT without an argument.",
+      "mutate": [{"file": "rust/crates/plan/src/relation/aggregate_op.rs", "find": "matches!(self, Self::Count |", "replace": "matches!(self, Self::CountStar | Self::Count |"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/aggregate_op.rs", "function": "supports_distinct", "category": "postcondition not satisfied"}]
     },
     "swap_array_bounds": {
       "defect": "The SQL lower bound call returns the upper bound.",

@@ -65047,6 +65047,9 @@
         "rtdb_plan::names_once::stays_missing": "rust/crates/plan/src/names_once.rs",
         "rtdb_plan::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
         "rtdb_plan::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
+        "rtdb_plan::relation::aggregate_op::AggregateOp::id": "rust/crates/plan/src/relation/aggregate_op.rs",
+        "rtdb_plan::relation::aggregate_op::AggregateOp::name": "rust/crates/plan/src/relation/aggregate_op.rs",
+        "rtdb_plan::relation::aggregate_op::AggregateOp::supports_distinct": "rust/crates/plan/src/relation/aggregate_op.rs",
         "rtdb_plan::relation::relation_node::probe_scan": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::Relation::edge_decreases": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::Relation::falls": "rust/crates/plan/src/relation/relation_node.rs",
@@ -65807,6 +65810,24 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "if null { return UuidCell::NoUuid; }",
           "replace": "if null && cast { return UuidCell::NoUuid; }"
+        },
+        "plan_sample_as_population": {
+          "function": "rtdb_plan::relation::aggregate_op::AggregateOp::id",
+          "file": "rust/crates/plan/src/relation/aggregate_op.rs",
+          "find": "Self::VarianceSample => I::VarSamp,",
+          "replace": "Self::VarianceSample => I::VarPop,"
+        },
+        "plan_discrete_explained_as_continuous": {
+          "function": "rtdb_plan::relation::aggregate_op::AggregateOp::name",
+          "file": "rust/crates/plan/src/relation/aggregate_op.rs",
+          "find": "Discrete, .. } => \"percentile_disc\",",
+          "replace": "Discrete, .. } => \"percentile_cont\","
+        },
+        "plan_distinct_star": {
+          "function": "rtdb_plan::relation::aggregate_op::AggregateOp::supports_distinct",
+          "file": "rust/crates/plan/src/relation/aggregate_op.rs",
+          "find": "matches!(self, Self::Count |",
+          "replace": "matches!(self, Self::CountStar | Self::Count |"
         },
         "plan_probe_loses_scan": {
           "function": "rtdb_plan::relation::relation_node::probe_scan",

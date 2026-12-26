@@ -9,6 +9,8 @@ pub use scalar_id::{ExtensionFnId, ScalarId};
 #[path = "../../../rust/crates/lang/src/call_id.rs"]
 mod call_id;
 pub use call_id::{AggregateId, Resolved, TableFnId, WindowId};
+#[path = "../../../rust/crates/plan/src/relation/aggregate_op.rs"]
+mod aggregate_op;
 #[path = "../../../rust/crates/sql-syntax/src/parser_step.rs"]
 mod parser_step;
 pub mod ast { pub use crate::parser_step::{NiladicFunction, PeriodPredicateKind}; }

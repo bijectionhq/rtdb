@@ -253,61 +253,6 @@ impl AggregateFunction {
     pub fn retained_bytes(&self) -> Result<usize> {
         Ok(std::mem::size_of::<Self>())
     }
-    fn stats_id(&self) -> rtdb_lang::AggregateId {
-        use rtdb_lang::AggregateId as I;
-        match self {
-            Self::VariancePopulation => I::VarPop,
-            Self::VarianceSample => I::VarSamp,
-            Self::StddevPopulation => I::StddevPop,
-            Self::StddevSample => I::StddevSamp,
-            Self::Every => I::BoolAnd,
-            Self::Any => I::BoolOr,
-            Self::ArrayAgg => I::ArrayAgg,
-            _ => self.collection_or_percentile_id(),
-        }
-    }
-    fn collection_or_percentile_id(&self) -> rtdb_lang::AggregateId {
-        use rtdb_lang::AggregateId as I;
-        match self {
-            Self::VecAgg => I::VecAgg,
-            Self::Percentile { kind: PercentileKind::Continuous, .. } => I::PercentileCont,
-            _ => I::PercentileDisc,
-        }
-    }
-    /// Returns the catalog identity whose `AggregateDef` owns this aggregate's typing.
-    pub fn id(&self) -> rtdb_lang::AggregateId {
-        use rtdb_lang::AggregateId as I;
-        match self {
-            Self::Count => I::Count,
-            Self::CountStar => I::CountStar,
-            Self::Sum | Self::SqlSum => I::Sum,
-            Self::Average => I::Avg,
-            Self::Min => I::Min,
-            Self::Max => I::Max,
-            other => other.stats_id(),
-        }
-    }
-    fn stats_name(&self) -> &str {
-        match self {
-            Self::ArrayAgg => "array-agg", Self::VecAgg => "vec_agg", Self::Every => "every", Self::Any => "bool_or",
-            Self::VariancePopulation => "var_pop", Self::VarianceSample => "var_samp",
-            Self::StddevPopulation => "stddev_pop", Self::StddevSample => "stddev_samp",
-            _ => self.percentile_name(),
-        }
-    }
-    fn percentile_name(&self) -> &str {
-        match self {
-            Self::Percentile { kind: PercentileKind::Continuous, .. } => "percentile_cont",
-            _ => "percentile_disc",
-        }
-    }
-    /// Returns the canonical factory symbol used by plan descriptions.
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Count => "count", Self::CountStar => "row-count", Self::Sum | Self::SqlSum => "sum", Self::Average => "avg", Self::Min => "min", Self::Max => "max",
-            other => other.stats_name(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -712,10 +657,6 @@ impl Relation {
         Ok(())
     }
 
-    fn aggregate_supports_distinct(function: &AggregateFunction) -> bool {
-        matches!(function, AggregateFunction::Count | AggregateFunction::Sum | AggregateFunction::SqlSum | AggregateFunction::Average | AggregateFunction::Min | AggregateFunction::Max | AggregateFunction::ArrayAgg)
-    }
-
     fn validate_aggregate_columns(aggregate: &AggregateExpr) -> Result<()> {
         if !relation_step::count_star_argument_valid(aggregate.function == AggregateFunction::CountStar, aggregate.argument.is_some()) {
             return Self::invalid_relation("Only COUNT(*) omits its input expression");
@@ -730,7 +671,7 @@ impl Relation {
 
     fn validate_aggregate_item(aggregate: &AggregateExpr) -> Result<()> {
         Self::validate_aggregate_columns(aggregate)?;
-        if !relation_step::aggregate_distinct_allowed(aggregate.distinct, Self::aggregate_supports_distinct(&aggregate.function)) {
+        if !relation_step::aggregate_distinct_allowed(aggregate.distinct, aggregate.function.supports_distinct()) {
             return Self::invalid_relation("The aggregate factory does not support DISTINCT");
         }
         if !relation_step::percentile_modifiers_valid(matches!(aggregate.function, AggregateFunction::Percentile { .. }), aggregate.distinct, aggregate.order_by.is_empty()) {

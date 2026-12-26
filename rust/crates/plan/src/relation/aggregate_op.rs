@@ -1,5 +1,9 @@
 //! Aggregate identity is independent of the expression that supplies the percentile fraction.
 
+use rtdb_lang::AggregateId as I;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
@@ -15,4 +19,128 @@ pub enum AggregateOp<Fraction> {
     Percentile { kind: PercentileKind, fraction: Fraction, descending: bool },
     /// The SUM of SQL. It refuses a finite floating total outside the range of its type, where `Sum` gives an infinity.
     SqlSum,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Both sums use the same catalog typing, irrespective of how they handle overflow.
+pub open spec fn catalog<F>(op: AggregateOp<F>) -> I {
+    match op {
+        AggregateOp::Count => I::Count,
+        AggregateOp::CountStar => I::CountStar,
+        AggregateOp::Sum | AggregateOp::SqlSum => I::Sum,
+        AggregateOp::Average => I::Avg,
+        AggregateOp::Min => I::Min,
+        AggregateOp::Max => I::Max,
+        AggregateOp::Every => I::BoolAnd,
+        AggregateOp::Any => I::BoolOr,
+        AggregateOp::ArrayAgg => I::ArrayAgg,
+        AggregateOp::VecAgg => I::VecAgg,
+        AggregateOp::VariancePopulation => I::VarPop,
+        AggregateOp::VarianceSample => I::VarSamp,
+        AggregateOp::StddevPopulation => I::StddevPop,
+        AggregateOp::StddevSample => I::StddevSamp,
+        AggregateOp::Percentile { kind: PercentileKind::Continuous, .. } => I::PercentileCont,
+        AggregateOp::Percentile { kind: PercentileKind::Discrete, .. } => I::PercentileDisc,
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<F> AggregateOp<F> {
+    /// Returns the catalog identity whose AggregateDef owns this aggregate's typing.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == catalog(*self)))]
+    pub fn id(&self) -> I {
+        match self {
+            Self::Count => I::Count,
+            Self::CountStar => I::CountStar,
+            Self::Sum | Self::SqlSum => I::Sum,
+            Self::Average => I::Avg,
+            Self::Min => I::Min,
+            Self::Max => I::Max,
+            Self::ArrayAgg => I::ArrayAgg,
+            Self::VecAgg => I::VecAgg,
+            Self::Every => I::BoolAnd,
+            Self::Any => I::BoolOr,
+            Self::VariancePopulation => I::VarPop,
+            Self::VarianceSample => I::VarSamp,
+            Self::StddevPopulation => I::StddevPop,
+            Self::StddevSample => I::StddevSamp,
+            Self::Percentile { kind: PercentileKind::Continuous, .. } => I::PercentileCont,
+            Self::Percentile { kind: PercentileKind::Discrete, .. } => I::PercentileDisc,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (catalog(*self) is Count || catalog(*self) is Sum || catalog(*self) is Avg
+            || catalog(*self) is Min || catalog(*self) is Max || catalog(*self) is ArrayAgg),
+    ))]
+    pub(crate) fn supports_distinct(&self) -> bool {
+        matches!(self, Self::Count | Self::Sum | Self::SqlSum | Self::Average | Self::Min | Self::Max | Self::ArrayAgg)
+    }
+
+    /// The factory symbol in a plan description agrees with the catalog identity.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match catalog(*self) {
+            I::Count => out@ == "count"@,
+            I::CountStar => out@ == "row-count"@,
+            I::Sum => out@ == "sum"@,
+            I::Avg => out@ == "avg"@,
+            I::Min => out@ == "min"@,
+            I::Max => out@ == "max"@,
+            I::ArrayAgg => out@ == "array-agg"@,
+            I::VecAgg => out@ == "vec_agg"@,
+            I::BoolAnd => out@ == "every"@,
+            I::BoolOr => out@ == "bool_or"@,
+            I::VarPop => out@ == "var_pop"@,
+            I::VarSamp => out@ == "var_samp"@,
+            I::StddevPop => out@ == "stddev_pop"@,
+            I::StddevSamp => out@ == "stddev_samp"@,
+            I::PercentileCont => out@ == "percentile_cont"@,
+            I::PercentileDisc => out@ == "percentile_disc"@,
+            I::StringAgg | I::Extension(_) => false,
+        },
+    ))]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Count => "count",
+            Self::CountStar => "row-count",
+            Self::Sum | Self::SqlSum => "sum",
+            Self::Average => "avg",
+            Self::Min => "min",
+            Self::Max => "max",
+            Self::ArrayAgg => "array-agg",
+            Self::VecAgg => "vec_agg",
+            Self::Every => "every",
+            Self::Any => "bool_or",
+            Self::VariancePopulation => "var_pop",
+            Self::VarianceSample => "var_samp",
+            Self::StddevPopulation => "stddev_pop",
+            Self::StddevSample => "stddev_samp",
+            Self::Percentile { kind: PercentileKind::Continuous, .. } => "percentile_cont",
+            Self::Percentile { kind: PercentileKind::Discrete, .. } => "percentile_disc",
+        }
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn aggregate_identity_and_distinct_depend_on_the_operation() {
+    use AggregateOp as A;
+    for (op, id, name, distinct) in [
+        (A::CountStar, I::CountStar, "row-count", false),
+        (A::Count, I::Count, "count", true),
+        (A::SqlSum, I::Sum, "sum", true),
+        (A::Sum, I::Sum, "sum", true),
+        (A::ArrayAgg, I::ArrayAgg, "array-agg", true),
+        (A::VecAgg, I::VecAgg, "vec_agg", false),
+        (A::VarianceSample, I::VarSamp, "var_samp", false),
+        (A::StddevPopulation, I::StddevPop, "stddev_pop", false),
+        (A::Percentile { kind: PercentileKind::Continuous, fraction: 1, descending: false }, I::PercentileCont, "percentile_cont", false),
+        (A::Percentile { kind: PercentileKind::Discrete, fraction: 2, descending: true }, I::PercentileDisc, "percentile_disc", false),
+    ] {
+        assert_eq!((op.id(), op.name(), op.supports_distinct()), (id, name, distinct));
+    }
 }
