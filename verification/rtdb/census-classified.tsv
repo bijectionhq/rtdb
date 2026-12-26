@@ -39116,6 +39116,9 @@ rust/crates/writer/src/pipeline/flush/root_size.rs	growing	shell	Formats each se
 rust/crates/writer/src/pipeline/flush/root_size.rs	history_remedy	shell	Formats the history floor guidance with the permanent erase qualification.
 rust/crates/writer/src/pipeline/flush/root_size.rs	remedy	shell	Selects the operator guidance for the reported root section.
 rust/crates/writer/src/pipeline/flush/root_size.rs	told	shell	Publishes section sizes and reports a nonempty diagnostic without changing the write result.
+rust/crates/writer/src/pipeline/kept_evidence.rs	floor_raised	shell	Forwards only a successfully decoded floor to raised under the stock lock. A missing or unreadable floor leaves the measurement unchanged
+rust/crates/writer/src/pipeline/kept_evidence.rs	get	shell	Reads the shared erasure reserve count with a relaxed atomic load
+rust/crates/writer/src/pipeline/kept_evidence.rs	set	shell	Stores the append authority’s erasure reserve count with a relaxed atomic store
 rust/crates/writer/src/pipeline/writer.rs	can_prepare_open_time	shell	Projects order, publication, fence and time bounds into may_probe, then passes the anchored receipt lookup with its authority namespace to receipt_absent
 rust/crates/writer/src/pipeline/writer/confirmed.rs	answers	shell	Refuses a cold cut and projects the hot cut, both stands, liveness and position into doubted and Asked::answers
 rust/crates/writer/src/pipeline/writer/confirmed.rs	capture	shell	Forwards the ready head and notice debt to captured_through and keeps its exact end only with a seat and durable capture_basis

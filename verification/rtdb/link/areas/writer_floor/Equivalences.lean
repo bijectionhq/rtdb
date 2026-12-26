@@ -5,6 +5,18 @@ namespace RTDB.Link.writer_floor
 
 open RTDB.Writer
 
+theorem link_measurement_floor_spec (held : Nat) (recorded : Option Nat) :
+    measurement_floor_spec held recorded = FloorRaise.measurementFloor held recorded := by
+  cases recorded with
+  | none => simp [measurement_floor_spec, FloorRaise.measurementFloor]
+  | some atFloor =>
+    by_cases newer : held < atFloor
+    · simp [measurement_floor_spec, FloorRaise.measurementFloor, newer, Nat.max_eq_right (Nat.le_of_lt newer)]
+    · simp [measurement_floor_spec, FloorRaise.measurementFloor, newer, Nat.max_eq_left (Nat.le_of_not_lt newer)]
+
+#print axioms link_measurement_floor_spec
+#print axioms FloorRaise.a_later_raise_invalidates_the_scan
+
 theorem link_boundary_limit_spec (recorded : Nat) (sealedEnd : Option Nat) :
     boundary_limit_spec recorded sealedEnd = FloorRaise.boundaryLimit recorded sealedEnd := by
   cases sealedEnd <;> simp [boundary_limit_spec, FloorRaise.boundaryLimit]

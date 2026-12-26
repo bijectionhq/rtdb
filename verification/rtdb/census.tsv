@@ -5432,8 +5432,8 @@ rust/crates/writer/src/pipeline/fresh/confirm_step.rs	rust/crates/writer	kernel+
 rust/crates/writer/src/pipeline/grant.rs	rust/crates/writer	kernel+test	15	0	0	2	0	7	0	3	3	0	0	0	-
 rust/crates/writer/src/pipeline/grant/scope_step.rs	rust/crates/writer	kernel	7	0	6	0	0	0	0	0	0	1	6	0	-
 rust/crates/writer/src/pipeline/grant/seat_grant.rs	rust/crates/writer	kernel	9	5	1	0	0	0	0	0	0	3	6	0	scope_verdict
-rust/crates/writer/src/pipeline/kept_evidence.rs	rust/crates/writer	kernel+test	11	0	0	5	0	4	1	0	1	0	0	0	-
-rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs	rust/crates/writer	kernel	3	3	0	0	0	0	0	0	0	0	3	0	kept_stock
+rust/crates/writer/src/pipeline/kept_evidence.rs	rust/crates/writer	kernel+test	11	0	0	6	0	0	1	3	1	0	0	0	-
+rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs	rust/crates/writer	kernel+test	6	4	1	0	0	0	0	0	1	0	5	0	kept_stock
 rust/crates/writer/src/pipeline/lineage_masks.rs	rust/crates/writer	kernel+test	24	0	0	1	0	5	0	13	5	0	0	0	-
 rust/crates/writer/src/pipeline/lineage_masks_step.rs	rust/crates/writer	kernel	14	6	8	0	0	0	0	0	0	0	14	0	w20_c07_steps
 rust/crates/writer/src/pipeline/log_budget.rs	rust/crates/writer	kernel	7	4	1	0	0	0	0	0	0	2	5	0	log_headroom

@@ -19,10 +19,10 @@ use rtdb_reclaim_ledger::seal_archive::Archive;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stock_step;
-use stock_step::{Stock, measured, owes_measure, raised};
+use stock_step::{Stock, measured, measurement_floor, owes_measure, raised, unmeasured};
 
 impl Default for Stock {
-    fn default() -> Self { Self { floor: 0, bytes: 0, current: false } }
+    fn default() -> Self { unmeasured() }
 }
 
 /// The count an append authority carries on. Only the one authority with appends in flight writes it.
@@ -84,7 +84,8 @@ impl super::WriterCore {
             let measure = async {
                 let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
                 let recorded = rtdb_log::restorable_floor::RestorableFloor::recorded_lsn(&observed.head).map_err(rtdb_log::log_error)?;
-                let floor = recorded.unwrap_or(Lsn(0)).max(Lsn(stock.lock().unwrap_or_else(PoisonError::into_inner).floor));
+                let held = stock.lock().unwrap_or_else(PoisonError::into_inner).floor;
+                let floor = Lsn(measurement_floor(held, recorded.map(|at| at.0)));
                 let bytes = Archive::new(store.as_ref(), &domain, database, replication).bytes_below(floor).await?;
                 Ok::<_, rtdb_value::error::Anomaly>((floor, bytes))
             };

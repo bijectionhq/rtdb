@@ -115928,8 +115928,10 @@
         "rtdb_writer::pipeline::grant::seat_grant::WriterAdmission::is_suspended": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
         "rtdb_writer::pipeline::grant::seat_grant::WriterAdmission::retired_through": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::measured": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+        "rtdb_writer::pipeline::kept_evidence::stock_step::measurement_floor": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::owes_measure": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::raised": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+        "rtdb_writer::pipeline::kept_evidence::stock_step::unmeasured": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::Refresh::confirms": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::admits_corrections": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::after_models": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
@@ -116742,6 +116744,18 @@
         "rtdb_writer::speculation::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs"
       },
       "controls": {
+        "an_opening_writer_has_a_current_measure": {
+          "function": "rtdb_writer::pipeline::kept_evidence::stock_step::unmeasured",
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "Stock { floor: 0, bytes: 0, current: false }",
+          "replace": "Stock { floor: 0, bytes: 0, current: true }"
+        },
+        "the_archive_scan_forgets_a_local_raise": {
+          "function": "rtdb_writer::pipeline::kept_evidence::stock_step::measurement_floor",
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "Some(observed) => held.max(observed)",
+          "replace": "Some(observed) => observed"
+        },
         "a_fenced_read_prepares_an_open_time": {
           "function": "rtdb_writer::pipeline::writer::witness_time::may_probe",
           "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",

@@ -1,5 +1,12 @@
 [
   {
+    "name": "an_older_head_overrides_a_local_raise",
+    "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+    "find": "Some(observed) => if held < observed { observed } else { held }",
+    "replace": "Some(observed) => observed",
+    "theorem": "link_measurement_floor_spec"
+  },
+  {
     "name": "a_nonbinding_pin_can_witness_the_clamp",
     "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "find": "if held >= requested { PinReport::Outside }",

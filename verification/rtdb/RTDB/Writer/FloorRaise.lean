@@ -7,6 +7,21 @@ A retry still has to put the recorded floor in force at the head and in the publ
 
 namespace RTDB.Writer.FloorRaise
 
+def measurementFloor (held : Nat) (recorded : Option Nat) : Nat :=
+  max held (recorded.getD 0)
+
+theorem scan_covers_exactly_the_observed_floors (held : Nat) (recorded : Option Nat) (limit : Nat) :
+    measurementFloor held recorded ≤ limit ↔
+      held ≤ limit ∧ ∀ atFloor, recorded = some atFloor → atFloor ≤ limit := by
+  cases recorded <;> simp [measurementFloor, Nat.max_le]
+
+theorem a_later_raise_invalidates_the_scan {held later : Nat} {recorded : Option Nat}
+    (overtaken : measurementFloor held recorded < later) :
+    held < later ∧ ∀ atFloor, recorded = some atFloor → atFloor < later := by
+  have covered := (scan_covers_exactly_the_observed_floors held recorded _).mp (Nat.le_refl _)
+  exact ⟨Nat.lt_of_le_of_lt covered.1 overtaken,
+    fun _ h => Nat.lt_of_le_of_lt (covered.2 _ h) overtaken⟩
+
 def boundaryLimit (recorded : Nat) (sealedEnd : Option Nat) : Nat := sealedEnd.getD recorded
 
 theorem a_seal_fixes_the_search (live archived last : Nat) :

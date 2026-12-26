@@ -22,6 +22,14 @@ pub struct Stock {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: writer_floor = RTDB.Writer.FloorRaise.measurementFloor
+pub open spec fn measurement_floor_spec(held: u64, recorded: Option<u64>) -> u64 {
+    match recorded {
+        None => held,
+        Some(observed) => if held < observed { observed } else { held },
+    }
+}
+
 pub open spec fn after_raise(stock: Stock, floor: u64) -> Stock {
     if floor > stock.floor { Stock { floor, bytes: stock.bytes, current: false } } else { stock }
 }
@@ -31,6 +39,27 @@ pub open spec fn after_measure(stock: Stock, floor: u64, bytes: u64) -> Stock {
 }
 
 } // verus!
+
+/// On opening a writer, even a zero floor has no current measurement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.floor == 0, out.bytes == 0, !out.current,
+))]
+pub(crate) fn unmeasured() -> Stock {
+    Stock { floor: 0, bytes: 0, current: false }
+}
+
+/// A local raise can overtake the head read before the archive scan begins.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == measurement_floor_spec(held, recorded),
+    held <= out,
+    recorded matches Some(at) ==> at <= out,
+))]
+pub(crate) fn measurement_floor(held: u64, recorded: Option<u64>) -> u64 {
+    match recorded {
+        Some(observed) => held.max(observed),
+        None => held,
+    }
+}
 
 /// The head carries `floor` after a raise.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == after_raise(stock, floor)))]
@@ -48,3 +77,25 @@ pub(crate) fn measured(stock: Stock, floor: u64, bytes: u64) -> Stock {
 /// holds writes back, where collection may have made `room`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (limit && (!stock.current || !room))))]
 pub(crate) fn owes_measure(limit: bool, stock: Stock, room: bool) -> bool { limit && (!stock.current || !room) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_raise_before_the_scan_moves_its_floor_and_a_later_raise_requires_another_scan() {
+        let fresh = unmeasured();
+        assert!(owes_measure(true, fresh, true));
+        let before = raised(fresh, 9);
+        assert_eq!(measurement_floor(before.floor, None), 9);
+        assert_eq!(measurement_floor(before.floor, Some(u64::MAX)), u64::MAX);
+        let floor = measurement_floor(before.floor, Some(7));
+        assert_eq!(floor, 9);
+        let stale = measured(raised(before, 10), floor, 45);
+        assert!(owes_measure(true, stale, true));
+        assert_eq!(stale.floor, 10);
+        let current = measured(stale, measurement_floor(stale.floor, Some(10)), 51);
+        assert!(!owes_measure(true, current, true));
+        assert!(owes_measure(true, current, false));
+    }
+}

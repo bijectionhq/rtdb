@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::stock_step::unmeasured": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+    "proof::stock_step::measurement_floor": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+    "proof::laws::a_racing_raise_requires_another_scan": "verification/verus/kept_stock/laws.rs",
     "proof::stock_step::raised": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
     "proof::stock_step::measured": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
     "proof::stock_step::owes_measure": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
@@ -15,6 +18,45 @@
     "proof::laws::a_held_back_writer_measures_again": "verification/verus/kept_stock/laws.rs"
   },
   "controls": {
+    "an_opening_writer_has_a_current_measure": {
+      "defect": "The writer skips the initial scan of evidence left by its predecessor.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+        "find": "Stock { floor: 0, bytes: 0, current: false }",
+        "replace": "Stock { floor: 0, bytes: 0, current: true }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+        "function": "unmeasured",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_archive_scan_forgets_a_local_raise": {
+      "defect": "An older head undoes a raise that the writer has already observed.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+        "find": "Some(observed) => held.max(observed)",
+        "replace": "Some(observed) => observed"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+        "function": "measurement_floor",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_scan_is_installed_at_the_newer_floor": {
+      "defect": "The count read at the old floor is attributed to the raise that overtook it.",
+      "mutate": [{
+        "file": "verification/verus/kept_stock/laws.rs",
+        "find": "measured(raised(before, later), floor, bytes)",
+        "replace": "measured(raised(before, later), later, bytes)"
+      }],
+      "expect": [{
+        "file": "verification/verus/kept_stock/laws.rs",
+        "function": "a_racing_raise_requires_another_scan",
+        "category": "assertion failed"
+      }]
+    },
     "a_raise_leaves_the_measure_current": {
       "defect": "The stock counts as measured although a raise passed more packs.",
       "mutate": [

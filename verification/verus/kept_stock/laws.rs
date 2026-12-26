@@ -5,6 +5,22 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A scan covers the observed floor and every local raise through the start of the scan.
+/// A raise that passes it before installation always leaves a retry due under a quota.
+fn a_racing_raise_requires_another_scan(held: u64, recorded: Option<u64>, later: u64, bytes: u64) {
+    let opening = unmeasured();
+    let due = owes_measure(true, opening, true);
+    assert(due);
+    let before = raised(opening, held);
+    let floor = measurement_floor(before.floor, recorded);
+    assert(held <= floor);
+    assert(recorded matches Some(at) ==> at <= floor);
+    let installed = measured(raised(before, later), floor, bytes);
+    let retry = owes_measure(true, installed, true);
+    assert(retry <==> floor < later);
+    assert(installed.current ==> installed.bytes == bytes && installed.floor == floor);
+}
+
 /// What happens to the stock, in any order: raises of the floor, and measures that began before some of them.
 pub enum Event {
     Raised(u64),
