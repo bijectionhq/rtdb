@@ -25,6 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, conv
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::{ancestry::Ancestor, each_step::each_entry};
+use super::left_walk::{join_positions, latest_erase, record_position};
 use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, all_lacking, earlier, further, join, lacks, later, note, sooner, wider}, left_walk::{LeftInLedger, LeftKey, LeftOut, all_left, first_left}, mark_step::EraseMark, mask_step::{Slot, reaches}, missed_step::{Unrecorded, earliest_in, earliest_of, mark_span, missed_spans, span_deadline}, named_walk::{all_named, any, first_named}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -418,8 +419,8 @@ impl LineageErasures {
         self.entries.insert((issuer, Version(position)));
         for table in tables {
             let left = self.left_out.entry((issuer, table.clone())).or_insert_with(|| LeftOut { t_e, positions: BTreeSet::new() });
-            left.t_e = left.t_e.max(t_e);
-            left.positions.insert(position);
+            left.t_e = latest_erase(left.t_e, t_e);
+            record_position(&mut left.positions, position);
         }
     }
 
@@ -913,8 +914,8 @@ impl LineageErasures {
         self.closings.extend(closings);
         for ((issuer, table), left) in left_out {
             let known = self.left_out.entry((*issuer, table.clone())).or_insert_with(|| left.clone());
-            known.t_e = known.t_e.max(left.t_e);
-            known.positions.extend(&left.positions);
+            known.t_e = latest_erase(known.t_e, left.t_e);
+            join_positions(&mut known.positions, &left.positions);
         }
     }
 
@@ -930,12 +931,12 @@ impl LineageErasures {
             let whole = iids.erased.values().map(|mark| mark.time);
             let Some(latest) = whole.chain(iids.exact().map(|(_, _, (t_e, _))| t_e)).max() else { continue };
             let t_e = self.inherited.entry(table.clone()).or_insert(latest);
-            *t_e = (*t_e).max(latest);
+            *t_e = latest_erase(*t_e, latest);
         }
         // The time is known without the rows, so no question about a sketch reads the ledger.
         for ((_, table), left) in &other.left_out {
             let t_e = self.inherited.entry(table.clone()).or_insert(left.t_e);
-            *t_e = (*t_e).max(left.t_e);
+            *t_e = latest_erase(*t_e, left.t_e);
         }
     }
 
@@ -1245,6 +1246,29 @@ mod tests {
         assert_eq!(named, BTreeMap::from([(table.clone(), BTreeSet::from([iid(2), iid(3)]))]));
         assert_eq!(hidden(&others), [true, false, true, true], "a row that another issuer erased too stays hidden");
         assert!(masks.without_rows_erased_above([1; 16], 8).is_none());
+    }
+
+    #[test]
+    fn overlapping_ledger_reads_keep_each_left_position_and_the_latest_table_time() {
+        let table = TableRef::new("public", "docs");
+        let issuer = [3; 16];
+        let mut early = LineageErasures::default();
+        early.leave_out(issuer, 4, Timestamp(-20), [&table]);
+        early.leave_out(issuer, 0, Timestamp(-30), [&table]);
+        let mut late = LineageErasures::default();
+        late.leave_out(issuer, u64::MAX, Timestamp(-10), [&table]);
+        late.leave_out(issuer, 4, Timestamp(-20), [&table]);
+        for (first, second) in [(&early, &late), (&late, &early)] {
+            let mut merged = LineageErasures::default();
+            merged.extend_inherited(first);
+            merged.extend_inherited(second);
+            merged.extend_inherited(first);
+            assert_eq!(merged.left_out(None), [(issuer, 0), (issuer, 4), (issuer, u64::MAX)].into());
+            assert_eq!(merged.inherited_t_e(&table), Some(Timestamp(-10)));
+            let mut receiver = LineageErasures::default();
+            receiver.extend_inherited(&merged);
+            assert_eq!(receiver.inherited_t_e(&table), Some(Timestamp(-10)));
+        }
     }
 
     /// Unrun. Masks that left rows in the ledger and read them back are the masks that never did, and before that they still know

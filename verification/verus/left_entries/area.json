@@ -1,5 +1,5 @@
 {
-  "summary": "Which ledger entries the masks left the rows of in the ledger. A question about them passes over no entry of any table, and the list has every entry of a table once. That the caller asks about the right table, and that the masks note each entry whose rows they leave out, stays with the callers.",
+  "summary": "Which ledger entries the masks left the rows of in the ledger. Each recording preserves the other positions, and merging two readings keeps their exact union and the latest erase time. A question about them passes over no entry of any table, and the list has every entry of a table once. The caller chooses the issuer and table and supplies their entries.",
   "flags": [
     "--edition",
     "2024",
@@ -12,6 +12,9 @@
   ],
   "required_functions": {
     "proof::left_walk::items_walk": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::left_walk::latest_erase": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::left_walk::record_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::left_walk::join_positions": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::first_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::first_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::list_positions": "rust/crates/fold-core/src/erasure/left_walk.rs",
@@ -22,6 +25,57 @@
     "proof::laws::an_entry_is_told_once_for_a_table": "verification/verus/left_entries/laws.rs"
   },
   "controls": {
+    "an_older_erase_replaces_the_table_time": {
+      "defect": "A late read of an older entry moves the table's erase time back.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "if incoming.0 > held.0 { incoming } else { held }",
+          "replace": "if incoming.0 < held.0 { incoming } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "latest_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_is_not_recorded": {
+      "defect": "An entry at position zero is never recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "let _added = positions.insert(position);",
+          "replace": "if position == 0 { return; } let _added = positions.insert(position);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "record_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_omits_the_last_possible_position": {
+      "defect": "The greatest position is lost when two readings are combined.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "record_position(held, *position);",
+          "replace": "if *position != u64::MAX { record_position(held, *position); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "join_positions",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "a_position_is_passed_over": {
       "defect": "The entry at position zero is not asked about.",
       "mutate": [

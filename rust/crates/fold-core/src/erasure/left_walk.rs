@@ -89,6 +89,75 @@ proof fn items_walk(all: Seq<&u64>, items: Set<u64>)
 
 }
 
+/// A table whose rows stayed in the ledger still carries the latest admission of any of its erases.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 >= held.0, out.0 >= incoming.0,
+        out == held || out == incoming,
+))]
+pub(super) fn latest_erase(held: Timestamp, incoming: Timestamp) -> Timestamp {
+    if incoming.0 > held.0 { incoming } else { held }
+}
+
+/// Recording an entry is idempotent and preserves every other position.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires btree_set_inv(old(positions)),
+    ensures
+        btree_set_inv(final(positions)),
+        final(positions)@ == old(positions)@.insert(position),
+))]
+pub(super) fn record_position(positions: &mut BTreeSet<u64>, position: u64) {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        broadcast use vstd::laws_cmp::group_laws_cmp;
+        assert(obeys_cmp::<u64>() && vstd::laws_cmp::obeys_cmp_concrete_eq::<u64>());
+    }
+    let _added = positions.insert(position);
+    #[cfg(verus_keep_ghost)]
+    proof! { lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq(old(positions), positions, position, _added); }
+}
+
+/// The entries left in the ledger by either reading, for the same issuer and table.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires btree_set_inv(old(held)), btree_set_inv(more),
+    ensures
+        btree_set_inv(final(held)),
+        forall|p: u64| #[trigger] final(held)@.contains(p) <==> old(held)@.contains(p) || more@.contains(p),
+))]
+pub(super) fn join_positions(held: &mut BTreeSet<u64>, more: &BTreeSet<u64>) {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        broadcast use vstd::laws_cmp::group_laws_cmp;
+        assert(obeys_cmp::<u64>());
+    }
+    let walk = more.iter();
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost all = walk.remaining(); }
+    #[cfg(verus_keep_ghost)]
+    proof! { items_walk(all, more@); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+        invariant
+            iter.seq() == all, btree_set_inv(&*held), all.unref().to_set() == more@,
+            forall|k: int| 0 <= k < all.len() ==> more@.contains(*(#[trigger] all[k])),
+            forall|p: u64| #[trigger] held@.contains(p) ==> old(held)@.contains(p) || more@.contains(p),
+            forall|p: u64| #[trigger] old(held)@.contains(p) ==> held@.contains(p),
+            forall|k: int| 0 <= k < iter.index@ ==> held@.contains(*(#[trigger] all[k])),
+    ))]
+    for position in walk {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(*all[iter.index@ as int] == *position); }
+        record_position(held, *position);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        items_walk(all, more@);
+        assert forall|p: u64| #[trigger] more@.contains(p) implies held@.contains(p) by {
+            let k = choose|k: int| 0 <= k < all.len() && *(#[trigger] all[k]) == p;
+            assert(held@.contains(*all[k]));
+        }
+    }
+}
+
 /// The first of the positions that the question is about.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires

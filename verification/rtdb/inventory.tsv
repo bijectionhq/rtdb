@@ -2020,7 +2020,7 @@ rust/crates/fold-core/src/erasure/join_step.rs	missed_erases	verus	keep	r-w2-fol
 rust/crates/fold-core/src/erasure/ledger_mark.rs	ledger_mark	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
 rust/crates/fold-core/src/erasure/left_step.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
 rust/crates/fold-core/src/erasure/left_step.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	design	active
-rust/crates/fold-core/src/erasure/left_walk.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/fold-core/src/erasure/left_walk.rs	left_entries	verus	keep	r-w2-fold	Recording and joining omitted ledger entries preserves their positions and latest admission time, and no question skips an entry	design	active
 rust/crates/fold-core/src/erasure/mark_compare.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/fold-core/src/erasure/mark_compare.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/fold-core/src/erasure/mark_compare.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active

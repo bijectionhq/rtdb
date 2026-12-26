@@ -24987,7 +24987,10 @@
         "rtdb_fold_core::erasure::left_walk::first_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::left_walk::first_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::left_walk::items_walk": "rust/crates/fold-core/src/erasure/left_walk.rs",
+        "rtdb_fold_core::erasure::left_walk::join_positions": "rust/crates/fold-core/src/erasure/left_walk.rs",
+        "rtdb_fold_core::erasure::left_walk::latest_erase": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::left_walk::list_positions": "rust/crates/fold-core/src/erasure/left_walk.rs",
+        "rtdb_fold_core::erasure::left_walk::record_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::mark_compare::marks_are_ordered": "rust/crates/fold-core/src/erasure/mark_compare.rs",
         "rtdb_fold_core::erasure::mark_step::EraseMark::cmp": "rust/crates/fold-core/src/erasure/mark_compare.rs",
         "rtdb_fold_core::erasure::mark_step::EraseMark::covers": "rust/crates/fold-core/src/erasure/mark_step.rs",
@@ -25200,6 +25203,24 @@
           "file": "rust/crates/fold-core/src/forget_rule.rs",
           "find": "    out\n}\n\n#[cfg(all(test",
           "replace": "    let _ = out;\n    before\n}\n\n#[cfg(all(test"
+        },
+        "a_join_omits_the_last_ledger_position": {
+          "function": "rtdb_fold_core::erasure::left_walk::join_positions",
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "record_position(held, *position);",
+          "replace": "if *position == u64::MAX { return; } record_position(held, *position);"
+        },
+        "a_late_read_rolls_back_the_erase_time": {
+          "function": "rtdb_fold_core::erasure::left_walk::latest_erase",
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "if incoming.0 > held.0 { incoming } else { held }",
+          "replace": "if incoming.0 < held.0 { incoming } else { held }"
+        },
+        "a_left_entry_at_zero_is_ignored": {
+          "function": "rtdb_fold_core::erasure::left_walk::record_position",
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "let _added = positions.insert(position);",
+          "replace": "if position == 0 { return; } let _added = positions.insert(position);"
         },
         "a_join_forgets_its_replacement_run": {
           "function": "rtdb_fold_core::temporal::repr::steps::runs_after_join",
