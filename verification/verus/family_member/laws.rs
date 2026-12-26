@@ -4,6 +4,14 @@ use crate::member_step::{admits_client, admits_delegate, answers, completes, cur
 
 verus! {
 
+pub(crate) fn phases_round_trip(value: crate::member_step::Phase) {
+    let tag = crate::member_step::phase_tag(value);
+    let read = crate::member_step::phase(true, tag);
+    let foreign = crate::member_step::phase(false, tag);
+    assert(read == Some(value));
+    assert(foreign is None);
+}
+
 /// A request that nobody admitted reads a member only with a delegation.
 pub(crate) fn an_unknown_caller_needs_a_delegation(routed: bool) {
     let out = stands(false, routed, false);

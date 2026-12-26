@@ -1676,6 +1676,8 @@
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::told": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::unscoped_head": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::work_positive": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::admits_client": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::admits_delegate": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::answers": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -2000,6 +2002,24 @@
         "rtdb_adapter_server::verbs::watch_step::watch_command": "rust/crates/adapter-server/src/verbs/watch_step.rs"
       },
       "controls": {
+        "foreign_cursor": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::phase",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "if !same_context {",
+          "replace": "if !same_context && tag != 1 {"
+        },
+        "unknown_cursor_phase": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::phase",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "1 => Some(Phase::Read),",
+          "replace": "1 | 2 => Some(Phase::Read),"
+        },
+        "relabel_discovery": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::phase_tag",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "Phase::Discover => 0,",
+          "replace": "Phase::Discover => 1,"
+        },
         "a_retired_cut_settles_unknown_use": {
           "function": "rtdb_adapter_server::data::publication_step::missing_receipt",
           "file": "rust/crates/adapter-server/src/data/publication_step.rs",

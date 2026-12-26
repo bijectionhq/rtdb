@@ -10,7 +10,7 @@ use rtdb_typed::model::MAX_KEY_BYTES;
 use rtdb_value::coord::DatabaseId;
 use tonic::Status;
 
-use super::{member_error, member_position, member_step::cursor_fits, proto};
+use super::{member_error, member_position, member_step::{Phase, cursor_fits, phase, phase_tag}, proto};
 
 const COORDINATE_BYTES: usize = 24;
 pub(super) const MAX_MEMBERS: usize = ((1 << 20) - 6 * MAX_KEY_BYTES) / COORDINATE_BYTES;
@@ -32,11 +32,11 @@ impl Progress {
         let mut bytes = Framing::new(context);
         match self {
             Self::Discover(roster) => {
-                bytes.tag(0);
+                bytes.tag(phase_tag(Phase::Discover));
                 bytes.fixed(&roster.encode().map_err(member_error)?);
             }
             Self::Read(cursor) => {
-                bytes.tag(1);
+                bytes.tag(phase_tag(Phase::Read));
                 cursor.encode(&mut bytes);
             }
         }
@@ -45,12 +45,10 @@ impl Progress {
 
     pub(super) fn decode(bytes: &[u8], context: &[u8; 32], root: DatabaseId) -> Option<Self> {
         let (found, bytes) = bytes.split_first_chunk::<32>()?;
-        if found != context { return None; }
-        let (phase, payload) = bytes.split_first()?;
-        match phase {
-            0 => FamilyRoster::decode(payload, root).map(Self::Discover),
-            1 => Cursor::decode(payload).map(Self::Read),
-            _ => None,
+        let (tag, payload) = bytes.split_first()?;
+        match phase(found == context, *tag)? {
+            Phase::Discover => FamilyRoster::decode(payload, root).map(Self::Discover),
+            Phase::Read => Cursor::decode(payload).map(Self::Read),
         }
     }
 }
@@ -137,6 +135,14 @@ mod tests {
         assert_eq!(cursor.members, members);
         assert_eq!(cursor.position, Some(after));
         assert!(Progress::decode(&sealed, &[4; 32], root).is_none());
+    }
+
+    #[test]
+    fn only_known_phases_round_trip_in_the_same_context() {
+        for tag in 0..=u8::MAX {
+            assert!(phase(false, tag).is_none());
+            assert_eq!(phase(true, tag).map(phase_tag), (tag <= 1).then_some(tag));
+        }
     }
 
     #[test]

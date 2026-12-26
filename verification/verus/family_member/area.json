@@ -25,7 +25,10 @@
     "proof::laws::a_peer_sends_no_call_on": "verification/verus/family_member/laws.rs",
     "proof::laws::an_intake_brings_no_hit": "verification/verus/family_member/laws.rs",
     "proof::laws::a_scan_makes_progress": "verification/verus/family_member/laws.rs",
-    "proof::laws::no_page_is_last_before_every_intake": "verification/verus/family_member/laws.rs"
+    "proof::laws::no_page_is_last_before_every_intake": "verification/verus/family_member/laws.rs",
+    "proof::laws::phases_round_trip": "verification/verus/family_member/laws.rs",
+    "proof::member_step::phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
     "two_authorities_stand": {
@@ -262,6 +265,57 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
           "function": "completes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_cursor": {
+      "defect": "A read continuation escapes its context.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "if !same_context {",
+          "replace": "if !same_context && tag != 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_cursor_phase": {
+      "defect": "A third phase is accepted as a read.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "1 => Some(Phase::Read),",
+          "replace": "1 | 2 => Some(Phase::Read),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "relabel_discovery": {
+      "defect": "Discovery is written as a read.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "Phase::Discover => 0,",
+          "replace": "Phase::Discover => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "phase_tag",
           "category": "postcondition not satisfied"
         }
       ]

@@ -8,6 +8,41 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The context binds the phase as well as the payload of a continuation.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Phase {
+    Discover,
+    Read,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(Phase::Discover) <==> same_context && tag == 0,
+    out == Some(Phase::Read) <==> same_context && tag == 1,
+    out is None <==> !same_context || tag > 1,
+))]
+pub(super) fn phase(same_context: bool, tag: u8) -> Option<Phase> {
+    if !same_context {
+        return None;
+    }
+    match tag {
+        0 => Some(Phase::Discover),
+        1 => Some(Phase::Read),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == 0 <==> phase is Discover,
+    out == 1 <==> phase is Read,
+))]
+pub(super) fn phase_tag(phase: Phase) -> u8 {
+    match phase {
+        Phase::Discover => 0,
+        Phase::Read => 1,
+    }
+}
+
 /// Which authority a request to a member stands on.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

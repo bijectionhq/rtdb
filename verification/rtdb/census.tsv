@@ -174,10 +174,10 @@ rust/crates/adapter-server/src/data/service/call_step.rs	rust/crates/adapter-ser
 rust/crates/adapter-server/src/data/service/directory.rs	rust/crates/adapter-server	kernel+test	6	0	0	0	0	5	0	0	1	0	0	0	-
 rust/crates/adapter-server/src/data/service/family.rs	rust/crates/adapter-server	kernel	6	0	0	0	0	5	1	0	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/family_subjects.rs	rust/crates/adapter-server	kernel+test	39	0	0	0	0	3	0	30	4	2	0	0	-
-rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	rust/crates/adapter-server	kernel+test	8	0	0	0	0	5	0	0	2	1	0	0	-
+rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	rust/crates/adapter-server	kernel+test	9	0	0	0	0	3	0	2	3	1	0	0	-
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	rust/crates/adapter-server	kernel+test	11	0	0	0	0	8	0	0	3	0	0	0	-
 rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs	rust/crates/adapter-server	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w14_c05_steps
-rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs	rust/crates/adapter-server	kernel+test	16	9	0	0	0	0	0	0	2	5	9	0	family_member
+rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs	rust/crates/adapter-server	kernel+test	19	11	0	0	0	0	0	0	2	6	11	0	family_member
 rust/crates/adapter-server/src/data/service/fences.rs	rust/crates/adapter-server	kernel+test	10	0	0	0	0	7	0	1	2	0	0	0	-
 rust/crates/adapter-server/src/data/service/globals.rs	rust/crates/adapter-server	kernel	8	0	0	0	0	6	0	2	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/index_coverage.rs	rust/crates/adapter-server	kernel+test	5	0	0	0	0	2	0	0	3	0	0	0	-
