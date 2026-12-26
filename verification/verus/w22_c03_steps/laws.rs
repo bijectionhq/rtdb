@@ -5,6 +5,25 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Only one of the two choice sections can carry a condition.
+/// A condition without fallback edits still announces the alternative in its own cell.
+fn routed_condition<T: Copy>(placed: Option<bool>, condition: Option<T>)
+    -> (out: (Option<T>, Option<T>, bool, bool))
+    ensures
+        out.0 == if placed == Some(true) { None } else { condition },
+        out.1 == if placed == Some(true) { condition } else { None },
+        out.2 == (out.0 is Some),
+        out.3 == (out.1 is Some),
+        (out.2 || out.3) == (condition is Some),
+        !(out.2 && out.3),
+{
+    let choice = publication_step::choice_cells(placed, condition, None);
+    let sections = publication_step::sections(false, true, None, (None, None), choice, (None, None));
+    let home = sections[2].1;
+    let span = sections[5].1;
+    (home, span, publication_step::has_second_arm(home.is_some(), 0), publication_step::has_second_arm(span.is_some(), 0))
+}
+
 /// A later edit that says nothing of a table leaves what an earlier one said, and a description never replaces either.
 proof fn a_description_never_replaces_a_definition(stated: Option<bool>, held: Option<bool>, described: Option<bool>)
     requires stated is Some || held is Some,

@@ -9,6 +9,7 @@
     "proof::contribution::Contribution::split": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
     "proof::contribution::Contribution::ordinals": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
     "proof::contribution::Contribution::stage": "rust/crates/adapter-api/src/typed/publication/stage.rs",
+    "proof::stage::finish_claim": "rust/crates/adapter-api/src/typed/publication/stage.rs",
     "proof::stage::plan": "rust/crates/adapter-api/src/typed/publication/stage.rs",
     "proof::laws::arm_ordinals_round_trip": "verification/verus/publication_parts/laws.rs"
   },
@@ -42,6 +43,11 @@
       "defect": "Rejects a section before offering any slot to the encoder.",
       "mutate": [{"file":"rust/crates/adapter-api/src/typed/publication/stage.rs","find":"if self.width() == 0 {\n            return Ok(true);","replace":"if self.width() == 0 {\n            return Ok(false);"}],
       "expect": [{"file":"rust/crates/adapter-api/src/typed/publication/stage.rs","function":"stage","category":"postcondition not satisfied"}]
+    },
+    "oversized_claim_accepted": {
+      "defect": "Declares an oversized residual claim successful.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/publication/stage.rs","find":"Some(Ok((_, false))) => Ok(false),","replace":"Some(Ok((_, false))) => Ok(true),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/publication/stage.rs","function":"finish_claim","category":"postcondition not satisfied"}]
     },
     "loses_claim": {
       "defect": "Drops the claim before constructing the first request.",

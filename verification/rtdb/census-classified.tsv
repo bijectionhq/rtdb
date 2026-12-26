@@ -697,6 +697,7 @@ rust/crates/adapter-api/src/typed/publication.rs	require_bound	shell	refuses a t
 rust/crates/adapter-api/src/typed/publication.rs	restore	shell	puts what the caller's lookup gives in the place of each ordinal
 rust/crates/adapter-api/src/typed/publication.rs	route	shell	routes the edits in their order by order::route
 rust/crates/adapter-api/src/typed/publication.rs	slots	shell	Passes both ordinal maps directly to SubmittedSlots::staged.
+rust/crates/adapter-api/src/typed/publication.rs	stage_claim	shell	encodes and measures a remaining Home claim and delegates acceptance, append and error propagation to stage::finish_claim
 rust/crates/adapter-api/src/typed/publication.rs	stage_section	shell	hands the encoder and the envelope to Contribution::stage, which decides
 rust/crates/adapter-api/src/typed/publication.rs	terminal	shell	encodes both arms of the terminal part; publication_step::has_no_terminal decides whether there is one
 rust/crates/adapter-api/src/typed/purge.rs	discharge_from_wire	shell	maps each wire discharge to its variant

@@ -369,3 +369,27 @@ impl<'a, G, M, N> Contribution<'a, G, M, N> {
         result
     }
 }
+
+/// Only a measured, fitting claim can add a request after the ordinary sections.
+/// A claim already carried by a section leaves no attempt, as does a submission without a claim.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match attempt {
+        None => out == Ok(true) && final(parts)@ == old(parts)@,
+        Some(Err(error)) => out == Err(error) && final(parts)@ == old(parts)@,
+        Some(Ok((_, false))) => out == Ok(false) && final(parts)@ == old(parts)@,
+        Some(Ok((request, true))) => out == Ok(true) && final(parts)@ == old(parts)@.push(request),
+    },
+))]
+pub(super) fn finish_claim<R, E>(
+    parts: &mut Vec<R>, attempt: Option<Result<(R, bool), E>>,
+) -> Result<bool, E> {
+    match attempt {
+        None => Ok(true),
+        Some(Err(error)) => Err(error),
+        Some(Ok((_, false))) => Ok(false),
+        Some(Ok((request, true))) => {
+            parts.push(request);
+            Ok(true)
+        }
+    }
+}

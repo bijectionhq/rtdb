@@ -271,11 +271,12 @@ fn stage_claim<E: From<Status>>(
     draft: &mut Draft<'_>, target: &proto::PublicationTarget, home: &Location,
     fits: &impl Fn(&proto::AdmitPublicationPartRequest) -> Result<bool, E>,
 ) -> Result<bool, E> {
-    let Some(claim) = draft.claim.take() else { return Ok(true); };
-    let part = request(target, home, &Contribution::NamedCondition(None), 0, Some(claim))?;
-    if !fits(&part)? { return Ok(false); }
-    draft.parts.push(part);
-    Ok(true)
+    let attempt = draft.claim.take().map(|claim| {
+        let part = request(target, home, &Contribution::NamedCondition(None), 0, Some(claim))?;
+        let accepted = fits(&part)?;
+        Ok::<_, E>((part, accepted))
+    });
+    stage::finish_claim(&mut draft.parts, attempt)
 }
 
 /// The host owns the lease, the transport budget and the eventual send.
@@ -413,6 +414,28 @@ mod tests {
         let terminal = terminal(&submit).unwrap().unwrap();
         assert_eq!(terminal.mutations.len(), 1);
         assert_eq!(terminal.alternative.unwrap().on_false.len(), 1);
+    }
+
+    #[test]
+    fn a_claim_alone_requires_a_fitting_home_part_and_propagates_measurement_errors() {
+        let (mut submit, target, described) = fixture();
+        submit.ops.clear();
+        submit.guards.clear();
+        submit.alternative = None;
+        let claim = proto::FenceClaim::default();
+        let alone = plan(&submit, &target, Some(&claim), &described, |_| Ok::<_, Error>(true));
+        let Ok(Ok(alone)) = alone else { panic!("claim fits") };
+        assert_eq!(alone.parts.len(), 1);
+        let first = &alone.parts[0];
+        assert_eq!(first.part_name.as_ref(), &0u64.to_be_bytes());
+        assert!(matches!(first.cell.as_ref().unwrap().location.as_ref(), Some(Location::Home(_))));
+        assert_eq!(first.part.as_ref().unwrap().fence_claims.as_slice(), std::slice::from_ref(&claim));
+        let too_large = plan(&submit, &target, Some(&claim), &described, |_| Ok::<_, Error>(false));
+        assert!(matches!(too_large, Ok(Err(Refusal::EnvelopeExceeded))));
+        let failed = plan(&submit, &target, Some(&claim), &described, |_| Err(Error::Pressure));
+        assert!(matches!(failed, Err(Error::Pressure)));
+        let empty = plan(&submit, &target, None, &described, |_| Err(Error::Pressure));
+        assert!(matches!(empty, Ok(Ok(plan)) if plan.parts.is_empty()));
     }
 
     #[test]

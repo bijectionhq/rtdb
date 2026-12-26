@@ -311,6 +311,7 @@
         "rtdb_adapter_api::typed::publication::publication_step::owes_description": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::part_number": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::sections": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "rtdb_adapter_api::typed::publication::stage::finish_claim": "rust/crates/adapter-api/src/typed/publication/stage.rs",
         "rtdb_adapter_api::typed::publication::stage::plan": "rust/crates/adapter-api/src/typed/publication/stage.rs",
         "rtdb_adapter_api::typed::purge::purge_step::happened_by": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::holds_admitted": "rust/crates/adapter-api/src/typed/purge_step.rs",
@@ -739,6 +740,12 @@
           "file": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
           "find": "let mut i = 0usize;",
           "replace": "if items.len() == 1 { return Ok(()); }\n    let mut i = 0usize;"
+        },
+        "publication_oversized_claim_accepted": {
+          "function": "rtdb_adapter_api::typed::publication::stage::finish_claim",
+          "file": "rust/crates/adapter-api/src/typed/publication/stage.rs",
+          "find": "Some(Ok((_, false))) => Ok(false),",
+          "replace": "Some(Ok((_, false))) => Ok(true),"
         },
         "publication_drops_unstaged_claim": {
           "function": "rtdb_adapter_api::typed::publication::stage::plan",

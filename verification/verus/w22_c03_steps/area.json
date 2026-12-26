@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::routed_condition": "verification/verus/w22_c03_steps/laws.rs",
     "proof::publication_step::binds_target": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
     "proof::publication_step::known_place": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
     "proof::publication_step::owes_description": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
@@ -97,6 +98,11 @@
         "function": "sections",
         "category": "postcondition not satisfied"
       }]
+    },
+    "choice_uses_fallback_slot": {
+      "defect": "The span cell takes its deciding condition from the fallback section.",
+      "mutate": [{"file":"verification/verus/w22_c03_steps/laws.rs","find":"let span = sections[5].1;","replace":"let span = sections[6].1;"}],
+      "expect": [{"file":"verification/verus/w22_c03_steps/laws.rs","function":"routed_condition","category":"postcondition not satisfied"}]
     },
     "w22_c03_publication_binds_target": {
       "defect": "Stages a submission for a target of another key.",
