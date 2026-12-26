@@ -2064,6 +2064,14 @@ class ProtocolsShellTests(ShellCase):
 
     def test_row_image_scope_mutants(self):
         for law, original, replacement in (
+            ("the point column lookup uses the admitted version only when no builtin governs",
+             "definition_at_version(table, basis.version())", "definition_at_version(table, head.cut().basis.version())"),
+            ("the projected floor and hold bind the reply to its captured raw read",
+             "refuse_before_floor(basis, at.floor)?", "refuse_before_floor(raw.basis, at.floor)?"),
+            ("the projected floor and hold bind the reply to its captured raw read",
+             "id, now, raw, basis).await?", "id, now, raw, raw.basis).await?"),
+            ("publication and hold judgement share the hold identity and projected cut",
+             "now, basis, publication.as_ref()", "now, raw.basis, publication.as_ref()"),
             ("a projected image uses its put, declared column and read set",
              "labels.read.contains(label)", "labels.write.contains(label)"),
             ("a projected image uses its put, declared column and read set",

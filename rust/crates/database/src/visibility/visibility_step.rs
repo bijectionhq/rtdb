@@ -19,6 +19,21 @@ pub enum RowRule<V> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: row_image = RTDB.Read.Visibility.missesFloor
+pub open spec fn missed_floor_spec(position: u64, least: u64) -> bool {
+    position < least
+}
+
+// lean-link: row_image = RTDB.Read.Visibility.seeksPublication
+pub open spec fn sought_publication_spec(standing: bool, timed: bool) -> bool {
+    standing && timed
+}
+
+// lean-link: row_image = RTDB.Read.Visibility.hasDeclaration
+pub open spec fn row_rule_spec(built_in: bool, dropped: Option<bool>) -> bool {
+    built_in || dropped == Some(false)
+}
+
 // lean-link: row_image = RTDB.Read.Visibility.imageCandidate
 pub open spec fn image_candidate_spec(declared: bool, put: bool) -> bool {
     declared && put
@@ -62,7 +77,9 @@ pub open spec fn both<A, B>(one: Option<A>, other: Option<B>) -> Option<(A, B)> 
 
 /// The floor that a cut at `position` lies before, if it does. A cut at its floor holds it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == missed(position, floor),
+    ensures
+        out == missed(position, floor),
+        out is Some <==> (floor matches Some((least, _)) && missed_floor_spec(position, least)),
 ))]
 pub(crate) fn missed_floor<F>(position: u64, floor: Option<(u64, F)>) -> Option<F> {
     match floor {
@@ -92,7 +109,9 @@ pub(crate) fn reply_basis<C>(projected: Option<C>, empty: C) -> C {
 
 /// A publication is read only for a hold that stands, at a cut that has a time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == both(hold, cut),
+    ensures
+        out == both(hold, cut),
+        out is Some <==> sought_publication_spec(hold is Some, cut is Some),
 ))]
 pub(crate) fn sought_publication<H, C>(hold: Option<H>, cut: Option<C>) -> Option<(H, C)> {
     match (hold, cut) {
@@ -101,9 +120,28 @@ pub(crate) fn sought_publication<H, C>(hold: Option<H>, cut: Option<C>) -> Optio
     }
 }
 
+/// A point read uses the built-in column first, even at a cut without a catalog entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires builtin is None ==> call_requires(lookup, ()),
+    ensures
+        builtin is Some ==> out == builtin,
+        builtin is None ==> call_ensures(lookup, (), out),
+))]
+pub(crate) fn cut_column<V, F: FnOnce() -> Option<V>>(builtin: Option<V>, lookup: F) -> Option<V> {
+    match builtin {
+        Some(column) => Some(column),
+        None => lookup(),
+    }
+}
+
 /// What governs the rows of a table. A builtin label comes before any declaration, and a dropped one governs nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == rule(builtin, definition),
+    ensures
+        out == rule(builtin, definition),
+        !(out is Undeclared) <==> row_rule_spec(builtin is Some, match definition {
+            Some((dropped, _)) => Some(dropped),
+            None => None,
+        }),
 ))]
 pub(crate) fn row_rule<V>(builtin: Option<V>, definition: Option<(bool, Option<V>)>) -> RowRule<V> {
     if let Some(label) = builtin {

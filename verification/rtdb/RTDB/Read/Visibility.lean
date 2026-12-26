@@ -73,6 +73,24 @@ theorem protected_winner_requires_label (reader : ReadScope) (restricted : reade
 /-- A winning image needs both a live declaration and cells from a put. -/
 def imageCandidate (declared put : Bool) : Bool := declared && put
 
+def hasDeclaration (builtIn : Bool) : Option Bool → Bool
+  | some false => true
+  | some true | none => builtIn
+
+theorem a_dropped_table_has_only_builtin_images (builtIn put : Bool) :
+    imageCandidate (hasDeclaration builtIn (some true)) put = (builtIn && put) := by
+  rfl
+
+def missesFloor (position least : Nat) : Prop := ¬ least ≤ position
+
+def seeksPublication (standing timed : Bool) : Prop := timed = true ∧ standing = true
+
+/-- In projected coordinates, a publication can be consulted only after clearing the floor. -/
+theorem a_publication_after_admission_requires_a_timed_hold (position least : Nat) (standing timed : Bool) :
+    (¬ missesFloor position least ∧ seeksPublication standing timed) ↔
+      least ≤ position ∧ standing = true ∧ timed = true := by
+  simp [missesFloor, seeksPublication, and_comm, and_left_comm, and_assoc]
+
 /-- Row images have an additional guard before the ordinary per-table label check. -/
 def hidesUnlabelled (governed byLabel : Bool) : Bool := byLabel && !governed
 

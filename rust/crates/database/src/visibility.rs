@@ -106,7 +106,9 @@ pub fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp
 }
 
 pub fn visibility_at_cut<'a>(head: &'a CapturedHead, table: &TableRef, basis: Basis) -> Option<&'a Visibility> {
-    Visibility::builtin(table).or_else(|| head.fold().meta.definition_at_version(table, basis.version())?.visibility.as_ref())
+    visibility_step::cut_column(Visibility::builtin(table), || {
+        head.fold().meta.definition_at_version(table, basis.version())?.visibility.as_ref()
+    })
 }
 
 pub fn project_event_at_cut(head: &CapturedHead, table: &TableRef, at: Basis, event: &mut StoredEvent, scope: &ReaderScope) {
@@ -161,6 +163,16 @@ mod tests {
     use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, value::Value};
 
     use super::*;
+
+    #[test]
+    fn a_builtin_column_preempts_lookup_and_a_projected_floor_includes_equality() {
+        assert_eq!(visibility_step::cut_column(Some(7), || unreachable!()), Some(7));
+        assert_eq!(visibility_step::cut_column(None, || Some(8)), Some(8));
+        assert_eq!(visibility_step::missed_floor(6, Some((7, 42))), Some(42));
+        assert_eq!(visibility_step::missed_floor(7, Some((7, 42))), None);
+        assert_eq!(visibility_step::sought_publication(Some(1), None::<u8>), None);
+        assert_eq!(visibility_step::sought_publication(Some(1), Some(2)), Some((1, 2)));
+    }
 
     #[test]
     fn the_builtin_held_table_is_governed_by_its_hold_at_an_empty_cut() {

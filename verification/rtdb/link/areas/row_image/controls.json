@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_dropped_declaration_authorizes_images",
+    "file": "rust/crates/database/src/visibility/visibility_step.rs",
+    "find": "built_in || dropped == Some(false)",
+    "replace": "built_in || dropped == Some(true)",
+    "theorem": "link_row_rule_spec"
+  },
+  {
+    "name": "a_projected_cut_misses_its_own_floor",
+    "file": "rust/crates/database/src/visibility/visibility_step.rs",
+    "find": "    position < least\n}",
+    "replace": "    position <= least\n}",
+    "theorem": "link_missed_floor_spec"
+  },
+  {
+    "name": "a_timed_cut_alone_seeks_a_publication",
+    "file": "rust/crates/database/src/visibility/visibility_step.rs",
+    "find": "standing && timed",
+    "replace": "standing || timed",
+    "theorem": "link_sought_publication_spec"
+  },
+  {
     "name": "a_scoped_reader_sees_an_image_without_membership_evidence",
     "file": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs",
     "find": "out == (membership == Some(true))",

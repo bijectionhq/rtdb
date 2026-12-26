@@ -35,6 +35,8 @@
     "proof::visibility_step::reply_basis": "rust/crates/database/src/visibility/visibility_step.rs",
     "proof::visibility_step::sought_publication": "rust/crates/database/src/visibility/visibility_step.rs",
     "proof::visibility_step::row_rule": "rust/crates/database/src/visibility/visibility_step.rs",
+    "proof::visibility_step::cut_column": "rust/crates/database/src/visibility/visibility_step.rs",
+    "proof::laws::a_dropped_row_requires_a_builtin_to_reach_the_image_check": "verification/verus/w21_c08_steps/laws.rs",
     "proof::visibility_step::governing": "rust/crates/database/src/visibility/visibility_step.rs",
     "proof::visibility_step::image_rule": "rust/crates/database/src/visibility/visibility_step.rs",
     "proof::visibility_step::image_candidate": "rust/crates/database/src/visibility/visibility_step.rs",
@@ -215,6 +217,24 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w21_c08_visibility_builtin_lost": {
+      "defect": "A point read discards its built-in label column.",
+      "mutate": [{
+        "file": "rust/crates/database/src/visibility/visibility_step.rs",
+        "find": "Some(column) => Some(column),",
+        "replace": "Some(_) => None,"
+      }],
+      "expect": [{"file": "rust/crates/database/src/visibility/visibility_step.rs", "function": "cut_column", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_visibility_catalog_lost": {
+      "defect": "A point read without a built-in skips the declaration at the admitted version.",
+      "mutate": [{
+        "file": "rust/crates/database/src/visibility/visibility_step.rs",
+        "find": "None => lookup(),",
+        "replace": "None => None,"
+      }],
+      "expect": [{"file": "rust/crates/database/src/visibility/visibility_step.rs", "function": "cut_column", "category": "postcondition not satisfied"}]
     },
     "w21_c08_visibility_governing": {
       "defect": "Judges an event without its label.",

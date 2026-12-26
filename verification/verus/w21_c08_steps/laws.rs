@@ -85,6 +85,13 @@ proof fn a_held_floor_stays_held<F>(position: u64, later: u64, least: u64, lower
 {
 }
 
+fn a_dropped_row_requires_a_builtin_to_reach_the_image_check(builtin: Option<u64>, column: Option<u64>, cells: u64) {
+    let rule = visibility_step::row_rule(builtin, Some((true, column)));
+    let image = visibility_step::image_candidate(rule, Some(cells));
+    assert(image is Some <==> builtin is Some);
+    assert(image matches Some((original, label)) ==> original == cells && label == builtin);
+}
+
 /// A scoped image that reaches the label lookup carries the original cells and the declaring column.
 fn scoped_image_keeps_its_cells_and_column<V, C>(rule: visibility_step::RowRule<V>, put: Option<C>) {
     if let Some((cells, column)) = visibility_step::image_candidate(rule, put) {

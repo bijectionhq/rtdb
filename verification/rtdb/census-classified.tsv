@@ -8516,7 +8516,7 @@ rust/crates/database/src/feeds/adapter_read.rs	text_statistics	shell	thin adapte
 rust/crates/database/src/feeds/adapter_read.rs	text_statistics_label	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	timeline_edit	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	visibility_column	shell	takes the column of visibility_at_cut; open callees: visibility_at_cut (database/src/visibility.rs)
+rust/crates/database/src/feeds/adapter_read.rs	visibility_column	shell	takes the column of visibility_at_cut
 rust/crates/database/src/feeds/adapter_read.rs	visit_columnar_versions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	whole	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	withheld	shell	reads what plan_page_step::withheld decides on
@@ -9001,6 +9001,7 @@ rust/crates/database/src/transaction/native_request.rs	effects	shell	maps declar
 rust/crates/database/src/transaction/native_request.rs	guard	shell	translates each guard, version expectation and count phase to the corresponding transaction variant without evaluating it
 rust/crates/database/src/transaction/native_request.rs	native_transaction	shell	copies the request envelope, wraps its admission payload and maps both guard lists and branches in order
 rust/crates/database/src/transaction/native_request.rs	row	shell	copies identity and validity and maps each named value or transaction placeholder to its matching cell variant
+rust/crates/database/src/visibility.rs	admit_scoped	shell	Projects the admitted cut, applies refuse_before_floor and passes the raw read and projected basis together to check_hold.
 rust/crates/database/src/visibility.rs	check_hold	shell	visibility_step::sought_publication decides whether a publication is read; the fold judges the hold
 rust/crates/database/src/visibility.rs	declared_rule	shell	visibility_step::row_rule decides; reads the declaration at the cut
 rust/crates/database/src/visibility.rs	event_visible	shell	visibility_step::governing gives the label; visible_to_labels judges the event
@@ -9012,6 +9013,7 @@ rust/crates/database/src/visibility.rs	scoped_floor	shell	visibility_step::undon
 rust/crates/database/src/visibility.rs	scoped_hold_publication	shell	finds the table and its label, and makes one point read; scoped_publication_version picks the version
 rust/crates/database/src/visibility.rs	scoped_selector	shell	refuse_before_floor decides; translates an exact point after its floor
 rust/crates/database/src/visibility.rs	visibility_at	shell	one lookup in the fold
+rust/crates/database/src/visibility.rs	visibility_at_cut	shell	Passes the built-in column and versioned catalog lookup to cut_column.
 rust/crates/database/src/writes.rs	require_recorded	shell	requests one anchored writer receipt by exact namespace and fingerprint and propagates refusal
 rust/crates/database/src/writes.rs	transact	shell	uses local_admission to select the writer entry point and preserves both the namespace and visibility through receipt projection
 rust/crates/database/src/writes.rs	transact_at_epoch	shell	calls require_unrestricted_decision before submitting the anchored request with its epoch and expiry
@@ -27248,7 +27250,7 @@ rust/crates/session/src/txn.rs	sample	shell	takes the time since the sample befo
 rust/crates/session/src/txn.rs	try_from	shell	projects the access mode of the wire and refuses a missing one
 rust/crates/session/src/txn.rs	until	shell	BoundedIdentity::new decides; constructs the refusal
 rust/crates/session/src/visibility.rs	number_at	shell	reads the batch time at the supplied position and projects that cut under the scope labels
-rust/crates/session/src/visibility.rs	query	shell	admit_scoped decides; its read goes on under the reader's labels; open callees: admit_scoped (database/src/visibility.rs)
+rust/crates/session/src/visibility.rs	query	shell	admit_scoped applies the projected floor and checks the requested hold before the query continues under the reader's labels
 rust/crates/sql-ident/src/lib.rs	is_keyword	shell	lexicon::is_keyword_in decides over SPELLINGS
 rust/crates/sql-ident/src/lib.rs	is_unquoted_identifier	shell	qualified::is_unquoted_identifier decides over SPELLINGS
 rust/crates/sql-ident/src/lib.rs	lookup	shell	lexicon::lookup_in decides over ALL_KEYWORDS and SPELLINGS

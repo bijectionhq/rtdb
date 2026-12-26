@@ -24502,6 +24502,7 @@
         "rtdb_database::view_cache::turns::Turns::idle": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::view_cache::turns::Turns::land": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs",
+        "rtdb_database::visibility::visibility_step::cut_column": "rust/crates/database/src/visibility/visibility_step.rs",
         "rtdb_database::visibility::visibility_step::governing": "rust/crates/database/src/visibility/visibility_step.rs",
         "rtdb_database::visibility::visibility_step::hides_unlabelled": "rust/crates/database/src/visibility/visibility_step.rs",
         "rtdb_database::visibility::visibility_step::image_candidate": "rust/crates/database/src/visibility/visibility_step.rs",
@@ -25599,6 +25600,18 @@
           "file": "rust/crates/database/src/delivery_step.rs",
           "find": "    match first {\n        45 => Some(true),\n        43 => Some(false),\n        _ => None,\n    }\n",
           "replace": "    match first {\n        45 | 43 => Some(false),\n        _ => None,\n    }\n"
+        },
+        "w21_c08_visibility_builtin_lost": {
+          "function": "rtdb_database::visibility::visibility_step::cut_column",
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "Some(column) => Some(column),",
+          "replace": "Some(_) => None,"
+        },
+        "w21_c08_visibility_catalog_lost": {
+          "function": "rtdb_database::visibility::visibility_step::cut_column",
+          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "find": "None => lookup(),",
+          "replace": "None => None,"
         },
         "w21_c08_visibility_governing": {
           "function": "rtdb_database::visibility::visibility_step::governing",

@@ -5,6 +5,24 @@ namespace RTDB.Link.row_image
 
 open RTDB.Read
 
+theorem link_row_rule_spec (builtIn : Bool) (dropped : Option Bool) :
+    row_rule_spec builtIn dropped ↔ Visibility.hasDeclaration builtIn dropped = true := by
+  cases dropped with
+  | none => simp [row_rule_spec, Visibility.hasDeclaration]
+  | some value => cases value <;> simp [row_rule_spec, Visibility.hasDeclaration]
+
+theorem link_missed_floor_spec (position least : Nat) :
+    missed_floor_spec position least ↔ Visibility.missesFloor position least := by
+  simp [missed_floor_spec, Visibility.missesFloor]
+
+theorem link_sought_publication_spec (standing timed : Bool) :
+    sought_publication_spec standing timed ↔ Visibility.seeksPublication standing timed := by
+  cases standing <;> cases timed <;> simp [sought_publication_spec, Visibility.seeksPublication]
+
+#print axioms link_row_rule_spec
+#print axioms link_missed_floor_spec
+#print axioms link_sought_publication_spec
+
 theorem link_image_candidate_spec (declared put : Bool) :
     image_candidate_spec declared put ↔ Visibility.imageCandidate declared put = true := by
   simp [image_candidate_spec, Visibility.imageCandidate]
