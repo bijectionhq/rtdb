@@ -1019,6 +1019,17 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
 
+    def test_decimal_schema_relocation_mutants(self):
+        for law, original, mutant in (
+            ("the wire schema removes both annotations only after recording each decimal",
+             "metadata.remove(INTERNAL_DECIMAL_SCALE_KEY);", ""),
+            ("the copied schema rebases the original little endian root after applying replacements",
+             "u32::try_from(schema._tab.loc())", "u32::try_from(0)"),
+            ("the native schema consumes exactly the visited decimal parameters",
+             "with_decimal_parameters(field, decimals.next()", "with_decimal_parameters(field, decimals.next_back()"),
+        ):
+            self.check_rejected_replacements("arrow-buffer-layout", law, original, (mutant,))
+
     def test_projected_event_layout_mutants(self):
         for law, original, mutant in (
             ("the put schema and selection follow the same identity and name choices",

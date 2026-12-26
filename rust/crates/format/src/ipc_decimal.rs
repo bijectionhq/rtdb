@@ -95,8 +95,7 @@ pub fn decode(schema: arrow_ipc::Schema<'_>) -> Result<Schema> {
         let mut bytes = schema._tab.buf().to_vec();
         apply(&mut bytes, &replacements)?;
         let root = u32::try_from(schema._tab.loc()).map_err(invalid)?.to_le_bytes();
-        let end = step::root_size(bytes.len()).ok_or_else(|| invalid("Arrow schema has no root offset"))?;
-        bytes[..end].copy_from_slice(&root);
+        step::write_root(&mut bytes, root).ok_or_else(|| invalid("Arrow schema has no root offset"))?;
         arrow_ipc::convert::checked_schema(arrow_ipc::root_as_schema(&bytes).map_err(invalid)?).map_err(invalid_schema)?
     } else {
         arrow_ipc::convert::checked_schema(schema).map_err(invalid_schema)?

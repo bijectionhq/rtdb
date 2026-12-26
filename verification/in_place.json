@@ -42736,6 +42736,7 @@
         "rtdb_format::ipc_decimal::step::needs_copy": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::read_width": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::reserved_key": "rust/crates/format/src/ipc_decimal_step.rs",
+        "rtdb_format::ipc_decimal::step::write_root": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::root_size": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::supported_width": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::wire_width": "rust/crates/format/src/ipc_decimal_step.rs",
@@ -43843,6 +43844,12 @@
           "find": "remaining == 0 }",
           "replace": "remaining <= 1 }",
           "defect": "One extra decimal parameter passes validation."
+        },
+        "decimal_truncated_root_succeeds": {
+          "function": "rtdb_format::ipc_decimal::step::write_root",
+          "file": "rust/crates/format/src/ipc_decimal_step.rs",
+          "find": "let end = root_size(bytes.len())?;",
+          "replace": "if bytes.len() < 4 { return Some(()); } let end = root_size(bytes.len())?;"
         },
         "decimal_short_root": {
           "function": "rtdb_format::ipc_decimal::step::root_size",

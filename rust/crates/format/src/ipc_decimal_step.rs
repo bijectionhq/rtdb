@@ -75,6 +75,23 @@ pub(super) fn root_size(size: usize) -> Option<usize> {
     if size >= 4 { Some(4) } else { None }
 }
 
+/// Rebase the copied FlatBuffer without touching a parameter word after its root.
+#[allow(clippy::indexing_slicing, reason = "root_size admits only a complete four-byte slot.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> old(bytes)@.len() >= 4,
+    final(bytes)@.len() == old(bytes)@.len(),
+    out is None ==> final(bytes)@ == old(bytes)@,
+    out is Some ==> final(bytes)@.subrange(0, 4) == root@,
+    forall|i: int| 4 <= i < old(bytes)@.len() ==> #[trigger] final(bytes)@[i] == old(bytes)@[i],
+))]
+pub(super) fn write_root(bytes: &mut [u8], root: [u8; 4]) -> Option<()> {
+    let end = root_size(bytes.len())?;
+    bytes[0..end].copy_from_slice(&root);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@.subrange(0, 4) =~= root@); }
+    Some(())
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -103,6 +120,12 @@ mod tests {
         assert!(!needs_copy(0) && needs_copy(1));
         assert!(all_consumed(0) && !all_consumed(1));
         assert_eq!([3, 4, usize::MAX].map(root_size), [None, Some(4), Some(4)]);
+        let mut bytes = [9u8; 8];
+        let root = [4, 3, 2, 1];
+        assert_eq!(write_root(&mut bytes[..3], root), None);
+        assert_eq!(bytes, [9; 8]);
+        assert_eq!(write_root(&mut bytes, root), Some(()));
+        assert_eq!(bytes, [4, 3, 2, 1, 9, 9, 9, 9]);
     }
 
     #[test]

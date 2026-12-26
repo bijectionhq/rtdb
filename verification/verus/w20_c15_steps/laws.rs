@@ -28,6 +28,7 @@ fn decimal_words_round_trip(bytes: &mut [u8], p: usize, s: usize, precision: [u8
         p + 4 <= old(bytes)@.len(), s + 4 <= old(bytes)@.len(),
         p + 4 <= s || s + 4 <= p,
     ensures
+        final(bytes)@.len() == old(bytes)@.len(),
         final(bytes)@.subrange(p as int, p + 4) == precision@,
         final(bytes)@.subrange(s as int, s + 4) == scale@,
         forall|i: int| 0 <= i < old(bytes)@.len() && (i < p || i >= p + 4) && (i < s || i >= s + 4)
@@ -39,6 +40,24 @@ fn decimal_words_round_trip(bytes: &mut [u8], p: usize, s: usize, precision: [u8
     let second = decimal_patch::write(bytes, s, scale);
     assert(second is Ok);
     assert(bytes@.subrange(p as int, p + 4) =~= after_precision.subrange(p as int, p + 4));
+}
+
+/// M59. Reopening the patched schema by its new root preserves both decimal parameter slots.
+fn decimal_root_preserves_words(bytes: &mut [u8], p: usize, s: usize, precision: [u8; 4], scale: [u8; 4], root: [u8; 4])
+    requires
+        4 <= p, 4 <= s, p + 4 <= old(bytes)@.len(), s + 4 <= old(bytes)@.len(),
+        p + 4 <= s || s + 4 <= p,
+    ensures
+        final(bytes)@.subrange(0, 4) == root@,
+        final(bytes)@.subrange(p as int, p + 4) == precision@,
+        final(bytes)@.subrange(s as int, s + 4) == scale@,
+{
+    decimal_words_round_trip(bytes, p, s, precision, scale);
+    let ghost patched = bytes@;
+    let rebased = crate::ipc_decimal_step::write_root(bytes, root);
+    assert(rebased is Some);
+    assert(bytes@.subrange(p as int, p + 4) =~= patched.subrange(p as int, p + 4));
+    assert(bytes@.subrange(s as int, s + 4) =~= patched.subrange(s as int, s + 4));
 }
 
 /// Empty partitions cannot undo evidence for a table, even when it has zero rows.

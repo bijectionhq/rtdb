@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/format/src/ipc_decimal.rs"
+      ],
+      "require": {
+        "the wire schema removes both annotations only after recording each decimal": "if let Some\\(parameters\\) = decimal_field_parameters\\(&field\\)\\? \\{ decimals\\.push\\(parameters\\); \\}\\s*let mut metadata = field\\.metadata\\(\\)\\.clone\\(\\);\\s*metadata\\.remove\\(INTERNAL_DECIMAL_SCALE_KEY\\);\\s*metadata\\.remove\\(INTERNAL_DECIMAL_PRECISION_KEY\\);\\s*field\\.set_metadata\\(metadata\\);",
+        "the copied schema rebases the original little endian root after applying replacements": "if step::needs_copy\\(replacements\\.len\\(\\)\\) \\{\\s*let mut bytes = schema\\._tab\\.buf\\(\\)\\.to_vec\\(\\);\\s*apply\\(&mut bytes, &replacements\\)\\?;\\s*let root = u32::try_from\\(schema\\._tab\\.loc\\(\\)\\)\\.map_err\\(invalid\\)\\?\\.to_le_bytes\\(\\);\\s*step::write_root\\(&mut bytes, root\\)\\.ok_or_else",
+        "the native schema consumes exactly the visited decimal parameters": "let mut decimals = decimals\\.into_iter\\(\\);\\s*let restored = map_schema_fields\\(&native, \\|field\\| \\{\\s*if decimal_parameters\\(field\\.data_type\\(\\)\\)\\.is_some\\(\\) \\{ with_decimal_parameters\\(field, decimals\\.next\\(\\)\\.ok_or_else[\\s\\S]*?if !step::all_consumed\\(decimals\\.len\\(\\)\\) \\{ return Err\\(invalid\\(\"Decimal schema field count differs\"\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/format/src/ipc/event_projection.rs"
       ],
       "require": {

@@ -17,6 +17,8 @@
   ],
   "required_functions": {
     "proof::decimal_patch::write": "rust/crates/format/src/ipc_decimal/patch.rs",
+    "proof::ipc_decimal_step::write_root": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::laws::decimal_root_preserves_words": "verification/verus/w20_c15_steps/laws.rs",
     "proof::ipc_decimal_step::read_width": "rust/crates/format/src/ipc_decimal_step.rs",
     "proof::laws::decimal_words_round_trip": "verification/verus/w20_c15_steps/laws.rs",
     "proof::ipc_decimal_step::child_depth": "rust/crates/format/src/ipc_decimal_step.rs",
@@ -86,6 +88,16 @@
     "proof::laws::retry_advances": "verification/verus/w20_c15_steps/laws.rs"
   },
   "controls": {
+    "decimal_root_forgets_relocation": {
+      "defect": "A complete root word is accepted without rebasing the copied metadata.",
+      "mutate": [{"file":"rust/crates/format/src/ipc_decimal_step.rs","find":"bytes[0..end].copy_from_slice(&root);","replace":"if end == 4 { return Some(()); }"}],
+      "expect": [{"file":"rust/crates/format/src/ipc_decimal_step.rs","function":"write_root","category":"postcondition not satisfied"}]
+    },
+    "decimal_root_contains_precision": {
+      "defect": "The precision replaces the schema root offset.",
+      "mutate": [{"file":"verification/verus/w20_c15_steps/laws.rs","find":"crate::ipc_decimal_step::write_root(bytes, root)","replace":"crate::ipc_decimal_step::write_root(bytes, precision)"}],
+      "expect": [{"file":"verification/verus/w20_c15_steps/laws.rs","function":"decimal_root_preserves_words","category":"postcondition not satisfied"}]
+    },
     "decimal_write_skips_first_slot": {
       "defect": "The first four bytes remain unchanged on a successful replacement.",
       "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "bytes[start..stop].copy_from_slice(&word);", "replace": "if start == 0 { return Ok(()); } bytes[start..stop].copy_from_slice(&word);"}],

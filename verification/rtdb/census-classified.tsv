@@ -15528,9 +15528,11 @@ rust/crates/format/src/ipc/write.rs	write_uncompressed_stream_from_buffers	shell
 rust/crates/format/src/ipc_decimal.rs	append	shell	reads the FlatBuffer slot for each planned replacement and records the offset checked by patch::position
 rust/crates/format/src/ipc_decimal.rs	apply	shell	passes each little-endian parameter to patch::write and propagates slot errors
 rust/crates/format/src/ipc_decimal.rs	bit_width	shell	passes Arrow width and byte order to read_width and translates the typed refusal
+rust/crates/format/src/ipc_decimal.rs	decode	shell	feeds validated decimal fields to native, applies replacements, rebases with write_root and restores parameters in traversal order
 rust/crates/format/src/ipc_decimal.rs	descend	shell	Walks Arrow children at the depth allowed by child_depth and propagates visitor failures.
 rust/crates/format/src/ipc_decimal.rs	invalid	shell	formats the decimal metadata anomaly
 rust/crates/format/src/ipc_decimal.rs	invalid_schema	shell	converts an Arrow schema error into the invalid Arrow anomaly
+rust/crates/format/src/ipc_decimal.rs	new	shell	collects decimal_field_parameters in Arrow traversal order before removing both reserved annotations from the wire fields
 rust/crates/format/src/ipc_decimal.rs	patch_error	shell	translates each patch::Fault into its decimal metadata diagnostic
 rust/crates/format/src/ipc_decimal.rs	patch_message	shell	Opens the Arrow schema and passes the computed decimal patches to apply.
 rust/crates/format/src/ipc_decimal.rs	patches	shell	pairs each visited decimal with its next parameter, delegates carrier checks to patch::wire and checks all_consumed
