@@ -437,16 +437,22 @@ impl<F: Medium> Log<F> {
                 old(self).accepted()
             }),
             (out is Some) == (old(self).has_mirror() && !(publication is Uncertain)),
-            out matches Some(sequence) ==> sequence == (if publication is Settled { captured } else { previous }),
+            out matches Some((sequence, retired)) ==> {
+                &&& sequence == (if publication is Settled { captured } else { previous })
+                &&& retired@ == (if publication is Settled { eligible@ } else { Seq::empty() })
+            },
             final(self).has_stopped() == (old(self).has_stopped() || (out is None)),
     ))]
-    pub(super) fn complete_publication(&mut self, publication: Publication, previous: u64, captured: u64) -> Option<u64> {
+    pub(super) fn complete_publication<T>(
+        &mut self, publication: Publication, previous: u64, captured: u64, eligible: Vec<T>,
+    ) -> Option<(u64, Vec<T>)> {
         let switch = checkpoint_step::switches(publication);
         if checkpoint_step::must_stop(publication, self.end_mirror(switch)) {
             self.stop();
             return None;
         }
-        Some(checkpoint_step::covered(publication, previous, captured))
+        let retired = if matches!(publication, Publication::Settled) { eligible } else { Vec::new() };
+        Some((checkpoint_step::covered(publication, previous, captured), retired))
     }
 }
 
@@ -459,19 +465,21 @@ fn publication_chooses_the_recovery_file_and_the_checkpoint_together() {
         fn append(&mut self, _: &[u8]) -> Result<(), ()> { unreachable!() }
         fn barrier(&mut self) -> Result<(), ()> { unreachable!() }
     }
-    for (publication, primary, checkpoint) in [
-        (Publication::Copying, 1, Some(2)),
-        (Publication::Uncertain, 2, None),
-        (Publication::Settled, 2, Some(7)),
+    for (publication, primary, previous, checkpoint) in [
+        (Publication::Copying, 1, 2, Some((2, vec![]))),
+        (Publication::Uncertain, 2, 2, None),
+        (Publication::Settled, 2, 2, Some((7, vec![1, 4]))),
+        (Publication::Copying, 1, 7, Some((7, vec![]))),
+        (Publication::Settled, 2, 7, Some((7, vec![1, 4]))),
     ] {
         let mut log = Log::opened(Stream(1), 9);
         log.mirror_to(Stream(2));
-        assert_eq!(log.complete_publication(publication, 2, 7), checkpoint);
+        assert_eq!(log.complete_publication(publication, previous, 7, vec![1, 4]), checkpoint);
         assert_eq!(log.file.0, primary);
         assert_eq!(log.sequence(), 9);
         assert_eq!(log.stopped(), checkpoint.is_none());
         assert!(!log.mirrored());
-        assert_eq!(log.complete_publication(Publication::Settled, 7, 9), None);
+        assert_eq!(log.complete_publication(Publication::Settled, 7, 9, vec![8]), None);
         assert!(log.stopped());
     }
 }
