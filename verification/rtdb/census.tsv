@@ -3938,7 +3938,7 @@ rust/crates/typed-memory/src/memory/ended_rows.rs	rust/crates/typed-memory	kerne
 rust/crates/typed-memory/src/memory/engine_step.rs	rust/crates/typed-memory	kernel	20	17	0	0	0	0	0	0	0	3	17	0	w15_c07_steps
 rust/crates/typed-memory/src/memory/epochs.rs	rust/crates/typed-memory	kernel	5	0	0	1	0	4	0	0	0	0	0	0	-
 rust/crates/typed-memory/src/memory/erase_turn.rs	rust/crates/typed-memory	kernel	2	1	0	0	0	0	0	0	0	1	1	0	erase_turn
-rust/crates/typed-memory/src/memory/memory_step.rs	rust/crates/typed-memory	kernel	32	21	0	0	0	0	0	0	0	11	21	0	typed_engine_steps
+rust/crates/typed-memory/src/memory/memory_step.rs	rust/crates/typed-memory	kernel	35	23	0	0	0	0	0	0	0	12	23	0	typed_engine_steps
 rust/crates/typed-memory/src/memory/place_census.rs	rust/crates/typed-memory	kernel	10	0	0	1	0	1	0	8	0	0	0	0	-
 rust/crates/typed-memory/src/memory/points.rs	rust/crates/typed-memory	kernel+test	5	0	0	0	0	4	0	0	1	0	0	0	-
 rust/crates/typed-memory/src/memory/predecessor.rs	rust/crates/typed-memory	kernel+test	79	0	0	5	0	0	1	72	1	0	0	0	-
@@ -3952,7 +3952,7 @@ rust/crates/typed-memory/src/memory/snapshot.rs	rust/crates/typed-memory	kernel	
 rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs	rust/crates/typed-memory	kernel	20	19	0	0	0	0	0	0	0	1	19	0	w15_c09_steps
 rust/crates/typed-memory/src/memory/source.rs	rust/crates/typed-memory	kernel+test	35	0	0	3	0	1	1	29	1	0	0	0	-
 rust/crates/typed-memory/src/memory/source_step.rs	rust/crates/typed-memory	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w7_typed_mem_steps
-rust/crates/typed-memory/src/memory/state.rs	rust/crates/typed-memory	kernel	9	0	0	0	0	9	0	0	0	0	0	0	-
+rust/crates/typed-memory/src/memory/state.rs	rust/crates/typed-memory	kernel	9	0	0	0	0	7	0	2	0	0	0	0	-
 rust/crates/typed-memory/src/memory/stats.rs	rust/crates/typed-memory	kernel+test	42	0	0	1	0	0	0	39	1	1	0	0	-
 rust/crates/typed-memory/src/memory/stats/stats_step.rs	rust/crates/typed-memory	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w15_c10_steps
 rust/crates/typed-memory/src/memory/submissions.rs	rust/crates/typed-memory	kernel	25	0	0	3	0	3	0	19	0	0	0	0	-

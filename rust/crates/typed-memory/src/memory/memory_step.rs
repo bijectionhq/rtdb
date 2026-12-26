@@ -487,3 +487,43 @@ pub fn before_drop_first_version(cursor_version: u64, has_ordinal: bool) -> u64 
         cursor_version + 1
     }
 }
+
+/// Placement survives a drop. An earlier placed definition in this batch takes
+/// precedence over the stored declaration.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    placed_in_batch ==> out == requested,
+    !placed_in_batch ==> (out <==> (held is None || held == Some(requested))),
+))]
+pub fn placement_admitted(placed_in_batch: bool, held: Option<bool>, requested: bool) -> bool {
+    if placed_in_batch { return requested; }
+    match held {
+        None => true,
+        Some(placed) => placed == requested,
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum VisibilityAdmission {
+    Admit,
+    Refuse,
+    RequireEmpty,
+}
+
+/// A drop removes the need to inspect old rows, but cannot override a held
+/// declaration or a put already observed in this batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Admit <==> (same == Some(true) || (same is None && !put && dropped)),
+    out is Refuse <==> (same == Some(false) || (same is None && put)),
+    out is RequireEmpty <==> (same is None && !put && !dropped),
+))]
+pub fn visibility_admission(same: Option<bool>, put: bool, dropped: bool) -> VisibilityAdmission {
+    match same {
+        Some(true) => VisibilityAdmission::Admit,
+        Some(false) => VisibilityAdmission::Refuse,
+        None if put => VisibilityAdmission::Refuse,
+        None if dropped => VisibilityAdmission::Admit,
+        None => VisibilityAdmission::RequireEmpty,
+    }
+}

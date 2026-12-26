@@ -25460,6 +25460,8 @@ rust/crates/typed-memory/src/memory/source.rs	sections	shell	thin section-source
 rust/crates/typed-memory/src/memory/source.rs	stage_progress	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	vector_routing	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	visibility_column	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/state.rs	erased_events	shell	concatenates each table's erased_unit_events iterator for the supplied set
+rust/crates/typed-memory/src/memory/state.rs	events	shell	flattens table rows and their event lists without selecting or filtering
 rust/crates/typed-memory/src/memory/stats.rs	clear_untracked	shell	empties the statistics
 rust/crates/typed-memory/src/memory/stats.rs	count_of	shell	reads a count, or zero where there is none
 rust/crates/typed-memory/src/memory/stats.rs	decode_full_snapshot	shell	reads what encode_full_snapshot wrote; an unknown tag is refused

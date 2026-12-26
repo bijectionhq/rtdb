@@ -5426,6 +5426,7 @@ rust/crates/typed-memory/src/memory/source.rs	key_span	verus	keep	r-w1-core	the 
 rust/crates/typed-memory/src/memory/source.rs	page_windows	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
 rust/crates/typed-memory/src/memory/source.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	inferred	active
 rust/crates/typed-memory/src/memory/source_step.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	design	active
+rust/crates/typed-memory/src/memory/state.rs	typed_engine_steps	verus	keep	r-w1-core	TYPED-ENGINE-STEPS: pure decision state machines for typed submit, read, ranked_state, and typed-memory memory engines	design	active
 rust/crates/typed-memory/src/memory/stats.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
 rust/crates/typed-memory/src/memory/stats/stats_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
 rust/crates/typed-memory/src/memory/submissions.rs	label_ceiling	verus	keep	r-w1-core	Caller of label_ceiling: A write to state without a label needs every label [rtdb-typed]	inferred	active

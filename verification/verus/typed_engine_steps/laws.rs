@@ -11,6 +11,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// No drop permits changing either prior declaration or adding visibility after a put.
+pub fn drop_preserves_declarations(placed: bool, put: bool) {
+    let move_table = crate::memory_step::placement_admitted(false, Some(placed), !placed);
+    let relabel = crate::memory_step::visibility_admission(Some(false), put, true);
+    let first = crate::memory_step::visibility_admission(None, true, true);
+    assert(!move_table);
+    assert(relabel is Refuse);
+    assert(first is Refuse);
+}
+
 /// A condition-site refusal never attributes a bound denial to either mutation branch.
 pub proof fn condition_site_attributes_no_branch(site: SiteKind, arm: Option<ArmKind>)
     requires

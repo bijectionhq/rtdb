@@ -81,14 +81,12 @@ impl State {
         let mut placed = BTreeSet::<&TableName>::new();
         for write in writes {
             if let Write::Define { def, .. } = write {
-                let held = if placed.contains(&def.table) {
-                    Some(true)
-                } else {
-                    self.tables.get(&def.table).map(|table| table.def.def.place_by.is_some())
-                        .or_else(|| self.dropped.get(&def.table).map(|dropped| dropped.placed))
-                };
+                let held = self.tables.get(&def.table).map(|table| table.def.def.place_by.is_some())
+                    .or_else(|| self.dropped.get(&def.table).map(|dropped| dropped.placed));
                 let places = def.place_by.is_some();
-                if held.is_some_and(|held| held != places) { return Err(def.table.clone()); }
+                if !memory_step::placement_admitted(placed.contains(&def.table), held, places) {
+                    return Err(def.table.clone());
+                }
                 if places { placed.insert(&def.table); }
             }
             match write {
@@ -99,10 +97,12 @@ impl State {
                     let declared = stored.map_or_else(
                         || self.dropped.get(&def.table).and_then(|dropped| dropped.visibility.as_ref()), |table| table.visibility.as_ref(),
                     );
-                    let admitted = match declared {
-                        Some(declared) => declared == visibility,
-                        None => !put.contains(&def.table)
-                            && (dropped.contains(&def.table) || stored.is_none_or(|table| !table.holds_rows(erased))),
+                    let admitted = match memory_step::visibility_admission(
+                        declared.map(|held| held == visibility), put.contains(&def.table), dropped.contains(&def.table),
+                    ) {
+                        memory_step::VisibilityAdmission::Admit => true,
+                        memory_step::VisibilityAdmission::Refuse => false,
+                        memory_step::VisibilityAdmission::RequireEmpty => stored.is_none_or(|table| !table.holds_rows(erased)),
                     };
                     if !admitted { return Err(def.table.clone()); }
                 }

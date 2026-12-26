@@ -4,12 +4,16 @@
     "rust/crates/typed/src/submit.rs",
     "rust/crates/typed/src/maintained/ranked_state.rs",
     "rust/crates/typed/src/read.rs",
-    "rust/crates/typed-memory/src/memory.rs"
+    "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/typed-memory/src/memory/state.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::memory_step::placement_admitted": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::memory_step::visibility_admission": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::laws::drop_preserves_declarations": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::condition_site_attributes_no_branch": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::dense_join_probe_stops_before_exhaustion": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::erase_free_commit_put_is_written": "verification/verus/typed_engine_steps/laws.rs",
@@ -99,6 +103,16 @@
     "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed/src/submit/submit_step.rs"
   },
   "controls": {
+    "forget_batch_placement": {
+      "defect": "A later definition can undo placement just established in this batch.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if placed_in_batch { return requested; }", "replace": "if placed_in_batch { return true; }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "placement_admitted", "category": "postcondition not satisfied"}]
+    },
+    "drop_overrides_put": {
+      "defect": "A drop bypasses the refusal of first visibility after a put.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "None if put => VisibilityAdmission::Refuse", "replace": "None if put && !dropped => VisibilityAdmission::Refuse"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "visibility_admission", "category": "postcondition not satisfied"}]
+    },
     "submit_scoped_address_allows_non_sys": {
       "defect": "A non-sys schema passes scoped unique address validation.",
       "mutate": [
