@@ -4,6 +4,8 @@
 mod accounts_step;
 #[path = "../../../rust/crates/writer/src/exact_mirror_step.rs"]
 mod exact_mirror_step;
+#[path = "../../../rust/crates/adapter-server/src/data/service/unary_step.rs"]
+mod unary_step;
 
 mod laws;
 

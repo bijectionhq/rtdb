@@ -1,6 +1,7 @@
 //! Composition of the decisions made at each production boundary.
 
 use std::cmp::Ordering;
+use crate::unary_step::{UnaryBudget, charges};
 use vstd::prelude::*;
 
 verus! {
@@ -45,6 +46,16 @@ proof fn a_foreign_snapshot_cannot_serve_an_equal_cut(asked: u128, installed: u1
 {
 }
 
+proof fn a_read_checks_the_same_bytes_it_charges(factor: usize, bytes: usize)
+    ensures
+        charges(UnaryBudget::Read(factor), bytes).0 == Some(bytes),
+        charges(UnaryBudget::Read(factor), bytes).1 == Some((bytes, factor)),
+{
+}
 
+proof fn uncharged_requests_have_neither_limit_nor_reservation(bytes: usize)
+    ensures charges(UnaryBudget::Uncharged, bytes) == (None, None),
+{
+}
 
 }

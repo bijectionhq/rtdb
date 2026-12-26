@@ -4,12 +4,7 @@ use super::*;
 use crate::data::writer_step::verb_of;
 use crate::protocol::ingress_step::{WriterRead, writer_read_verb};
 use crate::protocol::status::status_before_handoff;
-
-pub(super) enum UnaryBudget {
-    Uncharged,
-    Message(usize),
-    Read(usize),
-}
+use super::unary_step::FailureAt;
 
 pub(super) struct UnaryRequest<R> {
     pub(super) admitted: Admitted,
@@ -28,11 +23,11 @@ pub(super) struct WriterRoute {
 }
 
 pub(super) fn relay_effect(verb: Verb) -> RefusalEffect {
-    effect_for(verb, &Reason::Unavailable(proto::Empty {}), true)
+    effect_for(verb, &Reason::Unavailable(proto::Empty {}), unary_step::after_handoff(FailureAt::Execution))
 }
 
 pub(super) fn refusal(verb: Verb, why: Reason, explanation: &str) -> Status {
-    status_from_refusal(proto::Refusal::for_verb(verb, why, false), explanation)
+    status_from_refusal(proto::Refusal::for_verb(verb, why, unary_step::after_handoff(FailureAt::Admission)), explanation)
 }
 
 pub(super) async fn relay_unary<R, T, P>(
@@ -56,17 +51,17 @@ impl DataService {
     ) -> Result<UnaryRequest<R>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(&admitted, request.metadata(), matches!(budget, UnaryBudget::Read(_)))?;
+        let controls = self.admit_controls(&admitted, request.metadata(), unary_step::read_limited(budget))?;
         let egress = request.extensions().get::<Arc<StreamEgress>>().cloned();
         let (metadata, _, body) = request.into_parts();
-        let _charge = match budget {
-            UnaryBudget::Uncharged => None,
-            UnaryBudget::Message(expansion) => Some(charge(admitted.memory(), body.encoded_len(), expansion)?),
-            UnaryBudget::Read(expansion) => {
-                let bytes = body.encoded_len();
+        let _charge = if unary_step::needs_size(budget) {
+            let (limit, reservation) = unary_step::charge_plan(budget, body.encoded_len());
+            if let Some(bytes) = limit {
                 require_read_request_budget(bytes)?;
-                Some(charge(admitted.memory(), bytes, expansion)?)
             }
+            reservation.map(|(bytes, factor)| charge(admitted.memory(), bytes, factor)).transpose()?
+        } else {
+            None
         };
         Ok(UnaryRequest { admitted, metadata, body, _charge, controls, egress })
     }
@@ -96,10 +91,10 @@ impl DataService {
                     .map_err(|why| refusal(verb, why, explanation))?;
                 let database = call.database().clone();
                 let answer = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, local(call, body, admitted.clone()), relay_effect(verb)).await??;
-                let witness = if admitted.routed_delivery() {
+                let witness = if let Some(origin) = unary_step::outgoing_witness(admitted.routed_delivery(), &database) {
                     let cutoff = answer.relay_cutoff(Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
                         .ok_or_else(relay_read_deadline)?;
-                    Some(origin_witness(database.serving(), &cutoff).await?)
+                    Some(origin_witness(origin.serving(), &cutoff).await?)
                 } else {
                     None
                 };

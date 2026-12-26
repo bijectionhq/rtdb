@@ -4,6 +4,25 @@ from shell_tests.base import ShellCase
 
 
 class ProtocolsShellTests(ShellCase):
+    def test_unary_admission_charges_the_checked_body_before_handoff(self):
+        self.check_rejected_replacements(
+            "staged-publication", "the shared writer forwards the same admitted request and deadline to its peer",
+            "controls.deadline, stream, &metadata, body, peer).await,",
+            ("None, stream, &metadata, body, peer).await,",))
+        authority = "shared unary admission checks feature requirements and request authority before dispatch"
+        budget = "unary admission checks the measured read before holding its reservation"
+        stage = "unary refusals distinguish admission from failures during execution"
+        for law, original, mutant in (
+            (authority, "unary_step::read_limited(budget)", "false"),
+            (budget, "unary_step::needs_size(budget)", "true"),
+            (budget, "unary_step::charge_plan(budget, body.encoded_len())", "unary_step::charge_plan(budget, 0)"),
+            (budget, "require_read_request_budget(bytes)?;", ""),
+            (budget, "charge(admitted.memory(), bytes, factor)", "charge(admitted.memory(), 0, factor)"),
+            (stage, "unary_step::after_handoff(FailureAt::Execution)", "false"),
+            (stage, "unary_step::after_handoff(FailureAt::Admission)", "true"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (mutant,))
+
     def test_logical_census_requires_its_query_and_disjoint_names(self):
         self.check_rejected_replacements(
             "history-evidence-requests", "Each census entry is checked against its own query in a complete batch",

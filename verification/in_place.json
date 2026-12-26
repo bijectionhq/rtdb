@@ -3559,6 +3559,14 @@
         "rtdb_adapter_server::data::service::service_step::single_witness": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::submit_frame_matches_session": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::unary_delivery": "rust/crates/adapter-server/src/data/service/service_step.rs",
+        "rtdb_adapter_server::data::service::unary_step::after_handoff": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "rtdb_adapter_server::data::service::unary_step::charge_plan": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "rtdb_adapter_server::data::service::unary_step::expansion": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "rtdb_adapter_server::data::service::unary_step::needs_size": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "rtdb_adapter_server::data::service::unary_step::outgoing_witness": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "rtdb_adapter_server::data::service::unary_step::read_check": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "rtdb_adapter_server::data::service::unary_step::read_limited": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "rtdb_adapter_server::data::service::unary_step::reserve": "rust/crates/adapter-server/src/data/service/unary_step.rs",
         "rtdb_adapter_server::data::writer_step::enter": "rust/crates/adapter-server/src/data/writer_step.rs",
         "rtdb_adapter_server::data::writer_step::needs": "rust/crates/adapter-server/src/data/writer_step.rs",
         "rtdb_adapter_server::data::writer_step::publication_verb": "rust/crates/adapter-server/src/data/writer_step.rs",
@@ -4966,6 +4974,54 @@
           "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
           "find": "if more { None } else { first }",
           "replace": "first"
+        },
+        "w25_c14_unary_expansion": {
+          "function": "rtdb_adapter_server::data::service::unary_step::expansion",
+          "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+          "find": "UnaryBudget::Uncharged => None,",
+          "replace": "UnaryBudget::Uncharged => Some(1),"
+        },
+        "w25_c14_unary_needs_size": {
+          "function": "rtdb_adapter_server::data::service::unary_step::needs_size",
+          "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+          "find": "expansion(budget).is_some()",
+          "replace": "read_limited(budget)"
+        },
+        "w25_c14_unary_read_limited": {
+          "function": "rtdb_adapter_server::data::service::unary_step::read_limited",
+          "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+          "find": "matches!(budget, UnaryBudget::Read(_))",
+          "replace": "matches!(budget, UnaryBudget::Message(_))"
+        },
+        "w25_c14_unary_read_check": {
+          "function": "rtdb_adapter_server::data::service::unary_step::read_check",
+          "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+          "find": "if read_limited(budget) { Some(bytes) }",
+          "replace": "if read_limited(budget) { Some(0) }"
+        },
+        "w25_c14_unary_reserve": {
+          "function": "rtdb_adapter_server::data::service::unary_step::reserve",
+          "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+          "find": "Some(factor) => Some((bytes, factor)),",
+          "replace": "Some(_) => Some((bytes, 1)),"
+        },
+        "w25_c14_unary_charge_plan": {
+          "function": "rtdb_adapter_server::data::service::unary_step::charge_plan",
+          "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+          "find": "(read_check(budget, bytes), reserve(budget, bytes))",
+          "replace": "(read_check(budget, bytes), reserve(budget, 0))"
+        },
+        "w25_c14_unary_after_handoff": {
+          "function": "rtdb_adapter_server::data::service::unary_step::after_handoff",
+          "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+          "find": "matches!(stage, FailureAt::Execution)",
+          "replace": "matches!(stage, FailureAt::Admission)"
+        },
+        "w25_c14_unary_outgoing_witness": {
+          "function": "rtdb_adapter_server::data::service::unary_step::outgoing_witness",
+          "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+          "find": "if routed { Some(database) } else { None }",
+          "replace": "if routed { None } else { Some(database) }"
         },
         "relay_unchecked_final_hop": {
           "function": "rtdb_adapter_server::data::service::service_step::unary_delivery",

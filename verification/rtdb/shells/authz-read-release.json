@@ -604,7 +604,7 @@
       ],
       "require": {
         "a relayed writer read leaves only under its origin's witness": "Placed::Peer\\(stream\\) => \\{\\s*let egress = egress\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*let session = stream\\.relay_member\\(self\\.ingress\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\.pool\\(\\)\\)\\.map_err\\(pre\\)\\?;\\s*let anchor = RelayAnchor::sample\\(&self\\.0\\.monotonic\\);\\s*let mut reply = relay_unary\\([\\s\\S]+?request\\.metadata_mut\\(\\)\\.insert\\(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static\\(\"forward\"\\)\\);[\\s\\S]+?self\\.admit_unary_relay_witness\\(&admitted, &session, &egress, &anchor, reply\\.metadata_mut\\(\\)\\)\\?;\\s*Ok\\(reply\\)",
-        "a routed writer read carries a witness no later than its release": "let witness = if admitted\\.routed_delivery\\(\\) \\{\\s*let cutoff = answer\\.relay_cutoff\\([^;]+?\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*Some\\(origin_witness\\(database\\.serving\\(\\), &cutoff\\)\\.await\\?\\)"
+        "a routed writer read carries a witness no later than its release": "let witness = if let Some\\(origin\\) = unary_step::outgoing_witness\\(admitted\\.routed_delivery\\(\\), &database\\) \\{\\s*let cutoff = answer\\.relay_cutoff\\([^;]+?\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*Some\\(origin_witness\\(origin\\.serving\\(\\), &cutoff\\)\\.await\\?\\)"
       }
     },
     {

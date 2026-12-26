@@ -622,6 +622,7 @@
       ],
       "require": {
         "the shared writer classifies publication routing failures before handoff": "let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, route\\.verb\\)\\.await\\s*\\.map_err\\(\\|error\\| status_before_handoff\\(verb, error\\)\\)\\?;",
+        "the shared writer forwards the same admitted request and deadline to its peer": "Placed::Peer\\(stream\\) => relay_unary\\(verb, &admitted, self\\.0\\.monotonic\\.as_ref\\(\\), controls\\.deadline, stream, &metadata, body, peer\\)\\.await,",
         "the shared relay preserves an admitted publication refusal and distinguishes a lost answer": "let client = relay_to_peer\\(peer\\)\\.await\\.map_err\\(\\|error\\| status_before_handoff\\(verb, error\\)\\)\\?;\\s*relayed_reply\\(run_until\\(admitted,\\s*monotonic,\\s*deadline,\\s*forward\\(client,\\s*relayed_req\\), effect\\)\\.await, effect\\)"
       }
     },
