@@ -1,5 +1,26 @@
 [
   {
+    "name": "inspection_hides_a_lost_snapshot",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "(failed == Some(FailedBy::Statement) && asks is Inspection)",
+    "replace": "asks is Inspection",
+    "theorem": "link_heard"
+  },
+  {
+    "name": "staging_allows_a_different_zone",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "open spec fn zone_moved(stands: Stands) -> Zone {\n    match stands {\n        Stands::Idle => Zone::Session,\n        Stands::Staged { .. } => Zone::Fixed,",
+    "replace": "open spec fn zone_moved(stands: Stands) -> Zone {\n    match stands {\n        Stands::Idle => Zone::Session,\n        Stands::Staged { .. } => Zone::Transaction,",
+    "theorem": "link_zone_moved"
+  },
+  {
+    "name": "an_explicit_clock_overrides_the_snapshot_token",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "if token { Rows::Token } else if time || clock",
+    "replace": "if token && !clock { Rows::Token } else if time || clock",
+    "theorem": "link_rows_of"
+  },
+  {
     "name": "a_draw_does_not_confirm_the_initial_basis",
     "file": "rust/crates/session/src/txn/basis.rs",
     "find": "open spec fn confirmed_first(returning: bool, draws: bool) -> bool { returning || draws }",

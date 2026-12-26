@@ -253,6 +253,50 @@ inductive Judgment where
   | kept
   | fresh
 
+inductive Failure where
+  | reported
+  | lostSnapshot
+
+inductive Request where
+  | finish
+  | commit
+  | inspect
+  | work
+
+inductive Reply where
+  | accepted
+  | overtaken
+  | aborted
+
+/-- Ending clears a failed transaction.
+Asking to keep the work is a separate request, even on the same COMMIT. -/
+def replyTo : Option Failure → Request → Reply
+  | none, _ => .accepted
+  | _, .finish => .accepted
+  | some .lostSnapshot, _ => .overtaken
+  | some .reported, .inspect => .accepted
+  | some .reported, _ => .aborted
+
+inductive ZoneTarget where
+  | session
+  | transaction
+  | fixed
+
+def zoneTarget : Stands → ZoneTarget
+  | .idle => .session
+  | .staged _ => .fixed
+  | _ => .transaction
+
+inductive ReadSource where
+  | namedCut
+  | atTime
+  | newest
+
+def readSource : Bool → Bool → Bool → ReadSource
+  | true, _, _ => .namedCut
+  | false, false, false => .newest
+  | false, _, _ => .atTime
+
 def opensConfirmed : Bool → Bool → Bool
   | true, _ => true
   | false, draws => draws
@@ -407,6 +451,28 @@ theorem an_optimistic_resolution_rechecks_only_empty_or_failed (result : Resolut
       result = .empty ∨ result = .failed := by
   cases result <;> simp [judgedAt, basisSettled, opensConfirmed]
 
+theorem a_lost_snapshot_is_told_before_even_inspection (request : Request) :
+    replyTo (some .lostSnapshot) request = .overtaken ↔ request ≠ .finish := by
+  cases request <;> simp [replyTo]
+
+theorem a_failed_transaction_can_end_but_cannot_submit (failure : Failure) (phase : Phase Basis Op) :
+    replyTo (some failure) .finish = .accepted ∧
+    replyTo (some failure) .commit ≠ .accepted ∧
+    replyTo (some failure) .work ≠ .accepted ∧
+    step (.active phase true) .commit = (.active phase true, .refused) ∧
+    step (.active phase true) .rollback = (.idle, .done) := by
+  cases failure <;> simp [replyTo, step]
+
+theorem staging_a_write_fixes_its_zone (keyed confirmed : Bool) (buffered : List Op)
+    (hold : Hold Basis) (basis : Basis) :
+    zoneTarget (standing keyed (.writing buffered (hold.opened basis confirmed)) false) = .fixed := by
+  cases hold <;> cases confirmed <;> rfl
+
+theorem only_an_unqualified_read_can_use_the_newest_rows (token time clock : Bool) :
+    (readSource token time clock = .newest ↔ token = false ∧ time = false ∧ clock = false) ∧
+    (readSource token time clock = .namedCut ↔ token = true) := by
+  cases token <;> cases time <;> cases clock <;> simp [readSource]
+
 #print axioms first_query_resolves_pending_and_returns_the_captured_basis
 #print axioms first_dml_resolves_only_an_unspecified_pending_transaction
 #print axioms a_later_query_observes_the_pinned_basis
@@ -427,5 +493,9 @@ theorem an_optimistic_resolution_rechecks_only_empty_or_failed (result : Resolut
 #print axioms a_shown_write_cannot_move_on_resolution_or_conflict
 #print axioms draws_and_returning_keep_the_first_resolution
 #print axioms an_optimistic_resolution_rechecks_only_empty_or_failed
+#print axioms a_lost_snapshot_is_told_before_even_inspection
+#print axioms a_failed_transaction_can_end_but_cannot_submit
+#print axioms staging_a_write_fixes_its_zone
+#print axioms only_an_unqualified_read_can_use_the_newest_rows
 
 end RTDB.Query.ExplicitSession

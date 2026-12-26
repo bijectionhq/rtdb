@@ -56,6 +56,31 @@ def judgmentOf : ExplicitSession.Judgment → JudgedAt
   | .kept => .Kept
   | .fresh => .Fresh
 
+def failureOf : ExplicitSession.Failure → FailedBy
+  | .reported => .Statement
+  | .lostSnapshot => .Snapshot
+
+def requestOf : ExplicitSession.Request → Asks
+  | .finish => .End
+  | .commit => .Commit
+  | .inspect => .Inspection
+  | .work => .Work
+
+def replyOf : ExplicitSession.Reply → Heard
+  | .accepted => .Accepted
+  | .overtaken => .Overtaken
+  | .aborted => .Failed
+
+def zoneOf : ExplicitSession.ZoneTarget → Zone
+  | .session => .Session
+  | .transaction => .Transaction
+  | .fixed => .Fixed
+
+def rowsOf : ExplicitSession.ReadSource → Rows
+  | .namedCut => .Token
+  | .atTime => .AsOf
+  | .newest => .Newest
+
 theorem link_reads_at (stands : ExplicitSession.Stands) (autoCommit : Bool) :
     reads_at (standsOf stands) autoCommit = readAtOf (ExplicitSession.readsAt stands autoCommit) := by
   cases stands <;> cases autoCommit <;> simp [reads_at, standsOf, readAtOf, ExplicitSession.readsAt]
@@ -91,6 +116,19 @@ theorem link_resolves_again_spec (shown : Bool) :
     resolves_again_spec shown ↔ ExplicitSession.mayResolveAgain shown = true := by
   cases shown <;> simp [resolves_again_spec, ExplicitSession.mayResolveAgain]
 
+theorem link_heard (failure : Option ExplicitSession.Failure) (request : ExplicitSession.Request) :
+    heard (failure.map failureOf) (requestOf request) = replyOf (ExplicitSession.replyTo failure request) := by
+  rcases failure with _ | ⟨_ | _⟩ <;> cases request <;>
+    simp [heard, failureOf, requestOf, replyOf, ExplicitSession.replyTo]
+
+theorem link_zone_moved (stands : ExplicitSession.Stands) :
+    zone_moved (standsOf stands) = zoneOf (ExplicitSession.zoneTarget stands) := by
+  cases stands <;> simp [zone_moved, standsOf, zoneOf, ExplicitSession.zoneTarget]
+
+theorem link_rows_of (token time clock : Bool) :
+    rows_of token time clock = rowsOf (ExplicitSession.readSource token time clock) := by
+  cases token <;> cases time <;> cases clock <;> simp [rows_of, rowsOf, ExplicitSession.readSource]
+
 #print axioms link_reads_at
 #print axioms link_confirms
 #print axioms link_stages
@@ -99,5 +137,8 @@ theorem link_resolves_again_spec (shown : Bool) :
 #print axioms link_settled_spec
 #print axioms link_judged
 #print axioms link_resolves_again_spec
+#print axioms link_heard
+#print axioms link_zone_moved
+#print axioms link_rows_of
 
 end RTDB.Link.transaction_basis

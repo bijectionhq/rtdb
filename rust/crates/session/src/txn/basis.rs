@@ -106,6 +106,7 @@ pub(crate) enum Shape {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub(crate) enum Asks {
     /// COMMIT or ROLLBACK, before it is known what became of the work. No end is refused, so no connection stays failed.
     End,
@@ -120,6 +121,7 @@ pub(crate) enum Asks {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub enum FailedBy {
     /// A statement, whose client was told.
     Statement,
@@ -131,6 +133,7 @@ pub enum FailedBy {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub(crate) enum Heard {
     Accepted,
     /// That the transaction lost its snapshot, and its work with it.
@@ -143,6 +146,7 @@ pub(crate) enum Heard {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub(crate) enum Zone {
     Session,
     /// The transaction's, which its commit gives to the session.
@@ -155,6 +159,7 @@ pub(crate) enum Zone {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub(crate) enum Rows {
     /// Those of the cut that a snapshot token names.
     Token,
@@ -242,6 +247,7 @@ pub(crate) open spec fn shapes(stands: Stands, auto_commit: bool, to: Declares) 
     }
 }
 
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.replyTo
 pub(crate) open spec fn heard(failed: Option<FailedBy>, asks: Asks) -> Heard {
     if failed is None || asks is End || (failed == Some(FailedBy::Statement) && asks is Inspection) {
         Heard::Accepted
@@ -252,6 +258,7 @@ pub(crate) open spec fn heard(failed: Option<FailedBy>, asks: Asks) -> Heard {
     }
 }
 
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.zoneTarget
 pub(crate) open spec fn zone_moved(stands: Stands) -> Zone {
     match stands {
         Stands::Idle => Zone::Session,
@@ -260,6 +267,7 @@ pub(crate) open spec fn zone_moved(stands: Stands) -> Zone {
     }
 }
 
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.readSource
 pub(crate) open spec fn rows_of(token: bool, time: bool, clock: bool) -> Rows {
     if token { Rows::Token } else if time || clock { Rows::AsOf } else { Rows::Newest }
 }

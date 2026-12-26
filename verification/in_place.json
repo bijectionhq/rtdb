@@ -62628,6 +62628,24 @@
           "find": "None => false,",
           "replace": "None => true,"
         },
+        "session_show_hides_snapshot_loss": {
+          "function": "rtdb_session::txn::basis::hears",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "(Some(FailedBy::Statement), Asks::Inspection)",
+          "replace": "(Some(_), Asks::Inspection)"
+        },
+        "session_staged_zone_changes": {
+          "function": "rtdb_session::txn::basis::moves_zone",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "fn moves_zone(stands: Stands) -> Zone {\n    match stands {\n        Stands::Idle => Zone::Session,\n        Stands::Staged { .. } => Zone::Fixed,",
+          "replace": "fn moves_zone(stands: Stands) -> Zone {\n    match stands {\n        Stands::Idle => Zone::Session,\n        Stands::Staged { .. } => Zone::Transaction,"
+        },
+        "session_clock_loses_token": {
+          "function": "rtdb_session::txn::basis::rows",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "if token {\n        Rows::Token",
+          "replace": "if token && !clock {\n        Rows::Token"
+        },
         "a_conflict_after_a_read_resolves_again": {
           "function": "rtdb_session::txn::basis::resolves_again",
           "file": "rust/crates/session/src/txn/basis.rs",
