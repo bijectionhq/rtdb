@@ -249,14 +249,7 @@ impl WorkerGroup {
         // cause in the slot before it can report a cancellation of its own.
         let mut guard = self.first_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let prior = self.aborted.swap(true, Ordering::AcqRel);
-        if step::report_error(prior, err.code == crate::errors::QUERY_CANCELLED) {
-            let idx = index.unwrap_or(0);
-            if step::earlier(idx, guard.as_ref().map(|(previous, _)| *previous)) {
-                *guard = Some((idx, err));
-            }
-        } else if let Some(idx) = index {
-            guard.get_or_insert((idx, err));
-        }
+        *guard = step::winner(prior, err.code == crate::errors::QUERY_CANCELLED, index, err, guard.take());
     }
 
     fn outcome<T>(&self, result: Result<MorselOutcome<T>>, index: Option<usize>) -> Option<T> {
@@ -386,5 +379,9 @@ mod tests {
         assert!(state.is_none());
         let Err(cause) = group.finish(vec![state]) else { panic!("lost the worker failure") };
         assert_eq!(cause.code, crate::errors::CARDINALITY_VIOLATION);
+        assert_eq!(step::winner(true, true, None, 'c', None), None);
+        assert_eq!(step::winner(true, true, Some(4), 'c', None), Some((4, 'c')));
+        assert_eq!(step::winner(true, false, None, 'a', Some((4, 'b'))), Some((0, 'a')));
+        assert_eq!(step::winner(true, false, Some(4), 'a', Some((4, 'b'))), Some((4, 'b')));
     }
 }

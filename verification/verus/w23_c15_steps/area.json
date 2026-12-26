@@ -23,6 +23,7 @@
     "proof::morsel_step::charge": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::morsel_step::earlier": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::morsel_step::report_error": "rust/crates/query-operators/src/morsel_step.rs",
+    "proof::morsel_step::winner": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::morsel_step::keep_state": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::morsel_step::ordered_threads": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::parts_step::posting_bytes": "rust/crates/typed/src/erase/parts_step.rs",
@@ -94,6 +95,23 @@
         {
           "file": "rust/crates/query-operators/src/morsel_step.rs",
           "function": "thread_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c15_morsel_winner": {
+      "defect": "A lower indexed cancellation overwrites the cause of the abort.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "find": "            (None, Some(i)) => Some((i, error)),\n",
+          "replace": "            (_, Some(i)) => Some((i, error)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "function": "winner",
           "category": "postcondition not satisfied"
         }
       ]

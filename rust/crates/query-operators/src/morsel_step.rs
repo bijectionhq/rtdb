@@ -19,6 +19,21 @@ pub open spec fn worker_count(limit: usize, total: usize) -> usize {
 pub open spec fn primary(aborted: bool, cancelled: bool) -> bool {
     !(aborted && cancelled)
 }
+
+pub open spec fn winner_spec<E>(
+    aborted: bool, cancelled: bool, index: Option<usize>, error: E, previous: Option<(usize, E)>,
+) -> Option<(usize, E)> {
+    let rank = match index { None => 0usize, Some(i) => i };
+    match previous {
+        Some(best) => if primary(aborted, cancelled) && rank < best.0 {
+            Some((rank, error))
+        } else { previous },
+        None => match index {
+            Some(i) => Some((i, error)),
+            None => if primary(aborted, cancelled) { Some((0usize, error)) } else { None },
+        },
+    }
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -75,6 +90,26 @@ pub(crate) fn earlier(index: usize, previous: Option<usize>) -> bool {
 ))]
 pub(crate) fn report_error(aborted: bool, cancelled: bool) -> bool {
     !aborted || !cancelled
+}
+
+/// Initialization errors rank at zero. After a fallback an indexed cancellation
+/// can fill an empty slot, but no secondary cancellation can displace a cause.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == winner_spec(aborted, cancelled, index, error, previous),
+))]
+pub(crate) fn winner<E>(
+    aborted: bool, cancelled: bool, index: Option<usize>, error: E, previous: Option<(usize, E)>,
+) -> Option<(usize, E)> {
+    if report_error(aborted, cancelled) {
+        let rank = match index { Some(i) => i, None => 0 };
+        let recorded = match &previous { Some((i, _)) => Some(*i), None => None };
+        if earlier(rank, recorded) { Some((rank, error)) } else { previous }
+    } else {
+        match (previous, index) {
+            (None, Some(i)) => Some((i, error)),
+            (held, _) => held,
+        }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -79685,6 +79685,7 @@
         "rtdb_query_operators::morsel::morsel_step::report_error": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::morsel::morsel_step::spawn_count": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::morsel::morsel_step::thread_limit": "rust/crates/query-operators/src/morsel_step.rs",
+        "rtdb_query_operators::morsel::morsel_step::winner": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::morsel::morsel_step::workers": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::part_merge::one_of_two_wins": "rust/crates/query-operators/src/part_merge.rs",
         "rtdb_query_operators::part_merge::refuses": "rust/crates/query-operators/src/part_merge.rs",
@@ -83980,6 +83981,12 @@
           "file": "rust/crates/query-operators/src/morsel_step.rs",
           "find": "    if available < limit { available } else { limit }\n",
           "replace": "    available\n"
+        },
+        "w23_c15_morsel_winner": {
+          "function": "rtdb_query_operators::morsel::morsel_step::winner",
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "find": "            (None, Some(i)) => Some((i, error)),\n",
+          "replace": "            (_, Some(i)) => Some((i, error)),\n"
         },
         "w23_c15_morsel_workers": {
           "function": "rtdb_query_operators::morsel::morsel_step::workers",
