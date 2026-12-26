@@ -90,10 +90,9 @@ impl<'a> InputBuilder<'a> {
 
 impl JoinLayout {
     pub fn new(left: &Relation, right: &Relation, condition: Option<&Expr>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bound = layout_bytes(
+        let bound = join_key_step::initial_bytes(
             rtdb_plan::schema_allocation_bound(left.schema())?,
             rtdb_plan::schema_allocation_bound(right.schema())?,
-            4096,
         ).ok_or_else(size_error)?;
         let condition_bound = condition.map(rtdb_plan::expression_allocation_bound).transpose()?.unwrap_or(0);
         let bound = join_key_step::with_condition(bound, condition_bound).ok_or_else(size_error)?;
@@ -122,10 +121,12 @@ impl JoinLayout {
             rtdb_plan::schema_allocation_bound(&self.left.original)?,
             rtdb_plan::schema_allocation_bound(&self.right.original)?,
         ).ok_or_else(size_error)?;
-        let bound = rtdb_plan::schema_allocation_bound(&self.left.schema).ok()
-            .and_then(|bytes| sum_of(originals, bytes))
-            .and_then(|bytes| layout_bytes(bytes, rtdb_plan::schema_allocation_bound(&self.right.schema).ok()?, self._reservation.bytes()))
-            .ok_or_else(size_error)?;
+        let bound = join_key_step::resolved_bytes(
+            originals,
+            rtdb_plan::schema_allocation_bound(&self.left.schema).map_err(|_| size_error())?,
+            rtdb_plan::schema_allocation_bound(&self.right.schema).map_err(|_| size_error())?,
+            self._reservation.bytes(),
+        ).ok_or_else(size_error)?;
         let reservation = execution.context.memory().reserve(bound)?;
         self.schema = self.left.schema.concat(&self.right.schema)?;
         self.theta_schema = self.schema.clone();

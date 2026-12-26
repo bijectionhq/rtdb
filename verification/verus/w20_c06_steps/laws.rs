@@ -1,5 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{admission_step, join_key_step, messages_step, register_step, submission_time_step};
 use crate::submission_time_step::WriteStage;
 use vstd::prelude::*;
 
@@ -88,8 +89,25 @@ proof fn a_refused_group_lacks_what_is_named(live: Option<u64>, key: Option<u64>
 {
 }
 
-{
+/// No input column may alias either of two successive fresh keys.
+fn a_key_column_is_new(left: Option<u32>, right: Option<u32>) {
+    if let Some(first) = join_key_step::first_free_id(left, right) {
+        assert(Some(first) != left && Some(first) != right);
+        if let Some(second) = join_key_step::id_after(first) {
+            assert(first < second);
+            assert(Some(second) != left && Some(second) != right);
+        }
+    }
 }
 
+/// A type change may grow the charge but cannot release a still-live reservation.
+fn a_resolved_layout_keeps_its_charge(a: usize, b: usize, left: usize, right: usize, held: usize) {
+    if let Some(originals) = join_key_step::sum_of(a, b) {
+        if let Some(bytes) = join_key_step::resolved_bytes(originals, left, right, held) {
+            assert(bytes >= held);
+            assert(bytes - held == (a + b + left + right) * 4);
+        }
+    }
+}
 
 }

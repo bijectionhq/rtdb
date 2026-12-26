@@ -50980,6 +50980,8 @@
         "rtdb_query_operators::join_key::join_key_step::id_after": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::larger_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::layout_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+        "rtdb_query_operators::join_key::join_key_step::initial_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+        "rtdb_query_operators::join_key::join_key_step::resolved_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::row_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::sum_of": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::with_condition": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -51711,6 +51713,18 @@
           "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
           "find": "rows.checked_mul(keys)",
           "replace": "Some(rows)"
+        },
+        "join_layout_omits_overhead": {
+          "function": "rtdb_query_operators::join_key::join_key_step::initial_bytes",
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "layout_bytes(left, right, 4096)",
+          "replace": "layout_bytes(left, right, 0)"
+        },
+        "join_layout_forgets_originals": {
+          "function": "rtdb_query_operators::join_key::join_key_step::resolved_bytes",
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "match sum_of(originals, left) {",
+          "replace": "match sum_of(0, left) {"
         },
         "join_layout_reserves_short_hashes": {
           "function": "rtdb_query_operators::join_key::join_key_step::hash_bytes",

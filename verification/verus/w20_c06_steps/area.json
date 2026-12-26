@@ -62,17 +62,17 @@
     "proof::register_step::stored_counter": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::totals_due": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::has_every_total": "rust/crates/fold-persisted/src/census/register_step.rs",
-    "proof::join_key_step::copies_with": "rust/crates/query-operators/src/join_key_step.rs",
-    "proof::join_key_step::layout_bytes": "rust/crates/query-operators/src/join_key_step.rs",
-    "proof::join_key_step::with_condition": "rust/crates/query-operators/src/join_key_step.rs",
-    "proof::join_key_step::resolving_bytes": "rust/crates/query-operators/src/join_key_step.rs",
-    "proof::join_key_step::resolved_bytes": "rust/crates/query-operators/src/join_key_step.rs",
-    "proof::join_key_step::id_after": "rust/crates/query-operators/src/join_key_step.rs",
-    "proof::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key_step.rs",
-    "proof::join_key_step::higher_id": "rust/crates/query-operators/src/join_key_step.rs",
-    "proof::join_key_step::cells": "rust/crates/query-operators/src/join_key_step.rs",
-    "proof::join_key_step::page_end": "rust/crates/query-operators/src/join_key_step.rs",
-    "proof::join_key_step::failure_width": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::sum_of": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::layout_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::with_condition": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::hash_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::larger_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::id_after": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::failure_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::row_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::initial_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::resolved_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::laws::service_starts_once": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_queued_write_is_never_ready": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::the_peak_ignores_the_order_of_sends": "verification/verus/w20_c06_steps/laws.rs",
@@ -89,6 +89,40 @@
     "proof::laws::a_resolved_layout_keeps_its_charge": "verification/verus/w20_c06_steps/laws.rs"
   },
   "controls": {
+    "join_layout_omits_overhead": {
+      "defect": "Omit the fixed charge before binding the join condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "layout_bytes(left, right, 4096)",
+          "replace": "layout_bytes(left, right, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "initial_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_layout_forgets_originals": {
+      "defect": "Release the original fields while the projections still borrow their schemas.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "match sum_of(originals, left) {",
+          "replace": "match sum_of(0, left) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "resolved_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c06_submission_dequeued": {
       "defect": "Starts the service again at a second dequeue.",
       "mutate": [

@@ -8,6 +8,8 @@ mod admission_step;
 mod messages_step;
 #[path = "../../../rust/crates/fold-persisted/src/census/register_step.rs"]
 mod register_step;
+#[path = "../../../rust/crates/query-operators/src/join_key/join_key_step.rs"]
+mod join_key_step;
 
 mod laws;
 

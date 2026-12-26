@@ -43,6 +43,27 @@ pub(super) fn layout_bytes(left: usize, right: usize, held: usize) -> Option<usi
     }
 }
 
+/// Before the predicate is bound, the initial layout also owns its fixed overhead.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (left + right) * 4 + 4096 <= usize::MAX,
+    out matches Some(bytes) ==> bytes == (left + right) * 4 + 4096,
+))]
+pub(super) fn initial_bytes(left: usize, right: usize) -> Option<usize> {
+    layout_bytes(left, right, 4096)
+}
+
+/// Rebinding retains both original schemas along with the two projected schemas.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (originals + left + right) * 4 + held <= usize::MAX,
+    out matches Some(bytes) ==> bytes == (originals + left + right) * 4 + held,
+))]
+pub(super) fn resolved_bytes(originals: usize, left: usize, right: usize, held: usize) -> Option<usize> {
+    match sum_of(originals, left) {
+        Some(through_left) => layout_bytes(through_left, right, held),
+        None => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> layout_bytes + condition * 8 <= usize::MAX,
     out matches Some(bytes) ==> bytes == layout_bytes + condition * 8,
@@ -127,6 +148,14 @@ mod tests {
         assert_eq!(first_free_id(Some(u32::MAX - 1), Some(7)), Some(u32::MAX));
         assert_eq!(first_free_id(Some(7), Some(u32::MAX)), None);
         assert_eq!(id_after(u32::MAX), None);
+    }
+
+    #[test]
+    fn rebinding_keeps_the_original_schemas_and_the_prior_lease() {
+        assert_eq!(initial_bytes(1, 2), Some(4108));
+        assert_eq!(resolved_bytes(3, 5, 7, usize::MAX - 60), Some(usize::MAX));
+        assert_eq!(resolved_bytes(3, 5, 7, usize::MAX - 59), None);
+        assert_eq!(resolved_bytes(usize::MAX, 1, 0, 0), None);
     }
 
     #[test]
