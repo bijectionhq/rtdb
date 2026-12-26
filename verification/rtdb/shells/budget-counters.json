@@ -1,6 +1,15 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/budget/src/lru.rs"],
+      "require": {
+        "cache removal releases the age and charge stored with that key": "if let Some\\(\\(_, age, weight\\)\\) = self\\.entries\\.remove\\(key\\) \\{\\s*self\\.order\\.remove\\(&age\\);\\s*self\\.used = used_without\\(self\\.used, weight\\);\\s*\\}\\s*\\}",
+        "cache retention releases exactly the rejected entries and their ages": "self\\.entries\\.retain\\(\\|key, \\(value, age, weight\\)\\| \\{\\s*if keep\\(key, value\\) \\{ return true; \\}\\s*self\\.order\\.remove\\(age\\);\\s*self\\.used = used_without\\(self\\.used, \\*weight\\);\\s*false\\s*\\}\\);",
+        "cache eviction checks the admitted weight and removes the oldest entry": "let Some\\(weight\\) = admitted\\(weight, self\\.capacity\\) else \\{ return; \\};\\s*while is_crowded\\(self\\.used, weight, self\\.capacity\\) \\{\\s*(?://[^\\n]*\\n\\s*)*let Some\\(\\(_, oldest\\)\\) = self\\.order\\.pop_first\\(\\) else \\{ return; \\};\\s*if let Some\\(\\(_, _, weight\\)\\) = self\\.entries\\.remove\\(&oldest\\) \\{ self\\.used = used_without\\(self\\.used, weight\\); \\}\\s*\\}",
+        "cache insertion records the same charge it adds to the total": "self\\.order\\.insert\\(self\\.next, key\\.clone\\(\\)\\);\\s*self\\.entries\\.insert\\(key, \\(value, self\\.next, weight\\)\\);\\s*self\\.used = used_with\\(self\\.used, weight\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/budget/src/allocation.rs"],
       "require": {
         "a fresh scope opens a credit on the supplied budget": "fn new\\([^{}]+\\{\\s*Ok\\(Self::from_credit\\(Credit::new\\(memory\\)\\)\\)\\s*\\}",

@@ -2868,6 +2868,8 @@ rust/crates/budget/src/fair/tenant.rs	admit	shell	lock the pool and forward the 
 rust/crates/budget/src/fair/tenant.rs	available_bytes	shell	lock the pool and pass the database and root readings to MemoryShares::available
 rust/crates/budget/src/future.rs	boxed	shell	pins the one future returned by the supplied constructor
 rust/crates/budget/src/future.rs	boxed_with	shell	passes the receiver to the constructor once and pins its future
+rust/crates/budget/src/lru.rs	remove	shell	budget-counters checks that removing the entry releases its age and its stored charge through used_without
+rust/crates/budget/src/lru.rs	retain	shell	budget-counters checks the predicate and releases only rejected ages and their stored charges through used_without
 rust/crates/budget/src/memory.rs	absorb	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 4 <= 8)
 rust/crates/budget/src/memory.rs	available_bytes	shell	reads settlement without changing the grant and passes usage and share readings to memory_step for each hop
 rust/crates/budget/src/memory.rs	cause	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 3 <= 8)
@@ -37259,10 +37261,6 @@ rust/crates/blob/src/read_reservation.rs	finish	shell	names the refusal of a sho
 rust/crates/blob/src/read_reservation.rs	read_context	shell	hands the charges of a read to its provider tasks
 rust/crates/blob/src/read_reservation.rs	reserve_read	shell	makes the reservations of a read; read_reservation_step::scratch_request decides
 rust/crates/blob/src/read_reservation.rs	slice	shell	slices the bytes and keeps the charge of all of them
-rust/crates/budget/src/lru.rs	get_mut	shell	moves an entry to the age that `next_age` gives
-rust/crates/budget/src/lru.rs	insert	shell	evicts the oldest entries while `is_crowded`; `admitted` and `used_with` hold the weights
-rust/crates/budget/src/lru.rs	remove	shell	takes an entry out of both maps; `used_without` holds the weight
-rust/crates/budget/src/lru.rs	retain	shell	asks the caller for each entry and takes the others out of both maps; `used_without` holds the weight
 rust/crates/catalog/src/taint.rs	erased	shell	Taints each table of the subjects once and owes the entry of owed_where.
 rust/crates/catalog/src/taint.rs	with_resolution	shell	Adds each resolved erase and its units to the entry of entry_over, unless adds_nothing.
 rust/crates/catalog/src/taint.rs	with_units	shell	Puts the closed units in the entry of entry_over, unless adds_nothing.

@@ -74,6 +74,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn zero_weight_uses_one_place_through_eviction_removal_and_retention() {
+        let mut cache = Lru::new(2);
+        for key in [1, 2, 3] { cache.insert(key, key, 0); }
+        assert!(cache.get_mut(&1).is_none());
+        assert_eq!(cache.used, 2);
+        cache.remove(&2);
+        assert_eq!(cache.used, 1);
+        cache.retain(|_, _| false);
+        assert_eq!(cache.used, 0);
+        assert!(cache.order.is_empty());
+        cache.insert(4, 4, 2);
+        assert_eq!(cache.get_mut(&4).copied(), Some(4));
+    }
+
+    #[test]
     fn least_recent_entries_are_evicted_until_the_value_fits() {
         let mut cache = Lru::new(5);
         for key in ["a", "b", "c"] { cache.insert(key.to_owned(), key, 1); }

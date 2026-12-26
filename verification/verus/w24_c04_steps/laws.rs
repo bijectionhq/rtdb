@@ -96,4 +96,22 @@ proof fn every_entry_takes_room(weight: usize)
 {
 }
 
+/// At the end of eviction, inserting the admitted charge and removing it gives the original usage.
+fn insertion_and_removal_balance(used: usize, requested: usize, capacity: usize) {
+    let admission = lru::admitted(requested, capacity);
+    if let Some(weight) = admission {
+        assert(weight >= 1);
+        let crowded = lru::is_crowded(used, weight, capacity);
+        assert(crowded <==> used + lru::charge(requested) > capacity);
+        if !crowded {
+            let total = lru::used_with(used, weight);
+            assert(total <= capacity && total == used + lru::charge(requested));
+            let remaining = lru::used_without(total, weight);
+            assert(remaining == used);
+        }
+    } else {
+        assert(lru::charge(requested) > capacity);
+    }
+}
+
 }

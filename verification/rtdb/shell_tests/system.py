@@ -408,6 +408,23 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 
+    def test_cache_charges_stay_with_their_keys(self):
+        for law, original, mutant in (
+            ("cache removal releases the age and charge stored with that key",
+             "self.order.remove(&age);", "self.order.remove(&self.next);"),
+            ("cache retention releases exactly the rejected entries and their ages",
+             "used_without(self.used, *weight)", "used_without(self.used, 0)"),
+            ("cache retention releases exactly the rejected entries and their ages",
+             "if keep(key, value)", "if !keep(key, value)"),
+            ("cache eviction checks the admitted weight and removes the oldest entry",
+             "self.order.pop_first()", "self.order.pop_last()"),
+            ("cache eviction checks the admitted weight and removes the oldest entry",
+             "is_crowded(self.used, weight, self.capacity)", "is_crowded(self.used, 0, self.capacity)"),
+            ("cache insertion records the same charge it adds to the total",
+             "used_with(self.used, weight)", "used_with(self.used, 0)"),
+        ):
+            self.check_rejected_replacements("budget-counters", law, original, (mutant,))
+
     def test_budget_holder_places(self):
         for law, original, mutant in (
             ("shared and sole holders start empty with their own limit", "each: holder_limit(total)", "each: total"),

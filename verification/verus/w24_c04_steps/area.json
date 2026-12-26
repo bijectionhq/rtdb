@@ -64,9 +64,36 @@
     "proof::laws::only_a_bounded_head_states_a_bound": "verification/verus/w24_c04_steps/laws.rs",
     "proof::laws::one_of_two_bounds_covers_the_other": "verification/verus/w24_c04_steps/laws.rs",
     "proof::laws::a_cache_with_room_counts_exactly": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::insertion_and_removal_balance": "verification/verus/w24_c04_steps/laws.rs",
     "proof::laws::every_entry_takes_room": "verification/verus/w24_c04_steps/laws.rs"
   },
   "controls": {
+    "lru_checks_the_raw_weight": {
+      "defect": "A zero-weight insertion skips eviction when the budget is full.",
+      "mutate": [{
+        "file": "verification/verus/w24_c04_steps/laws.rs",
+        "find": "lru::is_crowded(used, weight, capacity)",
+        "replace": "lru::is_crowded(used, requested, capacity)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w24_c04_steps/laws.rs",
+        "function": "insertion_and_removal_balance",
+        "category": "assertion failed"
+      }]
+    },
+    "lru_removal_forgets_the_minimum_charge": {
+      "defect": "Removal deducts the unadjusted request instead of the charge stored with the value.",
+      "mutate": [{
+        "file": "verification/verus/w24_c04_steps/laws.rs",
+        "find": "lru::used_without(total, weight)",
+        "replace": "lru::used_without(total, requested)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w24_c04_steps/laws.rs",
+        "function": "insertion_and_removal_balance",
+        "category": "assertion failed"
+      }]
+    },
     "w24_c04_counter_opened": {
       "defect": "Opens a meter in the first step whatever the time.",
       "mutate": [
