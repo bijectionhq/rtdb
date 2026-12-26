@@ -244,6 +244,48 @@ pub(super) fn coordinate_span(members: usize, most: usize, intaken: usize, curre
     Some(span)
 }
 
+/// No coordinate can be truncated when the cursor is written.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> members as int <= u32::MAX as int && progress(members, most, intaken, current, positioned),
+    out matches Some(fields) ==> fields.0 as int == members as int && fields.1 as int == intaken as int && fields.2 as int == current as int,
+))]
+pub(super) fn write_header(
+    members: usize, most: usize, intaken: usize, current: usize, positioned: bool,
+) -> Option<(u32, u32, u32)> {
+    if members > u32::MAX as usize || !cursor_fits(members, most, intaken, current, positioned) {
+        return None;
+    }
+    Some((members as u32, intaken as u32, current as u32))
+}
+
+/// Recover the exact byte split, intake count and active slot together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 24 * count as int <= bytes as int &&
+        progress(count as usize, most, intaken as usize, current as usize, 24 * (count as int) < bytes as int),
+    out matches Some(fields) ==> fields.0 as int == 24 * count as int && fields.1 as int == intaken as int && fields.2 as int == current as int,
+))]
+pub(super) fn read_header(
+    count: u32, most: usize, intaken: u32, current: u32, bytes: usize,
+) -> Option<(usize, usize, usize)> {
+    let span = coordinate_span(count as usize, most, intaken as usize, current as usize, bytes)?;
+    Some((span, intaken as usize, current as usize))
+}
+
+/// Keep an exclusive position on this member, or advance exactly once when it is drained.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> current < members,
+    out matches Some(next) ==> next.1 == position && next.0 <= members
+        && (position is None ==> next.0 == current + 1)
+        && (position is Some ==> next.0 == current),
+))]
+pub(super) fn advance_member<P>(members: usize, current: usize, position: Option<P>) -> Option<(usize, Option<P>)> {
+    if current >= members { return None; }
+    match position {
+        Some(p) => Some((current, Some(p))),
+        None => Some((current + 1, None)),
+    }
+}
+
 /// Whether a position in a member is formed: it lies in one of the two tables, and a suffix comes with its place.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (table <= 1 && place <= most_key && suffix <= 4 * most_key && (suffix > 0 ==> place > 0)),

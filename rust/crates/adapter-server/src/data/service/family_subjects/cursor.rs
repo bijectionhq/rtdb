@@ -10,7 +10,7 @@ use rtdb_typed::model::MAX_KEY_BYTES;
 use rtdb_value::coord::DatabaseId;
 use tonic::Status;
 
-use super::{member_error, member_position, member_step::{COORDINATE_BYTES, Phase, coordinate_span, phase, phase_tag}, proto};
+use super::{incomplete, member_error, member_position, member_step::{COORDINATE_BYTES, Phase, advance_member, phase, phase_tag, read_header, write_header}, proto};
 
 pub(super) const MAX_MEMBERS: usize = ((1 << 20) - 6 * MAX_KEY_BYTES) / COORDINATE_BYTES;
 
@@ -36,7 +36,7 @@ impl Progress {
             }
             Self::Read(cursor) => {
                 bytes.tag(phase_tag(Phase::Read));
-                cursor.encode(&mut bytes);
+                cursor.encode(&mut bytes)?;
             }
         }
         Ok(bytes.into_bytes())
@@ -53,26 +53,25 @@ impl Progress {
 }
 
 impl Cursor {
-    fn encode(&self, bytes: &mut Framing) {
-        Header {
-            count: self.members.len() as u32,
-            intaken: self.intaken as u32,
-            current: self.current as u32,
-        }.commit(bytes);
+    fn encode(&self, bytes: &mut Framing) -> Result<(), Status> {
+        let (count, intaken, current) = write_header(
+            self.members.len(), MAX_MEMBERS, self.intaken, self.current, self.position.is_some(),
+        ).ok_or_else(incomplete)?;
+        Header { count, intaken, current }.commit(bytes);
         for (database, position) in &self.members {
             Coordinate { database: database.0, position: *position }.commit(bytes);
         }
         if let Some(position) = &self.position {
             bytes.fixed(&position.encode_to_vec());
         }
+        Ok(())
     }
 
     fn decode(bytes: &[u8]) -> Option<Self> {
         let (header, bytes) = Header::restore(bytes).ok()?;
-        let count = header.count as usize;
-        let intaken = header.intaken as usize;
-        let current = header.current as usize;
-        let span = coordinate_span(count, MAX_MEMBERS, intaken, current, bytes.len())?;
+        let (span, intaken, current) = read_header(
+            header.count, MAX_MEMBERS, header.intaken, header.current, bytes.len(),
+        )?;
         let (entries, position) = bytes.split_at_checked(span)?;
         let members = entries
             .chunks_exact(COORDINATE_BYTES)
@@ -99,11 +98,9 @@ impl Cursor {
         })
     }
 
-    pub(super) fn advance(&mut self, position: Option<proto::FamilyMemberPosition>) {
-        if position.is_none() {
-            self.current += 1;
-        }
-        self.position = position;
+    pub(super) fn advance(&mut self, position: Option<proto::FamilyMemberPosition>) -> Result<(), Status> {
+        (self.current, self.position) = advance_member(self.members.len(), self.current, position).ok_or_else(incomplete)?;
+        Ok(())
     }
 }
 
@@ -111,7 +108,39 @@ impl Cursor {
 mod tests {
     use bytes::Bytes;
 
+    use super::super::member_step::coordinate_span;
     use super::*;
+
+    #[test]
+    fn a_drained_cursor_never_skips_another_member_or_emits_a_position() {
+        let mut cursor = Cursor {
+            members: vec![(DatabaseId([1; 16]), 20)],
+            intaken: 1,
+            current: 0,
+            position: None,
+        };
+        cursor.advance(None).unwrap();
+        assert!(cursor.advance(None).is_err());
+        assert_eq!(cursor.current, 1);
+        assert_eq!(write_header(1, 1, 1, 1, true), None);
+        assert_eq!(write_header(2, 1, 0, 0, false), None);
+        assert_eq!(write_header(2, 2, 1, 1, false), None);
+        assert_eq!(read_header(2, 2, 1, 0, 48), Some((48, 1, 0)));
+        assert_eq!(read_header(2, 2, 1, 0, 49), None);
+    }
+
+    #[test]
+    fn a_repeated_or_reversed_member_invalidates_the_cursor() {
+        for second in [1, 2] {
+            let mut wire = Framing::new(&[2; 32]);
+            wire.tag(phase_tag(Phase::Read));
+            Header { count: 2, intaken: 2, current: 0 }.commit(&mut wire);
+            for byte in [2, second] {
+                Coordinate { database: [byte; 16], position: 0 }.commit(&mut wire);
+            }
+            assert!(Progress::decode(&wire.into_bytes(), &[2; 32], DatabaseId([2; 16])).is_none());
+        }
+    }
 
     #[test]
     fn cursor_keeps_every_intake_ceiling_and_exclusive_candidate() {
@@ -122,11 +151,11 @@ mod tests {
             current: 0,
             position: None,
         };
-        cursor.advance(None);
+        cursor.advance(None).unwrap();
         let after = proto::FamilyMemberPosition {
             table: Some(1), part: Some(0), suffix: Bytes::from_static(&[1]), place: Bytes::from_static(b"place"),
         };
-        cursor.advance(Some(after.clone()));
+        cursor.advance(Some(after.clone())).unwrap();
         let sealed = Progress::Read(cursor).encode(&[3; 32]).unwrap();
         let root = DatabaseId([1; 16]);
         let Progress::Read(cursor) = Progress::decode(&sealed, &[3; 32], root).unwrap() else { unreachable!() };

@@ -1743,7 +1743,9 @@ rust/crates/adapter-server/src/data/service/family_subjects.rs	seat	shell	gives 
 rust/crates/adapter-server/src/data/service/family_subjects.rs	tenant_member	shell	gives the account of either authority
 rust/crates/adapter-server/src/data/service/family_subjects.rs	time_left	shell	read_nanos decides
 rust/crates/adapter-server/src/data/service/family_subjects.rs	wire_position	shell	copies the parts of a position
-rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	encode	shell	writes the phase_tag and dispatches to the roster, derived header and coordinate codecs and optional protobuf position
+rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	advance	shell	updates the active slot and its exclusive position together from advance_member
+rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	decode	shell	dispatches by phase and read_header, restores each coordinate under strict DatabaseId ordering and checks the optional protobuf suffix with member_position
+rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	encode	shell	writes phase_tag and write_header through the roster, derived header and coordinate codecs and optional protobuf position
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	anomaly	shell	Projects the transport and typed refusal into denied and failure and renders the selected anomaly.
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	check_write	shell	point_allowed binds the ordinal and member before rechecking the delegation, authority and write label.
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	descendant_reader	shell	Collects routing, capability and grant metadata and carries the probe_expiry deadline.

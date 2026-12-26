@@ -141,6 +141,35 @@ pub(crate) fn canonical_phase(stated: [u8; 32], context: [u8; 32], tag: u8) {
     }
 }
 
+/// M59 for the three canonical header fields together with the position boundary.
+pub(crate) fn cursor_header_round_trip(members: usize, most: usize, intaken: usize, current: usize, tail: usize)
+    requires 24 * members + tail <= usize::MAX,
+{
+    let written = crate::member_step::write_header(members, most, intaken, current, tail != 0);
+    if let Some((count, taken, at)) = written {
+        let width = 24 * members;
+        let read = crate::member_step::read_header(count, most, taken, at, width + tail);
+        assert(read == Some((width, intaken, current)));
+    }
+}
+
+/// Every accepted split writes back exactly the field values that named it.
+pub(crate) fn canonical_cursor_header(count: u32, most: usize, taken: u32, at: u32, bytes: usize) {
+    let read = crate::member_step::read_header(count, most, taken, at, bytes);
+    if let Some((span, intaken, current)) = read {
+        let written = crate::member_step::write_header(count as usize, most, intaken, current, span < bytes);
+        assert(written == Some((count, taken, at)));
+    }
+}
+
+/// A member with a position left to read cannot be the last step of a scan.
+pub(crate) fn member_position_keeps_its_slot<P>(members: usize, current: usize, position: P) {
+    let step = crate::member_step::advance_member(members, current, Some(position));
+    if let Some((at, carried)) = step {
+        assert(at == current && at < members && carried == Some(position));
+    }
+}
+
 /// Given the emitted coordinate count and position length, decoding splits at the original boundary.
 pub(crate) fn coordinate_boundary(members: usize, most: usize, intaken: usize, current: usize, tail: usize)
     requires 24 * members + tail <= usize::MAX,

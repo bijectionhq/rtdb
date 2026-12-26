@@ -559,7 +559,7 @@ impl FamilySubjects {
                     selection.check_member_reply(&page.reply, member, Some(ceiling), rows, position.as_ref())?;
                     observe_wire_edep(report, page.reply.admitted_edep())?;
                     rows = rows_left(rows, page.reply.rows_scanned).ok_or_else(incomplete)?;
-                    cursor.advance(page.reply.next.clone());
+                    cursor.advance(page.reply.next.clone())?;
                     if !page.reply.hits.is_empty() {
                         selected = Some(page);
                         break;

@@ -6289,8 +6289,10 @@ class ControlPlaneShellTests(ShellCase):
              'let page = run_member(member, Some(ceiling), rows, position.clone()).await?;',
              ('let page = run_member(member, None, rows, position.clone()).await?;',)),
             ('FS1 keeps a continuation when either budget is exhausted',
-             'completes(cursor.current, cursor.members.len(), visits, rows)',
-             ('completes(cursor.current, cursor.members.len(), 1, 1)',)),
+             'completes(cursor.current == cursor.members.len(), visits, rows)',
+             ('completes(cursor.current == cursor.members.len(), 1, 1)', 'completes(true, visits, rows)')),
+            ('FS1 keeps a continuation when either budget is exhausted',
+             'cursor.advance(page.reply.next.clone())?;', ('cursor.advance(None)?;',)),
             ('MR reads dormant members without a writer',
              '&database,\n'
              '                        MemberRead::Dormant,\n'

@@ -55,6 +55,12 @@
     "proof::laws::one_child_needs_a_source": "verification/verus/family_member/laws.rs",
     "proof::member_step::cursor_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::coordinate_span": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::write_header": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::read_header": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::advance_member": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::laws::cursor_header_round_trip": "verification/verus/family_member/laws.rs",
+    "proof::laws::canonical_cursor_header": "verification/verus/family_member/laws.rs",
+    "proof::laws::member_position_keeps_its_slot": "verification/verus/family_member/laws.rs",
     "proof::member_step::position_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_reply::completes": "rust/crates/typed/src/erase/member_reply.rs",
     "proof::member_reply::page_budget": "rust/crates/typed/src/erase/member_reply.rs",
@@ -73,6 +79,33 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "cursor_swaps_counts": {
+      "defect": "The intake count is written in the active member field.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "find": "Some((members as u32, intaken as u32, current as u32))",
+        "replace": "Some((members as u32, current as u32, intaken as u32))"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs", "function": "write_header", "category": "postcondition not satisfied"}]
+    },
+    "cursor_consumes_position": {
+      "defect": "Reading the coordinate array also consumes the optional position.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "find": "Some((span, intaken as usize, current as usize))",
+        "replace": "Some((bytes, intaken as usize, current as usize))"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs", "function": "read_header", "category": "postcondition not satisfied"}]
+    },
+    "cursor_skips_position": {
+      "defect": "A member with a pending position is skipped.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "find": "Some(p) => Some((current, Some(p))),",
+        "replace": "Some(p) => Some((current + 1, Some(p))),"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs", "function": "advance_member", "category": "postcondition not satisfied"}]
+    },
     "family_reuses_retired_identity": {
       "defect": "A new child reuses the identity of a retired database.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "!(live || retired)", "replace": "!live"}],
