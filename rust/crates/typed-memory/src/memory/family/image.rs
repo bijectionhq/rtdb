@@ -20,7 +20,7 @@ use super::{Authority, Families, Id, MemoryDatabase, Origin};
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 10;
+const FORMAT: u16 = 11;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -182,7 +182,9 @@ impl Families {
             match &seal.route {
                 TerminalRoute::Frozen => {}
                 TerminalRoute::Successor { child, .. } => {
-                    if !was_published(*child) || self.filter_digest(*child).is_some()
+                    let birth = self.live_birth(*child).or_else(|| self.retired_birth(*child));
+                    if !matches!(birth, Some(super::Birth::Fork { .. }))
+                        || !was_published(*child) || self.filter_digest(*child).is_some()
                         || parents.get(child) != Some(&Some((DatabaseId(id), Version(closing))))
                     {
                         return Err(invalid());

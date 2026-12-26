@@ -53,6 +53,24 @@ fn retained_window_follows_the_surviving_prefix_and_never_uses_a_marker_as_a_clo
 }
 
 #[test]
+fn an_advanced_child_cannot_succeed_even_at_the_same_parent_head() {
+    use super::family::{Families, KeptCopy, transition::{SealError, TerminalRetention}};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let mut families = Families::default();
+    families.register_root(&db, None).unwrap();
+    let cut = db.family_cut();
+    let mut child = families.fork(&db, cut.position,
+        KeptCopy { id: [2; 16], token_key: [8; 32] }, ForkShare::Continue).unwrap();
+    families.attach_fork(&child).unwrap();
+    apply(&mut child, 3, vec![put(1, "body", b"unit/one")]);
+    families.begin().unwrap().observe(child.id, child.head, child.retained_floor().0).unwrap();
+    assert!(matches!(families.seal_successor(&db, cut, &child, TerminalRetention::NONE),
+        Err(SealError::ChildAdvanced)));
+    assert!(!db.is_terminal());
+}
+
+#[test]
 fn ordinary_history_is_closed_on_a_successor_even_when_its_image_is_still_held() {
     use super::family::{Families, KeptCopy, transition::TerminalRetention};
     let scope = ReaderScope::Unrestricted;
@@ -67,7 +85,7 @@ fn ordinary_history_is_closed_on_a_successor_even_when_its_image_is_still_held()
     let changes = |db: &MemoryDatabase| db.changes(ChangeCursor::Commit(Version(0)), None, ChangeLimits::default(), &selection, &scope);
     assert!(changes(&db).is_ok());
     let hold = TerminalRetention::new(Timestamp(10), std::time::Duration::from_micros(5), 5).unwrap();
-    families.seal_successor(&mut db, cut, copy.id, hold).unwrap();
+    families.seal_successor(&db, cut, &copy, hold).unwrap();
     assert!(changes(&db).is_err());
     assert!(db.feed_span(Version(0), None, Some(Version(1)), &scope).is_err());
     assert!(db.named_global_changes(&BTreeSet::new(), None, &scope).is_err());
@@ -7896,6 +7914,21 @@ fn split_bodies() -> [String; 2] {
 /// A reaction over two lanes of the column `body` whose row had a value of the lower lane, was deleted and has one of the upper.
 struct TwoValues { db: MemoryDatabase, reaction: uuid::Uuid }
 
+#[test]
+fn keyed_enrollment_needs_more_than_a_continuation_birth() {
+    use super::family::{Families, KeptCopy, transition::{SealError, TerminalRetention}};
+    let db = TwoValues::new().db;
+    let mut families = Families::default();
+    families.register_root(&db, None).unwrap();
+    let cut = db.family_cut();
+    let child = families.fork(&db, cut.position,
+        KeptCopy { id: [2; 16], token_key: [8; 32] }, ForkShare::Continue).unwrap();
+    families.attach_fork(&child).unwrap();
+    assert!(matches!(families.seal_successor(&db, cut, &child, TerminalRetention::NONE),
+        Err(SealError::OutstandingWork)));
+    assert!(!db.is_terminal());
+}
+
 impl TwoValues {
     fn new() -> Self {
         use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
@@ -10549,7 +10582,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     let child = families.fork(&db, cut.position, family::KeptCopy { id: [2; 16], token_key: [8; 32] }, ForkShare::Continue).unwrap();
     families.attach_fork(&child).unwrap();
     let hold = family::transition::TerminalRetention::new(Timestamp(8), std::time::Duration::from_micros(3), 3).unwrap();
-    families.seal_successor(&mut db, cut, child.id, hold).unwrap();
+    families.seal_successor(&db, cut, &child, hold).unwrap();
     assert!(db.witness_changes(&raw, &scope, Timestamp(10)).is_err());
     let selection = direct();
     let sealed = |after, digest| complete(db.sealed_indexed_changes(
@@ -12858,7 +12891,7 @@ mod costed_join_plan_stats {
         let closing = db.family_cut();
         let child = families.fork(&db, closing.position, KeptCopy { id: [13; 16], token_key: [14; 32] }, ForkShare::Continue).unwrap();
         families.attach_fork(&child).unwrap();
-        families.seal_successor(&mut db, closing, child.id, TerminalRetention::NONE).unwrap();
+        families.seal_successor(&db, closing, &child, TerminalRetention::NONE).unwrap();
         assert!(db.plan_join_order(Some(cut_before_flip), &request, &ReaderScope::PublicOnly).is_err());
     }
 
@@ -15200,8 +15233,9 @@ fn feed_keys_bind_each_birth_through_attachment_and_reopen() {
     assert!(!restored.matches_creation(parent, None));
     assert!(!restored.matches_creation(child, range));
     for candidate in [range, home, None] {
-        assert_eq!(restored.matches_fork(&members[&child], root.family_cut(), None, candidate).unwrap(), candidate == range);
+        assert_eq!(restored.matches_fork(&members[&child], root.family_cut(), ForkShare::Branch(None), candidate).unwrap(), candidate == range);
     }
+    assert!(!restored.matches_fork(&members[&child], root.family_cut(), ForkShare::Continue, range).unwrap());
     restored.drop_member(members.get_mut(&child).unwrap()).unwrap();
     restored.drop_member(members.get_mut(&parent).unwrap()).unwrap();
     let retired = Families::reopen(&restored.snapshot().unwrap()).unwrap();
@@ -15339,13 +15373,13 @@ fn range_split_checks_every_physical_child_before_it_seals() {
     let first_digest = directory.filter_digest(first).unwrap();
     let second_digest = directory.filter_digest(second).unwrap();
     assert_ne!(first_digest, second_digest);
-    assert!(directory.matches_fork(&a, closing, Some(&left), None).unwrap());
-    assert!(!directory.matches_fork(&a, closing, Some(&right), None).unwrap());
-    assert!(!directory.matches_fork(&a, closing, None, None).unwrap());
+    assert!(directory.matches_fork(&a, closing, ForkShare::Branch(Some(&left)), None).unwrap());
+    assert!(!directory.matches_fork(&a, closing, ForkShare::Branch(Some(&right)), None).unwrap());
+    assert!(!directory.matches_fork(&a, closing, ForkShare::Branch(None), None).unwrap());
     let target = |child, filter| SplitTarget { child, filter };
     let one = || target(first, first_digest);
     let two = || target(second, second_digest);
-    assert!(matches!(directory.seal_successor(&mut db, closing, first, family::transition::TerminalRetention::NONE),
+    assert!(matches!(directory.seal_successor(&db, closing, &a, family::transition::TerminalRetention::NONE),
         Err(SealError::WrongParent)));
     assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE),
         Err(SealError::NotReserved(id)) if id == second));
@@ -15376,8 +15410,8 @@ fn range_split_checks_every_physical_child_before_it_seals() {
         (families, copies)
     };
     for (mut other, mut members) in [directory.fork_members(live).unwrap(), reopened, recovered] {
-        assert!(other.matches_fork(&members[&first], closing, Some(&left), None).unwrap());
-        assert!(other.matches_fork(&a, closing, Some(&left), None).is_err());
+        assert!(other.matches_fork(&members[&first], closing, ForkShare::Branch(Some(&left)), None).unwrap());
+        assert!(other.matches_fork(&a, closing, ForkShare::Branch(Some(&left)), None).is_err());
         assert_eq!(other.filter_digest(second), Some(second_digest));
         // Even a copy of the exact reservation belongs to its own opening.
         use super::family::transition::ForkReservation;
@@ -15392,7 +15426,7 @@ fn range_split_checks_every_physical_child_before_it_seals() {
         assert!(!root.is_terminal());
         other.attach_fork(&members[&second]).unwrap();
         let root = members.get_mut(&parent).unwrap();
-        assert_eq!(other.seal_split(root, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE).unwrap(), first);
+        assert_eq!(other.seal_split(root, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE).unwrap(), root.cut());
         other.drop_member(members.get_mut(&first).unwrap()).unwrap();
         assert_eq!(other.fork_source(first), None);
         assert_eq!(other.filter_digest(first), None);
@@ -15415,14 +15449,16 @@ fn range_split_checks_every_physical_child_before_it_seals() {
     let successor = directory.fork(&ended, 2, KeptCopy { id: [6; 16], token_key: [6; 32] }, ForkShare::Continue).unwrap();
     let cut = ended.family_cut();
     directory.attach_fork(&successor).unwrap();
-    directory.seal_successor(&mut ended, cut, successor.id, family::transition::TerminalRetention::NONE).unwrap();
+    directory.seal_successor(&ended, cut, &successor, family::transition::TerminalRetention::NONE).unwrap();
     for invalid in [copy.id, ended.id, [7; 16]] {
         assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(invalid, first_digest)], family::transition::TerminalRetention::NONE),
             Err(SealError::NotReserved(id)) if id == invalid));
     }
     assert!(matches!(directory.seal_split(&mut db, closing, None, &[one(), target(successor.id, first_digest)], family::transition::TerminalRetention::NONE),
         Err(SealError::WrongCut(id)) if id == successor.id));
-    assert_eq!(directory.seal_split(&mut db, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE).unwrap(), first);
+    assert_eq!(directory.seal_split(&mut db, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE).unwrap(), db.cut());
+    assert!(matches!(db.terminal().unwrap().route,
+        family::transition::TerminalRoute::Split { children, .. } if children == [one(), two()]));
     assert!(db.restore(1, Timestamp(2)).is_err());
     assert_eq!((a.head, b.head), (2, 2));
 }
@@ -15458,10 +15494,10 @@ fn split_source_cannot_cross_the_earliest_intervening_birth() {
     // middle member's birth. The matching root commitment cannot extend it.
     assert!(directory.seal_split(&mut writer, closing, Some(divergent), &[late_target], family::transition::TerminalRetention::NONE).is_err());
     let altered = family::transition::FamilyCut { time: Some(Timestamp(9)), ..shared };
-    assert!(!directory.matches_fork(&early, altered, Some(&filter), None).unwrap());
+    assert!(!directory.matches_fork(&early, altered, ForkShare::Branch(Some(&filter)), None).unwrap());
     assert!(matches!(directory.seal_split(&mut writer, closing, Some(altered), &[early_target()], family::transition::TerminalRetention::NONE),
         Err(SealError::WrongCut(id)) if id == early.id));
-    assert_eq!(directory.seal_split(&mut writer, closing, Some(shared), &[early_target()], family::transition::TerminalRetention::NONE).unwrap(), early.id);
+    assert_eq!(directory.seal_split(&mut writer, closing, Some(shared), &[early_target()], family::transition::TerminalRetention::NONE).unwrap(), writer.cut());
 }
 
 #[test]

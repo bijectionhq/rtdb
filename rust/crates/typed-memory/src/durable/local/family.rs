@@ -167,9 +167,10 @@ impl FamilyState {
     pub fn seal_successor(
         &mut self, closing: FamilyCut, successor: Id, retention: TerminalRetention,
     ) -> Result<TimedCut, SealError> {
-        let parent = self.members.get_mut(&closing.database)
+        let parent = self.members.get(&closing.database)
             .ok_or_else(|| rtdb_value::error::Anomaly::gone("Missing seal parent"))?;
-        self.families.seal_successor(parent, closing, successor, retention)
+        let child = self.members.get(&successor).ok_or(SealError::WrongParent)?;
+        self.families.seal_successor(parent, closing, child, retention)
     }
 
     /// Obtain the commitment over the exact filter materialized at birth.
@@ -177,7 +178,7 @@ impl FamilyState {
 
     pub fn seal_split(
         &mut self, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget], retention: TerminalRetention,
-    ) -> Result<Id, SealError> {
+    ) -> Result<TimedCut, SealError> {
         let parent = self.members.get_mut(&closing.database)
             .ok_or_else(|| rtdb_value::error::Anomaly::gone("Missing split parent"))?;
         self.families.seal_split(parent, closing, source, children, retention)
@@ -660,7 +661,7 @@ mod tests {
         db.transaction(|| Timestamp(29), |state| {
             let parent = state.member(root).unwrap();
             let seal = parent.terminal().unwrap();
-            assert_eq!(seal.successor(), Some(successor));
+            assert!(matches!(&seal.route, crate::memory::family::transition::TerminalRoute::Successor { child, .. } if *child == successor));
             assert_eq!(seal.retention(), Some(hold));
             assert!(parent.observe_terminal(Timestamp(29)).unwrap().forkable());
             assert!(parent.feed_span(Version(0), None, None, &rtdb_value::labels::ReaderScope::Unrestricted).is_err());
@@ -733,7 +734,8 @@ mod tests {
         assert_eq!(db.next_reservation()?, None);
         db.observe(|state| {
             assert!(state.member([5; 16]).is_some());
-            assert_eq!(state.member(root).unwrap().terminal().unwrap().successor(), Some([5; 16]));
+            assert!(matches!(state.member(root).unwrap().terminal().unwrap().route,
+                crate::memory::family::transition::TerminalRoute::Successor { child, .. } if child == [5; 16]));
             for n in [4, 6] {
                 let closed = state.fork_closure([n; 16]).unwrap();
                 assert_eq!(closed.expired_at(), Some(Timestamp(due)));

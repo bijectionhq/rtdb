@@ -121,7 +121,15 @@ fn only_an_undone_page_loses_its_watermark_and_a_terminal_image_cannot_fire() {
         Timestamp(6), std::time::Duration::from_micros(45), 45,
     ).unwrap();
     families.attach_fork(&child).unwrap();
-    families.seal_successor(&mut db, closing, [2; 16], hold).unwrap();
+    let branch = families.fork(&db, closing.position,
+        crate::memory::family::KeptCopy { id: [3; 16], token_key: [7; 32] }, ForkShare::Branch(None)).unwrap();
+    families.attach_fork(&branch).unwrap();
+    let (mut reopened, members) = families.fork_members([&db, &child, &branch]).unwrap();
+    assert!(matches!(reopened.seal_successor(&members[&db.id], closing, &members[&branch.id], hold),
+        Err(crate::memory::family::transition::SealError::OutstandingWork)));
+    assert!(!members[&db.id].is_terminal());
+    reopened.seal_successor(&members[&db.id], closing, &members[&child.id], hold).unwrap();
+    families.seal_successor(&db, closing, &child, hold).unwrap();
     assert!(db.prepare_pending(scope, None, 128, Timestamp(50)).is_ok());
     assert!(db.prepare_pending(scope, None, 128, Timestamp(51)).is_err());
     assert!(unsealed.suspended_page(&db, Timestamp(51)).is_err());

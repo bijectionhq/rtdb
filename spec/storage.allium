@@ -17,6 +17,8 @@
 -- A surviving descendant preserves its lineage row identity even after its ancestors have retired.
 -- Every family generation stores each route alongside the member's birth and lineage.
 -- A root or fork binds its optional feed key at birth in the authenticated directory.
+-- Live fork births also bind their exact purpose (continuation, whole branch or filtered branch with selection commitment).
+-- A matching selection alone cannot turn a row branch into a continuation after recovery.
 -- Attachment preserves the key and no retained order may substitute a different key or omit it on replay.
 -- Retirement preserves the original feed binding for replay after expiry, discard or Drop without retaining a fork selection.
 -- A kept restore copy does not inherit a feed key.

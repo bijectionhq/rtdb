@@ -3,10 +3,10 @@
 //! resolution remains in the same erase ledger that masks it on every read.
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_history::{basis::RestoreLink, fork_filter::ForkFilter, lineage::{fork_filter_digest, fork_filter_salt}};
+use rtdb_history::{basis::RestoreLink, lineage::{fork_filter_digest, fork_filter_salt}};
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
-use super::{Birth, Families, ForkAdmission, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
+use super::{Birth, Families, ForkAdmission, ForkKind, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
 use super::super::family_step::{self, RestoreTarget, Settlement, SplitChild};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -86,14 +86,6 @@ type StoredTargets = Vec<(Id, Option<[u8; 32]>)>;
 pub(in crate::memory) type StoredTerminal = (TimedCut, Option<(Timestamp, u128, bool, Option<StoredSource>, StoredTargets)>);
 
 impl Terminal {
-    pub fn successor(&self) -> Option<Id> {
-        match &self.route {
-            TerminalRoute::Frozen => None,
-            TerminalRoute::Successor { child, .. } => Some(*child),
-            TerminalRoute::Split { children, .. } => children.first().map(|target| target.child),
-        }
-    }
-
     pub fn retention(&self) -> Option<TerminalRetention> {
         match &self.route {
             TerminalRoute::Frozen => None,
@@ -636,17 +628,14 @@ impl Families {
         self.check_turn()?;
         // Freeze the source reading and the exact canonical selection before
         // acquiring a child lease. A bad selection must not reserve its slot.
-        let filter = match share {
-            ForkShare::Continue | ForkShare::Branch(None) => None,
-            ForkShare::Branch(Some(filter)) => Some(fork_filter_digest(&fork_filter_salt(&child.token_key), filter)?),
-        };
+        let kind = ForkKind::of(share, &child.token_key)?;
         let source = FamilyCut { database: parent.id, position: at, time: parent.retained(at)?.time };
         let db = {
             let mut family = parent.erasures.lock().expect("memory erase ledger");
             parent.fork_with_birth_locked(child.id, at, child.token_key, share, &mut family, now)?
         };
         let admission = ForkAdmission { preparation, attached_at: None };
-        self.begin()?.register(&db, Origin::Fork { source, filter, feed_key, admission })?;
+        self.begin()?.register(&db, Origin::Fork { source, kind, feed_key, admission })?;
         Ok(db)
     }
 
@@ -783,6 +772,8 @@ pub struct SplitTarget {
 pub enum SealError {
     HeadMoved,
     WrongParent,
+    ChildAdvanced,
+    OutstandingWork,
     NotReserved(Id),
     WrongCut(Id),
     WrongFilter(Id),
@@ -793,13 +784,30 @@ impl From<Anomaly> for SealError {
     fn from(error: Anomaly) -> Self { Self::Database(error) }
 }
 
+impl ForkKind {
+    fn of(share: ForkShare<'_>, token_key: &[u8; 32]) -> Result<Self, Anomaly> {
+        Ok(match share {
+            ForkShare::Continue => Self::Continue,
+            ForkShare::Branch(None) => Self::WholeBranch,
+            ForkShare::Branch(Some(filter)) => Self::Filtered(fork_filter_digest(&fork_filter_salt(token_key), filter)?),
+        })
+    }
+}
+
 impl Families {
+    fn fork_kind(&self, id: Id) -> Option<ForkKind> {
+        match self.members.get(&id)?.origin {
+            Origin::Fork { kind, .. } => Some(kind),
+            Origin::Root { .. } | Origin::Kept(_) => None,
+        }
+    }
+
     /// The actual selection inherited at birth, salted with the child's
     /// token key. An unfiltered fork carries no filter commitment.
     pub fn filter_digest(&self, child: Id) -> Option<[u8; 32]> {
-        match self.members.get(&child)?.origin {
-            Origin::Root { .. } | Origin::Kept(_) => None,
-            Origin::Fork { filter, .. } => filter,
+        match self.fork_kind(child)? {
+            ForkKind::Filtered(digest) => Some(digest),
+            ForkKind::Continue | ForkKind::WholeBranch => None,
         }
     }
 
@@ -823,32 +831,46 @@ impl Families {
 
     /// Check a retained host order without trusting it as evidence of birth.
     pub fn matches_fork(
-        &self, child: &MemoryDatabase, source: FamilyCut, filter: Option<&ForkFilter>, feed_key: Option<[u8; 32]>,
+        &self, child: &MemoryDatabase, source: FamilyCut, share: ForkShare<'_>, feed_key: Option<[u8; 32]>,
     ) -> Result<bool, Anomaly> {
         self.check_member(child)?;
         let Some(actual) = self.fork_source(child.id) else { return Ok(false) };
-        let digest = filter.map(|selection| fork_filter_digest(&fork_filter_salt(&child.key), selection)).transpose()?;
-        Ok(actual.agrees(source) && self.filter_digest(child.id) == digest && self.feed_key(child.id) == feed_key)
+        Ok(actual.agrees(source) && self.fork_kind(child.id) == Some(ForkKind::of(share, &child.key)?)
+            && self.feed_key(child.id) == feed_key)
     }
 
-    /// Only a published, unfiltered child can stand for the whole parent.
-    /// A hidden preparation still belongs to the expiry and discard protocol.
+    /// The directory owns the transition. Borrow both live members so that
+    /// a stale copy, an advanced child or a restore copy cannot stand in for
+    /// the attached birth. Only the shared ledger changes at the seal.
     pub fn seal_successor(
-        &mut self, parent: &mut MemoryDatabase, expected: FamilyCut, successor: Id, retention: TerminalRetention,
+        &mut self, parent: &MemoryDatabase, expected: FamilyCut, child: &MemoryDatabase, retention: TerminalRetention,
     ) -> Result<TimedCut, SealError> {
         self.require_published(parent.id)?;
         self.check_member(parent)?;
+        self.check_member(child)?;
+        let successor = child.id;
         let mut family = parent.erasures.lock().expect("memory erase ledger");
         let id = DatabaseId(parent.id);
         if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
         let direct = self.root(successor) == self.root(parent.id)
+            && self.fork_source(successor).is_some_and(|cut| cut.agrees(expected))
             && family.live_child_of(DatabaseId(successor), id, Version(parent.head))
             && family.terminal(DatabaseId(successor)).is_none();
+        let kind = self.fork_kind(successor);
+        // At its birth frame Continue has rebound ordinary deadlines and
+        // reactions. Keyed lanes can instead reopen at the cut, which needs
+        // a rebuild agreement this operation cannot convey.
+        let keyed = parent.state.reactions.enrollments().any(|entry| entry.layout().is_some());
+        let ordinary = !parent.state.deadlines.is_empty() || !parent.state.reactions.is_empty();
         match family_step::seal(
-            expected.agrees(parent.family_cut()), direct, self.published(successor), self.filter_digest(successor).is_none(),
+            expected.agrees(parent.family_cut()), direct, self.published(successor),
+            matches!(kind, Some(ForkKind::WholeBranch | ForkKind::Continue)),
+            child.first_frame_position() == Some(child.head), kind == Some(ForkKind::Continue), ordinary, keyed,
         ) {
             family_step::Seal::HeadMoved => Err(SealError::HeadMoved),
             family_step::Seal::WrongParent => Err(SealError::WrongParent),
+            family_step::Seal::ChildAdvanced => Err(SealError::ChildAdvanced),
+            family_step::Seal::OutstandingWork => Err(SealError::OutstandingWork),
             family_step::Seal::Admit => {
                 family.seal(id, Terminal { cut: parent.cut(), expired: false, route: TerminalRoute::Successor { child: successor, retention } });
                 Ok(parent.cut())
@@ -861,7 +883,7 @@ impl Families {
     pub fn seal_split(
         &mut self, parent: &mut MemoryDatabase, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget],
         retention: TerminalRetention,
-    ) -> Result<Id, SealError> {
+    ) -> Result<TimedCut, SealError> {
         self.require_published(parent.id)?;
         self.check_member(parent)?;
         let mut family = parent.erasures.lock().expect("memory erase ledger");
@@ -902,11 +924,9 @@ impl Families {
                 SplitChild::WrongFilter => return Err(SealError::WrongFilter(key)),
             }
         }
-        let first = children.first().ok_or_else(|| invalid("Missing split successor"))?.child;
-        family.seal(id, Terminal {
+        Ok(family.seal(id, Terminal {
             cut: parent.cut(), expired: false,
             route: TerminalRoute::Split { source: explicit_source.then_some(source), children: children.to_vec(), retention },
-        });
-        Ok(first)
+        }))
     }
 }

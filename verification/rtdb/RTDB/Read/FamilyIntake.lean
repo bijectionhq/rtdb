@@ -144,6 +144,20 @@ theorem a_prepared_successor_is_whole_and_cannot_expire
   obtain ⟨_, rfl, full⟩ := admit
   exact ⟨full, expiry_preserves_attached id child root deadline lower⟩
 
+/-- A whole branch copies rows. A continuation rebinds ordinary duties
+at birth. Neither proves reconstruction of a keyed lane. -/
+def handsOff (first head : Nat) (continues ordinary keyed : Bool) : Prop :=
+  first = head ∧ keyed = false ∧ (continues = true ∨ ordinary = false)
+
+theorem a_branch_hands_off_exactly_when_empty (first head : Nat) (ordinary keyed : Bool) :
+    handsOff first head false ordinary keyed ↔ first = head ∧ keyed = false ∧ ordinary = false := by
+  simp [handsOff]
+
+theorem continuation_still_needs_the_birth_and_no_keyed_debt
+    (first head : Nat) (ordinary keyed : Bool) :
+    handsOff first head true ordinary keyed ↔ first = head ∧ keyed = false := by
+  simp [handsOff]
+
 theorem expiry_without_witness_impossible (id child : Nat) (root : Option Nat)
     (attached : Option Bool) (deadline : Int) :
     ¬ expires id child root attached deadline none := by

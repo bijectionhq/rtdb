@@ -470,7 +470,7 @@ fn inherited_purge_cannot_extend_a_sealed_fork_ceiling() {
     ).unwrap();
     let cut = branch.family_cut();
     directory.attach_fork(&successor).unwrap();
-    let closing = directory.seal_successor(&mut branch, cut, next, hold).unwrap();
+    let closing = directory.seal_successor(&branch, cut, &successor, hold).unwrap();
     let mut members = BTreeMap::from([(parent, db), (child, branch), (next, successor)]);
     erase(members.get_mut(&parent).unwrap(), 4);
     let report = directory.begin().unwrap().settle(parent, &mut members).unwrap();
@@ -485,7 +485,8 @@ fn inherited_purge_cannot_extend_a_sealed_fork_ceiling() {
     let (_, reopened) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
     let sealed = &reopened[&child];
     assert_eq!(sealed.terminal_cut(), Some(closing));
-    assert_eq!(sealed.terminal().unwrap().successor(), Some(next));
+    assert!(matches!(sealed.terminal().unwrap().route,
+        crate::memory::family::transition::TerminalRoute::Successor { child, .. } if child == next));
     assert_eq!(sealed.fork_cut(cut.position, Timestamp(12)), ForkCut::Open);
     assert_eq!(sealed.fork_cut(cut.position, Timestamp(13)), ForkCut::HoldEnded);
 }
