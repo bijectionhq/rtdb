@@ -18,11 +18,7 @@ pub fn project_read_op(op: EventOp, access: RowAccess<'_>) -> EventOp {
 }
 
 pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {
-    let op = event.header().op;
-    if project_read_op(op, access) != op {
-        event.operation = StoredOperation::DELETE;
-        event.admission = None;
-    }
+    read_op::disclose(event.header().op, access == RowAccess::All, &mut event.operation, &mut event.admission, StoredOperation::DELETE);
 }
 
 /// The additional put columns required to apply the captured family mask. A receipt's are always read: a withheld answer is
@@ -112,8 +108,9 @@ pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event
             StoredOperation::Erase | StoredOperation::Redacted => unreachable!("the mask opens units only for a put or a delete"),
         };
         let [column] = columns else { unreachable!("a unit mask selects one attachment column") };
-        Ok(rtdb_catalog::attachment_digests(columns, cells.get(*column))
-            .map_or(true, |units| closes_any(masks, table, event.header(), &units)))
+        let read = rtdb_catalog::attachment_digests(columns, cells.get(*column))
+            .map(|units| closes_any(masks, table, event.header(), &units));
+        Ok(read_op::attachment_closed(read))
     });
     mask
 }
@@ -132,7 +129,7 @@ pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &Sto
 pub(crate) fn hides_put_header(masks: &LineageErasures, table: &TableRef, header: EventHeader, _unmasked: &HeaderRange<'_>) -> bool {
     debug_assert_eq!(header.op, EventOp::Put);
     let Ok(mask) = event_mask::<std::convert::Infallible>(masks, table, header, |_| Ok(false));
-    !matches!(mask, EventMask::Retain)
+    read_op::slot(mask).is_some()
 }
 
 /// A decoded event under the lineage mask.

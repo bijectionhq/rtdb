@@ -5,6 +5,25 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The stored projection agrees with disclosure of the logical operation.
+/// A delete carrying its own units is unchanged, even for a restricted reader.
+fn stored_disclosure<T, A>(op: EventOp, every_row: bool, mut held: T, mut admission: Option<A>, delete: T) {
+    let ghost before = (held, admission);
+    let shown = crate::read_op::told(op, every_row);
+    crate::read_op::disclose(op, every_row, &mut held, &mut admission, delete);
+    assert(shown != op ==> shown is Delete && held == delete && admission is None);
+    assert(shown == op ==> held == before.0 && admission == before.1);
+}
+
+/// A malformed stored attachment cannot leave a put visible even when the ledger has no exact coordinate.
+fn stored_attachment<E>(read: Result<bool, E>, slot: Option<Slot>) {
+    let closed = crate::read_op::attachment_closed(read);
+    let mask = EventMask::of(EventOp::Put, slot, closed);
+    let shown = crate::read_op::operation(mask, EventOp::Put);
+    assert(shown == Some(EventOp::Put) <==> slot is None && read == Ok(false));
+    assert(read is Err && slot is None ==> shown == Some(EventOp::Redacted));
+}
+
 /// A whole-row erase suppresses all non-markers.
 /// An exact erase or a closed unit removes the payload without exposing an older value.
 fn version_slot_reaches_reader(op: EventOp, whole: bool, named: bool, closed: bool) {

@@ -12190,10 +12190,16 @@ rust/crates/fold-persisted/src/durable_roots/staged_selection.rs	opens	shell	Ope
 rust/crates/fold-persisted/src/erasure.rs	captured_mask	shell	supplies the attachment loader to event_mask and checks opened units through closes_any
 rust/crates/fold-persisted/src/erasure.rs	closes_any	shell	uses seen_of to select receipt dependencies or in-memory closure lookups for the attached units
 rust/crates/fold-persisted/src/erasure.rs	event_mask	shell	loads only the attachments selected by read_op::attachments and passes the result to EventMask::of
+rust/crates/fold-persisted/src/erasure.rs	hidden	shell	Projects the complete VersionId into the lineage slot lookup and reports presence.
+rust/crates/fold-persisted/src/erasure.rs	hides_put_header	shell	Uses event_mask on the attachment-free range and tests the resulting read_op::slot.
 rust/crates/fold-persisted/src/erasure.rs	hides_stored_event	shell	tests for a masking slot selected by stored_event_slot
+rust/crates/fold-persisted/src/erasure.rs	mask_page_for_compaction	shell	Applies the captured EventMask to the page and passes the original digest and page to redact under erasure-removal.
 rust/crates/fold-persisted/src/erasure.rs	masked_event_op	shell	passes the captured mask to read_op::operation
+rust/crates/fold-persisted/src/erasure.rs	masked_stored_event	shell	Applies the four stored_event_mask outcomes to the original event, stripping admission for both replacements under captured-erasure.
 rust/crates/fold-persisted/src/erasure.rs	page_event_mask	shell	propagates catalog errors to captured_mask and passes readable evidence to known_units
+rust/crates/fold-persisted/src/erasure.rs	project_read_event	shell	Supplies the stored operation, admission and table-wide access comparison to disclose.
 rust/crates/fold-persisted/src/erasure.rs	project_read_op	shell	projects all-row access into read_op::told
+rust/crates/fold-persisted/src/erasure.rs	stored_event_mask	shell	Supplies delete unit lookups and decoded put digests to event_mask, passing put read failures to attachment_closed under captured-erasure.
 rust/crates/fold-persisted/src/erasure.rs	stored_event_slot	shell	maps the decoded event mask through read_op::slot
 rust/crates/fold-persisted/src/erasure.rs	unit_mask_columns	shell	projects the table columns selected by needs_columns
 rust/crates/fold-persisted/src/head.rs	absorbed	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches

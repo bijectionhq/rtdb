@@ -11,6 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::read_op::disclose": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+    "proof::read_op::attachment_closed": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+    "proof::laws::stored_disclosure": "verification/verus/masked_row/laws.rs",
+    "proof::laws::stored_attachment": "verification/verus/masked_row/laws.rs",
     "proof::mask_step::Slot::for_version": "rust/crates/fold-core/src/erasure/mask_step.rs",
     "proof::laws::version_slot_reaches_reader": "verification/verus/masked_row/laws.rs",
     "proof::evidence::recover": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
@@ -31,6 +35,16 @@
     "proof::laws::a_masked_read_discloses_only_the_permitted_operation": "verification/verus/masked_row/laws.rs"
   },
   "controls": {
+    "restricted_redaction_leaks_admission": {
+      "defect": "A restricted event keeps the admission of a redacted assertion.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/erasure/read_op.rs","find":"        *admission = None;","replace":""}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/erasure/read_op.rs","function":"disclose","category":"postcondition not satisfied"}]
+    },
+    "attachment_failure_authorizes_a_put": {
+      "defect": "Failed attachment decoding leaves a stored assertion unmasked.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/erasure/read_op.rs","find":"Ok(closed) => closed, Err(_) => true","replace":"Ok(closed) => closed, Err(_) => false"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/erasure/read_op.rs","function":"attachment_closed","category":"postcondition not satisfied"}]
+    },
     "a_unit_erase_wipes_the_entire_row": {
       "defect": "A unit naming a single version removes every earlier version of the row.",
       "mutate": [

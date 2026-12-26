@@ -67,7 +67,7 @@
         "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
-        "a matching hold unit or exact generation masks the held copy without a member's exact report": "if event_step::needs_columns\\(is_receipts_table\\(table\\), masks\\.has_closed_units\\(\\)\\) \\{\\s*unit_columns\\(table\\)\\s*\\} else \\{\\s*&\\[\\]\\s*\\}[\\s\\S]*?match event_step::seen_of\\(is_receipts_table\\(table\\), header\\.version\\(\\)\\.transaction_version\\(\\)\\.0\\) \\{\\s*Some\\(recorded\\) => units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_dependency\\(&unit\\.0, recorded\\)\\),\\s*None => units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_in_memory\\(&unit\\.0\\)\\),\\s*\\}[\\s\\S]*?rtdb_catalog::attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| closes_any\\(masks, table,\\s*event\\.header\\(\\),\\s*&units\\)\\)"
+        "a matching hold unit or exact generation masks the held copy without a member's exact report": "if event_step::needs_columns\\(is_receipts_table\\(table\\), masks\\.has_closed_units\\(\\)\\) \\{\\s*unit_columns\\(table\\)\\s*\\} else \\{\\s*&\\[\\]\\s*\\}[\\s\\S]*?match event_step::seen_of\\(is_receipts_table\\(table\\), header\\.version\\(\\)\\.transaction_version\\(\\)\\.0\\) \\{\\s*Some\\(recorded\\) => units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_dependency\\(&unit\\.0, recorded\\)\\),\\s*None => units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_in_memory\\(&unit\\.0\\)\\),\\s*\\}[\\s\\S]*?let read = rtdb_catalog::attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map\\(\\|units\\| closes_any\\(masks, table, event\\.header\\(\\), &units\\)\\);\\s*Ok\\(read_op::attachment_closed\\(read\\)\\)"
       }
     },
     {
