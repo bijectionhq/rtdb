@@ -99912,8 +99912,8 @@
         "rtdb_value::object::object_step::allocation_half": "rust/crates/value/src/object_step.rs",
         "rtdb_value::object::object_step::is_default_space": "rust/crates/value/src/object_step.rs",
         "rtdb_value::object::object_step::is_rooted": "rust/crates/value/src/object_step.rs",
-        "rtdb_value::object::object_step::names_allocation": "rust/crates/value/src/object_step.rs",
         "rtdb_value::object::object_step::object_root": "rust/crates/value/src/object_step.rs",
+        "rtdb_value::object::object_step::producer_allocation": "rust/crates/value/src/object_step.rs",
         "rtdb_value::object::object_step::same_spelling": "rust/crates/value/src/object_step.rs",
         "rtdb_value::object::object_step::slash_from": "rust/crates/value/src/object_step.rs",
         "rtdb_value::object::object_step::split_key": "rust/crates/value/src/object_step.rs",
@@ -104634,10 +104634,10 @@
           "replace": "    same_spelling(prefix, prefix)\n"
         },
         "w23_c06_object_names_allocation": {
-          "function": "rtdb_value::object::object_step::names_allocation",
+          "function": "rtdb_value::object::object_step::producer_allocation",
           "file": "rust/crates/value/src/object_step.rs",
-          "find": "    default_space && rfc4122 && version == 4\n}\n\n/// The bytes",
-          "replace": "    default_space && rfc4122\n}\n\n/// The bytes"
+          "find": "if id[6] >> 4u8 != 4 || id[8] >> 6u8 != 2",
+          "replace": "if id[8] >> 6u8 != 2"
         },
         "w23_c06_object_object_root": {
           "function": "rtdb_value::object::object_step::object_root",

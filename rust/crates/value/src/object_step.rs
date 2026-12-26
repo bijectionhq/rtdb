@@ -31,8 +31,9 @@ pub open spec fn slash_at(key: Seq<u8>, from: int, at: Option<usize>) -> bool {
 /// The first half of the name is zero.
 pub open spec fn unnamed(space: Seq<u8>) -> bool { forall|i: int| 0 <= i < 16 ==> #[trigger] space[i] == 0 }
 
-pub open spec fn names(default_space: bool, rfc4122: bool, version: usize) -> bool {
-    default_space && rfc4122 && version == 4
+/// The version occupies the top four bits of octet 6, the variant the top two bits of octet 8.
+pub open spec fn producer_uuid(id: Seq<u8>) -> bool {
+    id.len() == 16 && id[6] >> 4u8 == 4u8 && id[8] >> 6u8 == 2u8
 }
 
 }
@@ -64,10 +65,16 @@ pub(super) fn allocation_half(space: &[u8; 32]) -> [u8; 16] {
     ]
 }
 
-/// Whether the second half of a name is an allocation that a producer made: a UUID v4 in the default namespace.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> names(default_space, rfc4122, version)))]
-pub(super) fn names_allocation(default_space: bool, rfc4122: bool, version: usize) -> bool {
-    default_space && rfc4122 && version == 4
+/// Recover a UUID v4 only from the default namespace, checking the bits in the returned allocation itself.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (unnamed(space@) && producer_uuid(space@.subrange(16, 32))),
+    out matches Some(id) ==> id@ == space@.subrange(16, 32),
+))]
+pub(super) fn producer_allocation(space: &[u8; 32]) -> Option<[u8; 16]> {
+    if !is_default_space(space) { return None; }
+    let id = allocation_half(space);
+    if id[6] >> 4u8 != 4 || id[8] >> 6u8 != 2 { return None; }
+    Some(id)
 }
 
 /// The bytes that each object key starts with.

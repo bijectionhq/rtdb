@@ -43,7 +43,7 @@
     "proof::counts::climb": "rust/crates/text/src/score/counts.rs",
     "proof::object_step::is_default_space": "rust/crates/value/src/object_step.rs",
     "proof::object_step::allocation_half": "rust/crates/value/src/object_step.rs",
-    "proof::object_step::names_allocation": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::producer_allocation": "rust/crates/value/src/object_step.rs",
     "proof::object_step::object_root": "rust/crates/value/src/object_step.rs",
     "proof::object_step::is_rooted": "rust/crates/value/src/object_step.rs",
     "proof::object_step::slash_from": "rust/crates/value/src/object_step.rs",
@@ -161,14 +161,14 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/object_step.rs",
-          "find": "    default_space && rfc4122 && version == 4\n}\n\n/// The bytes",
-          "replace": "    default_space && rfc4122\n}\n\n/// The bytes"
+          "find": "if id[6] >> 4u8 != 4 || id[8] >> 6u8 != 2",
+          "replace": "if id[8] >> 6u8 != 2"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/value/src/object_step.rs",
-          "function": "names_allocation",
+          "function": "producer_allocation",
           "category": "postcondition not satisfied"
         }
       ]

@@ -5,9 +5,17 @@
       "require": {
         "physical object names keep the checked UUID bytes and sequence": "fn from_str\\(key: &str\\) -> Result<Self> \\{\\s*let \\(database, sequence\\) = physical::read_key\\(key\\.as_bytes\\(\\)\\)\\.ok_or_else\\(\\|\\| invalid_storage_key\\(key\\)\\)\\?;\\s*Ok\\(Self \\{ database_id: Uuid::from_bytes\\(database\\), sequence \\}\\)\\s*\\}",
         "object names write the exact root, simple database and shortest sequence": "impl fmt::Display for PhysicalObjectName \\{\\s*fn fmt\\(&self, formatter: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{\\s*write!\\(\\s*formatter,\\s*\"~objects/\\{\\}/\\{\\}\",\\s*self\\.database_id\\.simple\\(\\),\\s*lex_hex\\(self\\.sequence\\),\\s*\\)\\s*\\}",
-        "allocation recovery checks both halves and both UUID attributes": "pub fn allocation_uuid\\(self\\) -> Option<Uuid> \\{\\s*let allocation = Uuid::from_bytes\\(object_step::allocation_half\\(&self\\.0\\)\\);\\s*object_step::names_allocation\\(\\s*object_step::is_default_space\\(&self\\.0\\),\\s*allocation\\.get_variant\\(\\) == Variant::RFC4122,\\s*allocation\\.get_version_num\\(\\),\\s*\\)\\s*\\.then_some\\(allocation\\)\\s*\\}",
+        "allocation recovery converts only the exact admitted UUID bytes": "pub fn allocation_uuid\\(self\\) -> Option<Uuid> \\{\\s*Some\\(Uuid::from_bytes\\(object_step::producer_allocation\\(&self\\.0\\)\\?\\)\\)\\s*\\}",
+        "history names keep their database and original sequence": "pub fn history_name\\(self\\) -> ObjectName \\{\\s*ObjectName \\{\\s*space: ObjectSpace::producer\\(self\\.database_id\\),\\s*seq: self\\.sequence,\\s*\\}\\s*\\}",
+        "producer namespaces use the space made from that same allocation": "pub fn producer\\(allocation: Uuid\\) -> Self \\{\\s*SpaceId::producer\\(allocation\\)\\.into\\(\\)\\s*\\}",
         "history resolution retains the sequence only for a recovered allocation": "pub fn from_history_name\\(name: ObjectName\\) -> Option<Self> \\{\\s*Some\\(Self \\{ database_id: name\\.space\\.allocation_uuid\\(\\)\\?, sequence: name\\.seq \\}\\)\\s*\\}",
         "unresolvable names never become published keys": "pub fn published_object_key\\(name: ObjectName\\) -> Result<String> \\{\\s*PhysicalObjectName::from_history_name\\(name\\)\\.map\\(\\|name\\| name\\.to_string\\(\\)\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::UNRESOLVABLE_OBJECT_NAME, \"A published object name is not a default-producer allocation\"\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/coord.rs"],
+      "require": {
+        "producer coordinates pass all sixteen original bytes to the space constructor": "pub fn producer\\(allocation: uuid::Uuid\\) -> Self \\{\\s*Self\\(coord_step::producer_name\\(allocation\\.into_bytes\\(\\)\\)\\)\\s*\\}"
       }
     },
     {

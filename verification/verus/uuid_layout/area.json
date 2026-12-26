@@ -1,12 +1,37 @@
 {
-  "summary": "Version four UUIDs keep every payload bit from either entropy source.",
-  "caller_sources": ["rust/crates/effects/src/entropy.rs"],
+  "summary": "Version four UUIDs keep every payload bit from either entropy source. Their producer spaces recover those exact UUIDs, and every recovered allocation reconstructs its original space.",
+  "caller_sources": ["rust/crates/effects/src/entropy.rs", "rust/crates/value/src/coord.rs", "rust/crates/value/src/object.rs"],
   "flags": ["--edition", "2024", "--no-external-by-default"],
   "required_functions": {
     "proof::layout::uuid_v4": "rust/crates/effects/src/entropy/layout.rs",
+    "proof::coord_step::producer_name": "rust/crates/value/src/coord/coord_step.rs",
+    "proof::object_step::is_default_space": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::allocation_half": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::producer_allocation": "rust/crates/value/src/object_step.rs",
+    "proof::published_names_reconstruct_the_space": "verification/verus/uuid_layout/proof.rs",
     "proof::stamps_only_the_reserved_bits": "verification/verus/uuid_layout/proof.rs"
   },
   "controls": {
+    "a_foreign_space_recovers_a_producer": {
+      "defect": "The UUID alone is accepted even when the namespace half is nonzero.",
+      "mutate": [{"file": "rust/crates/value/src/object_step.rs", "find": "if !is_default_space(space) { return None; }", "replace": "if !is_default_space(space) { return Some(allocation_half(space)); }"}],
+      "expect": [{"file": "rust/crates/value/src/object_step.rs", "function": "producer_allocation", "category": "postcondition not satisfied"}]
+    },
+    "the_variant_bits_are_ignored": {
+      "defect": "A version-four nibble in a UUID of another variant is sufficient to publish.",
+      "mutate": [{"file": "rust/crates/value/src/object_step.rs", "find": "if id[6] >> 4u8 != 4 || id[8] >> 6u8 != 2", "replace": "if id[6] >> 4u8 != 4"}],
+      "expect": [{"file": "rust/crates/value/src/object_step.rs", "function": "producer_allocation", "category": "postcondition not satisfied"}]
+    },
+    "the_draw_bypasses_the_uuid_layout": {
+      "defect": "The unformatted random draw becomes the allocation instead of the stamped UUID.",
+      "mutate": [{"file": "verification/verus/uuid_layout/proof.rs", "find": "coord_step::producer_name(output)", "replace": "coord_step::producer_name(draw)"}],
+      "expect": [{"file": "verification/verus/uuid_layout/proof.rs", "function": "stamps_only_the_reserved_bits", "category": "assertion failed"}]
+    },
+    "republication_erases_the_allocation": {
+      "defect": "A recovered database is republished under an empty allocation.",
+      "mutate": [{"file": "verification/verus/uuid_layout/proof.rs", "find": "coord_step::producer_name(allocation)", "replace": "coord_step::producer_name([0u8; 16])"}],
+      "expect": [{"file": "verification/verus/uuid_layout/proof.rs", "function": "published_names_reconstruct_the_space", "category": "assertion failed"}]
+    },
     "the_wrong_version_is_stamped": {
       "defect": "The version nibble names version five.",
       "mutate": [{"file": "rust/crates/effects/src/entropy/layout.rs", "find": "| 0x40;", "replace": "| 0x50;"}],

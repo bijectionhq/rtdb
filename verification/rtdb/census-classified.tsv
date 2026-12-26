@@ -34693,11 +34693,9 @@ rust/crates/value/src/numeric_list.rs	supported	shell	thin Arrow numeric list co
 rust/crates/value/src/numeric_list.rs	supported_decimal_metadata	shell	thin Arrow numeric list codec/builder wrapper delegating pure decimal-width, sign-fill, span-bounds, union-tag, and nullable-pair decisions to numeric_list_step
 rust/crates/value/src/numeric_list.rs	supported_scalar	shell	thin Arrow numeric list codec/builder wrapper delegating pure decimal-width, sign-fill, span-bounds, union-tag, and nullable-pair decisions to numeric_list_step
 rust/crates/value/src/numeric_list.rs	value	shell	thin Arrow numeric list codec/builder wrapper delegating pure decimal-width, sign-fill, span-bounds, union-tag, and nullable-pair decisions to numeric_list_step
-rust/crates/value/src/object.rs	allocation_uuid	shell	names_allocation and is_default_space decide on the halves of the name
 rust/crates/value/src/object.rs	fmt	shell	writes the database and lex_hex of the sequence behind the root
-rust/crates/value/src/object.rs	from_history_name	shell	keeps the sequence beside the allocation; open callees: allocation_uuid (this file)
 rust/crates/value/src/object.rs	from_str	shell	preserves both parts from physical::read_key and maps absence to invalid_storage_key
-rust/crates/value/src/object.rs	published_object_key	shell	writes the key, or one fixed error code; open callees: fmt, from_history_name (this file)
+rust/crates/value/src/object.rs	published_object_key	shell	formats the recovered object or reports UNRESOLVABLE_OBJECT_NAME
 rust/crates/value/src/order.rs	arrow_duration_ticks	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	arrow_time32_ticks	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	arrow_time64_ticks	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number

@@ -14,7 +14,7 @@ use crate::{
     error::{Anomaly, Result},
     ordered_hex::{invalid_storage_key, lex_hex},
 };
-use uuid::{Uuid, Variant};
+use uuid::Uuid;
 
 /// The namespace of a stored object's name, including catalog pages and producer allocations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -31,13 +31,7 @@ impl ObjectSpace {
 
     /// The UUID v4 allocation encoded by this space, when it belongs to a default producer.
     pub fn allocation_uuid(self) -> Option<Uuid> {
-        let allocation = Uuid::from_bytes(object_step::allocation_half(&self.0));
-        object_step::names_allocation(
-            object_step::is_default_space(&self.0),
-            allocation.get_variant() == Variant::RFC4122,
-            allocation.get_version_num(),
-        )
-        .then_some(allocation)
+        Some(Uuid::from_bytes(object_step::producer_allocation(&self.0)?))
     }
 }
 
@@ -154,6 +148,27 @@ mod tests {
                 assert_eq!(bounds.contains(name.as_bytes()),
                     recovered.database_id.as_u128() == 16 && (15..256).contains(&recovered.sequence));
             }
+        }
+    }
+
+    #[test]
+    fn producer_names_round_trip_exactly_the_uuid_variant_and_version_the_library_reports() {
+        for variant in [0x00, 0x7f, 0x80, 0xbf, 0xc0, 0xff] {
+            for version in 0..=u8::MAX {
+                let mut bytes = [0x5a; 16];
+                bytes[6] = version;
+                bytes[8] = variant;
+                let allocation = Uuid::from_bytes(bytes);
+                let space = ObjectSpace::producer(allocation);
+                let accepted = allocation.get_variant() == uuid::Variant::RFC4122 && allocation.get_version_num() == 4;
+                assert_eq!(space.allocation_uuid(), accepted.then_some(allocation));
+            }
+        }
+        let allocation = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0001);
+        for i in 0..16 {
+            let mut foreign = ObjectSpace::producer(allocation).bytes();
+            foreign[i] = 1;
+            assert_eq!(ObjectSpace::from_bytes(foreign).allocation_uuid(), None);
         }
     }
 
