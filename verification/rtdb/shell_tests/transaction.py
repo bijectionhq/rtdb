@@ -7,6 +7,38 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_record_open_checks_retained_evidence_and_the_exact_floor_map(self):
+        opening = "opening checks the signed frame and the exact floor map even when it is empty"
+        branch = "an applied erase cannot skip the selected branch when deriving floors"
+        asked = "a framed erase takes its requested time from the kept operations or propagates the read error"
+        for law, original, mutant in (
+            (opening, "self.check_custody_edep_binding()?;", ""),
+            (opening, "self.validate_admission()?;", ""),
+            (opening, "frame.check_metadata_digest(self.metadata.submit_digest()?)?;", ""),
+            (opening, "restored.is_some(), self.receipt.sources_retired()", "restored.is_some(), false"),
+            (opening, "restored_floors(restored.as_ref(),", "restored_floors(None,"),
+            (opening, "opened_step::expected_floors(floors.is_empty(), &floors)", "Some(&floors)"),
+            (opening, "self.receipt.adapter == restored", "true"),
+            (opening, "self.metadata.generation_floors() == expected", "expected.is_none() || self.metadata.generation_floors() == expected"),
+            (branch, "if erasures.is_empty()", "if !erasures.is_empty()"),
+            (branch, "submission.applied_ops(*branch)", "submission.applied_ops(0)"),
+            (asked, "opened_step::erase_source(self.adapter_frame.is_some(),", "opened_step::erase_source(false,"),
+            (asked, "request?.submission()", "request.ok().and_then(|r| r.submission())"),
+        ):
+            self.check_rejected_replacements("generation-floor", law, original, (mutant,))
+
+    def test_missing_evidence_disclosure_and_early_receipt_reporting(self):
+        disclosure = "only a table the request named appears in the missing evidence error"
+        timing = "reporting an early receipt follows the full recorded check and compares its own census moment"
+        for law, original, mutant in (
+            (disclosure, "step::visible_table(named.contains(table), table)", "Some(table)"),
+            (disclosure, "let name = visible.map(ToString::to_string);", "let name = Some(table.to_string());"),
+            (disclosure, "None => refused,", "None => refused.with_table(table),"),
+            (timing, "step::early(tx.receipt.system_time.0, tx.census_moment.0)", "false"),
+            (timing, "check(before, position, tx, Occasion::Recorded)?", "check(before, position, tx, Occasion::BeforeAppend)?"),
+        ):
+            self.check_rejected_replacements("version-time", law, original, (mutant,))
+
     def test_a_series_read_takes_its_slot_and_mask_from_the_proved_steps(self):
         for law, before, after in (
             ("a row is hidden by the base and by the deltas that name it", "masked_at(self.base.contains(row_idx), ", "masked_at(false, "),

@@ -4115,7 +4115,8 @@ rust/crates/tx/src/transact/candidate/segment_steps.rs	rust/crates/tx	kernel	1	1
 rust/crates/tx/src/transact/candidate/tally.rs	rust/crates/tx	kernel+test	31	0	0	0	0	12	0	8	11	0	0	0	-
 rust/crates/tx/src/transact/candidate/tally_step.rs	rust/crates/tx	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w20_c12_steps
 rust/crates/tx/src/transact/candidate_step.rs	rust/crates/tx	kernel	26	21	0	0	0	0	0	0	0	5	21	0	w8_tx_steps
-rust/crates/tx/src/transact/checked.rs	rust/crates/tx	kernel+test	12	0	0	2	0	8	0	1	1	0	0	0	-
+rust/crates/tx/src/transact/checked.rs	rust/crates/tx	kernel+test	13	0	0	3	0	1	0	7	2	0	0	0	-
+rust/crates/tx/src/transact/checked_step.rs	rust/crates/tx	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c14_steps
 rust/crates/tx/src/transact/cut_step.rs	rust/crates/tx	kernel	4	0	3	0	0	0	0	0	0	1	3	0	-
 rust/crates/tx/src/transact/dated_work.rs	rust/crates/tx	kernel	5	0	0	1	0	0	0	4	0	0	0	0	-
 rust/crates/tx/src/transact/db_writer.rs	rust/crates/tx	kernel+test	126	0	0	12	0	2	0	102	7	3	0	0	-
@@ -4142,7 +4143,8 @@ rust/crates/tx/src/transact/judged.rs	rust/crates/tx	kernel+test	10	8	0	0	0	0	0	
 rust/crates/tx/src/transact/keyed_row.rs	rust/crates/tx	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
 rust/crates/tx/src/transact/left_counts.rs	rust/crates/tx	kernel+test	5	0	0	1	0	2	0	0	1	1	0	0	-
 rust/crates/tx/src/transact/one_step.rs	rust/crates/tx	kernel+test	5	2	0	0	0	0	0	0	3	0	2	0	one_step
-rust/crates/tx/src/transact/opened.rs	rust/crates/tx	kernel	12	0	0	3	0	9	0	0	0	0	0	0	-
+rust/crates/tx/src/transact/opened.rs	rust/crates/tx	kernel	12	0	0	3	0	0	0	9	0	0	0	0	-
+rust/crates/tx/src/transact/opened_step.rs	rust/crates/tx	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w22_c15_steps
 rust/crates/tx/src/transact/outcome.rs	rust/crates/tx	kernel+test	72	0	0	1	0	3	1	31	36	0	0	0	-
 rust/crates/tx/src/transact/outcome/outcome_step.rs	rust/crates/tx	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w14_c08_steps
 rust/crates/tx/src/transact/peer.rs	rust/crates/tx	kernel+test	10	0	0	0	0	3	0	0	7	0	0	0	-

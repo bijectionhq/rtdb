@@ -28403,8 +28403,7 @@ rust/crates/tx/src/transact/checked.rs	after	shell	checks posting before append 
 rust/crates/tx/src/transact/checked.rs	evidence_not_read	shell	formats the missing read and attaches only the table selected by visible_table
 rust/crates/tx/src/transact/checked.rs	left	shell	installs declared placements on the supplied snapshot and metadata
 rust/crates/tx/src/transact/checked.rs	stored_contradiction	shell	logs the incident and attaches the contradiction message to its typed code
-rust/crates/tx/src/transact/checked.rs	units_are_posted	shell	Projects each put and delete to posting::put_units or delete_units and refuses the record on the first failure
-rust/crates/tx/src/transact/checked.rs	units_are_posted	shell	dispatches effects to the locked posting, unit cell and empty delete checks
+rust/crates/tx/src/transact/checked.rs	units_are_posted	shell	Projects each put and both delete variants to posting::put_units or delete_units and refuses the record on the first failure under erased-units
 rust/crates/tx/src/transact/checked.rs	unrecordable	shell	returns the preserved cause or logs and formats the internal fault
 rust/crates/tx/src/transact/dated_work.rs	admit_dated_work	shell	Projects request identity and written units, delegates to fresh_mint and admit, and installs admissions only after check_unit_mints succeeds
 rust/crates/tx/src/transact/dated_work.rs	check_unit_mints	shell	For a nonempty batch passes strict digest order and receipt coordinates to mint_header, then checks every origin, expiry and written membership through mint_member
