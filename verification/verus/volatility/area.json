@@ -1,0 +1,54 @@
+{
+  "summary": "An expression is immutable only when both inputs are immutable and volatile whenever either input is volatile. The stability predicates agree on the memoisation boundary.",
+  "caller_sources": [
+    "rust/crates/lang/src/cast.rs",
+    "rust/crates/lang/src/catalog.rs"
+  ],
+  "flags": ["--no-external-by-default"],
+  "required_functions": {
+    "proof::volatility::Volatility::combine": "rust/crates/lang/src/volatility.rs",
+    "proof::volatility::Volatility::is_stable_or_less": "rust/crates/lang/src/volatility.rs",
+    "proof::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
+  },
+  "controls": {
+    "fold_a_stable_input": {
+      "defect": "A run-dependent value can be folded at bind time.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/volatility.rs",
+        "find": "(_, Self::Stable) => Self::Stable,",
+        "replace": "(_, Self::Stable) => Self::Immutable,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/volatility.rs",
+        "function": "combine",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "memoise_volatile": {
+      "defect": "Two evaluations of a volatile input are allowed to share a value.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/volatility.rs",
+        "find": "!matches!(self, Self::Volatile)",
+        "replace": "!matches!(self, Self::Stable)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/volatility.rs",
+        "function": "is_stable_or_less",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "miss_a_volatile_overload": {
+      "defect": "A volatile overload no longer blocks reuse.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/volatility.rs",
+        "find": "        matches!(self, Self::Volatile)",
+        "replace": "        matches!(self, Self::Stable)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/volatility.rs",
+        "function": "is_volatile",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

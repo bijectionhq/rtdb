@@ -7,17 +7,32 @@
 //! - `Volatile`: may differ between two evaluations in the same run (never folded, never memoised,
 //!   never duplicated or moved by rewrites).
 
-use serde::{Deserialize, Serialize};
+#![allow(unexpected_cfgs)]
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+use serde::{Deserialize, Serialize};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Volatility {
     Immutable,
     Stable,
     Volatile,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Volatility {
     /// Returns the least upper bound (maximum) of two volatilities.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Immutable <==> (self is Immutable && other is Immutable),
+            out is Volatile <==> (self is Volatile || other is Volatile),
+            out is Stable <==> (!(self is Volatile) && !(other is Volatile)
+                && (self is Stable || other is Stable)),
+    ))]
     pub const fn combine(self, other: Self) -> Self {
         match (self, other) {
             (Self::Volatile, _) | (_, Self::Volatile) => Self::Volatile,
@@ -26,10 +41,14 @@ impl Volatility {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out <==> (self is Immutable || self is Stable),
+    ))]
     pub const fn is_stable_or_less(self) -> bool {
         !matches!(self, Self::Volatile)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Volatile)))]
     pub const fn is_volatile(self) -> bool {
         matches!(self, Self::Volatile)
     }
