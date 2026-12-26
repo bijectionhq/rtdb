@@ -87,6 +87,19 @@ fn a_walk_that_tells_knew_the_first_owed_root(owed: &[production::OwedRoot], at:
     if production::tells_later(owed, at) { assert(owed@[first].known); }
 }
 
+/// If the walk records an image with any closed units, staging was read successfully and was clean.
+fn resolved_images_exclude_closed_staging(resolution: Option<u64>, closed: usize, carries: Result<bool, u8>) {
+    let result = match production::inspect_image(resolution, closed) {
+        production::Inspection::Finished(clean) => Ok::<bool, u8>(clean),
+        production::Inspection::Staging(check) => check.finish(carries),
+    };
+    assert((result == Ok::<bool, u8>(true)) == (resolution is Some && (closed == 0 || carries == Ok::<bool, u8>(false))));
+    assert(result matches Err(error) ==> resolution is Some && closed > 0 && carries == Err::<bool, u8>(error));
+    if resolution.is_some() && closed > 0 {
+        assert(carries matches Err(error) ==> result == Err::<bool, u8>(error));
+    }
+}
+
 /// At or beyond any missed debt, the walk must prove this very root by name.
 fn a_missed_debt_requires_direct_evidence(owed: &[production::OwedRoot], newest: Option<u64>, held: bool, at: u64, Ghost(i): Ghost<int>)
     requires 0 <= i < owed@.len(), owed@[i].at <= at, !owed@[i].known,

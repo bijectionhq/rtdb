@@ -20245,9 +20245,11 @@
         "rtdb_erasure::passes::erasure::images::images_step::unregistered": "rust/crates/erasure/src/passes/erasure/images_step.rs",
         "rtdb_erasure::passes::erasure::images::images_step::wake_due": "rust/crates/erasure/src/passes/erasure/images_step.rs",
         "rtdb_erasure::passes::erasure::joins::ListedRoot::is_readable": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "rtdb_erasure::passes::erasure::joins::StagingCheck::finish": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::all_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::audit_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::collect": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "rtdb_erasure::passes::erasure::joins::inspect_image": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::pass_due": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::proves_birth": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
@@ -20899,6 +20901,18 @@
           "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
           "find": "    if next <= end {\n        let gap = (next, end);",
           "replace": "    if next < end {\n        let gap = (next, end);"
+        },
+        "one_closed_unit_skips_staging": {
+          "function": "rtdb_erasure::passes::erasure::joins::inspect_image",
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "Some(_) if closed == 0 => Inspection::Finished(true),",
+          "replace": "Some(_) if closed <= 1 => Inspection::Finished(true),"
+        },
+        "a_failed_staging_read_is_clean": {
+          "function": "rtdb_erasure::passes::erasure::joins::StagingCheck::finish",
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(_) => Ok(true),"
         },
         "birth_ignores_an_unknown_debt": {
           "function": "rtdb_erasure::passes::erasure::joins::proves_birth",

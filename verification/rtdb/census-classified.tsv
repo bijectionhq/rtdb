@@ -9244,6 +9244,7 @@ rust/crates/erasure/src/passes/erasure/walks.rs	record_joins	shell	Persists each
 rust/crates/erasure/src/passes/erasure/walks.rs	record_judged	shell	joins::all_judged decides; writes what the audit judged
 rust/crates/erasure/src/passes/erasure/walks.rs	record_walk	shell	Writes the supplied walk fields as one progress record and returns the write result
 rust/crates/erasure/src/passes/erasure/walks.rs	repeat_walks	shell	walk_step::stands_again decides; records the earlier walks again
+rust/crates/erasure/src/passes/erasure/walks.rs	resolves	shell	reads the head and the staging custody index when inspect_image requests it, passing the full read result to StagingCheck::finish
 rust/crates/erasure/src/passes/erasure/walks.rs	settled_root	shell	walk_step::is_settled decides; reads the place of a root
 rust/crates/erasure/src/passes/erasure/walks.rs	settled_roots	shell	reads the stored roots of a database
 rust/crates/erasure/src/passes/erasure/walks.rs	since	shell	reads the scope again and judges what joined it

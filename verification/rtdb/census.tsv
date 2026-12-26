@@ -1303,7 +1303,7 @@ rust/crates/erasure/src/passes/erasure/frames/frames_step.rs	rust/crates/erasure
 rust/crates/erasure/src/passes/erasure/holders.rs	rust/crates/erasure	kernel+test	4	0	0	0	0	2	0	0	1	1	0	0	-
 rust/crates/erasure/src/passes/erasure/images.rs	rust/crates/erasure	kernel+test	46	0	0	0	0	2	0	36	6	2	0	0	-
 rust/crates/erasure/src/passes/erasure/images_step.rs	rust/crates/erasure	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w14_c01_steps
-rust/crates/erasure/src/passes/erasure/joins.rs	rust/crates/erasure	kernel+test	15	5	3	0	0	0	0	1	6	0	8	0	erase_joins;outside_readers
+rust/crates/erasure/src/passes/erasure/joins.rs	rust/crates/erasure	kernel+test	19	7	3	0	0	0	0	1	7	1	10	0	erase_joins;outside_readers
 rust/crates/erasure/src/passes/erasure/line_step.rs	rust/crates/erasure	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	line_versions
 rust/crates/erasure/src/passes/erasure/member_due.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	member_due
 rust/crates/erasure/src/passes/erasure/named_rows.rs	rust/crates/erasure	kernel	9	7	0	0	0	0	0	0	0	2	7	0	named_rows
@@ -1326,7 +1326,7 @@ rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs	rust/crates/er
 rust/crates/erasure/src/passes/erasure/taken_step.rs	rust/crates/erasure	kernel+test	8	4	0	0	0	0	0	0	3	1	4	0	resolved_posting
 rust/crates/erasure/src/passes/erasure/unseen.rs	rust/crates/erasure	kernel+test	9	5	0	0	0	0	0	0	4	0	5	0	unseen_entry
 rust/crates/erasure/src/passes/erasure/upload_claim.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	final_receipt;upload_claim
-rust/crates/erasure/src/passes/erasure/walks.rs	rust/crates/erasure	kernel+test	27	0	0	0	0	8	0	11	8	0	0	0	-
+rust/crates/erasure/src/passes/erasure/walks.rs	rust/crates/erasure	kernel+test	27	0	0	0	0	7	0	12	8	0	0	0	-
 rust/crates/erasure/src/passes/erasure/walks/walk_step.rs	rust/crates/erasure	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w19_c02_steps
 rust/crates/erasure/src/passes/owed_erase.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	14	0	3	2	0	0	0	-
 rust/crates/erasure/src/passes/owed_erase_step.rs	rust/crates/erasure	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w19_c16_steps

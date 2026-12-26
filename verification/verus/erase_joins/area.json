@@ -13,6 +13,9 @@
     "proof::retirement::retire": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
     "proof::retirement::complete": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
     "proof::only_a_checked_miss_survives": "verification/verus/erase_joins/proof.rs",
+    "proof::production::inspect_image": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::StagingCheck::finish": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::resolved_images_exclude_closed_staging": "verification/verus/erase_joins/proof.rs",
     "proof::production::proves_birth": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "proof::a_missed_debt_requires_direct_evidence": "verification/verus/erase_joins/proof.rs",
     "proof::production::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
@@ -30,6 +33,38 @@
     "proof::an_unwalked_owner_proves_nothing": "verification/verus/erase_joins/proof.rs"
   },
   "controls": {
+    "a_missing_image_is_clean": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "find": "None => Inspection::Finished(false),",
+        "replace": "None => Inspection::Finished(true),"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "inspect_image", "category": "postcondition not satisfied"}]
+    },
+    "skip_staging_for_one_closed_unit": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "find": "Some(_) if closed == 0 => Inspection::Finished(true),",
+        "replace": "Some(_) if closed <= 1 => Inspection::Finished(true),"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "inspect_image", "category": "postcondition not satisfied"}]
+    },
+    "ignore_a_staged_unit": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "find": "Ok(found) => Ok(!found),",
+        "replace": "Ok(_) => Ok(true),"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "finish", "category": "postcondition not satisfied"}]
+    },
+    "failed_staging_read_is_clean": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "find": "Err(error) => Err(error),",
+        "replace": "Err(_) => Ok(true),"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "finish", "category": "postcondition not satisfied"}]
+    },
     "a_later_birth_ignores_an_unknown_debt": {
       "mutate": [{
         "file": "rust/crates/erasure/src/passes/erasure/joins.rs",

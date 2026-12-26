@@ -131,6 +131,43 @@ pub(super) fn proves_birth(owed: &[OwedRoot], newest: Option<u64>, held: bool, a
     starts_clean(held || tells_later(owed, at), newest, held, at)
 }
 
+/// An image with closed units needs the staging custody index as well as a resolved head.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Inspection {
+    Finished(bool),
+    Staging(StagingCheck),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) struct StagingCheck(());
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Staging <==> (resolution is Some && closed > 0),
+        out matches Inspection::Finished(clean) ==> clean == (resolution is Some && closed == 0),
+))]
+pub(super) fn inspect_image(resolution: Option<u64>, closed: usize) -> Inspection {
+    match resolution {
+        None => Inspection::Finished(false),
+        Some(_) if closed == 0 => Inspection::Finished(true),
+        Some(_) => Inspection::Staging(StagingCheck(())),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl StagingCheck {
+    /// Only a successful search that found no closed unit completes the evidence.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == match carries { Ok(found) => Ok::<bool, E>(!found), Err(error) => Err::<bool, E>(error) },
+    ))]
+    pub(super) fn finish<E>(self, carries: Result<bool, E>) -> Result<bool, E> {
+        match carries {
+            Ok(found) => Ok(!found),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 /// The root a walk opened: the newest one its database could still read, and whether the database published it or was
 /// born on it. `resolved` tells that its image has resolved the erase.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -251,6 +288,17 @@ impl From<Collected> for crate::progress::Walk {
 mod tests {
     use super::*;
     use crate::progress::Walk;
+
+    #[test]
+    fn a_walk_needs_the_staging_result_only_for_a_resolved_image_with_closed_units() {
+        assert!(matches!(inspect_image(None, 0), Inspection::Finished(false)));
+        assert!(matches!(inspect_image(None, 1), Inspection::Finished(false)));
+        assert!(matches!(inspect_image(Some(0), 0), Inspection::Finished(true)));
+        for (carries, expected) in [(Err(7u8), Err(7u8)), (Ok(false), Ok(true)), (Ok(true), Ok(false))] {
+            let Inspection::Staging(check) = inspect_image(Some(0), 1) else { panic!("missing staging check") };
+            assert_eq!(check.finish(carries), expected);
+        }
+    }
 
     #[test]
     fn an_audit_judges_what_it_opened_and_what_a_published_root_replaced() {

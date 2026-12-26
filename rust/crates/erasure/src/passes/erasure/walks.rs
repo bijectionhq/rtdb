@@ -22,7 +22,10 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Lsn, error::Result, timestamp::Timestamp, unit_digest::UnitDigest};
 use uuid::Uuid;
 
-use super::{audit::AuditedRoots, images, joins::{ListedRoot, OpenedRoot, OwedRoot, collect, proves_birth}, plan::{ErasePlan, Erased, Member}};
+use super::{
+    audit::AuditedRoots, images, joins::{Inspection, ListedRoot, OpenedRoot, OwedRoot, collect, inspect_image, proves_birth},
+    plan::{ErasePlan, Erased, Member},
+};
 use crate::{ErasureStorage, passes::{collection::current_roots_unbounded, collector::Collector}, progress::{EraseEvidence, EraseProgress, EraseProgressRecords, Walk}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -286,11 +289,18 @@ impl Collector {
 
     /// Whether the image `catalog` names has resolved the erase, carries no inline row of its units and stages none.
     async fn resolves(&self, catalog: &BoundedCatalog, resolutions: &images::Resolutions, closed: &BTreeSet<UnitDigest>) -> Result<bool> {
-        let Some(image) = self.storage.open_head(catalog)? else { return Ok(false) };
-        if images::resolved(&image, resolutions, closed)?.is_none() { return Ok(false); }
-        if closed.is_empty() { return Ok(true); }
-        let reader = StagingPageReader::new(self.storage.store().as_ref());
-        Ok(!catalog.staging_image()?.carries_units(&reader, &self.storage.options().memory, closed).await?)
+        let image = self.storage.open_head(catalog)?;
+        let resolution = match &image {
+            Some(image) => images::resolved(image, resolutions, closed)?,
+            None => None,
+        };
+        match inspect_image(resolution, closed.len()) {
+            Inspection::Finished(clean) => Ok(clean),
+            Inspection::Staging(check) => {
+                let reader = StagingPageReader::new(self.storage.store().as_ref());
+                check.finish(catalog.staging_image()?.carries_units(&reader, &self.storage.options().memory, closed).await)
+            }
+        }
     }
 }
 
