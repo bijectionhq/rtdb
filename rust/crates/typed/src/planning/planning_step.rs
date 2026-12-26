@@ -219,6 +219,43 @@ pub fn adaptive_window_rows(
     }
 }
 
+/// A positive observed domain takes precedence over a uniqueness inference.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (distinct matches Some(d) && d > 0) ==> out == distinct,
+        (distinct == None || distinct == Some(0u64)) ==> out == (if unique { Some(rows) } else { None }),
+))]
+pub const fn right_domain(distinct: Option<u64>, rows: u64, unique: bool) -> Option<u64> {
+    match distinct {
+        Some(d) if d > 0 => Some(d),
+        _ if unique => Some(rows),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out == (!domain && !selectivity && !unkeyed),
+))]
+pub const fn match_evidence(domain: bool, selectivity: bool, unkeyed: bool) -> bool {
+    domain || selectivity || unkeyed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >= mean, out >= skew, out == mean || out == skew,
+))]
+pub const fn adjusted_fanout(mean: u64, skew: u64) -> u64 {
+    if skew > mean { skew } else { mean }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        rows * 1_000 <= u64::MAX ==> out == rows * 1_000,
+        rows * 1_000 > u64::MAX ==> out == u64::MAX,
+))]
+pub const fn unkeyed_fanout(rows: u64) -> u64 {
+    if rows <= u64::MAX / 1_000 { rows * 1_000 } else { u64::MAX }
+}
+
 /// Computes measured mean fanout in milli-rows (`1_000 == 1.0x`) without fabricating defaults.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -750,4 +787,17 @@ pub const fn probe_overhead_by_shape(shape_tag: u8, committed_rows: u64) -> u64 
             1_000 + capped * 1_000
         }
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn observed_domain_precedes_uniqueness_and_fanout_saturates() {
+    assert_eq!(right_domain(Some(2), 9, true), Some(2));
+    assert_eq!(right_domain(Some(0), 9, true), Some(9));
+    assert_eq!(right_domain(None, 9, false), None);
+    assert!(match_evidence(false, false, true));
+    assert_eq!(adjusted_fanout(9, 10), 10);
+    let last = u64::MAX / 1_000;
+    assert_eq!(unkeyed_fanout(last), last * 1_000);
+    assert_eq!(unkeyed_fanout(last + 1), u64::MAX);
 }

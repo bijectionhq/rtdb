@@ -644,26 +644,20 @@ impl RelationStats {
         let Some(rows) = self.committed_rows else { return None; };
         if rows == 0 { return Some(0); }
         if unique { return Some(1_000); }
-        if matches!(self.index_shape, IndexShape::MaterializedUnkeyed) { return Some(rows.saturating_mul(1_000)); }
+        if matches!(self.index_shape, IndexShape::MaterializedUnkeyed) { return Some(planning_step::unkeyed_fanout(rows)); }
         let Some(mean) = self.resolve_mean_fanout(rows) else { return None; };
         let skew = planning_step::skew_fanout_bound_milli(rows, self.max_key_fanout);
-        Some(if skew > mean { skew } else { mean })
-    }
-
-    const fn right_ndv_for_multiplier(&self, rows: u64, unique: bool) -> Option<u64> {
-        match self.distinct_keys {
-            Some(d) if d > 0 => Some(d),
-            _ if unique => Some(rows),
-            _ => None,
-        }
+        Some(planning_step::adjusted_fanout(mean, skew))
     }
 
     const fn expected_multiplier_nonempty(&self, rows: u64, mode: Mode, unique: bool, left_domain: Option<u64>) -> Option<u64> {
         let sel_bps = planning_step::multiplier_clamp_bps(self.selectivity_bps);
-        let right_ndv = self.right_ndv_for_multiplier(rows, unique);
+        let right_ndv = planning_step::right_domain(self.distinct_keys, rows, unique);
         let match_prob = planning_step::match_prob_milli(left_domain, right_ndv);
         if matches!(mode, Mode::Semi | Mode::Anti) {
-            let has_evidence = right_ndv.is_some() || self.selectivity_bps.is_some() || matches!(self.index_shape, IndexShape::MaterializedUnkeyed);
+            let has_evidence = planning_step::match_evidence(
+                right_ndv.is_some(), self.selectivity_bps.is_some(), matches!(self.index_shape, IndexShape::MaterializedUnkeyed),
+            );
             return planning_step::semi_or_anti_multiplier(matches!(mode, Mode::Anti), has_evidence, match_prob, sel_bps);
         }
         let Some(fanout) = self.effective_fanout_milli(unique) else { return None; };

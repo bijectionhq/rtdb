@@ -12,6 +12,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::planning_step::unkeyed_fanout": "rust/crates/typed/src/planning/planning_step.rs",
+    "proof::planning_step::adjusted_fanout": "rust/crates/typed/src/planning/planning_step.rs",
+    "proof::planning_step::match_evidence": "rust/crates/typed/src/planning/planning_step.rs",
+    "proof::planning_step::right_domain": "rust/crates/typed/src/planning/planning_step.rs",
     "proof::seek_step::place_label_count_verdict": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::seek_step::sought_column_role": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::seek_step::next_range_bounded": "rust/crates/typed/src/seek/seek_step.rs",
@@ -118,6 +122,74 @@
     "proof::purge_step::probe_binding_issued_valid": "rust/crates/typed-memory/src/memory/purge_step.rs"
   },
   "controls": {
+    "planning_unkeyed_fanout_boundary": {
+      "defect": "Wrap oversized unkeyed fanout to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "find": "if rows <= u64::MAX / 1_000 { rows * 1_000 } else { u64::MAX }",
+          "replace": "if rows <= u64::MAX / 1_000 { rows * 1_000 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "function": "unkeyed_fanout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "planning_adjusted_fanout_boundary": {
+      "defect": "Take the smaller skew or mean.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "find": "    if skew > mean { skew } else { mean }",
+          "replace": "    if skew < mean { skew } else { mean }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "function": "adjusted_fanout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "planning_match_evidence_boundary": {
+      "defect": "Ignore unkeyed evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "find": "    domain || selectivity || unkeyed",
+          "replace": "    domain || selectivity"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "function": "match_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "planning_right_domain_boundary": {
+      "defect": "Ignore a measured key domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "find": "Some(d) if d > 0 => Some(d),",
+          "replace": "Some(d) if d > 0 => Some(rows),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "function": "right_domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w9_seek_place_label_admits_unverified": {
       "defect": "Admits place-label count even when ordered_rows_ok is false.",
       "mutate": [

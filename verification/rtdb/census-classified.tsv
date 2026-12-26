@@ -26579,7 +26579,6 @@ rust/crates/typed/src/planning.rs	probe_overhead_milli	shell	thin planning shell
 rust/crates/typed/src/planning.rs	push_rejected	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	ran	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	resolve_mean_fanout	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed/src/planning.rs	right_ndv_for_multiplier	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	run	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	run_join_order_dp	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	run_workspace	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step

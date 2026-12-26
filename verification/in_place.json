@@ -51154,6 +51154,10 @@
     },
     "rust/crates/typed": {
       "required": {
+        "rtdb_typed::planning::planning_step::unkeyed_fanout": "rust/crates/typed/src/planning/planning_step.rs",
+        "rtdb_typed::planning::planning_step::adjusted_fanout": "rust/crates/typed/src/planning/planning_step.rs",
+        "rtdb_typed::planning::planning_step::match_evidence": "rust/crates/typed/src/planning/planning_step.rs",
+        "rtdb_typed::planning::planning_step::right_domain": "rust/crates/typed/src/planning/planning_step.rs",
         "rtdb_typed::held_losses::loss_bounds::room_for_omissions": "rust/crates/typed/src/held_losses/loss_bounds.rs",
         "rtdb_typed::held_losses::loss_bounds::valid_unfound": "rust/crates/typed/src/held_losses/loss_bounds.rs",
         "rtdb_typed::held_losses::loss_bounds::valid_line": "rust/crates/typed/src/held_losses/loss_bounds.rs",
@@ -52938,6 +52942,30 @@
         "rust/crates/typed/src/submit/erase_only.rs"
       ],
       "controls": {
+        "planning_unkeyed_fanout_boundary": {
+          "function": "rtdb_typed::planning::planning_step::unkeyed_fanout",
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "find": "if rows <= u64::MAX / 1_000 { rows * 1_000 } else { u64::MAX }",
+          "replace": "if rows <= u64::MAX / 1_000 { rows * 1_000 } else { 0 }"
+        },
+        "planning_adjusted_fanout_boundary": {
+          "function": "rtdb_typed::planning::planning_step::adjusted_fanout",
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "find": "    if skew > mean { skew } else { mean }",
+          "replace": "    if skew < mean { skew } else { mean }"
+        },
+        "planning_match_evidence_boundary": {
+          "function": "rtdb_typed::planning::planning_step::match_evidence",
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "find": "    domain || selectivity || unkeyed",
+          "replace": "    domain || selectivity"
+        },
+        "planning_right_domain_boundary": {
+          "function": "rtdb_typed::planning::planning_step::right_domain",
+          "file": "rust/crates/typed/src/planning/planning_step.rs",
+          "find": "Some(d) if d > 0 => Some(d),",
+          "replace": "Some(d) if d > 0 => Some(rows),"
+        },
         "loss_bounds_room_for_omissions": {
           "function": "rtdb_typed::held_losses::loss_bounds::room_for_omissions",
           "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
