@@ -1,6 +1,7 @@
 {
   "summary": "A maintained ranked window keeps exactly the entries of its source that rank before its cutoff, whatever is offered or retracted, and it answers only where its first entries are those of the source. A window that gave up its entries shows none, and is not taken for a whole one. Its two maps and the order of the ranks are proved over the ordered map of the library. The scores and keys that the service gives a window have a lawful order: a float by the word of its bits, a rank of a region by that and its cell, and a row by the bytes of its id and place.",
   "caller_sources": [
+    "rust/crates/typed/src/judge.rs",
     "rust/crates/typed/src/maintained/top_k.rs"
   ],
   "flags": [
@@ -9,6 +10,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::sweep_page::names_one_row": "rust/crates/typed/src/judge/sweep_page.rs",
+    "proof::sweep_page::runs": "rust/crates/typed/src/judge/sweep_page.rs",
+    "proof::sweep_page::runs_follow": "rust/crates/typed/src/judge/sweep_page.rs",
+    "proof::sweep_page::a_row_has_one_run": "rust/crates/typed/src/judge/sweep_page.rs",
     "proof::window_step::placed_entry": "rust/crates/typed/src/maintained/window_step.rs",
     "proof::window_step::place": "rust/crates/typed/src/maintained/window_step.rs",
     "proof::window_step::certified": "rust/crates/typed/src/maintained/window_step.rs",
@@ -81,6 +86,32 @@
     "proof::window_key::RankWord::again": "rust/crates/typed/src/maintained/window_key.rs"
   },
   "controls": {
+    "a_sweep_merges_unrelated_rows": {
+      "defect": "A page treats every pair of rows as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/sweep_page.rs",
+          "find": "matches!(a.cmp(b), Ordering::Equal)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/judge/sweep_page.rs", "function": "names_one_row", "category": "postcondition not satisfied" }
+      ]
+    },
+    "a_sweep_silently_skips_the_page": {
+      "defect": "A nonempty page returns no runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/sweep_page.rs",
+          "find": "    found\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/judge/sweep_page.rs", "function": "runs", "category": "postcondition not satisfied" }
+      ]
+    },
     "a_full_window_forgets_what_it_refused": {
       "defect": "A full window passes over an entry without a cutoff.",
       "mutate": [

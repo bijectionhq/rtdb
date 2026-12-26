@@ -17,6 +17,9 @@ pub mod float_bits;
 pub mod window_step;
 #[path = "../../../rust/crates/typed/src/maintained/ranked_key.rs"]
 pub mod ranked_key;
+pub mod maintained { pub use crate::ranked_key; }
+#[path = "../../../rust/crates/typed/src/judge/sweep_page.rs"]
+mod sweep_page;
 #[path = "../../../rust/crates/typed/src/maintained/window_key.rs"]
 pub mod window_key;
 #[path = "../../../rust/crates/typed/src/maintained/window_maps.rs"]

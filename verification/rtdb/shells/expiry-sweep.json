@@ -6,6 +6,7 @@
       ],
       "require": {
         "the page waits for its assigned commit time": "let deadlines: Vec<i64> = entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.expires\\)\\.collect\\(\\);\\s*if !removals::all_due\\(&deadlines, view\\.time\\) \\{\\s*return Err\\(Refusal::OutsideWindow\\(",
+        "each table and key run selects its complete original range for the sweep": "let rows: Vec<\\(&TableName, &\\[u8\\]\\)> = entries\\.iter\\(\\)\\.map\\(\\|entry\\| \\(&entry\\.table, entry\\.key\\.as_slice\\(\\)\\)\\)\\.collect\\(\\);\\s*for \\(start, end\\) in sweep_page::runs\\(&rows\\) \\{\\s*let Some\\(group @ \\[ExpiryEntry \\{ table, key, \\.\\. \\}, \\.\\.\\]\\) = entries\\.get\\(start\\.\\.end\\) else \\{ continue \\};\\s*sweep_expired_group\\(view, table, key, group, &mut writes\\)\\?;\\s*\\}\\s*Ok\\(writes\\)",
         "every visible version must be expired for the ordinary delete over all valid time": "let mut visible: Vec<Option<i64>> = versions\\.iter\\(\\)\\.map\\(\\|row\\| row\\.expires\\)\\.collect\\(\\);\\s*let removes = crate::seek::swept\\(&visible, view\\.time\\);\\s*if removes \\{\\s*writes\\.push\\(Ended::Swept\\.write\\(table\\.clone\\(\\), key\\.clone\\(\\)\\)\\);",
         "entries still carried by a version of a kept row remain": "visible\\.clear\\(\\);\\s*\\}[\\s\\S]*?filter\\(\\|expires\\| crate::seek::unneeded\\(\\*expires, &visible\\)\\)"
       }

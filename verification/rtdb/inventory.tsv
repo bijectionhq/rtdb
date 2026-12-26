@@ -7561,6 +7561,7 @@ rust/crates/typed/src/judge.rs	expiry_step	verus	keep	r-w1-core	spec/erasure.all
 rust/crates/typed/src/judge.rs	hold_cover	verus	keep	r-w1-core	RTDB.Erase.HeldCopy.under: an erase under a hold copies exactly the versions that the hold is on [spec/erasure.allium] (hold_cover)	inferred	active
 rust/crates/typed/src/judge.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	inferred	active
 rust/crates/typed/src/judge.rs	open_units	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	inferred	active
+rust/crates/typed/src/judge.rs	ranked_window	verus	keep	r-w1-core	The expiry sweep projects each row to its table and key before taking runs	inferred	active
 rust/crates/typed/src/judge.rs	sql_resolution_candidate	verus	keep	r-w1-core	Conditional adds project the opening values, expiry, procedure verdict and accumulated output units	design	active
 rust/crates/typed/src/judge.rs	submit_order	verus	keep	r-w1-core	Materialization passes apply condition outcomes and binding decisions for the selected arm	design	active
 rust/crates/typed/src/judge.rs	typed_fold_core_steps	verus	keep	r-w1-core	TYPED-FOLD-CORE-STEPS-1..8: pure verified erasure-mask, filter-admission, maintained-relational, and judge decision steps (typed_fold_core_steps)	inferred	active
@@ -7604,6 +7605,7 @@ rust/crates/typed/src/judge/own_write.rs	write_licence	verus	keep	r-w1-core	Repl
 rust/crates/typed/src/judge/removals.rs	named_keys	verus	keep	r-w1-core	The first write to end a deadline is the only one to tell it	design	active
 rust/crates/typed/src/judge/removals.rs	w25_c01_steps	verus	keep	r-w1-core	W25-C01: Pure decisions for step meters, expiry entries, terminal revocations, clock records, batch removals and walks of fired databases. (w25_c01_steps)	design	active
 rust/crates/typed/src/judge/row_history.rs	change_images	verus	keep	r-w4-query	CHANGE-IMAGES-5: of the versions read of a row, every slice that the basis and the head do not share is handed over with its own version's payload: RTDB.Transaction.StoredHistory	design	active
+rust/crates/typed/src/judge/sweep_page.rs	ranked_window	verus	keep	r-w1-core	The three-key order law keeps every run nonempty and the starts distinct on an ordered sweep page	design	active
 rust/crates/typed/src/judge/told.rs	named_keys	verus	keep	r-w1-core	A batch remembers each deadline end under its table, row and role and agrees with the write history	design	active
 rust/crates/typed/src/judge/unchanged.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge the verdict of an unchanged guard, which asks each version its own question: RTDB.Transaction.GuardAnswers.Judged	design	active
 rust/crates/typed/src/judge/unique.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the count of a unique tuple over the final overlay [R87]	design	active

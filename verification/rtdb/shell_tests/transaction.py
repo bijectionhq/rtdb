@@ -4821,6 +4821,16 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(shell, law, " || !row.units.iter().all(|unit| key(unit))", ("",))
         self.check_rejected_replacements(shell, law, " || held_image(&row) != image", ("",))
 
+    def test_the_sweep_keeps_every_entry_of_each_table_and_key_run(self):
+        law = "each table and key run selects its complete original range for the sweep"
+        for original, mutant in (
+            ("(&entry.table, entry.key.as_slice())", "(&entry.table, &entry.key[..0])"),
+            ("sweep_page::runs(&rows)", "sweep_page::runs(&rows).into_iter().skip(1)"),
+            ("entries.get(start..end)", "entries.get(start..start + 1)"),
+            ("sweep_expired_group(view, table, key, group, &mut writes)?;", ""),
+        ):
+            self.check_rejected_replacements("expiry-sweep", law, original, (mutant,))
+
     def test_held_puts_take_the_accounted_places_and_check_the_entire_destination_set(self):
         self.check_rejected_replacements(
             "held-copy-subject-erase", "a standing unit missing from all versions has a place in the refusal",

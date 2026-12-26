@@ -4605,7 +4605,7 @@ rust/crates/typed/src/judge/replaced.rs	rust/crates/typed	kernel+test	5	0	0	0	0	
 rust/crates/typed/src/judge/row_history.rs	rust/crates/typed	kernel+test	16	2	4	0	0	0	0	0	8	2	6	0	change_images
 rust/crates/typed/src/judge/stage_rights.rs	rust/crates/typed	kernel+test	13	0	0	1	0	3	0	0	8	1	0	0	-
 rust/crates/typed/src/judge/staging.rs	rust/crates/typed	kernel+test	6	0	0	0	0	2	0	0	2	2	0	0	-
-rust/crates/typed/src/judge/sweep_page.rs	rust/crates/typed	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
+rust/crates/typed/src/judge/sweep_page.rs	rust/crates/typed	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	ranked_window
 rust/crates/typed/src/judge/told.rs	rust/crates/typed	kernel+test	4	3	0	0	0	0	0	0	1	0	2	0	named_keys
 rust/crates/typed/src/judge/unchanged.rs	rust/crates/typed	kernel+test	12	2	3	0	0	0	0	0	6	1	5	0	adapter_submit_judge
 rust/crates/typed/src/judge/unique.rs	rust/crates/typed	kernel+test	5	1	0	0	0	0	0	0	4	0	1	0	adapter_submit_judge

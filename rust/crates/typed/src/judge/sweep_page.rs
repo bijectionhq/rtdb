@@ -78,13 +78,18 @@ fn names_one_row<K: Ord>(a: &K, b: &K) -> bool {
 /// The runs of entries that name one row: from where up to where. `rows` gives the row of each entry.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires obeys_cmp::<K>(),
-    ensures runs_to(rows@, out@, rows@.len() as int),
+    ensures
+        runs_to(rows@, out@, rows@.len() as int),
+        out@.len() <= rows@.len(),
+        (out@.len() == 0) == (rows@.len() == 0),
+        in_order(rows@) ==> forall|a: int, b: int| 0 <= a < b < out@.len()
+            ==> !same(rows@[(#[trigger] out@[a]).0 as int], rows@[(#[trigger] out@[b]).0 as int]),
 ))]
 pub(super) fn runs<K: Ord>(rows: &[K]) -> Vec<(usize, usize)> {
     let mut found: Vec<(usize, usize)> = Vec::new();
     let mut start: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant obeys_cmp::<K>(), start <= rows@.len(), runs_to(rows@, found@, start as int),
+        invariant obeys_cmp::<K>(), found@.len() <= start <= rows@.len(), runs_to(rows@, found@, start as int),
             found@.len() > 0 && start < rows@.len() ==> !same(rows@[found@.last().0 as int], rows@[start as int]),
         decreases rows@.len() - start,
     ))]
@@ -114,6 +119,16 @@ pub(super) fn runs<K: Ord>(rows: &[K]) -> Vec<(usize, usize)> {
         }
         start = end;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if in_order(rows@) {
+            assert forall|a: int, b: int| 0 <= a < b < found@.len()
+                implies !same(rows@[(#[trigger] found@[a]).0 as int], rows@[(#[trigger] found@[b]).0 as int]) by {
+                assert(one_row(rows@, found@[a]) && one_row(rows@, found@[b]));
+                a_row_has_one_run(rows@, found@, a, b, found@[a].0 as int, found@[b].0 as int);
+            }
+        }
+    }
     found
 }
 
@@ -125,6 +140,8 @@ mod tests {
     #[test]
     fn each_row_of_a_page_is_one_run() {
         assert_eq!(runs(&[1, 1, 2, 3, 3, 3]), [(0, 2), (2, 3), (3, 6)]);
+        assert_eq!(runs(&[("a", 1), ("a", 1), ("b", 1), ("b", 2)]), [(0, 2), (2, 3), (3, 4)]);
+        assert_eq!(runs(&[1, 2, 1]), [(0, 1), (1, 2), (2, 3)]);
         assert_eq!(runs::<u8>(&[]), []);
     }
 }

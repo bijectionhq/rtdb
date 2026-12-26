@@ -32281,7 +32281,7 @@ rust/crates/typed/src/judge.rs	stated_label	shell	thin judge shell over verified
 rust/crates/typed/src/judge.rs	stated_unique_label	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	stored	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	stored_row	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed/src/judge.rs	sweep_expired	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	sweep_expired	shell	Projects deadlines for removals::all_due and table-key pairs for sweep_page::runs, passing each original slice to sweep_expired_group.
 rust/crates/typed/src/judge.rs	sweep_expired_group	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	table	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	take_ends	shell	thin judge shell over verified decision_step and judge submodules
