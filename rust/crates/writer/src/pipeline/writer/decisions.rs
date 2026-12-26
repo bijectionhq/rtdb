@@ -273,7 +273,7 @@ impl GroupClock {
             let append_max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
             let lower = database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
             let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
-            let census_moment = proposed.max(lower).max(writer.census_floor());
+            let census_moment = Timestamp(member_step::append_floor(proposed.0, lower.0, writer.census_floor().0));
             let window = rtdb_tx::time_window::TimeWindow::of(request);
             let fits_before = match window_check(window.not_before.is_some(), window.before.is_some()) {
                 WindowCheck::Open => true,
@@ -1980,6 +1980,15 @@ pub(super) mod tests {
         let clock = reader.keeper_time_source().unwrap();
         assert!(clock.consume(sample).is_none());
         assert!(clock.witness().await.unwrap().is_online());
+    }
+
+    #[test]
+    fn an_append_proposal_includes_both_floors_even_before_the_epoch() {
+        use member_step::append_floor;
+        assert_eq!(append_floor(-5, -8, -9), -5);
+        assert_eq!(append_floor(-8, -5, -9), -5);
+        assert_eq!(append_floor(-8, -9, -5), -5);
+        assert_eq!(append_floor(i64::MIN, i64::MAX, i64::MAX), i64::MAX);
     }
 
     #[test]

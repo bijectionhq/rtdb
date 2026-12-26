@@ -38607,6 +38607,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	witnessed_lower	shell	coordinat
 rust/crates/writer/src/pipeline/writer/confirmed.rs	answers	shell	Refuses a cold cut and projects the hot cut, both stands, liveness and position into doubted and Asked::answers
 rust/crates/writer/src/pipeline/writer/confirmed.rs	capture	shell	Forwards the ready head and notice debt to captured_through and keeps its exact end only with a seat and durable capture_basis
 rust/crates/writer/src/pipeline/writer/decisions.rs	acquire	shell	Spends the reservation before looking in the cache. Calls may_consume, current_witness and distribute around the keeper read, with epoch and opening checks bound by window-pending.
+rust/crates/writer/src/pipeline/writer/decisions.rs	acquire_for_member	shell	The authenticated proposal, keeper lower bound and census fence feed append_floor. The window and retry checks gate the shortcut, with GroupTime supplying the ordered round otherwise.
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit_prepared	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit_resolution	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step

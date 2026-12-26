@@ -3417,6 +3417,17 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("owner-seal-archive", law, original, mutants)
 
+    def test_append_time_checks_both_floors_and_the_retry_key(self):
+        law = "the proposed append is floored by the serving keeper and writer census before the window and retry checks"
+        for original, mutant in (
+            ("append_floor(proposed.0, lower.0, writer.census_floor().0)", "append_floor(proposed.0, lower.0, lower.0)"),
+            ("WindowCheck::Stamped => false,", "WindowCheck::Stamped => true,"),
+            ("fits_before && match request.retry_horizon()", "true && match request.retry_horizon()"),
+            ("holds_to_horizon(lower.0, assigned.0, horizon.0)", "true"),
+            ("&& request.admit_key(lower, writer.pipeline.meta()).is_ok()", ""),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
+
     def test_catalog_opening_binds_scope_and_admission_before_interpretation(self):
         for law, original, mutants in (
             ("the verified top matches its physical catalog space and top-page name",

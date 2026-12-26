@@ -44,6 +44,17 @@ def MayConsume (same raw effective : Bool) : Prop :=
 
 def Current (coverage : Option Bool) : Prop := coverage = some true
 
+/-- The earliest admissible time consistent with the append proposal and both writer floors. -/
+def appendFloor (proposed lower census : Int) : Int := max proposed (max lower census)
+
+theorem append_floor_is_least (proposed lower census limit : Int) :
+    appendFloor proposed lower census ≤ limit ↔
+      proposed ≤ limit ∧ lower ≤ limit ∧ census ≤ limit := by
+  simp only [appendFloor, Int.max_def]
+  (repeat' split) <;> omega
+
+#print axioms append_floor_is_least
+
 def mayProbe (ordinary publication fence rawStart rawEnd effectiveStart : Bool) : Prop :=
   ordinary = true ∧ publication = false ∧ fence = false ∧
     rawStart = false ∧ rawEnd = false ∧ effectiveStart = false

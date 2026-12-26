@@ -1,5 +1,5 @@
 {
-  "summary": "What one member of a decision group is decided on. append_may_witness and window_check say when the append alone may witness its time, append_ceiling the latest keeper reading that still lies by the time it was granted, ceiling_before the latest keeper reading that still lies before the claim on its objects ends, holds_to_horizon when its retry key still holds, brings_forward which prepared reads the head can use, evidence_charge what they cost, and smaller_part and fewer_rows how a record that was too large is tried again. The clock bounds themselves, the staged suffix that brings the reads forward and the grant are facts of the caller.",
+  "summary": "What one member of a decision group is decided on. append_floor retains the proposal and both floors, append_may_witness and window_check say when the append alone may witness its time, append_ceiling the latest keeper reading that still lies by the time it was granted, ceiling_before the latest keeper reading that still lies before the claim on its objects ends, holds_to_horizon when its retry key still holds, brings_forward which prepared reads the head can use, evidence_charge what they cost, and smaller_part and fewer_rows how a record that was too large is tried again. The clock bounds themselves, the staged suffix that brings the reads forward and the grant are facts of the caller.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/decisions.rs"
   ],
@@ -24,7 +24,8 @@
     "proof::laws::a_member_that_may_erase_takes_a_round": "verification/verus/group_member/laws.rs",
     "proof::laws::a_lower_bound_takes_a_round": "verification/verus/group_member/laws.rs",
     "proof::laws::unchanged_reads_belong_to_the_head": "verification/verus/group_member/laws.rs",
-    "proof::laws::every_try_is_smaller": "verification/verus/group_member/laws.rs"
+    "proof::laws::every_try_is_smaller": "verification/verus/group_member/laws.rs",
+    "proof::member_step::append_floor": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs"
   },
   "controls": {
     "group_stale_opening": {
@@ -227,6 +228,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
           "function": "evidence_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "group_census_floor_dropped": {
+      "defect": "The append can be ordered before the census fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "let floor = if lower > census { lower } else { census };",
+          "replace": "let floor = lower;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "append_floor",
           "category": "postcondition not satisfied"
         }
       ]

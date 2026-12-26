@@ -19,5 +19,12 @@
     "find": "out == (coverage == Some(true))",
     "replace": "out == (coverage != None)",
     "theorem": "link_current_witness"
+  },
+  {
+    "name": "a_proposal_beyond_both_floors_is_lost",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "find": "if proposed < lower { lower } else { proposed }",
+    "replace": "if proposed < lower { lower } else { lower }",
+    "theorem": "link_append_floor_spec"
   }
 ]

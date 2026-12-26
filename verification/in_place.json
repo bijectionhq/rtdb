@@ -123141,6 +123141,7 @@
         "rtdb_writer::pipeline::writer::decisions::member_step::append_may_witness": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::brings_forward": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::ceiling_before": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::member_step::append_floor": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::current_witness": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::distribute": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::evidence_charge": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
@@ -123733,6 +123734,12 @@
           "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
           "find": "if excess < half { normal - excess } else { normal - half }",
           "replace": "if excess < half { normal - half } else { normal - half }"
+        },
+        "group_keeper_floor_dropped": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::append_floor",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "let floor = if lower > census { lower } else { census };",
+          "replace": "let floor = census;"
         },
         "group_stale_opening": {
           "function": "rtdb_writer::pipeline::writer::decisions::member_step::current_witness",

@@ -39,6 +39,12 @@ pub(super) open spec fn distribute_spec<T>(challenge: Challenge<T>) -> (T, Optio
     }
 }
 
+// lean-link: group_witness = RTDB.Writer.AppendWitness.appendFloor
+pub(super) open spec fn append_floor_spec(proposed: i64, lower: i64, census: i64) -> i64 {
+    let witnessed = if proposed < lower { lower } else { proposed };
+    if witnessed < census { census } else { witnessed }
+}
+
 pub open spec fn ceiling(assigned: int, behind: int) -> int {
     if assigned - behind < i64::MIN { i64::MIN as int } else { assigned - behind }
 }
@@ -81,6 +87,7 @@ pub(super) fn append_may_witness(append_witness: bool, erase_waits: bool, erases
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Stamped <==> lower_bound,
+        out is Judge <==> !lower_bound && upper_bound,
         out is Open <==> !lower_bound && !upper_bound,
 ))]
 pub(super) fn window_check(lower_bound: bool, upper_bound: bool) -> WindowCheck {
@@ -91,6 +98,18 @@ pub(super) fn window_check(lower_bound: bool, upper_bound: bool) -> WindowCheck 
     } else {
         WindowCheck::Open
     }
+}
+
+/// An append proposal cannot precede either the keeper lower bound or the writer's census fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == append_floor_spec(proposed, lower, census),
+        proposed <= out && lower <= out && census <= out,
+        out == proposed || out == lower || out == census,
+))]
+pub(super) fn append_floor(proposed: i64, lower: i64, census: i64) -> i64 {
+    let floor = if lower > census { lower } else { census };
+    if proposed > floor { proposed } else { floor }
 }
 
 /// Whether a retry key that lapses at `horizon` still holds at the `assigned` time. `lower` is the keepers' proven lower

@@ -21,6 +21,13 @@ theorem link_current_witness (coverage : Option Bool) :
     current_witness coverage ↔ AppendWitness.Current coverage := by
   simp [current_witness, AppendWitness.Current]
 
+theorem link_append_floor_spec (proposed lower census : Int) :
+    append_floor_spec proposed lower census = AppendWitness.appendFloor proposed lower census := by
+  simp only [append_floor_spec, AppendWitness.appendFloor, Int.max_def]
+  (repeat' split) <;> omega
+
+#print axioms link_append_floor_spec
+#print axioms AppendWitness.append_floor_is_least
 #print axioms link_distribute_spec
 #print axioms link_may_consume
 #print axioms link_current_witness
