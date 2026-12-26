@@ -1341,12 +1341,22 @@ fn a_catalog_tail_round_trips_the_frontier_independently_of_pruning() {
             let fold = FoldImage::default().with_frontier(Version(version), Lsn(through));
             let page = TopPage {
                 format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: [3; 32], version_line: [3; 32],
-                at: through, next_page: 0, tail: TopTail::with_frontier(fold.frontier), fold,
+                at: through, next_page: 0, tail: TopTail::with_frontier(fold.frontier.map(|version| version.0)), fold,
                 head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), stats: None,
                 sketches: Vec::new(), tables: Vec::new(), pruning_frontiers: pruning, extension_refs: None,
             };
             let bytes = encode_top(&page).unwrap();
             assert_eq!(bytes == encode(&page).unwrap(), through == version && page.pruning_frontiers.is_empty());
+            let mut expected = encode(&page).unwrap().to_vec();
+            if through != version || !page.pruning_frontiers.is_empty() {
+                expected.push(u8::from(through != version));
+                if through != version { expected.extend(version.to_le_bytes()); }
+                expected.extend([0, 0]);
+            }
+            if !page.pruning_frontiers.is_empty() {
+                expected.extend(bincode::serialize(&page.pruning_frontiers).unwrap());
+            }
+            assert_eq!(bytes.as_ref(), expected.as_slice());
             let read = decode_top(&bytes).unwrap();
             assert_eq!(read.pruning_frontiers, page.pruning_frontiers);
             assert_eq!(read.tail.frontier, (version != through).then_some(version));
@@ -1691,6 +1701,9 @@ fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
         placed.extend(legacy_tail_prefix);
         assert_eq!(decode_top(&placed).err().unwrap().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
     }
+    let mut torn = bytes.to_vec();
+    torn.extend([0, 1]);
+    assert_eq!(decode_top(&torn).err().unwrap().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
 }
 
 

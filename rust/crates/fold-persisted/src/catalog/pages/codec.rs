@@ -61,22 +61,6 @@ pub(super) struct TopPage {
     pub(super) extension_refs: Option<Bytes>,
 }
 
-/// Both retired flags are written absent whenever a tail is written.
-#[derive(Default, Serialize, Deserialize)]
-pub(super) struct TopTail {
-    pub(super) frontier: Option<u64>,
-    retired_places: Option<()>,
-    retired_roots: Option<()>,
-}
-
-impl TopTail {
-    pub(super) fn with_frontier(frontier: Option<Version>) -> Self {
-        Self { frontier: frontier.map(|version| version.0), ..Self::default() }
-    }
-
-    pub(super) fn is_empty(&self) -> bool { self.frontier.is_none() }
-}
-
 impl TopPage {
 
     pub(super) fn require_addresses(&self) -> Result<()> {
@@ -384,7 +368,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
         page.tail.frontier = read(&mut rest)?;
         for _ in 0..2 {
             let retired: Option<()> = read(&mut rest)?;
-            if retired.is_some() { return Err(super::extension::retired_layout()); }
+            if !pages_step::absent_slot(retired) { return Err(super::extension::retired_layout()); }
         }
         if codec_step::has_tail(rest.len()) {
             page.pruning_frontiers = read(&mut rest)?;

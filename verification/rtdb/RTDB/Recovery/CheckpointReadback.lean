@@ -63,6 +63,22 @@ def sparseFrontier (version through : Nat) : Option Nat :=
 def readFrontier (stored : Option Nat) (through : Nat) : Nat :=
   stored.getD through
 
+def hasTail (remaining : Nat) : Prop := 0 < remaining
+
+/-- The frontier tag, its optional eight-byte value and both absent retired tags precede pruning. -/
+def tailBytes (stored : Option Nat) (pruningBytes : Nat) : Nat :=
+  match stored with
+  | some _ => 11 + pruningBytes
+  | none => if pruningBytes = 0 then 0 else 3 + pruningBytes
+
+theorem tail_present (version through pruningBytes : Nat) :
+    hasTail (tailBytes (sparseFrontier version through) pruningBytes) ↔
+      version ≠ through ∨ pruningBytes ≠ 0 := by
+  by_cases same : version = through <;> by_cases empty : pruningBytes = 0 <;>
+    simp [hasTail, tailBytes, sparseFrontier, same, empty] <;> omega
+
+#print axioms tail_present
+
 theorem frontier_readback (version through : Nat) :
     readFrontier (sparseFrontier version through) through = version := by
   by_cases same : version = through <;> simp [same, readFrontier, sparseFrontier]

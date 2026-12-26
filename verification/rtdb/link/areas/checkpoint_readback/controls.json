@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_trailing_byte_is_ignored",
+    "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+    "find": "ensures out == (remaining > 0),",
+    "replace": "ensures out == (remaining > 1),",
+    "theorem": "link_has_tail"
+  },
+  {
     "name": "a_top_drops_the_space_comparison",
     "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "find": "seq >= 13_835_058_055_282_163_712u64 && database@ == space@",

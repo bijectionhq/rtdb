@@ -35,14 +35,26 @@ fn schema_tail_funds_every_slice(full: usize, tail: usize, slot: usize, bytes: u
 /// M59. A pruning section needs a positional tail even when the version uses the implicit position.
 fn catalog_frontier_round_trip(version: u64, through: u64, pruning: bool) {
     let stored = pages_step::distinct_frontier(version, through);
-    let (tail, section) = pages_step::catalog_tail(stored.is_none(), !pruning);
-    let field = if tail { stored } else { None };
+    let payload = pages_step::TopTail::with_frontier(stored);
+    let (tail, section) = pages_step::catalog_tail(payload.is_empty(), !pruning);
+    let field = if tail {
+        let places = pages_step::absent_slot(payload.retired_places);
+        let roots = pages_step::absent_slot(payload.retired_roots);
+        assert(places && roots);
+        payload.frontier
+    } else { None };
     let opened = pages_step::frontier_at(field, through);
     assert(opened == version);
     assert(section == pruning);
     assert(tail == (version != through || pruning));
     let written_again = pages_step::distinct_frontier(opened, through);
     assert(written_again == field);
+}
+
+fn neither_retired_slot_can_be_set(places: Option<()>, roots: Option<()>) {
+    let first = pages_step::absent_slot(places);
+    let second = pages_step::absent_slot(roots);
+    assert((first && second) <==> (places is None && roots is None));
 }
 
 /// Publication in a placed database preserves the owning share even

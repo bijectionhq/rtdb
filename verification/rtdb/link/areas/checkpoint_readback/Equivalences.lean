@@ -24,6 +24,21 @@ theorem link_read_frontier (stored : Option Nat) (through : Nat) :
 #print axioms link_sparse_frontier
 #print axioms link_read_frontier
 
+theorem link_has_tail (remaining : Nat) :
+    has_tail remaining ↔ CheckpointReadback.hasTail remaining := by
+  simp [has_tail, CheckpointReadback.hasTail]
+
+/-- A pruning-only tail still consumes its three tags and opens at the position of the page. -/
+theorem tail_readback (version through pruningBytes : Nat) :
+    (has_tail (CheckpointReadback.tailBytes (sparse_frontier version through) pruningBytes) ↔
+      version ≠ through ∨ pruningBytes ≠ 0) ∧
+    read_frontier (sparse_frontier version through) through = version := by
+  rw [link_has_tail, link_read_frontier, link_sparse_frontier]
+  exact ⟨CheckpointReadback.tail_present _ _ _, CheckpointReadback.frontier_readback _ _⟩
+
+#print axioms link_has_tail
+#print axioms tail_readback
+
 theorem link_extent (predecessor target count : Nat) (extension : Option Nat)
     (bounded : target < 2 ^ 64) :
     extent predecessor target count extension = Tail.extent predecessor target count extension := by

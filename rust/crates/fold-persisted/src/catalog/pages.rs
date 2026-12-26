@@ -92,6 +92,7 @@ mod tables_step;
 
 
 use read::{PageCache, PageStore};
+use pages_step::TopTail;
 use root::RootImage;
 #[cfg(any(test, feature = "test-support"))]
 use walk::TopDependencies;

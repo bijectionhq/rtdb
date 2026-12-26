@@ -37065,6 +37065,9 @@
         "rtdb_fold_persisted::catalog::pages::head::page": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
         "rtdb_fold_persisted::catalog::pages::kept_page::kept_or_named": "rust/crates/fold-persisted/src/catalog/pages/kept_page.rs",
         "rtdb_fold_persisted::catalog::pages::page_age::leaves": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+        "rtdb_fold_persisted::catalog::pages::pages_step::TopTail::is_empty": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+        "rtdb_fold_persisted::catalog::pages::pages_step::TopTail::with_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+        "rtdb_fold_persisted::catalog::pages::pages_step::absent_slot": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::catalog_tail": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::cold_target_matches": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::directory_is_valid": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
@@ -40299,6 +40302,24 @@
           "find": "    row_count > 0\n}",
           "replace": "    row_count == 0\n}",
           "defect": "Treats empty table as holding rows."
+        },
+        "catalog_tail_revives_a_retired_root": {
+          "function": "rtdb_fold_persisted::catalog::pages::pages_step::TopTail::with_frontier",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "find": "Self { frontier, retired_places: None, retired_roots: None }",
+          "replace": "Self { frontier, retired_places: None, retired_roots: Some(()) }"
+        },
+        "catalog_tail_loses_explicit_zero": {
+          "function": "rtdb_fold_persisted::catalog::pages::pages_step::TopTail::is_empty",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "find": "{ self.frontier.is_none() }",
+          "replace": "{ self.frontier.is_none() || self.frontier == Some(0) }"
+        },
+        "catalog_tail_reads_retired_slot": {
+          "function": "rtdb_fold_persisted::catalog::pages::pages_step::absent_slot",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "find": "{ slot.is_none() }",
+          "replace": "{ true }"
         },
         "w11_pg_catalog_tail": {
           "function": "rtdb_fold_persisted::catalog::pages::pages_step::catalog_tail",

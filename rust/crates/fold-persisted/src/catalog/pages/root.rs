@@ -852,7 +852,7 @@ impl BoundedCatalog {
             stats: self.root.stats_page.page,
             sketches: self.sketches.top()?,
             tables: self.tables.top(&self.schema)?,
-            tail: TopTail::with_frontier(self.root.fold.frontier),
+            tail: TopTail::with_frontier(self.root.fold.frontier.map(|version| version.0)),
             pruning_frontiers: self.tables.pruning_frontiers(&self.schema),
             extension_refs: None,
         };

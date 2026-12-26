@@ -9,6 +9,8 @@
 
 #![allow(unexpected_cfgs)]
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -178,6 +180,32 @@ pub fn schema_unchanged(ptr_eq: bool, val_eq: bool) -> bool {
 pub fn directory_is_valid(sorted: bool, all_nested: bool) -> bool {
     sorted && all_nested
 }
+
+/// The positional tail of a top page. Both retired slots must stay absent.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default, Serialize, Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub(super) struct TopTail {
+    pub(super) frontier: Option<u64>,
+    pub(super) retired_places: Option<()>,
+    pub(super) retired_roots: Option<()>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl TopTail {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.frontier == frontier, out.retired_places is None, out.retired_roots is None,
+    ))]
+    pub(super) fn with_frontier(frontier: Option<u64>) -> Self {
+        Self { frontier, retired_places: None, retired_roots: None }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.frontier is None)))]
+    pub(super) fn is_empty(&self) -> bool { self.frontier.is_none() }
+}
+
+/// Check each retired slot before reading another field, so its refusal survives a torn suffix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (slot is None)))]
+pub(super) fn absent_slot(slot: Option<()>) -> bool { slot.is_none() }
 
 /// A pruning frontier follows a positional tail, even when the tail has no frontier of its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

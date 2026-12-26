@@ -47,7 +47,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "the head opens at the frontier read from the top page": "let frontier = self\\.fold\\.frontier\\(Lsn\\(self\\.at\\.0\\)\\);[\\s\\S]*?extension\\.open\\(&snapshots, inventory, frontier\\)\\?;[\\s\\S]*?let frontier = top\\.tail\\.frontier\\.map\\(Version\\);[\\s\\S]*?fold: FoldImage \\{ frontier, \\.\\.top\\.fold \\}[\\s\\S]*?tail: TopTail::with_frontier\\(self\\.root\\.fold\\.frontier\\),"
+        "the head opens at the frontier read from the top page": "let frontier = self\\.fold\\.frontier\\(Lsn\\(self\\.at\\.0\\)\\);[\\s\\S]*?extension\\.open\\(&snapshots, inventory, frontier\\)\\?;[\\s\\S]*?let frontier = top\\.tail\\.frontier\\.map\\(Version\\);[\\s\\S]*?fold: FoldImage \\{ frontier, \\.\\.top\\.fold \\}[\\s\\S]*?tail: TopTail::with_frontier\\(self\\.root\\.fold\\.frontier\\.map\\(\\|version\\| version\\.0\\)\\),"
       }
     },
     {
@@ -55,6 +55,10 @@
         "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
       ],
       "require": {
+        "format and retirement are judged before decoding the top": "let format: u32 = read\\(&mut rest\\)\\?;\\s*match codec_step::format_of\\(format, PAGE_FORMAT, RETIRED_MASKED_FORMAT, RETIRED_EXTENSION_FORMAT\\) \\{\\s*codec_step::Layout::Retired => return Err\\(super::extension::retired_layout\\(\\)\\),\\s*codec_step::Layout::Unsupported => return Err\\(Anomaly::from_code\\(\\s*rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED,[^}]*codec_step::Layout::Current => \\{\\}\\s*\\}\\s*let mut rest = bytes;\\s*let mut page: TopPage = read\\(&mut rest\\)\\?;",
+        "pruning entries rise by table oid": "if !page\\.pruning_frontiers\\.is_sorted_by\\(\\|left, right\\| codec_step::rises\\(left\\.0, right\\.0\\)\\) \\{\\s*return Err\\(corrupt\\(",
+        "the register form determines the checked page count": "match &page\\.head \\{\\s*TopMeta::Inline\\(bytes\\) if codec_step::inline_fault\\(head::count\\(bytes\\.len\\(\\)\\)\\) =>\\s*return Err\\(corrupt\\([^;]*?TopMeta::Paged\\(pages\\) if codec_step::paged_fault\\(pages\\.len\\(\\), head::count\\(isize::MAX as usize\\)\\) =>\\s*return Err\\(corrupt\\(",
+        "both retired slots are rejected before pruning is decoded": "page\\.tail\\.frontier = read\\(&mut rest\\)\\?;\\s*for _ in 0\\.\\.2 \\{\\s*let retired: Option<\\(\\)> = read\\(&mut rest\\)\\?;\\s*if !pages_step::absent_slot\\(retired\\) \\{ return Err\\(super::extension::retired_layout\\(\\)\\); \\}\\s*\\}\\s*if codec_step::has_tail\\(rest\\.len\\(\\)\\) \\{\\s*page\\.pruning_frontiers = read\\(&mut rest\\)\\?;",
         "the top page writes the tail before pruning and reads its frontier first": "let \\(tail, frontiers\\) = pages_step::catalog_tail\\(page\\.tail\\.is_empty\\(\\), page\\.pruning_frontiers\\.is_empty\\(\\)\\);\\s*if tail \\{\\s*bincode::serialize_into\\(&mut bytes, &page\\.tail\\)\\.map_err\\(fault\\)\\?;\\s*\\}\\s*if frontiers \\{\\s*bincode::serialize_into\\(&mut bytes, &page\\.pruning_frontiers\\)\\.map_err\\(fault\\)\\?;[\\s\\S]*?if codec_step::has_tail\\(rest\\.len\\(\\)\\) \\{\\s*page\\.tail\\.frontier = read\\(&mut rest\\)\\?;"
       }
     }

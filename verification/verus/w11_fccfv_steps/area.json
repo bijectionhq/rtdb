@@ -63,6 +63,10 @@
     "proof::ordered_step::sorted_needs_sort": "rust/crates/value/src/ordered_step.rs",
     "proof::ordered_step::total_table_bytes": "rust/crates/value/src/ordered_step.rs",
     "proof::pages_step::catalog_tail": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "proof::pages_step::TopTail::with_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "proof::pages_step::TopTail::is_empty": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "proof::pages_step::absent_slot": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "proof::laws::neither_retired_slot_can_be_set": "verification/verus/w11_fccfv_steps/laws.rs",
     "proof::pages_step::cold_target_matches": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::directory_is_valid": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::distinct_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
@@ -829,6 +833,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "catalog_tail_revives_a_retired_root": {
+      "defect": "A new page sets the retired root slot.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","find":"Self { frontier, retired_places: None, retired_roots: None }","replace":"Self { frontier, retired_places: None, retired_roots: Some(()) }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","function":"with_frontier","category":"postcondition not satisfied"}]
+    },
+    "catalog_tail_loses_explicit_zero": {
+      "defect": "A zero frontier disappears when the log position differs from zero.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","find":"{ self.frontier.is_none() }","replace":"{ self.frontier.is_none() || self.frontier == Some(0) }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","function":"is_empty","category":"postcondition not satisfied"}]
+    },
+    "catalog_tail_reads_retired_slot": {
+      "defect": "A present retired slot is accepted in the current layout.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","find":"{ slot.is_none() }","replace":"{ true }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","function":"absent_slot","category":"postcondition not satisfied"}]
     },
     "w11_pg_catalog_tail": {
       "defect": "Omits the positional tail when only pruning frontiers are present.",

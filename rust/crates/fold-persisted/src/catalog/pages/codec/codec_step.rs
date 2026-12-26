@@ -26,6 +26,7 @@ pub(super) fn format_of(format: u32, current: u32, masked: u32, extension: u32) 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (remaining > 0),
 ))]
+// lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.hasTail
 pub(super) fn has_tail(remaining: usize) -> bool {
     remaining != 0
 }

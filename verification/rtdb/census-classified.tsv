@@ -11951,6 +11951,7 @@ rust/crates/fold-persisted/src/catalog/pages/codec.rs	counts_anything	shell	proj
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode	shell	deserializes with bincode and delegates byte acceptance to canonical
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_schema	shell	reads placements only when has_tail finds a suffix and delegates exact byte acceptance to canonical
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_table	shell	reads the page, refuses what is left behind it, and hands the rest to `require_directory` and `canonical`; open callees: require_directory (catalog/pages.rs)
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_top	shell	reads fields in order and maps format_of, same_digest, has_tail, absent_slot, rises, inline_fault and paged_fault to typed errors before require_addresses and canonical
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_top_at	shell	decodes the authenticated top and maps top_in_space on its database and the physical name to catalog corruption
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_bytes	shell	looks up the referenced object and maps same_digest on its hash and parent digest to catalog corruption
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_page	shell	gives back what `delta_bytes`, `decode` answer for its own arguments and fields
