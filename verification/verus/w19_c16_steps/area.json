@@ -30,16 +30,18 @@
     "proof::offset_step::ground_map": "rust/crates/geometry/src/offset_step.rs",
     "proof::offset_step::next_depth": "rust/crates/geometry/src/offset_step.rs",
     "proof::offset_step::middle_sample": "rust/crates/geometry/src/offset_step.rs",
-    "proof::physical_step::key_count": "rust/crates/plan/src/physical_step.rs",
+    "proof::sorted_prefix::prefix_width": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::row_number_key": "rust/crates/plan/src/physical_step.rs",
-    "proof::physical_step::limit_count": "rust/crates/plan/src/physical_step.rs",
+    "proof::number_bound::first_rows": "rust/crates/plan/src/number_bound.rs",
+    "proof::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",
     "proof::physical_step::scan_candidate": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::scan_replay": "rust/crates/plan/src/physical_step.rs",
-    "proof::physical_step::scan_path": "rust/crates/plan/src/physical_step.rs",
-    "proof::physical_step::same_column": "rust/crates/plan/src/physical_step.rs",
+    "proof::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
+    "proof::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
+    "proof::laws::replay_uses_no_computed_bound_or_predicate": "verification/verus/w19_c16_steps/laws.rs",
     "proof::owed_erase_step::unpublished": "rust/crates/erasure/src/passes/owed_erase_step.rs",
     "proof::owed_erase_step::lost_start": "rust/crates/erasure/src/passes/owed_erase_step.rs",
     "proof::owed_erase_step::flagged_family": "rust/crates/erasure/src/passes/owed_erase_step.rs",
@@ -82,6 +84,125 @@
     "proof::movement_step::deadline_roots": "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
   },
   "controls": {
+    "window_projection_keeps_a_computed_key": {
+      "defect": "A key added by an extension bypasses its expression.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "!extends || !carried",
+          "replace": "!extends"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "function": "resolve_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_order_drops_nulls_first": {
+      "defect": "The top-k key uses nulls last even on a nulls-first ordering.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "position, float, descending, nulls_first })",
+          "replace": "position, float, descending, nulls_first: false })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "function": "numeric_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_reversed_test_limits_late_rows": {
+      "defect": "A literal on the left is treated as a literal on the right.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "=> Some((false, id, n)),",
+          "replace": "=> Some((true, id, n)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "function": "row_number_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_replays_a_filtered_scan": {
+      "defect": "A second pass may reevaluate a volatile predicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "fn scan_candidate(stored: bool, plain: bool, predicates: usize) -> bool {\n    stored && plain && predicates == 0",
+          "replace": "fn scan_candidate(stored: bool, plain: bool, predicates: usize) -> bool {\n    stored && plain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "function": "scan_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_replays_computed_system_time": {
+      "defect": "A literal valid-time bound hides a computed system-time bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "fn scan_replay(valid_literal: bool, system_literal: bool) -> bool {\n    valid_literal && system_literal",
+          "replace": "fn scan_replay(valid_literal: bool, system_literal: bool) -> bool {\n    valid_literal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "function": "scan_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_mark_ignores_one_argument": {
+      "defect": "A mark with one correlated argument is described as an independent join.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "arguments != 0",
+          "replace": "arguments > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "function": "correlated_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_replay_law_allows_a_predicate": {
+      "defect": "The combined replay rule allows one predicate to be recomputed.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c16_steps/laws.rs",
+          "find": "ensures stored, plain, predicates == 0, valid, system,",
+          "replace": "ensures stored, plain, predicates == 1, valid, system,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c16_steps/laws.rs",
+          "function": "replay_uses_no_computed_bound_or_predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c16_offset_valid_distance": {
       "defect": "Allows a positive infinite offset.",
       "mutate": [

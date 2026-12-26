@@ -2,6 +2,14 @@
 
 #[path = "../../../rust/crates/geometry/src/offset_step.rs"]
 mod offset_step;
+#[path = "../../../rust/crates/plan/src/access_step.rs"]
+mod access_step;
+#[path = "../../../rust/crates/plan/src/number_bound.rs"]
+mod number_bound;
+#[path = "../../../rust/crates/plan/src/physical_step.rs"]
+mod physical_step;
+#[path = "../../../rust/crates/plan/src/sorted_prefix.rs"]
+mod sorted_prefix;
 #[path = "../../../rust/crates/erasure/src/passes/owed_erase_step.rs"]
 mod owed_erase_step;
 #[path = "../../../rust/crates/index/src/derive_step.rs"]

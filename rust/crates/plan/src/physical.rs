@@ -9,7 +9,8 @@ use rtdb_value::{
 use crate::{
     AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
-    WindowFunction, number_bound::{Compared, partition_limit}, sorted_prefix::{Key, prefix_width, sorted_by},
+    WindowFunction, WindowNumericOrderColumn, number_bound::{Compared, partition_limit},
+    physical_step::{self, Operand, Storage}, sorted_prefix::{Key, prefix_width, sorted_by},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,7 +104,8 @@ impl WindowInputOrder {
             };
             let child = source.children().first()?;
             for id in &mut columns {
-                if !extends || child.schema().get(*id).is_none() {
+                let carried = extends && child.schema().get(*id).is_some();
+                if physical_step::resolve_projection(extends, carried) {
                     *id = projection_source(projections, *id)?;
                 }
             }
@@ -112,25 +114,16 @@ impl WindowInputOrder {
     }
 }
 
-/// Planned numeric column specification for a top-k `ROW_NUMBER()` window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WindowNumericOrderColumn {
-    pub position: usize,
-    pub float: bool,
-    pub descending: bool,
-    pub nulls_first: bool,
-}
-
 impl WindowNumericOrderColumn {
     fn bind(schema: &Schema, order: &SortExpr) -> Option<Self> {
         let Expr::Column { id, .. } = &order.expr else { return None; };
         let position = schema.position(*id)?;
-        let float = match rtdb_columnar::nonnull(&schema.fields().get(position)?.data_type) {
-            LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => true,
-            LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => false,
-            _ => return None,
+        let storage = match rtdb_columnar::nonnull(&schema.fields().get(position)?.data_type) {
+            LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => Storage::Float,
+            LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => Storage::Integer,
+            _ => Storage::Other,
         };
-        Some(Self { position, float, descending: order.descending, nulls_first: order.nulls_first })
+        physical_step::numeric_kind(storage, position, order.descending, order.nulls_first)
     }
 }
 
@@ -174,12 +167,13 @@ impl WindowRowNumberLimit {
             BinaryOp::GtEq => Compared::GreaterOrEqual,
             _ => return None,
         };
-        let (number_first, id, bound) = match (left.as_ref(), right.as_ref()) {
-            (Expr::Column { id, .. }, Expr::Literal(Value::I64(bound))) => (true, *id, *bound),
-            (Expr::Literal(Value::I64(bound)), Expr::Column { id, .. }) => (false, *id, *bound),
-            _ => return None,
+        let operand = |expr: &Expr| match expr {
+            Expr::Column { id, .. } => Operand::Column(id.0),
+            Expr::Literal(Value::I64(n)) => Operand::Bound(*n),
+            _ => Operand::Other,
         };
-        let count = partition_limit(id.0, field.id.0, partition_by.len(), test, number_first, bound)?;
+        let (number_first, id, bound) = physical_step::row_number_key(operand(left), operand(right))?;
+        let count = partition_limit(id, field.id.0, partition_by.len(), test, number_first, bound)?;
         let input = window.children().first()?;
         let order = WindowNumericOrder::bind(input.schema(), order_by)?;
         replayable(input).then_some(Self { count, order })
@@ -203,15 +197,10 @@ fn replayable(mut input: &PhysicalNode) -> bool {
                 input = child;
             }
             PhysicalOperator::Scan { scan, source, .. } => {
-                return source.is_stored()
-                    && scan.access.is_plain()
-                    && scan.predicates.is_empty()
-                    && scan
-                        .valid_time
-                        .expressions()
-                        .into_iter()
-                        .chain(scan.system_time.expressions())
-                        .all(|expr| matches!(expr, Expr::Literal(_)));
+                let literal = |time: &crate::TemporalFilter| time.expressions().into_iter()
+                    .all(|expr| matches!(expr, Expr::Literal(_)));
+                return physical_step::scan_candidate(source.is_stored(), scan.access.is_plain(), scan.predicates.len())
+                    && physical_step::scan_replay(literal(&scan.valid_time), literal(&scan.system_time));
             }
             PhysicalOperator::Values { rows } => {
                 return rows.iter().flatten().all(|expr| matches!(expr, Expr::Literal(_)));
@@ -443,8 +432,9 @@ impl PhysicalOperator<'_> {
             Self::Unnest { .. } => "unnest",
             Self::List { .. } => "list",
             Self::Ordinality { .. } => "map",
-            Self::Mark { arguments, .. } if arguments.is_empty() => "mark-join",
-            Self::Mark { .. } => "apply-mark-join",
+            Self::Mark { arguments, .. } => {
+                if physical_step::correlated_mark(arguments.len()) { "apply-mark-join" } else { "mark-join" }
+            }
             Self::Apply { kind, .. } => match kind {
                 ApplyKind::Inner => "apply-cross-join",
                 ApplyKind::Left | ApplyKind::LeftUnnest => "apply-left-join",

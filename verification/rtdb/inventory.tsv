@@ -4358,6 +4358,7 @@ rust/crates/plan/src/access.rs	plan_access	verus	keep	r-w4-query	Bound selection
 rust/crates/plan/src/access.rs	w19_c07_steps	verus	keep	r-w1-core	W19-C07: Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages. (w19_c07_steps)	inferred	active
 rust/crates/plan/src/access/access_step.rs	w19_c07_steps	verus	keep	r-w1-core	W19-C07: Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages. (w19_c07_steps)	design	active
 rust/crates/plan/src/access_step.rs	plan_access	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
+rust/crates/plan/src/access_step.rs	w19_c16_steps	verus	keep	r-w4-query	Physical scan path precedence (w19_c16_steps)	design	active
 rust/crates/plan/src/allocation.rs	byte_sum	verus	keep	r-w2-fold	Caller of byte_sum: the sum of byte counts that an allocation is funded with is refused once it exceeds addressable memory	inferred	active
 rust/crates/plan/src/apply_push.rs	apply_push	verus	keep	r-w4-query	RTDB.Query.Semantics ApplyKind, applyAnswer (selection_on_apply_input, selection_on_apply_dependent): which selections move beneath an apply (apply_push).	design	active
 rust/crates/plan/src/apply_push.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active
@@ -4403,6 +4404,7 @@ rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Qu
 rust/crates/plan/src/names_once.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
 rust/crates/plan/src/node_walk.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
 rust/crates/plan/src/number_bound.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+rust/crates/plan/src/number_bound.rs	w19_c16_steps	verus	keep	r-w4-query	Physical window partition limit and first rows (w19_c16_steps)	design	active
 rust/crates/plan/src/one_page.rs	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
 rust/crates/plan/src/one_page.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/optimize.rs	row_estimate	verus	keep	r-w4-query	The row guesses that order joins neither overflow nor call an empty join anything else (spec sql.allium)	inferred	active
@@ -4461,6 +4463,7 @@ rust/crates/plan/src/selection_step.rs	selection_step	verus	keep	r-w4-query	A se
 rust/crates/plan/src/side_index.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
 rust/crates/plan/src/side_index.rs	plan_access	verus	keep	r-w4-query	Require a side-index claim to match one scanned table declaration including its generation (plan_access)	design	active
 rust/crates/plan/src/sorted_prefix.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
+rust/crates/plan/src/sorted_prefix.rs	w19_c16_steps	verus	keep	r-w4-query	Physical window key count and ordered column identity (w19_c16_steps)	design	active
 rust/crates/plan/src/test_places.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/test_places.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
 rust/crates/plan/src/test_stages.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active

@@ -1,6 +1,7 @@
 //! Composition of the production decisions at their boundary cases.
 
 use vstd::prelude::*;
+use crate::{derive_step, movement_step, offset_step, owed_erase_step, physical_step, runtime_step};
 
 verus! {
 
@@ -19,7 +20,15 @@ proof fn subdivision_stops_at_the_depth_bound(depth: u32)
 {
 }
 
-
+proof fn replay_uses_no_computed_bound_or_predicate(
+    stored: bool, plain: bool, predicates: usize, valid: bool, system: bool,
+)
+    requires
+        physical_step::can_reopen(stored, plain, predicates),
+        physical_step::repeatable(valid, system),
+    ensures stored, plain, predicates == 0, valid, system,
+{
+}
 
 proof fn first_lost_after_a_durable_mark_is_unpublished(at: u64)
     requires at < u64::MAX,

@@ -29,6 +29,8 @@ mod relation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relation_step;
 mod physical;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod physical_step;
 mod statement;
 mod control;
 mod patch;
@@ -54,8 +56,9 @@ pub use relation::*;
 pub use access_step::ScanPath;
 pub use physical::{
     EmissionMode, PhysicalNode, PhysicalOperator, WindowInputOrder, WindowKeyLayout,
-    WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit,
+    WindowNumericOrder, WindowRowNumberLimit,
 };
+pub use physical_step::WindowNumericOrderColumn;
 pub use statement::*;
 pub use control::*;
 pub use patch::{PatchDateTime, PatchEndpoint};
