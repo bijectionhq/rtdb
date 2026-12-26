@@ -9,6 +9,13 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Splitting and reading back a microsecond preserves both extrema as well as ordinary times.
+pub fn epoch_parts_read_back(at: Timestamp) {
+    let (seconds, nanos) = at.epoch_parts();
+    let read = Timestamp::epoch_micros(seconds, nanos);
+    assert(read matches Ok(recovered) && recovered.0 == at.0);
+}
+
 /// Two intervals that only touch share no time.
 pub fn touching_intervals_never_meet(left: Interval, right: Interval)
     requires left.ends().1 <= right.ends().0,

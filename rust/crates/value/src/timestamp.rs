@@ -14,6 +14,40 @@ use vstd::prelude::*;
 // lean-link: key_admission
 pub struct Timestamp(pub i64);
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum EpochError { InvalidNanos, Overflow }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Timestamp {
+    /// The microsecond holding this instant, including fractions before the epoch.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out == Err(EpochError::InvalidNanos)) == !(0 <= nanos < 1_000_000_000),
+        (out == Err(EpochError::Overflow)) == (0 <= nanos < 1_000_000_000
+            && !(i64::MIN <= seconds * 1_000_000 + nanos / 1_000 <= i64::MAX)),
+        out matches Ok(at) ==> at.0 * 1_000 <= seconds * 1_000_000_000 + nanos < (at.0 + 1) * 1_000,
+    ))]
+    pub(crate) fn epoch_micros(seconds: i64, nanos: i32) -> Result<Self, EpochError> {
+        if nanos < 0 || nanos >= 1_000_000_000 { return Err(EpochError::InvalidNanos); }
+        let micros = (seconds as i128) * 1_000_000 + (nanos as u32 / 1_000) as i128;
+        if micros < i64::MIN as i128 || micros > i64::MAX as i128 { return Err(EpochError::Overflow); }
+        Ok(Self(micros as i64))
+    }
+
+    /// Whole seconds and a nonnegative nanosecond offset.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        0 <= out.1 < 1_000_000_000,
+        self.0 * 1_000 == out.0 * 1_000_000_000 + out.1,
+    ))]
+    pub fn epoch_parts(self) -> (i64, i32) {
+        // Count backwards from the last microsecond before the epoch so even i64::MIN fits.
+        let distance = if self.0 < 0 { (-1 - self.0) as u64 } else { self.0 as u64 };
+        let seconds = (distance / 1_000_000) as i64;
+        let micros = (distance % 1_000_000) as i32;
+        if self.0 < 0 { (-1 - seconds, (999_999 - micros) * 1_000) }
+        else { (seconds, micros * 1_000) }
+    }
+}
+
 impl Timestamp {
     /// Full forward distance in microseconds, zero at or past the endpoint.
     /// The two signed extrema are exactly `u64::MAX` microseconds apart.

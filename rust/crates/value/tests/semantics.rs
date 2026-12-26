@@ -114,6 +114,24 @@ fn temporal_intervals_are_half_open_and_epoch_parts_use_floor_division() {
 }
 
 #[test]
+fn epoch_parts_cover_both_limits_and_refuse_invalid_nanos_first() {
+    for micros in [i64::MIN, -1_000_001, -1_000_000, -1, 0, 1, 1_000_000, i64::MAX] {
+        let (seconds, nanos) = Timestamp(micros).epoch_parts();
+        assert_eq!(seconds, micros.div_euclid(1_000_000));
+        assert_eq!(nanos, (micros.rem_euclid(1_000_000) * 1_000) as i32);
+        assert_eq!(Timestamp::from_epoch_parts(seconds, nanos + 999).unwrap(), Timestamp(micros));
+    }
+    for nanos in [-1, 1_000_000_000] {
+        assert_eq!(Timestamp::from_epoch_parts(i64::MAX, nanos).unwrap_err().code.name, "rtdb.value/invalid-instant");
+    }
+    let (first, low) = Timestamp::MIN.epoch_parts();
+    let (last, high) = Timestamp::MAX.epoch_parts();
+    for (seconds, nanos) in [(first, low - 1), (last, high + 1_000)] {
+        assert_eq!(Timestamp::from_epoch_parts(seconds, nanos).unwrap_err().code.name, "rtdb.value/time-overflow");
+    }
+}
+
+#[test]
 fn table_ref_parser_preserves_the_reference_name_contract() {
     assert_eq!(TableRef::parse("docs").unwrap(), TableRef::new("public", "docs"));
     assert_eq!(TableRef::parse("sales.docs").unwrap().schema_and_table(), "sales/docs");

@@ -61488,6 +61488,8 @@
         "rtdb_value::timestamp::Timestamp::before_or_never": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::cmp": "rust/crates/value/src/timestamp_order.rs",
         "rtdb_value::timestamp::Timestamp::eq": "rust/crates/value/src/timestamp_order.rs",
+        "rtdb_value::timestamp::Timestamp::epoch_micros": "rust/crates/value/src/timestamp.rs",
+        "rtdb_value::timestamp::Timestamp::epoch_parts": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::following": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::following_or_last": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
@@ -62061,6 +62063,12 @@
           "find": "(1, unscaled * ten_to((-places) as nat), 1)",
           "replace": "(1, unscaled, 1)"
         },
+        "a_negative_time_moves_forward_a_second": {
+          "function": "rtdb_value::timestamp::Timestamp::epoch_parts",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "(-1 - seconds, (999_999 - micros) * 1_000)",
+          "replace": "(0 - seconds, (999_999 - micros) * 1_000)"
+        },
         "a_negative_zero_ties_with_the_other": {
           "function": "rtdb_value::extremum::by_zero",
           "file": "rust/crates/value/src/extremum.rs",
@@ -62565,6 +62573,12 @@
           "find": "{ self.lower }",
           "replace": "{ self.upper }"
         },
+        "an_invalid_fraction_is_reported_as_overflow": {
+          "function": "rtdb_value::timestamp::Timestamp::epoch_micros",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "return Err(EpochError::InvalidNanos);",
+          "replace": "return Err(EpochError::Overflow);"
+        },
         "an_odd_part_is_told_as_none": {
           "function": "rtdb_value::exact_sum::digits::odd_part",
           "file": "rust/crates/value/src/exact_sum/digits.rs",
@@ -62984,6 +62998,12 @@
           "file": "rust/crates/value/src/order/node.rs",
           "find": "_ => Some(rest(a, b)),",
           "replace": "_ => Some(rest(b, a)),"
+        },
+        "the_last_microsecond_is_refused": {
+          "function": "rtdb_value::timestamp::Timestamp::epoch_micros",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "micros > i64::MAX as i128 { return Err(EpochError::Overflow); }",
+          "replace": "micros >= i64::MAX as i128 { return Err(EpochError::Overflow); }"
         },
         "the_longer_list_ties": {
           "function": "rtdb_value::tree::walk",
