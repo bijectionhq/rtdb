@@ -72,6 +72,22 @@ pub(crate) use packs::obligations;
 
 enum VoteSource { Live, Stored }
 
+/// One link read serves both vote sources. A failed read still permits a proof of the batch itself.
+enum VoteLinks {
+    Unread,
+    Read(Vec<BatchSeal>),
+    Unavailable(Anomaly),
+}
+
+fn links_unavailable(error: &Anomaly) -> bool {
+    use rtdb_value::error::{BusyKind, Kind, NotFoundKind, UnavailableKind};
+    matches!(error.kind,
+        Kind::Unavailable(UnavailableKind::Unavailable | UnavailableKind::PeerIo | UnavailableKind::LogUnavailable)
+        | Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted)
+        | Kind::NotFound(NotFoundKind::IncompleteHistory | NotFoundKind::MissingObject)
+    )
+}
+
 pub(super) enum HomeFrameLookup<'a> {
     Retained,
     Parked(&'a DatabaseLog),
@@ -376,7 +392,7 @@ impl WriteView<'_> {
         let seat = self.database.db_log.seat().ok_or_else(unavailable)?;
         let segment = SegmentRef::new(genesis.clone());
         let stand = seat.stand();
-        let mut links = None;
+        let mut links = VoteLinks::Unread;
         for source in [VoteSource::Live, VoteSource::Stored] {
             let kept = match source {
                 VoteSource::Live if stand.segment.id == segment.id => stand.latest_votes(),
@@ -387,19 +403,29 @@ impl WriteView<'_> {
             let mut bytes = Vec::new();
             kept.votes.put(&mut bytes);
             if bytes.len() > MAX_HELD_BYTES { continue; }
-            if kept.last > seal.last && links.is_none() {
-                let later = self.seals_past(seal.last, MAX_LINKS).await?;
-                links = Some(later.into_iter().map_while(|later| later.seal.filter(|_| later.genesis == *genesis))
-                    .collect::<Vec<_>>());
+            if kept.last > seal.last && matches!(links, VoteLinks::Unread) {
+                links = match self.seals_past(seal.last, MAX_LINKS, CommitRequirement::KeeperQuorum).await {
+                    Ok(later) => VoteLinks::Read(later.into_iter()
+                        .map_while(|later| later.seal.filter(|_| later.genesis == *genesis)).collect()),
+                    Err(error) if links_unavailable(&error) => VoteLinks::Unavailable(error),
+                    Err(error) => return Err(error),
+                };
             }
-            let Some(path) = Self::vote_path(kept.last, seal, links.as_deref().unwrap_or_default()) else { continue };
+            let between = match &links {
+                VoteLinks::Read(seals) => seals.as_slice(),
+                VoteLinks::Unread | VoteLinks::Unavailable(_) => &[],
+            };
+            let Some(path) = Self::vote_path(kept.last, seal, between) else { continue };
             let proof = CommitProof { links: path.to_vec(), successor: None, held: Some(kept.votes) };
             return match proof.verify(genesis, seal, at, seat.log.verifier.as_ref()) {
                 Ok(CommitEvidence::KeeperQuorum) => Ok(proof),
                 _ => Err(invalid_evidence()),
             };
         }
-        Err(unavailable())
+        Err(match links {
+            VoteLinks::Unavailable(error) => error,
+            VoteLinks::Unread | VoteLinks::Read(_) => unavailable(),
+        })
     }
 
     /// The prefix ending at the voted batch. The caller still has to verify its seals and the votes.
@@ -421,13 +447,18 @@ impl WriteView<'_> {
 
     /// The seals of the batches after `after`, in order, from the keepers of the segment that holds the next record or
     /// from the archive once that segment is gone.
-    async fn seals_past(&self, after: Lsn, max: usize) -> Result<Vec<WriterSeal>> {
+    async fn seals_past(&self, after: Lsn, max: usize, requirement: CommitRequirement) -> Result<Vec<WriterSeal>> {
         let refused = match self.cut_segment(next(after)?).await? {
             Some((log, segment, _)) => match log.segments.seals_after(&segment, after, max).await {
                 Ok(seals) if !seals.is_empty() => return Ok(seals.into_iter()
                     .map(|seal| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }).collect()),
                 Ok(_) => None,
-                Err(refusal) => Some(log_error(refusal)),
+                Err(refusal) => {
+                    let error = log_error(refusal);
+                    // A later archive outage must never turn a keeper integrity failure into missing links.
+                    if requirement == CommitRequirement::KeeperQuorum && !links_unavailable(&error) { return Err(error); }
+                    Some(error)
+                }
             },
             None => None,
         };
@@ -1178,7 +1209,7 @@ impl ShownPort<'_, '_> {
             }
             By::Links => {
                 let mut links = Vec::new();
-                for later in self.view.seals_past(self.end.last, MAX_LINKS).await? {
+                for later in self.view.seals_past(self.end.last, MAX_LINKS, CommitRequirement::Standard).await? {
                     let Some(seal) = later.seal.filter(|_| later.genesis == *self.genesis) else { break };
                     links.push(Link { follows: seal.links_onto(&self.end), commit: seal.commit.0 });
                     self.proof.links.push(seal);
@@ -1209,7 +1240,7 @@ impl ShownPort<'_, '_> {
                 };
                 let later = match live {
                     Some(live) => vec![live],
-                    None => self.view.seals_past(self.end.last, MAX_LINKS).await?,
+                    None => self.view.seals_past(self.end.last, MAX_LINKS, CommitRequirement::Standard).await?,
                 };
                 let end = BatchEnd { segment: self.genesis.id(), last: self.end.last, chain: self.end.chain };
                 self.proof.successor = later.into_iter().find_map(|later| {

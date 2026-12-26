@@ -7636,7 +7636,10 @@ async fn parked_recovery_preserves_oldest_first_order_behind_older_unretired_pre
 
 /// A database under scoped heads with one write a restore keeps and one it undoes.
 pub(in crate::pipeline) async fn restorable(cell: &Cell) -> (DatabaseLog, WriterCore, Timestamp) {
-    let log = cell.logs.scoped_log(1, DATABASE);
+    restorable_on(cell, cell.logs.scoped_log(1, DATABASE)).await
+}
+
+pub(super) async fn restorable_on(cell: &Cell, log: DatabaseLog) -> (DatabaseLog, WriterCore, Timestamp) {
     let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
     let cold = log.create(empty.root).await.unwrap();

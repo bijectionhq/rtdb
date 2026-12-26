@@ -4978,6 +4978,51 @@ async fn a_quorum_request_reaches_past_writer_commits_and_refuses_a_missing_ledg
 }
 
 #[tokio::test]
+async fn unavailable_links_allow_only_independently_verified_votes_at_the_original_batch() {
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::{FaultLog, LogCall};
+    use rtdb_history::writer_evidence::CommitEvidence;
+
+    let cell = Cell::new();
+    let (inner, registers) = cell.logs.scoped_handle(1);
+    let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
+    let log = cell.logs.pool_log(Arc::clone(&faults)).with_scoped_heads(registers).database(DATABASE);
+    let (_, mut writer, _) = super::seated::restorable_on(&cell, log).await;
+    let epoch = define_rows(&cell, &mut writer).await;
+    let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
+    let receipt = submit(&mut writer, epoch, request).await;
+    let frame = writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::Standard).await.unwrap().unwrap();
+    let seal = frame.witness.seal.unwrap();
+    writer.db_log.seat().unwrap().writer.keep_votes().await;
+    let later = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"later")]);
+    submit(&mut writer, epoch, later).await;
+
+    let requirement = CommitRequirement::KeeperQuorum;
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Unreachable));
+    let proved = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
+    assert_eq!(faults.pending(LogCall::Read), 0);
+    assert!(proved.commit.links.is_empty());
+    assert_eq!(proved.commit.verify(
+        &frame.witness.genesis, &seal, frame.position().unwrap(), cell.logs.verifier().as_ref(),
+    ).unwrap(), CommitEvidence::KeeperQuorum);
+
+    for (failure, code) in [
+        (Refusal::Corrupted, rtdb_log::errors::REFUSED_FAULT),
+        (Refusal::NotInScope, rtdb_log::errors::LOG_SCOPE),
+    ] {
+        faults.inject(LogCall::Read, WriteError::Definite(failure));
+        let error = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap_err();
+        assert_eq!(error.code, code);
+    }
+
+    writer.db_log.seat().unwrap().writer.keep_votes().await;
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Unreachable));
+    let error = writer.write_view().commit_shown(frame, requirement).await.unwrap_err();
+    assert_eq!(error.code, rtdb_log::errors::REFUSED_UNAVAILABLE);
+    assert_eq!(faults.pending(LogCall::Read), 0);
+}
+
+#[tokio::test]
 async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
     use logkeeper_contract::WriteError;
     use logkeeper_testkit::{FaultLog, LogCall};
