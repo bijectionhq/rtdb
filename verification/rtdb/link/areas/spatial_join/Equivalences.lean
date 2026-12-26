@@ -5,6 +5,46 @@ namespace RTDB.Link.spatial_join
 
 open RTDB.Read
 
+def rankOf : LeftRank → JoinPages.LeftRank
+  | .Text => .text
+  | .Spatial => .spatial
+  | .ExactVector => .exactVector
+  | .ApproximateVector => .approximateVector
+  | .ImplicitVector => .implicitVector
+
+def pageOf : LeftPage → JoinPages.LeftPage
+  | .Unsupported => .unsupported
+  | .EmbeddedCursor => .embeddedCursor
+  | .Ranked limit => .ranked limit
+
+def faultOf : LeftFault → JoinPages.LeftFault
+  | .Unsupported => .unsupported
+  | .EmbeddedCursor => .embeddedCursor
+  | .Limit => .limit
+
+theorem link_nearest_page_spec (rank : LeftRank) (limit : Nat) (embedded : Bool) :
+    pageOf (nearest_page_spec rank limit embedded) = JoinPages.nearestPage (rankOf rank) limit embedded := by
+  cases rank <;> cases embedded <;> simp [nearest_page_spec, rankOf, pageOf, JoinPages.nearestPage]
+
+theorem link_left_issue (page : LeftPage) (rows : Nat) :
+    (left_issue page rows).map faultOf = JoinPages.leftIssue (pageOf page) rows := by
+  cases page with
+  | Unsupported => rfl
+  | EmbeddedCursor => rfl
+  | Ranked limit =>
+      by_cases fits : 0 < limit ∧ limit ≤ rows <;> simp [left_issue, pageOf, faultOf, JoinPages.leftIssue, fits]
+
+theorem nearest_rank_is_exact (rank : LeftRank) (limit rows : Nat) (embedded : Bool) :
+    left_issue (nearest_page_spec rank limit embedded) rows = none ↔
+      (rankOf rank = .text ∨ rankOf rank = .spatial ∨ rankOf rank = .exactVector) ∧
+        embedded = false ∧ 0 < limit ∧ limit ≤ rows := by
+  rw [← JoinPages.nearest_source_iff, ← link_nearest_page_spec, ← link_left_issue]
+  simp
+
+#print axioms link_nearest_page_spec
+#print axioms link_left_issue
+#print axioms nearest_rank_is_exact
+
 theorem link_cursor_room (skip : Option Nat) (rows : Nat) :
     cursor_room skip rows ↔ JoinPages.cursorRoom skip rows := by
   cases skip with

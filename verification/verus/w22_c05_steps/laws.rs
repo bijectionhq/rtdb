@@ -1,12 +1,26 @@
 //! Laws over the bounds of spatial joins, ended uploads, spatial requests, moved bounds, held copies and operator names.
 
 use crate::{held_copies_step, movement, operator_step, unrooted_step};
-use crate::spatial_join_step::{LeftPage, Scope, join_fault, nearest_fault};
+use crate::spatial_join_step::{LeftPage, LeftRank, Scope, join_fault, nearest_fault, nearest_page};
 use crate::selection::{Predicate, rankable, within_radius};
 use crate::spatial_read_step::{DistanceKind, distance_request};
 use vstd::prelude::*;
 
 verus! {
+
+/// A request cannot rely on the index default, even if its default happens to be exact.
+fn an_admitted_left_rank_is_explicit(
+    rank: LeftRank, limit: u32, embedded: bool, rows: u32, per: u32, cap: u32, radius: u64,
+    scope: Scope, cursor: Option<(u32, bool)>,
+) {
+    let source = nearest_page(rank, limit, embedded);
+    let issue = nearest_fault(source, rows, per, cap, radius, scope, cursor);
+    if let None = issue {
+        assert(rank is Text || rank is Spatial || rank is ExactVector);
+        assert(!embedded && 0 < limit <= rows);
+        assert(source == LeftPage::Ranked(limit));
+    }
+}
 
 /// An admitted nearest request supplies an exact left page and admits a complete response of equal lengths.
 fn a_sound_nearest_read_has_a_left_page(

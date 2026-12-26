@@ -96975,6 +96975,7 @@
         "rtdb_typed::query::spatial_join::spatial_join_step::left_page_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::names_places": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::nearest_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::nearest_page": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::origin_point": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::page_fits": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::rows_skipped": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
@@ -103388,6 +103389,18 @@
           "file": "rust/crates/typed/src/procedure_step.rs",
           "find": "{ Some(distance as usize) }",
           "replace": "{ Some(0) }"
+        },
+        "a_correlated_vector_uses_the_index_default": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::nearest_page",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Unsupported,",
+          "replace": "LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Ranked(limit),"
+        },
+        "an_inner_cursor_replaces_the_join_cursor": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::nearest_page",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "if embedded { LeftPage::EmbeddedCursor } else { LeftPage::Ranked(limit) }",
+          "replace": "LeftPage::Ranked(limit)"
         },
         "w22_c05_join_cursor_is_on_page": {
           "function": "rtdb_typed::query::spatial_join::spatial_join_step::cursor_is_on_page",

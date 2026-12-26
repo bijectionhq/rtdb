@@ -19,6 +19,8 @@
     "proof::admission::nearest_cursor_clean": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::admission::valid_distance": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::admission::admits_nearest_join_bounds": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::spatial_join_step::nearest_page": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::laws::an_admitted_left_rank_is_explicit": "verification/verus/w22_c05_steps/laws.rs",
     "proof::spatial_join_step::page_fits": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::distance_is_sound": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::names_places": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
@@ -77,6 +79,16 @@
     "proof::laws::reserved_names_stay_apart": "verification/verus/w22_c05_steps/laws.rs"
   },
   "controls": {
+    "a_correlated_vector_uses_the_index_default": {
+      "defect": "An implicit or approximate vector becomes an exact left page.",
+      "mutate": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "find": "LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Unsupported,", "replace": "LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Ranked(limit),"}],
+      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "nearest_page", "category": "postcondition not satisfied"}]
+    },
+    "an_inner_cursor_replaces_the_join_cursor": {
+      "defect": "A rank with its own cursor is accepted as a fresh source.",
+      "mutate": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "find": "if embedded { LeftPage::EmbeddedCursor } else { LeftPage::Ranked(limit) }", "replace": "LeftPage::Ranked(limit)"}],
+      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "nearest_page", "category": "postcondition not satisfied"}]
+    },
     "w22_c05_join_cursor_is_on_page": {
       "defect": "A cursor resumes after the last possible row of this left page.",
       "mutate": [{

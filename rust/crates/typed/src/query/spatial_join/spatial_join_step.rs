@@ -33,9 +33,16 @@ pub(super) enum Origin<T> {
     Other,
 }
 
+/// The vector mode is part of the request. An unspecified mode gives no exactness guarantee.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: spatial_join
+pub(super) enum LeftRank { Text, Spatial, ExactVector, ApproximateVector, ImplicitVector }
+
 /// Only an exact, single ranking can supply the left page of a nearest join.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: spatial_join
 pub(super) enum LeftPage {
     Unsupported,
     EmbeddedCursor,
@@ -52,6 +59,7 @@ pub(super) struct Scope {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: spatial_join
 pub(super) enum LeftFault {
     Unsupported,
     EmbeddedCursor,
@@ -112,11 +120,23 @@ pub(super) open spec fn cursor_room(skip: Option<u32>, rows: u32) -> bool {
     }
 }
 
+// lean-link: spatial_join = RTDB.Read.JoinPages.nearestPage
+pub(super) open spec fn nearest_page_spec(rank: LeftRank, limit: u32, embedded: bool) -> LeftPage {
+    if rank is ApproximateVector || rank is ImplicitVector {
+        LeftPage::Unsupported
+    } else if embedded {
+        LeftPage::EmbeddedCursor
+    } else {
+        LeftPage::Ranked(limit)
+    }
+}
+
+// lean-link: spatial_join = RTDB.Read.JoinPages.leftIssue
 pub(super) open spec fn left_issue(left: LeftPage, rows: u32) -> Option<LeftFault> {
     match left {
         LeftPage::Unsupported => Some(LeftFault::Unsupported),
         LeftPage::EmbeddedCursor => Some(LeftFault::EmbeddedCursor),
-        LeftPage::Ranked(limit) => if 1 <= limit <= rows { None } else { Some(LeftFault::Limit) },
+        LeftPage::Ranked(limit) => if 0 < limit && limit <= rows { None } else { Some(LeftFault::Limit) },
     }
 }
 
@@ -199,6 +219,19 @@ pub(super) fn origin_point<T>(origin: Option<Origin<T>>) -> Result<Option<(T, T)
         None | Some(Origin::Null) => Ok(None),
         Some(Origin::Point(lon, lat)) => Ok(Some((lon, lat))),
         Some(Origin::Other) => Err(()),
+    }
+}
+
+/// Refuse the rank before inspecting the cursor, and check its limit only on a fresh page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == nearest_page_spec(rank, limit, embedded),
+))]
+pub(super) fn nearest_page(rank: LeftRank, limit: u32, embedded: bool) -> LeftPage {
+    match rank {
+        LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Unsupported,
+        LeftRank::Text | LeftRank::Spatial | LeftRank::ExactVector => {
+            if embedded { LeftPage::EmbeddedCursor } else { LeftPage::Ranked(limit) }
+        }
     }
 }
 
@@ -333,6 +366,20 @@ mod tests {
         assert_eq!(origin_point::<i32>(Some(Origin::Null)), Ok(None));
         assert_eq!(origin_point(Some(Origin::Point(-71, 42))), Ok(Some((-71, 42))));
         assert_eq!(origin_point::<i32>(Some(Origin::Other)), Err(()));
+    }
+
+    #[test]
+    fn only_a_fresh_single_exact_ranking_exposes_its_limit() {
+        let issue = |rank, limit, embedded| left_page_fault(nearest_page(rank, limit, embedded), 32);
+        for rank in [LeftRank::ApproximateVector, LeftRank::ImplicitVector] {
+            assert!(matches!(issue(rank, 0, true), Some(LeftFault::Unsupported)));
+            assert!(matches!(issue(rank, 32, false), Some(LeftFault::Unsupported)));
+        }
+        for rank in [LeftRank::Text, LeftRank::Spatial, LeftRank::ExactVector] {
+            assert!(matches!(issue(rank, 0, true), Some(LeftFault::EmbeddedCursor)));
+            assert!(matches!(issue(rank, 33, false), Some(LeftFault::Limit)));
+            assert!(issue(rank, 32, false).is_none());
+        }
     }
 
     #[test]

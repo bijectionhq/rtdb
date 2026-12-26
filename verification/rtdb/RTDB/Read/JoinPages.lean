@@ -182,6 +182,43 @@ theorem a_settled_read_has_its_page (distance : H → Nat) (seen : H → Bool) (
 
 end Positions
 
+/-! ## Correlated nearest requests -/
+
+inductive LeftRank where
+  | text
+  | spatial
+  | exactVector
+  | approximateVector
+  | implicitVector
+
+inductive LeftPage where
+  | unsupported
+  | embeddedCursor
+  | ranked (limit : Nat)
+
+inductive LeftFault where
+  | unsupported
+  | embeddedCursor
+  | limit
+
+def nearestPage (rank : LeftRank) (limit : Nat) (embedded : Bool) : LeftPage :=
+  match rank with
+  | .text | .spatial | .exactVector => if embedded then .embeddedCursor else .ranked limit
+  | .approximateVector | .implicitVector => .unsupported
+
+def leftIssue (page : LeftPage) (rows : Nat) : Option LeftFault :=
+  match page with
+  | .unsupported => some .unsupported
+  | .embeddedCursor => some .embeddedCursor
+  | .ranked limit => if 0 < limit ∧ limit ≤ rows then none else some .limit
+
+theorem nearest_source_iff (rank : LeftRank) (limit rows : Nat) (embedded : Bool) :
+    leftIssue (nearestPage rank limit embedded) rows = none ↔
+      (rank = .text ∨ rank = .spatial ∨ rank = .exactVector) ∧
+        embedded = false ∧ 0 < limit ∧ limit ≤ rows := by
+  by_cases fits : 0 < limit ∧ limit ≤ rows <;>
+    cases rank <;> cases embedded <;> simp [nearestPage, leftIssue, fits]
+
 /-! ## Pairs -/
 
 section Pairs

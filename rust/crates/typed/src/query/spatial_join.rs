@@ -36,7 +36,7 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_join_step;
 
-use spatial_join_step::{Continuation, JoinFault, LeftFault, LeftPage, NearestFault, Origin, Scope, Start};
+use spatial_join_step::{Continuation, JoinFault, LeftFault, LeftPage, LeftRank, NearestFault, Origin, Scope, Start};
 
 /// The left facts one join page reads. A page that pairs none of them
 /// still advances past them.
@@ -111,6 +111,30 @@ impl JoinCursor {
     }
 }
 
+/// The original projection stays available for validation even though the probe reads every column.
+struct LeftRanking<'a> {
+    index: &'a str,
+    project: &'a Projection,
+    page: LeftPage,
+}
+
+fn left_ranking(left: &Shape) -> Option<LeftRanking<'_>> {
+    let (rank, index, project, limit, after) = match left {
+        Shape::Text { index, project, limit, after, .. } => (LeftRank::Text, index, project, limit, after),
+        Shape::Spatial { index, project, limit, after, .. } => (LeftRank::Spatial, index, project, limit, after),
+        Shape::Vector { index, project, limit, after, near, .. } => {
+            let rank = match near {
+                Some(Nearness::Exact) => LeftRank::ExactVector,
+                Some(Nearness::Approximate { .. }) => LeftRank::ApproximateVector,
+                None => LeftRank::ImplicitVector,
+            };
+            (rank, index, project, limit, after)
+        }
+        _ => return None,
+    };
+    Some(LeftRanking { index, project, page: spatial_join_step::nearest_page(rank, *limit, after.is_some()) })
+}
+
 impl Query {
     /// The join's left page: its own index and area, every column, so each
     /// fact's geometry is at hand, and the left cursor of `after`.
@@ -157,10 +181,7 @@ impl Query {
     /// The index of a correlated nearest read's left ranking.
     pub fn nearest_left_index(&self) -> Option<&str> {
         let Shape::NearestJoin { left, .. } = &self.shape else { return None };
-        match left.as_ref() {
-            Shape::Text { index, .. } | Shape::Vector { index, .. } | Shape::Spatial { index, .. } => Some(index),
-            _ => None,
-        }
+        Some(left_ranking(left)?.index)
     }
 
     /// A correlated nearest read's left page: its ranked shape with every column, so each fact's origin is at
@@ -208,13 +229,8 @@ impl Query {
     /// evidence that one right read per fact would not preserve.
     pub fn check_nearest(&self, left_def: &TableDef, right_def: &TableDef) -> Result<(), String> {
         let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        let page = match left.as_ref() {
-            Shape::Text { limit, after: None, .. } | Shape::Spatial { limit, after: None, .. }
-                | Shape::Vector { limit, after: None, near: Some(Nearness::Exact), .. } => LeftPage::Ranked(*limit),
-            Shape::Text { .. } | Shape::Spatial { .. } | Shape::Vector { near: Some(Nearness::Exact), .. } =>
-                LeftPage::EmbeddedCursor,
-            _ => LeftPage::Unsupported,
-        };
+        let ranking = left_ranking(left);
+        let page = ranking.as_ref().map_or(LeftPage::Unsupported, |ranking| ranking.page);
         let cursor = after.as_ref().map(|after| (after.skip, after.right.is_some()));
         if let Some(fault) = spatial_join_step::nearest_fault(
             page, JOIN_LEFT_ROWS, *per, NEAREST_PER, radius_m.0.to_bits(), self.join_scope(right), cursor,
@@ -239,10 +255,7 @@ impl Query {
         if !matches!(right_def.index(&right.index).map(|index| &index.kind), Some(IndexKind::Spatial { .. })) {
             return Err(format!("Table {} has no spatial index {}", right_def.table, right.index));
         }
-        let (Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = left.as_ref() else {
-            return Err(super::OTHER_SHAPE.into());
-        };
-        project.check(left_def)?;
+        ranking.ok_or(super::OTHER_SHAPE)?.project.check(left_def)?;
         self.nearest_left()?.check(left_def)?;
         let probe = self.nearest_right(Some(&Value::Point { lon: F64(0.0), lat: F64(0.0) }))?
             .ok_or(super::OTHER_SHAPE)?;
