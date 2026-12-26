@@ -24,6 +24,8 @@
     "proof::history_pin_slot_step::hex_digit": "rust/crates/history/src/history_pin_slot_step.rs",
     "proof::roots_step::is_published": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
     "proof::cut_rule_step::any_set": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::can_bootstrap": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::closure_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::plan_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::stands_at": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::next_separator": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
@@ -196,6 +198,40 @@
         {
           "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
           "function": "any_set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_cut_rule_can_bootstrap": {
+      "defect": "A restart activates a plan whose scans do not certify an empty cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "    legacy_count == 0 && sole_grant_root && empty_scans\n",
+          "replace": "    legacy_count == 0 && sole_grant_root\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "function": "can_bootstrap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_cut_rule_closure_stands": {
+      "defect": "A closure installs predecessors for different owners than the plan names.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "same_inventory && same_owners && disposed && installed",
+          "replace": "same_inventory && disposed && installed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "function": "closure_stands",
           "category": "postcondition not satisfied"
         }
       ]

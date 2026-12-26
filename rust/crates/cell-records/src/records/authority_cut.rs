@@ -181,14 +181,13 @@ pub(super) struct CutClosure {
 
 impl CutClosure {
     fn validate(&self, plan: &CutPlan) -> Result<()> {
-        if !self.legacy.iter().map(|(item, _)| item).eq(plan.legacy.iter())
-            || !self.legacy.iter().all(|(item, disposition)| disposition.valid(item.family))
-            || !self.installed.iter().map(|(owner, _)| owner).eq(plan.successor_owners.iter())
-            || !self.installed.iter().all(|(_, predecessor)| nonzero(predecessor))
-        {
-            return Err(unavailable());
-        }
-        Ok(())
+        let complete = cut_rule_step::closure_stands(
+            self.legacy.iter().map(|(item, _)| item).eq(plan.legacy.iter()),
+            self.legacy.iter().all(|(item, disposition)| disposition.valid(item.family)),
+            self.installed.iter().map(|(owner, _)| owner).eq(plan.successor_owners.iter()),
+            self.installed.iter().all(|(_, predecessor)| nonzero(predecessor)),
+        );
+        if complete { Ok(()) } else { Err(unavailable()) }
     }
 }
 
@@ -379,10 +378,13 @@ impl ControlRecords {
 
 /// The closure of a fresh plan: no legacy item and the grant-root stream installed on its empty predecessor.
 fn fresh_closure(cell: &Cell, plan: &CutPlan) -> Option<CutClosure> {
-    let fresh = plan.legacy.is_empty()
-        && plan.successor_owners == [grant_root_owner(cell)]
-        && Family::ALL.iter().all(|family| plan.complete_scans.get(family) == Some(&empty_scan(cell, *family)));
-    fresh.then(|| CutClosure { legacy: Vec::new(), installed: vec![(grant_root_owner(cell), empty_predecessor(cell))] })
+    let owner = grant_root_owner(cell);
+    let fresh = cut_rule_step::can_bootstrap(
+        plan.legacy.len(),
+        plan.successor_owners == [owner],
+        Family::ALL.iter().all(|family| plan.complete_scans.get(family) == Some(&empty_scan(cell, *family))),
+    );
+    fresh.then(|| CutClosure { legacy: Vec::new(), installed: vec![(owner, empty_predecessor(cell))] })
 }
 
 /// Commits the family and the exact Control namespaces whose complete scans were empty.
@@ -542,6 +544,10 @@ mod tests {
         assert!(records.activate_authority_cut(&cell, &plan, &incomplete).await.is_err());
         incomplete.legacy.clear();
         assert!(records.activate_authority_cut(&cell, &plan, &incomplete).await.is_err());
+        for installed in [vec![], vec![([8; 32], [7; 32])], vec![([5; 32], [0; 32])]] {
+            let incomplete = CutClosure { installed, ..closed.clone() };
+            assert!(records.activate_authority_cut(&cell, &plan, &incomplete).await.is_err());
+        }
         records.activate_authority_cut(&cell, &plan, &closed).await.unwrap();
         records.activate_authority_cut(&cell, &plan, &closed).await.unwrap();
 

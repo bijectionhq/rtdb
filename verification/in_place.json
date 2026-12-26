@@ -11091,6 +11091,8 @@
         "rtdb_cell_records::records::admission_floor_step::last_acceptance": "rust/crates/cell-records/src/records/admission_floor_step.rs",
         "rtdb_cell_records::records::admission_floor_step::settling": "rust/crates/cell-records/src/records/admission_floor_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::any_set": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+        "rtdb_cell_records::records::authority_cut::cut_rule_step::can_bootstrap": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+        "rtdb_cell_records::records::authority_cut::cut_rule_step::closure_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::holds_family": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::next_separator": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::plan_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
@@ -12190,6 +12192,18 @@
           "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
           "find": "            return true;\n        }\n        at += 1;",
           "replace": "            return false;\n        }\n        at += 1;"
+        },
+        "w16_c01_cut_rule_can_bootstrap": {
+          "function": "rtdb_cell_records::records::authority_cut::cut_rule_step::can_bootstrap",
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "    legacy_count == 0 && sole_grant_root && empty_scans\n",
+          "replace": "    legacy_count == 0 && empty_scans\n"
+        },
+        "w16_c01_cut_rule_closure_stands": {
+          "function": "rtdb_cell_records::records::authority_cut::cut_rule_step::closure_stands",
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "same_inventory && same_owners && disposed && installed",
+          "replace": "same_inventory && same_owners && disposed"
         },
         "w16_c01_cut_rule_holds_family": {
           "function": "rtdb_cell_records::records::authority_cut::cut_rule_step::holds_family",

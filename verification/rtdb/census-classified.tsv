@@ -3568,6 +3568,7 @@ rust/crates/cell-records/src/records/authority_cut.rs	empty_predecessor	shell	ha
 rust/crates/cell-records/src/records/authority_cut.rs	empty_scan	shell	hashes the family and its namespaces
 rust/crates/cell-records/src/records/authority_cut.rs	frame	shell	hashes a length and its bytes
 rust/crates/cell-records/src/records/authority_cut.rs	framed	shell	hashes the domain and the cell
+rust/crates/cell-records/src/records/authority_cut.rs	fresh_closure	shell	compares the expected owner and scan digests, then constructs the closure only when cut_rule_step::can_bootstrap permits it
 rust/crates/cell-records/src/records/authority_cut.rs	fresh_plan	shell	scans twice and assembles the plan of a cell without records
 rust/crates/cell-records/src/records/authority_cut.rs	grant_root_owner	shell	hashes the domain and the cell
 rust/crates/cell-records/src/records/authority_cut.rs	in_pool_family	shell	splits the key at its separators; cut_rule_step decides
@@ -3576,7 +3577,7 @@ rust/crates/cell-records/src/records/authority_cut.rs	open_authority_epoch	shell
 rust/crates/cell-records/src/records/authority_cut.rs	require_active_authority_cut	shell	active_authority_cut decides
 rust/crates/cell-records/src/records/authority_cut.rs	scan_authority_records	shell	lists the keys of each family; cut_rule_step decides which keys of a pool belong
 rust/crates/cell-records/src/records/authority_cut.rs	unavailable	shell	builds a refusal
-rust/crates/cell-records/src/records/authority_cut.rs	validate	shell	gathers the inputs of a plan or a closure and refuses; cut_rule_step::plan_stands decides of a plan
+rust/crates/cell-records/src/records/authority_cut.rs	validate	shell	gathers evidence and maps cut_rule_step::plan_stands and closure_stands to the typed refusal
 rust/crates/cell-records/src/records/control_members.rs	decode_endpoint	shell	check_member_endpoint decides whether the text is an endpoint; open callees: check_member_endpoint (net/src/lib.rs)
 rust/crates/cell-records/src/records/control_members.rs	read_control_roster	shell	one read of the roster
 rust/crates/cell-records/src/records/domain_media.rs	bind_media	shell	bind_once decides; its refusal is put into words; open callees: bind_once (cell-records/src/records.rs)

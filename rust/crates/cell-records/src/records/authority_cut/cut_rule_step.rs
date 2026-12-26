@@ -56,6 +56,22 @@ pub(super) fn plan_stands(named: bool, unscanned: bool, inventoried: bool, owned
     named && !unscanned && inventoried && owned
 }
 
+/// Every planned item must have a disposition and every planned owner a predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_inventory && disposed && same_owners && installed),
+))]
+pub(super) fn closure_stands(same_inventory: bool, disposed: bool, same_owners: bool, installed: bool) -> bool {
+    same_inventory && same_owners && disposed && installed
+}
+
+/// Restart may supply the closure itself only for the empty grant-root bootstrap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (legacy_count == 0 && sole_grant_root && empty_scans),
+))]
+pub(super) fn can_bootstrap(legacy_count: usize, sole_grant_root: bool, empty_scans: bool) -> bool {
+    legacy_count == 0 && sole_grant_root && empty_scans
+}
+
 /// Whether `part` stands in `text` from `at` on.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires at <= text@.len(),
