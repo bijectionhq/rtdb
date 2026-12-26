@@ -16,8 +16,9 @@ mirror that applies the reports holds what a read after the batch holds
 `covers` is that of `rtdb_database::feeds::batch_order`, linked by the area
 `batch_order`. The Rust contract of `superseded` is the `any` below. That
 `BatchOrder::after` hands it exactly the writes with a greater precedence, in a
-batch whose precedences are distinct, is call-site reading of a sort and a
-`partition_point`.
+batch whose precedences are distinct, uses a sort and a `partition_point` over
+the same keys through `NewestEvent::covers`.
+The change-feed shell checks the projections into both operations.
 -/
 
 namespace RTDB.Read.BatchOrder
@@ -106,5 +107,17 @@ theorem close_then_open_gives_the_state_after (ws : List (Write V)) (held : Int 
 
 theorem replacement_closes_before_opening (previous : Bool) : closes previous true = previous := by
   cases previous <;> rfl
+
+/-- Expiry is consulted only for a requested previous image. -/
+def checkBefore (previous requested : Bool) : Prop :=
+  requested = true ∧ previous = true
+
+theorem withholding_preserves_the_close (current : Bool) :
+    closes true current = true ∧ ¬ checkBefore true false := by
+  cases current <;> simp [closes, checkBefore]
+
+theorem checking_an_image_requires_a_close (previous current requested : Bool)
+    (check : checkBefore previous requested) : closes previous current = true := by
+  cases current <;> simp [closes, check.2]
 
 end RTDB.Read.BatchOrder

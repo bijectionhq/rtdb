@@ -27,6 +27,11 @@ pub open spec fn covers(from: i64, to: i64, at: i64) -> bool { from <= at && at 
 // lean-link: batch_order = RTDB.Read.BatchOrder.closes
 pub open spec fn closes_spec(previous: bool, current: bool) -> bool { previous || !current }
 
+// lean-link: batch_order = RTDB.Read.BatchOrder.checkBefore
+pub open spec fn check_before(previous: bool, requested: bool) -> bool {
+    previous && requested
+}
+
 pub(crate) open spec fn superseded_by(later: Seq<Span>, at: i64) -> bool {
     exists|i: int| 0 <= i < later.len() && covers((#[trigger] later[i]).from, later[i].to, at)
 }
@@ -59,4 +64,40 @@ pub(super) fn superseded(later: &[Span], at: i64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == closes_spec(previous, current)))]
 pub(super) fn closes(previous: bool, current: bool) -> bool {
     if current { previous } else { true }
+}
+
+/// A close without a disclosed image still tells the mirror to clear its copy.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Close<T> {
+    Omit,
+    Clear,
+    CheckExpiry(T),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Omit <==> !closes_spec(previous is Some, current),
+    out is CheckExpiry <==> check_before(previous is Some, requested),
+    out matches Close::CheckExpiry(value) ==> previous == Some(value),
+))]
+pub(super) fn close_plan<T>(previous: Option<T>, current: bool, requested: bool) -> Close<T> {
+    if !closes(previous.is_some(), current) { return Close::Omit; }
+    match previous {
+        Some(value) if requested => Close::CheckExpiry(value),
+        Some(_) | None => Close::Clear,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn withholding_an_image_still_closes_the_previous_row() {
+        assert!(matches!(close_plan(None::<u8>, true, true), Close::Omit));
+        assert!(matches!(close_plan(None::<u8>, false, true), Close::Clear));
+        assert!(matches!(close_plan(Some(3), true, false), Close::Clear));
+        assert!(matches!(close_plan(Some(3), false, false), Close::Clear));
+        assert!(matches!(close_plan(Some(3), true, true), Close::CheckExpiry(3)));
+        assert!(matches!(close_plan(Some(3), false, true), Close::CheckExpiry(3)));
+    }
 }

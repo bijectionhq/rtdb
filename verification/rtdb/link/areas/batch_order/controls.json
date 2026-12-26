@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_withheld_predecessor_reaches_the_image_check",
+    "file": "rust/crates/database/src/feeds/batch_order.rs",
+    "find": "previous && requested",
+    "replace": "previous || requested",
+    "theorem": "link_check_before"
+  },
+  {
     "name": "end_is_covered",
     "file": "rust/crates/database/src/feeds/batch_order.rs",
     "find": "-> bool { from <= at && at < to }",

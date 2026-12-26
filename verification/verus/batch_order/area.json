@@ -13,12 +13,33 @@
     "laws"
   ],
   "required_functions": {
+    "proof::batch_order::close_plan": "rust/crates/database/src/feeds/batch_order.rs",
+    "proof::laws::a_withheld_image_still_clears_the_mirror": "verification/verus/batch_order/laws.rs",
+    "proof::laws::an_absent_predecessor_cannot_be_disclosed": "verification/verus/batch_order/laws.rs",
     "proof::batch_order::closes": "rust/crates/database/src/feeds/batch_order.rs",
     "proof::batch_order::superseded": "rust/crates/database/src/feeds/batch_order.rs",
     "proof::laws::a_covered_write_does_not_report": "verification/verus/batch_order/laws.rs",
     "proof::laws::the_last_covering_write_reports": "verification/verus/batch_order/laws.rs"
   },
   "controls": {
+    "feed_consults_hidden_image": {
+      "defect": "The feed consults an image the caller never asked for.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/batch_order.rs",
+        "find": "Some(value) if requested => Close::CheckExpiry(value),",
+        "replace": "Some(value) if !requested => Close::CheckExpiry(value),"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/batch_order.rs", "function": "close_plan", "category": "postcondition not satisfied"}]
+    },
+    "feed_omits_image_free_close": {
+      "defect": "A mirror retains its prior image when the caller withholds before images.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/batch_order.rs",
+        "find": "Some(_) | None => Close::Clear,",
+        "replace": "Some(_) | None => Close::Omit,"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/batch_order.rs", "function": "close_plan", "category": "postcondition not satisfied"}]
+    },
     "feed_removal_requires_predecessor": {
       "defect": "A removal without a visible predecessor emits no close.",
       "mutate": [

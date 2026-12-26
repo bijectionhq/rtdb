@@ -1585,7 +1585,7 @@ rust/crates/database/src/feeds/batch_order.rs	w19_c07_steps	verus	keep	r-w11-ada
 rust/crates/database/src/feeds/batch_order.rs	w20_c09_steps	verus	keep	r-w11-adapter	Shared change page decisions for reader scope, continuation and the first stop.	design	active
 rust/crates/database/src/feeds/clear_history.rs	feed_delivery	verus	keep	r-w11-adapter	Whether the history of a row shows a change with all that it replaced [rtdb-database]	design	active
 rust/crates/database/src/feeds/definitions.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	inferred	active
-rust/crates/database/src/feeds/feed.rs	batch_order	verus	keep	r-w11-adapter	RTDB.Read.BatchOrder reports_give_the_state_after: the last write of a batch that covers an instant is the one that reports it	inferred	active
+rust/crates/database/src/feeds/feed.rs	batch_order	verus	keep	r-w11-adapter	RTDB.Read.BatchOrder reports_give_the_state_after and withholding_preserves_the_close govern the selected write and its previous image (batch_order)	design	active
 rust/crates/database/src/feeds/feed.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	inferred	active
 rust/crates/database/src/feeds/feed.rs	w19_c07_steps	verus	keep	r-w1-core	W19-C07: Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages. (w19_c07_steps)	inferred	active
 rust/crates/database/src/feeds/feed.rs	w20_c09_steps	verus	keep	r-w1-core	W20-C09: Pure decisions for feed pages, exact sums, believed rows, join traversals, encounter searches and Top-K heaps. (w20_c09_steps)	inferred	active

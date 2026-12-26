@@ -13,14 +13,16 @@ use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
 use super::adapter_changes::{generation_at, of_generation, visibility_at_change};
-use super::batch_order::{Span, closes, superseded};
+use super::batch_order::{Close, Span, close_plan, superseded};
+#[cfg(test)]
+use super::batch_order::closes;
 use super::page_end::{GroupStep, PageBound, PageEnd, await_progress, before_stop, first_stop, group_step, page_bound, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
 use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reader, Remains, erase_notice, erase_reader, expired_by_version, read_erased, reads_erased_sample, within};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches, recorded_position};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::{Cut as Basis, Version}},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::{Interval, NewestEvent}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::{Cut as Basis, Version}},
     rtdb_budget::memory::MemoryBudget,
 };
 use tokio::time::Instant;
@@ -164,8 +166,8 @@ impl<'a> BatchOrder<'a> {
     /// The events of `write`'s entity that the batch wrote after it.
     pub fn after<'s>(&'s self, write: &'s BatchWrite) -> &'s [&'s StoredEvent] {
         let Some(events) = self.0.get(&(&write.table, write.event.iid)) else { return &[] };
-        let written = write.event.header().precedence();
-        let (_, later) = events.split_at(events.partition_point(|event| event.header().precedence() <= written));
+        let written = NewestEvent::default().shown(write.event.header().precedence());
+        let (_, later) = events.split_at(events.partition_point(|event| written.covers(event.header().precedence())));
         later
     }
 }
@@ -211,13 +213,19 @@ pub fn append_change_rows(
         if superseded(&later, from.0) { continue; }
         let slice = Some(Interval::new(from, to)?);
         let previous = image_at(before, from);
-        if closes(previous.is_some(), current.is_some()) {
-            let image = match previous.filter(|_| change_step::shows_before(images)) {
-                Some((cells, at)) if live(&cells)? => Some((cells, at)),
-                _ => None,
-            };
-            let (image, at) = image.map_or((None, None), |(cells, at)| (Some(cells), at));
-            output.push(ChangeRow { written: (at, None), ..row(slice, ChangeKind::Closed, image, None) });
+        let closed = |image, at| ChangeRow {
+            written: (at, None), ..row(slice, ChangeKind::Closed, image, None)
+        };
+        match close_plan(previous, current.is_some(), change_step::shows_before(images)) {
+            Close::Omit => {}
+            Close::Clear => output.push(closed(None, None)),
+            Close::CheckExpiry((cells, at)) => {
+                if live(&cells)? {
+                    output.push(closed(Some(cells), at));
+                } else {
+                    output.push(closed(None, None));
+                }
+            }
         }
         if current.is_some() {
             let image = current.clone().filter(|_| change_step::shows_after(images));
@@ -307,6 +315,14 @@ fn a_batch_reports_each_instant_once_by_the_last_write_covering_it() {
     let writes = [event(2, 10, 2, 1, "last"), event(0, 6, 2, 0, "first")]
         .map(|event| BatchWrite { table: table.clone(), id: id.clone(), event });
     let order = BatchOrder::of(&writes);
+    assert!(order.after(&writes[0]).is_empty());
+    assert_eq!(order.after(&writes[1]).len(), 1);
+    let mut hidden = Vec::new();
+    append_change_rows(&mut hidden, &table, &id, &writes[1].event, order.after(&writes[1]),
+        std::slice::from_ref(&previous), ChangeImages::After).unwrap();
+    assert_eq!(hidden.len(), 2);
+    assert!(hidden[0].kind == ChangeKind::Closed && hidden[0].before.is_none());
+    assert!(hidden[1].kind == ChangeKind::Opened && hidden[1].after.is_some());
     let mut rows = Vec::new();
     for write in &writes {
         append_change_rows(&mut rows, &table, &id, &write.event, order.after(write), std::slice::from_ref(&previous), ChangeImages::Both).unwrap();

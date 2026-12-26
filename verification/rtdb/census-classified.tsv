@@ -8291,12 +8291,18 @@ rust/crates/database/src/feeds/adapter_read.rs	written	shell	thin adapter-read o
 rust/crates/database/src/feeds/definitions.rs	at	shell	projects the optional definition at the first qualifying index from definition_index, including an explicit drop
 rust/crates/database/src/feeds/definitions.rs	read_applied_feed_definition	shell	passes the applied position to read_feed_definition, which selects the definition and page boundary
 rust/crates/database/src/feeds/definitions.rs	read_feed_definition	shell	folds generation_end over the table history, reads the selected version and maps a missing registration through known_without_definition
+rust/crates/database/src/feeds/feed.rs	after	shell	finds the entity and partitions its sorted history by NewestEvent::covers on the same precedence keys
 rust/crates/database/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (database/src/retained_batches.rs)
 rust/crates/database/src/feeds/feed.rs	cursor_expired	shell	Constructs the fixed cursor expiry anomaly
+rust/crates/database/src/feeds/feed.rs	drop_end	shell	selects the minimum over oldest-first histories using follows, drops_within and the supplied may_hold predicate
+rust/crates/database/src/feeds/feed.rs	exposes_table	shell	passes the declaration at the change to ReaderScope::for_table and projects the All case
+rust/crates/database/src/feeds/feed.rs	image_at	shell	finds the newest covering interval via Interval::contains and projects the put and recorded_position without searching past a removal
 rust/crates/database/src/feeds/feed.rs	images	shell	Pairs each optional image with its corresponding written position and chains the two iterators.
 rust/crates/database/src/feeds/feed.rs	images_typed_rows	shell	Visits the page rows and checks table metadata only for images identified by has_image.
+rust/crates/database/src/feeds/feed.rs	of	shell	groups events by table and IID and sorts each entity by EventHeader::precedence
 rust/crates/database/src/feeds/feed.rs	require_limit	shell	Translates the admits_groups verdict to CHANGE_LIMIT.
 rust/crates/database/src/feeds/feed.rs	table_dropped	shell	Formats the fixed cursor expiry anomaly using the version and optional table name already supplied by the caller.
+rust/crates/database/src/feeds/feed.rs	table_images	shell	projects the prefix of newest-first history accepted by of_generation at the cut
 rust/crates/database/src/held_read.rs	admit_local_write_cut	shell	opens the head that local_head admits; read_capture admits the cut
 rust/crates/database/src/held_read.rs	admit_read	shell	orders head, admission and cut, held by the shell law view-cache; read_capture admits
 rust/crates/database/src/held_read.rs	catalog_capture	shell	passes the call to unloaded

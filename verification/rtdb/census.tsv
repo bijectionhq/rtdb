@@ -1145,10 +1145,10 @@ rust/crates/database/src/feeds/adapter_read/engine_equivalence.rs	rust/crates/da
 rust/crates/database/src/feeds/adapter_read/plan_page_step.rs	rust/crates/database	kernel	16	14	0	0	0	0	0	0	0	2	14	0	w19_c03_steps
 rust/crates/database/src/feeds/adapter_read/strict_scan.rs	rust/crates/database	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
 rust/crates/database/src/feeds/adapter_read_step.rs	rust/crates/database	kernel	24	21	0	0	0	0	0	0	0	3	21	0	auth_db_engine_steps
-rust/crates/database/src/feeds/batch_order.rs	rust/crates/database	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
+rust/crates/database/src/feeds/batch_order.rs	rust/crates/database	kernel+test	5	0	3	0	0	0	0	0	1	1	3	0	-
 rust/crates/database/src/feeds/clear_history.rs	rust/crates/database	kernel	2	1	0	0	0	0	0	0	0	1	1	0	feed_delivery
 rust/crates/database/src/feeds/definitions.rs	rust/crates/database	kernel	5	0	0	0	0	2	0	3	0	0	0	0	-
-rust/crates/database/src/feeds/feed.rs	rust/crates/database	kernel+test	25	0	0	2	0	10	1	6	4	2	0	0	-
+rust/crates/database/src/feeds/feed.rs	rust/crates/database	kernel+test	25	0	0	2	0	4	1	12	4	2	0	0	-
 rust/crates/database/src/feeds/feed/change_step.rs	rust/crates/database	kernel+test	26	22	0	0	0	0	0	0	2	2	22	0	w19_c07_steps;w20_c09_steps;w21_c05_steps
 rust/crates/database/src/feeds/line_point.rs	rust/crates/database	kernel	5	1	4	0	0	0	0	0	0	0	5	0	feed_delivery;w20_c04_steps
 rust/crates/database/src/feeds/noted_erases.rs	rust/crates/database	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	page_chain

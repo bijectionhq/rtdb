@@ -261,6 +261,24 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 
+    def test_batch_change_images_follow_order_and_visibility(self):
+        for law, original, mutant in (
+            ("the batch partitions the same entity by the full sorted precedence key",
+             "events.sort_unstable_by_key(|event| event.header().precedence())",
+             "events.sort_unstable_by_key(|event| event.system_from)"),
+            ("the batch partitions the same entity by the full sorted precedence key",
+             "written.covers(event.header().precedence())", "written.covers(write.event.header().precedence())"),
+            ("only a requested live predecessor can accompany the close",
+             "close_plan(previous, current.is_some(), change_step::shows_before(images))",
+             "close_plan(previous, current.is_some(), true)"),
+            ("the newest covering event decides the image even on removal",
+             "history.iter().find(|event| event.valid_time.contains(valid_at))",
+             "history.iter().rev().find(|event| event.valid_time.contains(valid_at))"),
+            ("the first held drop across followed tables wins",
+             ".find(|&at| may_hold(table, at))", ".find(|_| true)"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
     def test_change_feed_admission_mutants(self):
         for law, original, mutant in (
             ("only actual readable nonredacted events project stored admission",
