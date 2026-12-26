@@ -6092,8 +6092,11 @@ rust/crates/cell/src/lifecycle/desk/admission.rs	admit_placed	shell	admits with 
 rust/crates/cell/src/lifecycle/desk/admission.rs	admit_scoped_drop	shell	reads the original plan or stamps a new one, and admits it; in_pool and DropHolds::ordered decide
 rust/crates/cell/src/lifecycle/desk/admission.rs	admit_until	shell	passes the call to admit_publication without a publication; open callees: admit_publication (this file)
 rust/crates/cell/src/lifecycle/desk/admission.rs	authorize	shell	gives each answer of in_pool its refusal
+rust/crates/cell/src/lifecycle/desk/admission.rs	check_fork_preparation	shell	Reads the named child, leaves a missing record unsettled and maps preparation_matches on the original retry digest to the typed claimed-ID refusal.
 rust/crates/cell/src/lifecycle/desk/admission.rs	complete_receipt	shell	records the outcome; finish_receipt_step decides
 rust/crates/cell/src/lifecycle/desk/admission.rs	expired_through	shell	reads the watermark; expired_through of admission_step gives the time without one
+rust/crates/cell/src/lifecycle/desk/admission.rs	fork_receipt	shell	Projects the stored outcome via admits_fork on the requested child and carries the recorded expiry of an unfinished receipt into no_fork_step.
+rust/crates/cell/src/lifecycle/desk/admission.rs	fork_retry_digest	shell	Serializes the complete receipt key and passes the domain, identity and request fingerprint to the digest in that order. The lifecycle-receipts gate fixes all three inputs.
 rust/crates/cell/src/lifecycle/desk/admission.rs	free_attach_receipt	shell	Projects the receipt and disposition into attach_recovery. Only its delete verdict removes the unfinished receipt under the observed fingerprint. Returns its continuation verdict.
 rust/crates/cell/src/lifecycle/desk/admission.rs	freeze_for_drop	shell	admits a suspension and reads the epoch and the fence from its answer
 rust/crates/cell/src/lifecycle/desk/admission.rs	gave_up_attach	shell	Reads the disposition only for ForkDiscardSelected, reports an unreadable or absent disposition as missing, and returns attach_abandoned on the never_attached evidence.
@@ -6105,7 +6108,7 @@ rust/crates/cell/src/lifecycle/desk/admission.rs	raise_stale_work_bound	shell	re
 rust/crates/cell/src/lifecycle/desk/admission.rs	receipt_route	shell	gives each reading of the route its case
 rust/crates/cell/src/lifecycle/desk/admission.rs	recorded_name	shell	reads the name of the birth, or takes the id for it
 rust/crates/cell/src/lifecycle/desk/admission.rs	refused_restore	shell	asks what became of the restore; refusal_stands decides
-rust/crates/cell/src/lifecycle/desk/admission.rs	replay_fork	shell	reads the evidence, the receipt and the watermark in that order; no_fork_step decides
+rust/crates/cell/src/lifecycle/desk/admission.rs	replay_fork	shell	Reads birth evidence before the receipt. Dispatches fork_replay_step to the typed conflict, check_fork_preparation or no_fork_step with the subsequent watermark.
 rust/crates/cell/src/lifecycle/desk/admission.rs	retire_pool	shell	gives each retirement its fingerprint and runs it under its receipt; open callees: with_receipt (this file)
 rust/crates/cell/src/lifecycle/desk/genesis.rs	audience	shell	resolves the local tenant selectors for the declared account and incarnation
 rust/crates/cell/src/lifecycle/desk/genesis.rs	awaited_in	shell	reads the parsed name and exact declaration, then genesis_step::awaited selects the unfinished pool

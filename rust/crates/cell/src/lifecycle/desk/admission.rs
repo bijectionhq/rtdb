@@ -3,7 +3,7 @@
 use rtdb_cell_records::standing::ReceiptKey;
 use super::*;
 use crate::lifecycle::placed_caller::Placed;
-use crate::lifecycle::receipt_step::{attach_abandoned, attach_recovery};
+use crate::lifecycle::receipt_step::{ForkReplay, attach_abandoned, attach_recovery, fork_replay_step, preparation_matches};
 use rtdb_store::register::NodeId;
 use rtdb_cell_records::records::check_receipt_admission;
 use rtdb_value::coord::Version;
@@ -51,6 +51,14 @@ fn fork_retry_digest(key: &ReceiptKey, fingerprint: [u8; 32]) -> Result<[u8; 32]
     let identity = serde_json::to_vec(key)
         .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::REQUEST_FINGERPRINT, error.to_string()))?;
     Ok(Sha256::new_with_prefix(b"rtdb.fork-order/v1\0").chain_update(identity).chain_update(fingerprint).finalize().into())
+}
+
+fn fork_receipt(receipt: Option<ReceiptRecord>, child: Db) -> ForkReceipt {
+    match receipt {
+        Some(ReceiptRecord { outcome: Some(outcome), .. }) if outcome.admits_fork(child) => ForkReceipt::Forked,
+        Some(ReceiptRecord { outcome: None, fork_expires_at, .. }) => ForkReceipt::Unfinished { expires_at: fork_expires_at },
+        Some(ReceiptRecord { outcome: Some(_), .. }) | None => ForkReceipt::Absent,
+    }
 }
 
 impl LifecycleDesk {
@@ -202,27 +210,27 @@ impl LifecycleDesk {
         let LifecycleReadAnswer::ForkBirth(birth) = &answer else { return Ok(answer) };
         let fingerprint = request.fingerprint()?;
         let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|record| record.value);
-        if receipt.as_ref().is_some_and(|held| held.request_fingerprint != fingerprint) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request"));
-        }
-        if birth.is_some() {
-            let Some(record) = self.records.named(&self.cell, child).await? else {
-                // Disposal may have removed the record since the read. A birth alone cannot prove this order.
-                return Ok(LifecycleReadAnswer::ForkUnsettled);
-            };
-            let digest = fork_retry_digest(receipt_key, fingerprint)?;
-            if !record.value.preparation.is_some_and(|order| order.retry_digest == digest) {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child belongs to another birth order"));
-            }
-            return Ok(answer);
-        }
-        let receipt = match receipt {
-            Some(ReceiptRecord { outcome: Some(outcome), .. }) if outcome.admits_fork(child) => ForkReceipt::Forked,
-            Some(ReceiptRecord { outcome: None, fork_expires_at, .. }) => ForkReceipt::Unfinished { expires_at: fork_expires_at },
-            Some(ReceiptRecord { outcome: Some(_), .. }) | None => ForkReceipt::Absent,
+        let same = receipt.as_ref().map(|held| held.request_fingerprint == fingerprint);
+        let settled = match fork_replay_step(birth.is_some(), same) {
+            ForkReplay::Conflict => return Err(Anomaly::from_code(
+                rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request",
+            )),
+            ForkReplay::CheckPreparation => self.check_fork_preparation(child, receipt_key, fingerprint).await?,
+            ForkReplay::CheckReservation => no_fork_step(
+                fork_receipt(receipt, child), receipt_key.issued_at_millis, self.expired_through(pool).await?, now_millis,
+            ),
         };
-        let free = no_fork_step(receipt, receipt_key.issued_at_millis, self.expired_through(pool).await?, now_millis);
-        Ok(if free { answer } else { LifecycleReadAnswer::ForkUnsettled })
+        Ok(if settled { answer } else { LifecycleReadAnswer::ForkUnsettled })
+    }
+
+    async fn check_fork_preparation(&self, child: Db, receipt_key: &ReceiptKey, fingerprint: [u8; 32]) -> Result<bool> {
+        // Disposal can remove the record after the birth was read.
+        let Some(record) = self.records.named(&self.cell, child).await? else { return Ok(false) };
+        let digest = fork_retry_digest(receipt_key, fingerprint)?;
+        if !preparation_matches(record.value.preparation.map(|order| order.retry_digest == digest)) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child belongs to another birth order"));
+        }
+        Ok(true)
     }
 
     /// What became of the restore that `request` ordered under `receipt_key`: its receipt, else what the head shows. `None`

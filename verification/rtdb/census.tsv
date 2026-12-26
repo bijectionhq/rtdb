@@ -819,7 +819,7 @@ rust/crates/cell/src/lifecycle/birth_deadlines/tests.rs	rust/crates/cell	test	20
 rust/crates/cell/src/lifecycle/caller_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	desk_caller
 rust/crates/cell/src/lifecycle/copy_export.rs	rust/crates/cell	kernel+test	7	0	0	2	0	3	0	1	1	0	0	0	-
 rust/crates/cell/src/lifecycle/desk.rs	rust/crates/cell	kernel	50	0	0	5	0	2	0	32	0	11	0	0	-
-rust/crates/cell/src/lifecycle/desk/admission.rs	rust/crates/cell	kernel	27	0	0	0	0	5	0	20	0	2	0	0	-
+rust/crates/cell/src/lifecycle/desk/admission.rs	rust/crates/cell	kernel	30	0	0	0	0	5	0	23	0	2	0	0	-
 rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs	rust/crates/cell	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w16_c03_steps
 rust/crates/cell/src/lifecycle/desk/attach_run.rs	rust/crates/cell	kernel	8	3	0	0	0	0	0	0	0	5	2	0	attach_run
 rust/crates/cell/src/lifecycle/desk/desk_step.rs	rust/crates/cell	kernel	11	9	0	0	0	0	0	0	0	2	9	0	w15_c02_steps
@@ -860,7 +860,7 @@ rust/crates/cell/src/lifecycle/placement.rs	rust/crates/cell	kernel	3	0	0	0	0	1	
 rust/crates/cell/src/lifecycle/pool_heads.rs	rust/crates/cell	kernel+test	181	0	0	2	0	3	0	91	80	5	0	0	-
 rust/crates/cell/src/lifecycle/pool_heads_step.rs	rust/crates/cell	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w8_acs_steps
 rust/crates/cell/src/lifecycle/quarantine_bound.rs	rust/crates/cell	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
-rust/crates/cell/src/lifecycle/receipt_step.rs	rust/crates/cell	kernel+test	26	6	4	0	0	0	0	0	8	8	10	0	receipt_step
+rust/crates/cell/src/lifecycle/receipt_step.rs	rust/crates/cell	kernel+test	30	6	6	0	0	0	0	0	9	9	12	0	receipt_step
 rust/crates/cell/src/lifecycle/region_recovery.rs	rust/crates/cell	kernel+test	23	0	0	4	0	4	0	10	4	1	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/assembly.rs	rust/crates/cell	kernel	5	0	0	1	0	2	0	1	0	1	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	rust/crates/cell	kernel+test	26	0	0	1	0	0	0	22	2	1	0	0	-

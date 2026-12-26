@@ -335,6 +335,50 @@ pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone:
     first && for_certain && unfinished && alone && only_here
 }
 
+/// Evidence to consult after reading a prepared child and then its retry receipt.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: receipt_step
+pub(crate) enum ForkReplay {
+    Conflict,
+    CheckPreparation,
+    CheckReservation,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: receipt_step = RTDB.Cell.ReceiptRace.forkReplay
+pub(crate) open spec fn fork_replay_spec(born: bool, same: Option<bool>) -> ForkReplay {
+    if same == Some(false) { ForkReplay::Conflict }
+    else if born { ForkReplay::CheckPreparation }
+    else { ForkReplay::CheckReservation }
+}
+
+// lean-link: receipt_step = RTDB.Cell.ReceiptRace.preparationMatches
+pub open spec fn preparation_matches_spec(preparation: Option<bool>) -> bool {
+    preparation == Some(true)
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == fork_replay_spec(born, same),
+))]
+pub(crate) fn fork_replay_step(born: bool, same: Option<bool>) -> ForkReplay {
+    match same {
+        Some(false) => ForkReplay::Conflict,
+        Some(true) | None => if born { ForkReplay::CheckPreparation } else { ForkReplay::CheckReservation },
+    }
+}
+
+/// A child record without preparation evidence belongs to a different birth order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == preparation_matches_spec(preparation),
+))]
+pub(crate) fn preparation_matches(preparation: Option<bool>) -> bool {
+    matches!(preparation, Some(true))
+}
+
 /// What the receipt of a fork key says of the fork.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -478,6 +522,20 @@ mod tests {
         assert_eq!(finish_receipt_step(7, false, Some(&other)), FinishReceiptStep::Conflict);
         assert_eq!(finish_receipt_step(7, false, Some(&pending)), FinishReceiptStep::Unavailable);
         assert_eq!(finish_receipt_step(7, false, None), FinishReceiptStep::Unavailable);
+    }
+
+    #[test]
+    fn a_prepared_fork_still_checks_the_order_after_its_retry_receipt_is_gone() {
+        for born in [false, true] {
+            assert_eq!(fork_replay_step(born, Some(false)), ForkReplay::Conflict);
+        }
+        for same in [Some(true), None] {
+            assert_eq!(fork_replay_step(true, same), ForkReplay::CheckPreparation);
+            assert_eq!(fork_replay_step(false, same), ForkReplay::CheckReservation);
+        }
+        assert!(!preparation_matches(None));
+        assert!(!preparation_matches(Some(false)));
+        assert!(preparation_matches(Some(true)));
     }
 
     #[test]

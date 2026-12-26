@@ -21,6 +21,8 @@
     "proof::production::keeps_every_receipt": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::attach_abandoned": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::attach_recovery": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::fork_replay_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::preparation_matches": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::freed_receipt": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::laws::a_moved_database_leaves_receipts_behind": "verification/verus/receipt_step/laws.rs",
     "proof::laws::a_standing_claim_keeps_its_receipt": "verification/verus/receipt_step/laws.rs",
@@ -140,6 +142,74 @@
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
           "function": "attach_abandoned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_replay_foreign_receipt": {
+      "defect": "A different request gets to check the preparation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "Some(false) => ForkReplay::Conflict,",
+          "replace": "Some(false) => ForkReplay::CheckPreparation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "fork_replay_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_replay_bypasses_preparation": {
+      "defect": "A live child gets the reservation check.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "if born { ForkReplay::CheckPreparation } else { ForkReplay::CheckReservation }",
+          "replace": "if born { ForkReplay::CheckReservation } else { ForkReplay::CheckPreparation }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "fork_replay_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_replay_missing_preparation": {
+      "defect": "A child that has no preparation reopens.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "matches!(preparation, Some(true))",
+          "replace": "!matches!(preparation, Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "preparation_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_replay_foreign_order": {
+      "defect": "A different preparation reopens the child.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "matches!(preparation, Some(true))",
+          "replace": "preparation.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "preparation_matches",
           "category": "postcondition not satisfied"
         }
       ]

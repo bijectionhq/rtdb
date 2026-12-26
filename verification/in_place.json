@@ -12485,11 +12485,13 @@
         "rtdb_cell::lifecycle::receipt_step::attach_abandoned": "rust/crates/cell/src/lifecycle/receipt_step.rs",
         "rtdb_cell::lifecycle::receipt_step::attach_recovery": "rust/crates/cell/src/lifecycle/receipt_step.rs",
         "rtdb_cell::lifecycle::receipt_step::finish_receipt_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "rtdb_cell::lifecycle::receipt_step::fork_replay_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
         "rtdb_cell::lifecycle::receipt_step::freed_receipt": "rust/crates/cell/src/lifecycle/receipt_step.rs",
         "rtdb_cell::lifecycle::receipt_step::keeps_every_receipt": "rust/crates/cell/src/lifecycle/receipt_step.rs",
         "rtdb_cell::lifecycle::receipt_step::no_fork_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
         "rtdb_cell::lifecycle::receipt_step::nothing_recorded": "rust/crates/cell/src/lifecycle/receipt_step.rs",
         "rtdb_cell::lifecycle::receipt_step::outsider_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "rtdb_cell::lifecycle::receipt_step::preparation_matches": "rust/crates/cell/src/lifecycle/receipt_step.rs",
         "rtdb_cell::lifecycle::receipt_step::unseen_order_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
         "rtdb_cell::lifecycle::region_recovery::barrier::barrier_step::is_importable": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
         "rtdb_cell::lifecycle::region_recovery::barrier::barrier_step::is_open": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
@@ -13014,6 +13016,30 @@
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
           "find": "discard_selected && matches!(disposition, Some(true))",
           "replace": "discard_selected && !matches!(disposition, Some(false))"
+        },
+        "fork_replay_foreign_receipt": {
+          "function": "rtdb_cell::lifecycle::receipt_step::fork_replay_step",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "Some(false) => ForkReplay::Conflict,",
+          "replace": "Some(false) => ForkReplay::CheckPreparation,"
+        },
+        "fork_replay_bypasses_preparation": {
+          "function": "rtdb_cell::lifecycle::receipt_step::fork_replay_step",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "if born { ForkReplay::CheckPreparation } else { ForkReplay::CheckReservation }",
+          "replace": "if born { ForkReplay::CheckReservation } else { ForkReplay::CheckPreparation }"
+        },
+        "fork_replay_missing_preparation": {
+          "function": "rtdb_cell::lifecycle::receipt_step::preparation_matches",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "matches!(preparation, Some(true))",
+          "replace": "!matches!(preparation, Some(false))"
+        },
+        "fork_replay_foreign_order": {
+          "function": "rtdb_cell::lifecycle::receipt_step::preparation_matches",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "matches!(preparation, Some(true))",
+          "replace": "preparation.is_some()"
         },
         "a_deleted_receipt_says_never": {
           "function": "rtdb_cell::lifecycle::receipt_step::outsider_step",

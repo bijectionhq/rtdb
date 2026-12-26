@@ -11,6 +11,25 @@ from shell_tests.base import ShellCase
 
 
 class ControlPlaneShellTests(ShellCase):
+    def test_prepared_fork_replay(self):
+        order = "a fork is told as none only after the evidence and then the receipt were read"
+        identity = "replay binds the preparation to the same child, complete retry key and fingerprint"
+        receipt = "only a matching child holds the reservation and an unfinished receipt retains its expiry"
+        for law, original, mutant in (
+            (order, "fork_replay_step(birth.is_some(), same)", "fork_replay_step(false, same)"),
+            (order, "fork_replay_step(birth.is_some(), same)", "fork_replay_step(birth.is_some(), None)"),
+            (order, "fork_receipt(receipt, child), receipt_key.issued_at_millis", "ForkReceipt::Absent, receipt_key.issued_at_millis"),
+            (order, "Ok(if settled { answer } else { LifecycleReadAnswer::ForkUnsettled })", "Ok(answer)"),
+            (identity, ".chain_update(identity).chain_update(fingerprint)", ".chain_update(fingerprint)"),
+            (identity, ".chain_update(identity).chain_update(fingerprint)", ".chain_update(identity)"),
+            (identity, "order.retry_digest == digest", "true"),
+            (identity, "self.records.named(&self.cell, child).await? else { return Ok(false) }",
+             "self.records.named(&self.cell, child).await? else { return Ok(true) }"),
+            (receipt, "if outcome.admits_fork(child) => ForkReceipt::Forked", "if false => ForkReceipt::Forked"),
+            (receipt, "ForkReceipt::Unfinished { expires_at: fork_expires_at }", "ForkReceipt::Unfinished { expires_at: None }"),
+        ):
+            self.check_rejected_replacements("lifecycle-receipts", law, original, (mutant,))
+
     def test_route_follower_sleeps(self):
         for law, original, mutant in (
             ("no pool reads are scheduled until some position has a waiter",

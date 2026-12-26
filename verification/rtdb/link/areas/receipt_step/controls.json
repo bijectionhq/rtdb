@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_mismatched_fork_receipt_checks_the_reservation",
+    "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "find": "if same == Some(false) { ForkReplay::Conflict }",
+    "replace": "if same == Some(false) { ForkReplay::CheckReservation }",
+    "theorem": "link_fork_replay_spec"
+  },
+  {
+    "name": "a_live_birth_defers_to_the_reservation",
+    "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "find": "else if born { ForkReplay::CheckPreparation }",
+    "replace": "else if born { ForkReplay::CheckReservation }",
+    "theorem": "link_fork_replay_spec"
+  },
+  {
+    "name": "a_birth_without_a_preparation_can_reopen",
+    "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "find": "preparation == Some(true)",
+    "replace": "preparation != Some(false)",
+    "theorem": "link_preparation_matches_spec"
+  },
+  {
     "name": "an_unfinished_matching_receipt_can_be_deleted",
     "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "find": "let stale = held == Some((false, false));",

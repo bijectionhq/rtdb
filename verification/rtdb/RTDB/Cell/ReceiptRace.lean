@@ -72,6 +72,32 @@ theorem unreadable_disposition_leaves_the_attach_open (selected : Bool) :
 #print axioms an_attach_continues_only_under_its_own_claim
 #print axioms unreadable_disposition_leaves_the_attach_open
 
+inductive ReplayEvidence where
+  | conflict
+  | preparation
+  | reservation
+  deriving DecidableEq
+
+def forkReplay (born : Bool) (same : Option Bool) : ReplayEvidence :=
+  match same with
+  | some false => .conflict
+  | _ => if born then .preparation else .reservation
+
+def preparationMatches (preparation : Option Bool) : Prop :=
+  preparation = some true
+
+theorem a_live_birth_requires_its_preparation (same preparation : Option Bool) :
+    (forkReplay true same = .preparation ∧ preparationMatches preparation) ↔
+      same ≠ some false ∧ preparation = some true := by
+  rcases same with _ | (_ | _) <;> simp [forkReplay, preparationMatches]
+
+theorem only_a_missing_birth_uses_the_reservation (born : Bool) (same : Option Bool) :
+    forkReplay born same = .reservation ↔ born = false ∧ same ≠ some false := by
+  cases born <;> rcases same with _ | (_ | _) <;> simp [forkReplay]
+
+#print axioms a_live_birth_requires_its_preparation
+#print axioms only_a_missing_birth_uses_the_reservation
+
 structure Receipt (Out : Type) where
   fingerprint : Nat
   outcome : Option Out

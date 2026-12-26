@@ -50,4 +50,21 @@ theorem link_attach_abandoned_spec (selected : Bool) (disposition : Option Bool)
 #print axioms link_attach_recovery_spec
 #print axioms link_attach_abandoned_spec
 
+private def evidence : ForkReplay → RTDB.Cell.ReceiptRace.ReplayEvidence
+  | .Conflict => .conflict
+  | .CheckPreparation => .preparation
+  | .CheckReservation => .reservation
+
+theorem link_fork_replay_spec (born : Bool) (same : Option Bool) :
+    evidence (fork_replay_spec born same) = RTDB.Cell.ReceiptRace.forkReplay born same := by
+  cases born <;> rcases same with _ | (_ | _) <;>
+    simp [evidence, fork_replay_spec, RTDB.Cell.ReceiptRace.forkReplay]
+
+theorem link_preparation_matches_spec (preparation : Option Bool) :
+    preparation_matches_spec preparation ↔ RTDB.Cell.ReceiptRace.preparationMatches preparation := by
+  simp [preparation_matches_spec, RTDB.Cell.ReceiptRace.preparationMatches]
+
+#print axioms link_fork_replay_spec
+#print axioms link_preparation_matches_spec
+
 end RTDB.Link.receipt_step
