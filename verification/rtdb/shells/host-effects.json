@@ -1,0 +1,33 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/effects/src/cpu.rs"
+      ],
+      "require": {
+        "the &C meter forwards exactly one thread reading": "CpuMeter for &C \\{\\s*fn thread_cpu\\(&self\\) -> Result<Duration> \\{\\s*\\(\\*\\*self\\)\\.thread_cpu\\(\\)\\s*\\}\\s*\\}",
+        "the Arc<C> meter forwards exactly one thread reading": "CpuMeter for Arc<C> \\{\\s*fn thread_cpu\\(&self\\) -> Result<Duration> \\{\\s*\\(\\*\\*self\\)\\.thread_cpu\\(\\)\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/effects/src/entropy.rs"
+      ],
+      "require": {
+        "a UUID draws once before the version and variant are set": "pub fn random_uuid_bytes\\(\\) -> \\[u8; 16\\] \\{\\s*let mut bytes = \\[0u8; 16\\];\\s*fill_random_bytes\\(&mut bytes\\);\\s*uuid_v4\\(bytes\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/effects/src/system.rs"
+      ],
+      "require": {
+        "the current thread clock reports failed reads": "libc::clock_gettime\\(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts\\) \\};\\s*if status != 0 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::THREAD_CPU,",
+        "one host supplies the timeline wall time and entropy": "Effects::new\\(\\s*Arc::clone\\(&host\\) as Arc<dyn Monotonic>,\\s*Arc::clone\\(&host\\) as Arc<dyn WallClock>,\\s*host as Arc<dyn Entropy>,\\s*cpu,\\s*\\)",
+        "the monotonic port opens the host": "pub fn monotonic\\(\\) -> Arc<dyn Monotonic> \\{\\s*Arc::new\\(Host::new\\(\\)\\)\\s*\\}",
+        "the entropy port opens the host": "pub fn entropy\\(\\) -> Arc<dyn Entropy> \\{\\s*Arc::new\\(Host::new\\(\\)\\)\\s*\\}",
+        "the wall port opens the host": "pub fn wall\\(\\) -> Arc<dyn WallClock> \\{\\s*Arc::new\\(Host::new\\(\\)\\)\\s*\\}"
+      }
+    }
+  ]
+}

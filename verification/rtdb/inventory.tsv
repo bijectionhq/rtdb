@@ -9534,6 +9534,7 @@ verification/rtdb/shells/home-mark.json	-	shell	keep	r-shard-xact	no shard write
 verification/rtdb/shells/home-resume.json	-	shell	keep	r-shard-xact	a home resumed below the home epoch its log names is refused [rtdb-writer]	design	active
 verification/rtdb/shells/home-terminal-from-keeper-end.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/home-unit-prefix.json	-	shell	keep	r-w2-fold	the Home unit prefix is the published all-ones value (HP-1) [rtdb-fold-persisted, rtdb-value, rtdb-tx, rtdb-adapter-server, RTDB release, RTDB protobuf]	design	active
+verification/rtdb/shells/host-effects.json	-	shell	keep	r-w1-core	Host clock, thread CPU and entropy forwarding [rtdb-effects]	design	active
 verification/rtdb/shells/host-maintenance-authority.json	-	shell	keep	eg-w8-access	Expiry authority is exact to the nominated database and request on a settled prefix [rtdb-writer]	design	active
 verification/rtdb/shells/hosted-history-basis.json	-	shell	keep	r-w4-temporal	Hosted history admits the first inclusive version in the surviving span [rtdb-history]	design	active
 verification/rtdb/shells/image-chain.json	-	shell	keep	r-w10-system	a checkpoint names the keeper chain of the packets its image folded, on the paths RTDB.System.Compose.ImageChain reads [rtdb-log, rtdb-tx, rtdb-writer]	design	active

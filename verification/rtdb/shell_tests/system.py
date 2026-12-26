@@ -9,6 +9,27 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_host_effects_forwarding(self):
+        for law, original, mutant in (
+            ("the &C meter forwards exactly one thread reading",
+             "CpuMeter for &C {\n    fn thread_cpu(&self) -> Result<Duration> {\n        (**self).thread_cpu()", "CpuMeter for &C {\n    fn thread_cpu(&self) -> Result<Duration> {\n        Ok(Duration::ZERO)"),
+            ("the Arc<C> meter forwards exactly one thread reading",
+             "CpuMeter for Arc<C> {\n    fn thread_cpu(&self) -> Result<Duration> {\n        (**self).thread_cpu()", "CpuMeter for Arc<C> {\n    fn thread_cpu(&self) -> Result<Duration> {\n        Ok(Duration::ZERO)"),
+            ("a UUID draws once before the version and variant are set",
+             "fill_random_bytes(&mut bytes);", ""),
+            ("the current thread clock reports failed reads",
+             "libc::CLOCK_THREAD_CPUTIME_ID", "libc::CLOCK_PROCESS_CPUTIME_ID"),
+            ("one host supplies the timeline wall time and entropy",
+             "Arc::clone(&host) as Arc<dyn WallClock>", "wall()"),
+            ("the monotonic port opens the host",
+             "pub fn monotonic() -> Arc<dyn Monotonic> {\n    Arc::new(Host::new())", "pub fn monotonic() -> Arc<dyn Monotonic> {\n    other()"),
+            ("the entropy port opens the host",
+             "pub fn entropy() -> Arc<dyn Entropy> {\n    Arc::new(Host::new())", "pub fn entropy() -> Arc<dyn Entropy> {\n    other()"),
+            ("the wall port opens the host",
+             "pub fn wall() -> Arc<dyn WallClock> {\n    Arc::new(Host::new())", "pub fn wall() -> Arc<dyn WallClock> {\n    other()"),
+        ):
+            self.check_rejected_replacements("host-effects", law, original, (mutant,))
+
     def test_otlp_binds_each_destination_once_and_reuses_the_port(self):
         for law, original, mutant in (
             ("each metric destination binds its configured endpoint on the process network",
@@ -22,6 +43,10 @@ class SystemShellTests(ShellCase):
 
     def test_plaintext_egress_mutants(self):
         for law, original, mutant in (
+            ("Unix clears both core limits and reports a failed setrlimit",
+             "rlim_cur: 0, rlim_max: 0", "rlim_cur: 0, rlim_max: 1"),
+            ("Linux also clears the dumpable flag and reports a failed prctl",
+             "let zero: libc::c_ulong = 0;", "let zero: libc::c_ulong = 1;"),
             ("a panic prints only text that the program holds as a constant",
              "constant_panic_text(panic.payload()), std::backtrace", "panic, std::backtrace"),
             ("a panic prints only text that the program holds as a constant",
