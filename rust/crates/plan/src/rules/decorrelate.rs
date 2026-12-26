@@ -1212,18 +1212,12 @@ fn is_unnest_int_or_null(ty: &LogicalType) -> bool {
         | LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)))
 }
 
-fn is_unnest_comparison_op(op: &BinaryOp) -> bool {
-    matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom
-        | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq)
-}
-
 fn total_unnest_comparison(op: &BinaryOp, left: &Expr, right: &Expr, schema: &Schema) -> bool {
     if !unnest_scalar_operand(left, schema) || !unnest_scalar_operand(right, schema) { return false; }
     let (lt, rt) = (left.data_type(), right.data_type());
-    let is_eq = matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom);
     decorrelate_step::unnest_comparison_allowed(
+        *op,
         is_boolean_or_null(&lt) && is_boolean_or_null(&rt),
-        is_eq,
         is_unnest_int_or_null(&lt) && is_unnest_int_or_null(&rt),
     )
 }
@@ -1241,8 +1235,7 @@ fn total_unnest_predicate(predicate: &Expr, schema: &Schema) -> bool {
         Expr::Unary { op, expr } => total_unnest_unary(op, expr, schema),
         Expr::Binary { op: BinaryOp::And | BinaryOp::Or, left, right } =>
             total_unnest_predicate(left, schema) && total_unnest_predicate(right, schema),
-        Expr::Binary { op, left, right } if is_unnest_comparison_op(op) =>
-            total_unnest_comparison(op, left, right, schema),
+        Expr::Binary { op, left, right } => total_unnest_comparison(op, left, right, schema),
         _ => unnest_scalar_operand(predicate, schema) && is_boolean_or_null(&predicate.data_type()),
     })
 }

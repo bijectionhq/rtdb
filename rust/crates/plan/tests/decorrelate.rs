@@ -273,6 +273,21 @@ fn a_lateral_list_table_becomes_an_unnest() {
     let prepared = prepare(unnested(true, None)).unwrap();
     assert_eq!(applies(&prepared), 0, "{prepared:?}");
     assert_eq!(count_nodes(&prepared, &|node: &RelationNode| matches!(node, RelationNode::Unnest { ordinality: Some(_), outer: false, .. })), 1, "{prepared:?}");
+
+    let input = tagged();
+    let arguments = [(0, tags().expression())];
+    let null = Expr::Literal(Value::Null);
+    let yes = Expr::Literal(Value::Bool(true));
+    for (op, left, right, allowed) in [
+        (BinaryOp::IsNotDistinctFrom, yes.clone(), null.clone(), true),
+        (BinaryOp::Lt, yes.clone(), yes, false),
+        (BinaryOp::GtEq, null.clone(), null.clone(), false),
+        (BinaryOp::GtEq, literal(1), null, true),
+        (BinaryOp::Eq, literal(1), Expr::Literal(Value::Bool(true)), false),
+    ] {
+        let dependent = select(tag_column_table(false), Expr::binary(op, left, right));
+        assert_eq!(rtdb_plan::filtered_left_unnest_source(&input, &dependent, &arguments).is_some(), allowed, "{op:?}");
+    }
 }
 
 #[test]

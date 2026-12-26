@@ -75139,8 +75139,14 @@
         "decorr_unnest_cmp_allows_non_eq_bool": {
           "function": "rtdb_plan::decorrelate_step::unnest_comparison_allowed",
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "find": "    if both_bool_or_null {\n        is_equality_op",
-          "replace": "    if both_bool_or_null {\n        true"
+          "find": "            !both_bool_or_null && all_int_or_null,",
+          "replace": "            both_bool_or_null || all_int_or_null,"
+        },
+        "decorr_unnest_cmp_admits_arithmetic": {
+          "function": "rtdb_plan::decorrelate_step::unnest_comparison_allowed",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight => false,",
+          "replace": "BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight => all_int_or_null,"
         },
         "decorr_unnest_list_len_allows_u32_max": {
           "function": "rtdb_plan::decorrelate_step::unnest_list_len_fits_i32",

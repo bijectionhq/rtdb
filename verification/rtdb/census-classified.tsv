@@ -24011,7 +24011,6 @@ rust/crates/plan/src/rules/decorrelate.rs	inline_extended_list	shell	thin decorr
 rust/crates/plan/src/rules/decorrelate.rs	inline_mark_conditions	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	inline_projected_list	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	is_boolean_or_null	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
-rust/crates/plan/src/rules/decorrelate.rs	is_unnest_comparison_op	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	is_unnest_int_or_null	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	joined_field	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	keyed_collection	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step

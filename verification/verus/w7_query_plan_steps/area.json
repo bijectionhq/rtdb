@@ -1491,8 +1491,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "find": "    if both_bool_or_null {\n        is_equality_op",
-          "replace": "    if both_bool_or_null {\n        true"
+          "find": "            !both_bool_or_null && all_int_or_null,",
+          "replace": "            both_bool_or_null || all_int_or_null,"
         }
       ],
       "expect": [
@@ -1502,6 +1502,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "decorr_unnest_cmp_admits_arithmetic": {
+      "defect": "The filter treats integer arithmetic as a total comparison.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "find": "BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight => false,",
+        "replace": "BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight => all_int_or_null,"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "function": "unnest_comparison_allowed",
+        "category": "postcondition not satisfied"
+      }]
     },
     "decorr_filtered_left_unnest_ignores_filter": {
       "defect": "Filtered left unnest inlines CASE even when inner is a Filter.",

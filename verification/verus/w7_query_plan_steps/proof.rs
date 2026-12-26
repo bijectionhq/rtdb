@@ -10,6 +10,8 @@ mod batch_join_step;
 mod arithmetic_step;
 #[path = "../../../rust/crates/plan/src/catalog_step.rs"]
 mod catalog_step;
+#[path = "../../../rust/crates/plan/src/binary_op.rs"]
+mod binary_op;
 #[path = "../../../rust/crates/plan/src/decorrelate_step.rs"]
 mod decorrelate_step;
 

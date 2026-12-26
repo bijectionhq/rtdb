@@ -3,6 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::binary_op::BinaryOp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -140,20 +141,29 @@ pub(crate) fn mark_test_polarity(
     }
 }
 
-/// Whether a comparison operator is total over the operand types in `total_unnest_predicate`.
+/// The UNNEST rewrite admits only equality tests on booleans or two untyped NULLs.
+/// Ordering requires integer operands with at least one non-NULL type.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    both_bool_or_null ==> (out <==> is_equality_op),
-    !both_bool_or_null ==> (out <==> all_int_or_null),
+    out <==> (
+        ((op is Eq || op is NotEq || op is IsDistinctFrom || op is IsNotDistinctFrom)
+            && (both_bool_or_null || all_int_or_null))
+        || ((op is Lt || op is LtEq || op is Gt || op is GtEq)
+            && !both_bool_or_null && all_int_or_null)
+    ),
 ))]
 pub(crate) fn unnest_comparison_allowed(
+    op: BinaryOp,
     both_bool_or_null: bool,
-    is_equality_op: bool,
     all_int_or_null: bool,
 ) -> bool {
-    if both_bool_or_null {
-        is_equality_op
-    } else {
-        all_int_or_null
+    match op {
+        BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom =>
+            both_bool_or_null || all_int_or_null,
+        BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq =>
+            !both_bool_or_null && all_int_or_null,
+        BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo
+        | BinaryOp::And | BinaryOp::Or | BinaryOp::Concat | BinaryOp::BitAnd | BinaryOp::BitOr
+        | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight => false,
     }
 }
 
