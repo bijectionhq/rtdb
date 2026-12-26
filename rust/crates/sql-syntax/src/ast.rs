@@ -45,22 +45,7 @@ pub struct ObjectName {
     pub span: Span,
 }
 
-/// Closed syntax enum for SQL niladic value functions (mapped to builtin ids by the binder).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum NiladicFunction {
-    CurrentCatalog,
-    CurrentDatabase,
-    CurrentDate,
-    CurrentSchema,
-    CurrentTime,
-    CurrentTimestamp,
-    CurrentUser,
-    LocalDate,
-    LocalTime,
-    LocalTimestamp,
-    SessionUser,
-    User,
-}
+pub use crate::parser_step::NiladicFunction;
 
 /// One top-level RTDB SQL statement.
 #[derive(Clone, Debug, PartialEq)]

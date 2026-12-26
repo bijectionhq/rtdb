@@ -22,6 +22,9 @@ use crate::sql_step::{self, RegexpArgKind, ScalarArity, accepts_arity};
 use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod call_step;
+use call_step::{niladic_function, period_predicate, sql_rule};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod expression_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lowering_step;
@@ -998,46 +1001,6 @@ fn object_name_str(name: &ast::ObjectName) -> String {
         .join(".")
 }
 
-fn niladic_function(n: ast::NiladicFunction) -> B {
-    match n {
-        ast::NiladicFunction::CurrentCatalog | ast::NiladicFunction::CurrentDatabase => B::CurrentDatabase,
-        ast::NiladicFunction::CurrentDate => B::CurrentDate,
-        ast::NiladicFunction::CurrentSchema => B::CurrentSchema,
-        ast::NiladicFunction::CurrentTime => B::CurrentTime,
-        ast::NiladicFunction::CurrentTimestamp => B::CurrentTimestamp,
-        ast::NiladicFunction::CurrentUser | ast::NiladicFunction::SessionUser | ast::NiladicFunction::User => {
-            B::CurrentUser
-        }
-        ast::NiladicFunction::LocalDate => B::LocalDate,
-        ast::NiladicFunction::LocalTime => B::LocalTime,
-        ast::NiladicFunction::LocalTimestamp => B::LocalTimestamp,
-    }
-}
-
-/// The function that decides a predicate, which XTQL calls too.
-fn period_predicate(kind: ast::PeriodPredicateKind) -> B {
-    use ast::PeriodPredicateKind as P;
-    match kind {
-        P::Contains => B::PeriodContains,
-        P::Equals => B::PeriodEquals,
-        P::Overlaps => B::PeriodOverlaps,
-        P::StrictlyContains => B::PeriodStrictlyContains,
-        P::StrictlyOverlaps => B::PeriodStrictlyOverlaps,
-        P::Precedes => B::PeriodPrecedes,
-        P::StrictlyPrecedes => B::PeriodStrictlyPrecedes,
-        P::ImmediatelyPrecedes => B::PeriodImmediatelyPrecedes,
-        P::Succeeds => B::PeriodSucceeds,
-        P::StrictlySucceeds => B::PeriodStrictlySucceeds,
-        P::ImmediatelySucceeds => B::PeriodImmediatelySucceeds,
-        P::Lags => B::PeriodLags,
-        P::StrictlyLags => B::PeriodStrictlyLags,
-        P::ImmediatelyLags => B::PeriodImmediatelyLags,
-        P::Leads => B::PeriodLeads,
-        P::StrictlyLeads => B::PeriodStrictlyLeads,
-        P::ImmediatelyLeads => B::PeriodImmediatelyLeads,
-    }
-}
-
 fn trunc_field(expression: &ast::Expr) -> Result<String> {
     if let ast::ExprKind::Literal(ast::Literal::String(text)) = &expression.kind {
         return Ok(text.to_uppercase());
@@ -1358,32 +1321,6 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
         _ => {}
     }
     Ok(())
-}
-
-/// The function that SQL calls by a name whose shared function follows another rule than SQL.
-fn sql_rule(id: B) -> B {
-    match id {
-        B::Sqrt => B::SqlSqrt,
-        B::Exp => B::SqlExp,
-        B::Ln => B::SqlLn,
-        B::Log10 => B::SqlLog10,
-        B::Log => B::SqlLog,
-        B::Power => B::SqlPower,
-        B::Sin => B::SqlSin,
-        B::Cos => B::SqlCos,
-        B::Tan => B::SqlTan,
-        B::Asin => B::SqlAsin,
-        B::Acos => B::SqlAcos,
-        B::Round => B::SqlRound,
-        B::ArrayLength => B::SqlArrayLength,
-        B::ArrayLower => B::SqlArrayLower,
-        B::ArrayUpper => B::SqlArrayUpper,
-        B::TrimArray => B::SqlTrimArray,
-        B::Replace => B::SqlReplace,
-        B::Format => B::SqlFormat,
-        B::Str => B::SqlStr,
-        id => id,
-    }
 }
 
 /// Whether a value of this type names no offset from UTC, so that its time zone fields do not exist.

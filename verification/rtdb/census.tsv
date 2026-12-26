@@ -3848,7 +3848,7 @@ rust/crates/sql-indexes/src/spatial/geometry_tests.rs	rust/crates/sql-indexes	te
 rust/crates/sql-indexes/src/spatial/spatial_step.rs	rust/crates/sql-indexes	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w14_c08_steps
 rust/crates/sql-indexes/src/vector.rs	rust/crates/sql-indexes	kernel+test	9	0	0	1	0	6	0	0	2	0	0	0	-
 rust/crates/sql-indexes/src/vector/read.rs	rust/crates/sql-indexes	kernel+test	10	0	0	1	0	6	1	0	2	0	0	0	-
-rust/crates/sql-syntax/src/ast.rs	rust/crates/sql-syntax	kernel+test	42	0	0	0	0	0	0	3	1	38	0	0	-
+rust/crates/sql-syntax/src/ast.rs	rust/crates/sql-syntax	kernel+test	41	0	0	0	0	0	0	3	1	37	0	0	-
 rust/crates/sql-syntax/src/budget.rs	rust/crates/sql-syntax	kernel+test	13	0	0	8	0	0	0	4	1	0	0	0	-
 rust/crates/sql-syntax/src/date_time_field.rs	rust/crates/sql-syntax	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/sql-syntax/src/diagnostic.rs	rust/crates/sql-syntax	kernel+test	23	0	0	7	0	0	0	9	4	3	0	0	-
@@ -3858,7 +3858,7 @@ rust/crates/sql-syntax/src/lexer/lexer_step.rs	rust/crates/sql-syntax	kernel	18	
 rust/crates/sql-syntax/src/parser.rs	rust/crates/sql-syntax	kernel+test	231	0	0	3	0	0	0	217	10	1	0	0	-
 rust/crates/sql-syntax/src/parser/query.rs	rust/crates/sql-syntax	kernel	55	0	0	0	0	0	0	55	0	0	0	0	-
 rust/crates/sql-syntax/src/parser/query/query_step.rs	rust/crates/sql-syntax	kernel	17	16	0	0	0	0	0	0	0	1	16	0	w14_c07_steps
-rust/crates/sql-syntax/src/parser_step.rs	rust/crates/sql-syntax	kernel	42	31	0	0	0	0	0	0	0	11	31	0	w7_db_cell_sql_steps
+rust/crates/sql-syntax/src/parser_step.rs	rust/crates/sql-syntax	kernel	43	31	0	0	0	0	0	0	0	12	31	0	w7_db_cell_sql_steps
 rust/crates/sql-syntax/src/precedence.rs	rust/crates/sql-syntax	kernel+test	5	0	3	0	0	0	0	0	1	1	3	0	-
 rust/crates/sql-syntax/src/token_reader.rs	rust/crates/sql-syntax	kernel+test	8	7	0	0	0	0	0	0	1	0	7	0	token_reader
 rust/crates/sql/src/batch.rs	rust/crates/sql	kernel	27	0	0	2	0	0	0	20	0	5	0	0	-
@@ -3869,7 +3869,8 @@ rust/crates/sql/src/column_bindings.rs	rust/crates/sql	kernel	25	0	0	2	0	0	0	23	
 rust/crates/sql/src/column_bindings_step.rs	rust/crates/sql	kernel	9	6	0	0	0	0	0	0	0	3	6	0	w17_c01_steps
 rust/crates/sql/src/control.rs	rust/crates/sql	kernel	42	0	0	4	0	2	0	36	0	0	0	0	-
 rust/crates/sql/src/control_step.rs	rust/crates/sql	kernel	18	13	0	0	0	0	0	0	0	5	13	0	w16_c09_steps
-rust/crates/sql/src/expression.rs	rust/crates/sql	kernel	77	0	0	2	0	9	0	63	0	3	0	0	-
+rust/crates/sql/src/expression.rs	rust/crates/sql	kernel	74	0	0	2	0	6	0	63	0	3	0	0	-
+rust/crates/sql/src/expression/call_step.rs	rust/crates/sql	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	sql_calls
 rust/crates/sql/src/expression/expression_step.rs	rust/crates/sql	kernel+test	31	16	0	0	0	0	0	0	4	11	16	0	w19_c07_steps;w20_c04_steps
 rust/crates/sql/src/expression/lowering_step.rs	rust/crates/sql	kernel+test	14	6	0	0	0	0	0	0	3	5	6	0	w20_c04_steps
 rust/crates/sql/src/infix_step.rs	rust/crates/sql	kernel+test	7	4	0	0	0	0	0	0	1	2	4	0	sql_infix

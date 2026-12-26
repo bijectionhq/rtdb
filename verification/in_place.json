@@ -77120,6 +77120,9 @@
         "rtdb_sql::control::control_step::starts_transaction": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::expression::call_step::niladic_function": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::period_predicate": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::sql_rule": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::expression_step::aggregate_call": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::aggregate_order_allowed": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::argument_demand": "rust/crates/sql/src/expression/expression_step.rs",
@@ -77794,6 +77797,30 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "if aggregate { WindowModifiers::UnsupportedCall }",
           "replace": "if !aggregate { WindowModifiers::UnsupportedCall }"
+        },
+        "sql_local_becomes_current": {
+          "function": "rtdb_sql::expression::call_step::niladic_function",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "N::LocalTimestamp => B::LocalTimestamp,",
+          "replace": "N::LocalTimestamp => B::CurrentTimestamp,"
+        },
+        "sql_lose_period_adjacency": {
+          "function": "rtdb_sql::expression::call_step::period_predicate",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "P::ImmediatelyPrecedes => B::PeriodImmediatelyPrecedes,",
+          "replace": "P::ImmediatelyPrecedes => B::PeriodPrecedes,"
+        },
+        "sql_swap_array_bounds": {
+          "function": "rtdb_sql::expression::call_step::sql_rule",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "B::ArrayLower => B::SqlArrayLower,",
+          "replace": "B::ArrayLower => B::SqlArrayUpper,"
+        },
+        "sql_rewrite_host_extension": {
+          "function": "rtdb_sql::expression::call_step::sql_rule",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "        id => id,",
+          "replace": "        B::Extension(_) => B::Str,\n        id => id,"
         },
         "sql_aggregate_bool_and": {
           "function": "rtdb_sql::expression::lowering_step::aggregate_named",

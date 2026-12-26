@@ -7,6 +7,25 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Closed syntax enum for SQL niladic value functions (mapped to builtin ids by the binder).
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum NiladicFunction {
+    CurrentCatalog,
+    CurrentDatabase,
+    CurrentDate,
+    CurrentSchema,
+    CurrentTime,
+    CurrentTimestamp,
+    CurrentUser,
+    LocalDate,
+    LocalTime,
+    LocalTimestamp,
+    SessionUser,
+    User,
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

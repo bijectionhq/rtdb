@@ -1,5 +1,5 @@
 {
-  "summary": "The catalog and SQL binder use scalar identities to recognize bitwise operators and comparisons that depend on the session zone.",
+  "summary": "SQL syntax binds to the designated scalar for each session value and period predicate. SQL overrides only designated shared builtins. The catalog recognizes bitwise operators and session-sensitive comparisons by scalar identity.",
   "caller_sources": [
     "rust/crates/lang/src/catalog.rs",
     "rust/crates/sql/src/expression.rs"
@@ -7,13 +7,37 @@
   "flags": [
     "--edition", "2024",
     "--no-external-by-default",
-    "--verify-module", "scalar_id"
+    "--verify-module", "scalar_id",
+    "--verify-module", "call_step"
   ],
   "required_functions": {
+    "proof::call_step::niladic_function": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::period_predicate": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::sql_rule": "rust/crates/sql/src/expression/call_step.rs",
     "proof::scalar_id::ScalarId::compares_in_session_zone": "rust/crates/lang/src/scalar_id.rs",
     "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs"
   },
   "controls": {
+    "local_becomes_current": {
+      "defect": "A local timestamp is read as a zoned instant.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "N::LocalTimestamp => B::LocalTimestamp,", "replace": "N::LocalTimestamp => B::CurrentTimestamp,"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "niladic_function", "category": "postcondition not satisfied"}]
+    },
+    "lose_period_adjacency": {
+      "defect": "An immediate predecessor is allowed to end before the other period starts.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "P::ImmediatelyPrecedes => B::PeriodImmediatelyPrecedes,", "replace": "P::ImmediatelyPrecedes => B::PeriodPrecedes,"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "period_predicate", "category": "postcondition not satisfied"}]
+    },
+    "swap_array_bounds": {
+      "defect": "The SQL lower bound call returns the upper bound.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "B::ArrayLower => B::SqlArrayLower,", "replace": "B::ArrayLower => B::SqlArrayUpper,"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "sql_rule", "category": "postcondition not satisfied"}]
+    },
+    "rewrite_host_extension": {
+      "defect": "An extension loses its host identity and calls a builtin.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "        id => id,", "replace": "        B::Extension(_) => B::Str,\n        id => id,"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "sql_rule", "category": "postcondition not satisfied"}]
+    },
     "fold_date_bin_across_sessions": {
       "defect": "A date bin evaluated in one zone can be reused after a change of session zone.",
       "mutate": [{"file": "rust/crates/lang/src/scalar_id.rs", "find": " | Self::Nullif | Self::DateBin)", "replace": " | Self::Nullif)"}],
