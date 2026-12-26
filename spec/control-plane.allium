@@ -2347,6 +2347,7 @@ rule AttachPublishesAReservedFork {
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
     -- Cell.Route under Read on the parent returns the original preparation pool for the exact child, parent cut and effective feed key, within the grant ceiling.
     -- Only a replay whose parent is established may disclose an ended child in ForkReply.ended_child.
+    -- A surviving prefix names the child and carries a time exactly when its position is nonzero.
     -- Its successor can be known without a surviving cut. Gone in a refusal concerns the parent alone.
     -- An unrelated unread birth or loss remains unsettled. A spent id discloses no lineage.
     -- A reservation has no serving generation. A miss returns the ordinary parent route, never evidence that no fork stands.

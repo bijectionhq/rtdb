@@ -183,7 +183,8 @@ mod tests {
         gone.rescope.as_mut().unwrap().surviving_prefix.as_mut().unwrap().database_id = fork.child_database_id.clone();
         assert!(fork.admit_ended_child(&child, gone.clone()).is_ok());
         for (position, timed, accepted) in [
-            (None, false, false), (None, true, false), (Some(0), false, true), (Some(1), false, false), (Some(1), true, true),
+            (None, false, false), (None, true, false), (Some(0), false, true), (Some(0), true, false),
+            (Some(1), false, false), (Some(1), true, true),
         ] {
             let prefix = gone.rescope.as_mut().unwrap().surviving_prefix.as_mut().unwrap();
             prefix.position = position;

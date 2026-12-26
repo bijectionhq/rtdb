@@ -83,11 +83,11 @@ pub(super) fn ending<T>(cause: Cause, target: Option<T>) -> Result<Option<T>, ()
     }
 }
 
-/// A loss may have no shared prefix yet. A nonzero surviving position always carries a time.
+/// A loss may have no shared prefix yet. A surviving prefix carries a time exactly at nonzero positions.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (!zero && !same_child && !certificate && (match prefix {
         None => true,
-        Some((original, position, timed)) => original && position is Some && (position == Some(0u64) || timed),
+        Some((original, position, timed)) => original && position is Some && (timed == (position != Some(0u64))),
     })),
 ))]
 pub(super) fn successor(
@@ -96,7 +96,7 @@ pub(super) fn successor(
     if zero || same_child || certificate { return false; }
     match prefix {
         None => true,
-        Some((true, Some(position), timed)) => position == 0 || timed,
+        Some((true, Some(position), timed)) => timed == (position != 0),
         Some(_) => false,
     }
 }

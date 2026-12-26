@@ -225,6 +225,7 @@ A log or an archive that does not answer is refused `SealUnavailable`, and the s
 A Drop never needs the seal of a cut, so a database can always be deleted.
 Replay reads the retained decision through the lifecycle desk, and replies are checked against the admitted request.
 An authorized replay reports a terminal child through `ForkReply.ended_child`, including a loss with no surviving prefix.
+A supplied prefix must name the child, omit the time at zero and give the reading at every positive position.
 An ordinary Gone refusal names the parent. A client never needs to resolve either database again to infer which ended.
 A spent id by itself establishes neither a parent relation nor that the original order had no effect.
 

@@ -823,10 +823,17 @@
           "replace": "(Cause::Lost, Some(_)) => Ok(None),",
           "defect": "Report an authorized loss as spent without forwarding its successor."
         },
+        "fork_loss_timed_genesis": {
+          "function": "rtdb_adapter_api::evidence::fork_discard::route::successor",
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "Some((true, Some(position), timed)) => timed == (position != 0),",
+          "replace": "Some((true, Some(position), timed)) => position == 0 || timed,",
+          "defect": "Accept a timestamp on the empty surviving prefix."
+        },
         "fork_loss_untimed": {
           "function": "rtdb_adapter_api::evidence::fork_discard::route::successor",
           "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
-          "find": "Some((true, Some(position), timed)) => position == 0 || timed,",
+          "find": "Some((true, Some(position), timed)) => timed == (position != 0),",
           "replace": "Some((true, Some(_), _)) => true,",
           "defect": "Allow a nonzero surviving prefix without a timestamp."
         },
