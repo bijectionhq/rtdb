@@ -10,6 +10,8 @@ use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, cut_certificat
 pub use rtdb_value::custody_observation as observation;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod edep_opening_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod edep_step;
 pub use edep_step::Opening;
 
@@ -127,9 +129,13 @@ pub fn encode(
     dependency: Option<u64>, opening: Opening, looked: u64,
 ) -> Result<Option<EdepEvidence>> {
     use edep_evidence::Observation;
+    use edep_opening_step::Observed;
 
     if !edep_step::has_wire_form(opening) { return Err(unsupported_extension()); }
-    let observation = dependency.map_or(Observation::NoneThrough(looked), Observation::Base);
+    let observation = match edep_opening_step::stated(dependency, looked) {
+        Observed::Base(version) => Observation::Base(version),
+        Observed::NoneThrough(position) => Observation::NoneThrough(position),
+    };
     Ok(Some(EdepEvidence { observation: Some(observation) }))
 }
 
@@ -153,10 +159,9 @@ impl wire::RowChangePage {
     /// cut, and a consumer of both waits for the newest observed version of the same single log.
     pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
         let owner = self.owner_complete_through.as_ref();
-        if owner.is_some() && self.certificate.is_some() {
-            return Err(invalid("A change page with owner progress carries its certificate only on that progress"));
-        }
-        let certificate = self.certificate.as_ref().or_else(|| owner.and_then(|owner| owner.certificate.as_ref()));
+        let certificate = edep_opening_step::certificate_of(
+            self.certificate.as_ref(), owner.map(|progress| progress.certificate.as_ref()),
+        ).map_err(|_| invalid("A change page with owner progress carries its certificate only on that progress"))?;
         let opening = certificate.map(Opening::of).transpose()?;
         let page = admit(self.edep_evidence.as_ref(), opening, position(self.through.as_ref())?)?;
         let Some(owner) = owner else { return Ok(page) };
@@ -300,6 +305,12 @@ mod tests {
         page.owner_complete_through.as_mut().unwrap().edep_evidence = encode(Some(5), Opening::SingleLog, 9).unwrap();
         assert_eq!(page.admitted_edep().unwrap(), Some((Opening::SingleLog, 5)));
         page.edep_evidence = encode(Some(u64::MAX), Opening::SingleLog, 7).unwrap();
+        assert_eq!(page.admitted_edep().unwrap(), Some((Opening::SingleLog, u64::MAX)));
+        page.certificate = Some(CutCertificate {
+            opening: Some(cut_certificate::Opening::SingleLog(Default::default())), ..Default::default()
+        });
+        assert!(page.admitted_edep().is_err());
+        page.owner_complete_through.as_mut().unwrap().certificate = page.certificate.take();
         assert_eq!(page.admitted_edep().unwrap(), Some((Opening::SingleLog, u64::MAX)));
         page.through = None;
         assert!(page.admitted_edep().is_err());

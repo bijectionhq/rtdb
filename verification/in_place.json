@@ -37,6 +37,9 @@
         "rtdb_adapter_api::evidence::cut::judge::continues": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::reaches": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::same": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+        "rtdb_adapter_api::evidence::edep::edep_opening_step::certificate_of": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+        "rtdb_adapter_api::evidence::edep::edep_opening_step::stated": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+        "rtdb_adapter_api::evidence::edep::edep_step::later": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_step::newest": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_step::opened": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
@@ -1829,6 +1832,24 @@
           "replace": "    if left.len() != right.len() {\n        return true;",
           "defect": "Takes texts of two lengths for the same."
         },
+        "w20_edep_statement": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_opening_step::stated",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+          "find": "None => Observed::NoneThrough(looked),\n    }\n}",
+          "replace": "None => Observed::NoneThrough(0),\n    }\n}"
+        },
+        "w20_edep_certificate": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_opening_step::certificate_of",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+          "find": "(Some(_), Some(_)) => Err(MisplacedCertificate),",
+          "replace": "(Some(certificate), Some(_)) => Ok(Some(certificate)),"
+        },
+        "w20_edep_later": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_step::later",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+          "find": "if x < y { y } else { x }",
+          "replace": "if x < y { x } else { y }"
+        },
         "w19_c09_edep_empty_page": {
           "function": "rtdb_adapter_api::evidence::edep::edep_step::spans_databases",
           "file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
@@ -1838,7 +1859,7 @@
         "w19_c09_edep_older": {
           "function": "rtdb_adapter_api::evidence::edep::edep_step::newest",
           "file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
-          "find": "if x < y { y } else { x }",
+          "find": "later(x, y)",
           "replace": "if x < y { x } else { y }"
         },
         "w19_c09_edep_placed": {

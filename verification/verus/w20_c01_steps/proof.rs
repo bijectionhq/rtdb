@@ -2,6 +2,10 @@
 
 #[path = "../../../rust/crates/value/src/custody_observation.rs"]
 mod custody_observation;
+#[path = "../../../rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs"]
+mod edep_opening_step;
+#[path = "../../../rust/crates/adapter-api/src/evidence/edep/edep_step.rs"]
+mod edep_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs"]
 mod reads_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs"]

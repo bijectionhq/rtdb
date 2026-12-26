@@ -97,7 +97,7 @@
       "require": {
         "D5 admits only matching cut and dependency openings": "let version = observed\\(sent\\(evidence\\), cut\\)\\.map_err\\(flawed\\)\\?;\\s*if !edep_step::opened\\(opening\\) \\{\\s*return Err\\(invalid\\(\"The custody dependency disagrees with its cut opening\"\\)\\);\\s*\\}\\s*Ok\\(edep_step::seen\\(version\\)\\)",
         "D5 a page is admitted at its own cut, with every footprint": "let admitted = admit\\(page\\.edep_evidence\\.as_ref\\(\\), opening, page_position\\(page\\)\\?\\)\\?;\\s*check_footprints\\(page\\)\\.map_err\\(invalid\\)\\?;\\s*Ok\\(admitted\\)",
-        "D5 encoding requires a wire opening and preserves zero and the negative horizon": "if !edep_step::has_wire_form\\(opening\\) \\{ return Err\\(unsupported_extension\\(\\)\\); \\}\\s*let observation = dependency\\.map_or\\(Observation::NoneThrough\\(looked\\), Observation::Base\\);\\s*Ok\\(Some\\(EdepEvidence \\{ observation: Some\\(observation\\) \\}\\)\\)"
+        "D5 encoding requires a wire opening and preserves zero and the negative horizon": "if !edep_step::has_wire_form\\(opening\\) \\{ return Err\\(unsupported_extension\\(\\)\\); \\}\\s*let observation = match edep_opening_step::stated\\(dependency, looked\\) \\{\\s*Observed::Base\\(version\\) => Observation::Base\\(version\\),\\s*Observed::NoneThrough\\(position\\) => Observation::NoneThrough\\(position\\),\\s*\\};\\s*Ok\\(Some\\(EdepEvidence \\{ observation: Some\\(observation\\) \\}\\)\\)"
       }
     },
     {

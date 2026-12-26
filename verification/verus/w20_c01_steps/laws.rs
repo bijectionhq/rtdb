@@ -3,7 +3,7 @@
 use crate::{
     bucket_ledger_step, column_type::{EndWidth, KeyWidth}, column_type_step,
     custody_observation::{Sent, covers},
-    edep_opening_step::{self, Observed}, ended_step::{self, EndFacts}, reads_step::{self, Trace},
+    edep_opening_step::{self, Observed}, edep_step, ended_step::{self, EndFacts}, reads_step::{self, Trace},
 };
 use vstd::prelude::*;
 
@@ -18,12 +18,34 @@ spec fn sent_as(observed: Observed) -> Sent {
 }
 
 
+/// M59: a stated version survives, and a negative statement covers exactly the cut examined.
+fn what_a_server_states_opens_at_its_cut(dependency: Option<u64>, cut: u64) {
+    let stated = edep_opening_step::stated(dependency, cut);
+    assert(covers(sent_as(stated), cut));
+    let sent = match stated {
+        Observed::Base(version) => Sent::Version(version),
+        Observed::NoneThrough(looked) => Sent::NoneThrough(looked),
+    };
+    assert(sent == sent_as(stated));
+    let answer = crate::custody_observation::observed(sent, cut);
+    assert(answer == Ok(dependency));
+}
+
 /// A dependency that is stated beside a refusal is never refused for the cut that such an answer owes.
 proof fn a_stated_dependency_of_a_refusal_opens(observed: Observed)
     ensures covers(sent_as(observed), 0),
 {
 }
 
+
+/// Reversing the observations preserves both the maximum and a refusal of incompatible logs.
+fn the_newest_version_ignores_the_order(
+    page: Option<(edep_step::Opening, u64)>, owner: Option<(edep_step::Opening, u64)>,
+) {
+    let first = edep_step::newest(page, owner);
+    let second = edep_step::newest(owner, page);
+    assert(first == second);
+}
 
 /// The register is read only after both of the places that a disposal clears.
 proof fn the_register_is_read_last(last: Option<Trace>)

@@ -103,6 +103,7 @@ rust/crates/adapter-api/src/evidence/database_end.rs	sign_database_end	shell	pac
 rust/crates/adapter-api/src/evidence/edep.rs	admit	shell	passes the wire observation to observed at the supplied cut and uses opened and seen for the log
 rust/crates/adapter-api/src/evidence/edep.rs	admit_page	shell	applies admit at page_position and checks every footprint against the page
 rust/crates/adapter-api/src/evidence/edep.rs	admit_refused	shell	admit opens evidence only at the cut returned by refusal_cut
+rust/crates/adapter-api/src/evidence/edep.rs	encode	shell	applies has_wire_form and maps the stated version or negative horizon to its matching protobuf arm
 rust/crates/adapter-api/src/evidence/edep.rs	encode_refused	shell	forwards the version to encode only when refusal_cut returns a cut
 rust/crates/adapter-api/src/evidence/edep.rs	named	shell	projects the position of each supplied cut after told_cut admits it
 rust/crates/adapter-api/src/evidence/edep.rs	position	shell	asks looked_to for the position of a non-spanning reply and maps its typed refusal

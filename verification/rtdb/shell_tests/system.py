@@ -580,7 +580,7 @@ class SystemShellTests(ShellCase):
             ("edep-wire-cutover", "D5 a page is admitted at its own cut, with every footprint",
              "check_footprints(page).map_err(invalid)?;", ""),
             ("edep-wire-cutover", "D5 encoding requires a wire opening and preserves zero and the negative horizon",
-             "dependency.map_or(Observation::NoneThrough(looked), Observation::Base)", "Observation::NoneThrough(looked)"),
+             "edep_opening_step::stated(dependency, looked)", "edep_opening_step::stated(None, looked)"),
             ("edep-wire-cutover", "D5 the wire preserves absence, empty evidence, zero and the negative horizon",
              "Some(None) => Sent::Unnamed,", "Some(None) => Sent::NoneThrough(0),"),
             ("edep-wire-cutover", "D5 a footprint states its page's dependency",

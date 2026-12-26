@@ -16,13 +16,13 @@
     "silent"
   ],
   "required_functions": {
-    "proof::edep_opening_step::refused_cut": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
-    "proof::edep_opening_step::spans_databases": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
-    "proof::edep_opening_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_step::refusal_cut": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+    "proof::edep_step::spans_databases": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+    "proof::edep_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_opening_step::stated": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
     "proof::edep_opening_step::certificate_of": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
-    "proof::edep_opening_step::later": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
-    "proof::edep_opening_step::newest": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_step::later": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+    "proof::edep_step::newest": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::reads_step::is_after": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
     "proof::reads_step::looked_at": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
     "proof::reads_step::listed": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
@@ -68,6 +68,41 @@
     "proof::laws::run_ends_are_integers": "verification/verus/w20_c01_steps/laws.rs"
   },
   "controls": {
+    "w20_edep_missing_cut": {
+      "defect": "A refusal with evidence skips its opening.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if present { Some(0) } else { None }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "refusal_cut", "category": "postcondition not satisfied"}]
+    },
+    "w20_edep_mixed": {
+      "defect": "A mixed page can omit its cut.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "count != 0 && all_family", "replace": "count != 0"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "spans_databases", "category": "postcondition not satisfied"}]
+    },
+    "w20_edep_base": {
+      "defect": "The base log is refused despite its wire opening.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "Opening::SingleLog => true,", "replace": "Opening::SingleLog => false,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "has_wire_form", "category": "postcondition not satisfied"}]
+    },
+    "w20_edep_statement": {
+      "defect": "A negative statement loses the cut examined.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs", "find": "None => Observed::NoneThrough(looked),\n    }\n}", "replace": "None => Observed::NoneThrough(0),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs", "function": "stated", "category": "postcondition not satisfied"}]
+    },
+    "w20_edep_certificate": {
+      "defect": "Owner progress accepts a separate page certificate.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs", "find": "(Some(_), Some(_)) => Err(MisplacedCertificate),", "replace": "(Some(certificate), Some(_)) => Ok(Some(certificate)),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs", "function": "certificate_of", "category": "postcondition not satisfied"}]
+    },
+    "w20_edep_later": {
+      "defect": "The lower coordinate displaces a newer observation.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if x < y { y } else { x }", "replace": "if x < y { x } else { y }"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "later", "category": "postcondition not satisfied"}]
+    },
+    "w20_edep_cross_log": {
+      "defect": "A version from another log is admitted.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "                Err(DifferentLogs),", "replace": "                Ok(Some((a, x))),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "newest", "category": "postcondition not satisfied"}]
+    },
     "w20_c01_reads_is_after": {
       "defect": "A page begins with the last fork of the page before.",
       "mutate": [

@@ -282,7 +282,7 @@
     },
     "w19_c09_edep_older": {
       "defect": "A change page waits for the older of two observations.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if x < y { y } else { x }", "replace": "if x < y { x } else { y }"}],
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "later(x, y)", "replace": "if x < y { x } else { y }"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "newest", "category": "postcondition not satisfied"}]
     },
     "w19_c09_encode_continuation": {

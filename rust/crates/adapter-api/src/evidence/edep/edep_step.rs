@@ -69,6 +69,13 @@ pub(super) fn spans_databases(count: usize, all_family: bool) -> bool {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct DifferentLogs;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >= x, out >= y, out == x || out == y,
+))]
+fn later(x: u64, y: u64) -> u64 {
+    if x < y { y } else { x }
+}
+
 /// Wait for the higher of the two versions only after both observations opened on the same log.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match (page, progress) {
@@ -85,7 +92,7 @@ pub(super) fn newest(
         (None, other) | (other, None) => Ok(other),
         (Some((a, x)), Some((b, y))) => match (a, b) {
             (Opening::SingleLog, Opening::SingleLog) | (Opening::CriticalPlaced, Opening::CriticalPlaced) =>
-                Ok(Some((a, if x < y { y } else { x }))),
+                Ok(Some((a, later(x, y)))),
             (Opening::SingleLog, Opening::CriticalPlaced) | (Opening::CriticalPlaced, Opening::SingleLog) =>
                 Err(DifferentLogs),
         },
