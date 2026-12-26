@@ -51,6 +51,12 @@ class ReclamationShellTests(ShellCase):
 
     def test_live_summary_keeps_the_two_clocks_separate(self):
         for law, original, mutant in (
+            ("the live clocks take distinct coordinates from the same fold",
+             "live_step::clocks(self.0.time().0, self.0.moment_time().0)", "live_step::clocks(self.0.time().0, self.0.time().0)"),
+            ("each accessor selects its own clock",
+             "Timestamp(live_step::moment_time(self.clocks()))", "Timestamp(live_step::time(self.clocks()))"),
+            ("genesis installs the original ungrouped register at both origins",
+             "time: Timestamp(time), moment_time: Timestamp(moment_time)", "time: Timestamp(0), moment_time: Timestamp(moment_time)"),
             ("the live summary stores both clocks and the encoded aggregate",
              "self.time().0, self.moment_time().0", "self.time().0, self.time().0"),
             ("the live summary restores only the three fields the reader returned",

@@ -10,6 +10,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::live_step::clocks": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::live_step::time": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::live_step::moment_time": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::live_step::genesis": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::laws::live_clocks_round_trip": "verification/verus/census_rows/laws.rs",
+    "proof::laws::genesis_snapshot": "verification/verus/census_rows/laws.rs",
     "proof::summary::read": "rust/crates/fold-persisted/src/census/summary.rs",
     "proof::summary::write": "rust/crates/fold-persisted/src/census/summary.rs",
     "proof::laws::summary_round_trip": "verification/verus/census_rows/laws.rs",
@@ -31,6 +37,16 @@
     "proof::laws::a_restore_takes_the_slots_of_a_commit": "verification/verus/census_rows/laws.rs"
   },
   "controls": {
+    "exchange_restored_clocks": {
+      "defect": "A correct wire record is opened with the moment and row clocks interchanged.",
+      "mutate": [{"file": "verification/verus/census_rows/laws.rs", "find": "crate::live_step::clocks(row_at, moment_at)", "replace": "crate::live_step::clocks(moment_at, row_at)"}],
+      "expect": [{"file": "verification/verus/census_rows/laws.rs", "function": "live_clocks_round_trip", "category": "assertion failed"}]
+    },
+    "move_genesis_to_epoch": {
+      "defect": "The empty register starts at zero while rows can have earlier timestamps.",
+      "mutate": [{"file": "verification/verus/census_rows/laws.rs", "find": "let (t, m, payload) = crate::summary::write(time, moment, aggregate);", "replace": "let (t, m, payload) = crate::summary::write(0, moment, aggregate);"}],
+      "expect": [{"file": "verification/verus/census_rows/laws.rs", "function": "genesis_snapshot", "category": "assertion failed"}]
+    },
     "omit_live_moment": {
       "defect": "The stored summary omits the moment clock.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/census/summary.rs", "find": "    (Some(time), Some(moment), Some(aggregate))", "replace": "    (Some(time), None, Some(aggregate))"}],

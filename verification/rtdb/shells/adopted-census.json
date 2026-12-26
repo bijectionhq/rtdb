@@ -3,6 +3,9 @@
     {
       "paths": ["rust/crates/fold-persisted/src/census/live.rs"],
       "require": {
+        "the live clocks take distinct coordinates from the same fold": "fn clocks\\(&self\\) -> live_step::Clocks \\{\\s*live_step::clocks\\(self\\.0\\.time\\(\\)\\.0, self\\.0\\.moment_time\\(\\)\\.0\\)\\s*\\}",
+        "each accessor selects its own clock": "fn time\\(&self\\) -> Timestamp \\{ Timestamp\\(live_step::time\\(self\\.clocks\\(\\)\\)\\) \\}\\s*pub fn moment_time\\(&self\\) -> Timestamp \\{ Timestamp\\(live_step::moment_time\\(self\\.clocks\\(\\)\\)\\) \\}",
+        "genesis installs the original ungrouped register at both origins": "let aggregate = Aggregate::empty\\(CensusRegister::ungrouped\\(\\)\\);\\s*let \\(time, moment_time, aggregate\\) = live_step::genesis\\(aggregate\\);\\s*Self::new\\(CensusFold::from\\(CensusSummary \\{\\s*time: Timestamp\\(time\\), moment_time: Timestamp\\(moment_time\\), aggregate,\\s*\\}\\)\\)",
         "the live summary stores both clocks and the encoded aggregate": "let \\(time, moment_time, aggregate\\) = summary::write\\(self\\.time\\(\\)\\.0, self\\.moment_time\\(\\)\\.0, aggregate_to_proto\\(self\\.aggregate\\(\\)\\)\\);\\s*Ok\\(proto::LiveRowsSnapshot \\{ time, moment_time, aggregate \\}\\.encode_to_vec\\(\\)\\)",
         "the live summary restores only the three fields the reader returned": "let \\(time, moment, aggregate\\) = summary::read\\(snapshot\\.time, snapshot\\.moment_time, snapshot\\.aggregate\\)\\s*\\.map_err\\([^;]+\\)\\?;\\s*Ok\\(Self::new\\(CensusFold::from\\(CensusSummary \\{\\s*time: Timestamp\\(time\\),\\s*moment_time: Timestamp\\(moment\\),\\s*aggregate: aggregate_from_proto\\(aggregate\\)\\?,\\s*\\}\\)\\)\\)",
         "live equality compares the summaries before rows are installed": "fn eq\\(&self, other: &Self\\) -> bool \\{ self\\.0\\.summary\\(\\) == other\\.0\\.summary\\(\\) \\}"

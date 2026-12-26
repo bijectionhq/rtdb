@@ -143,6 +143,32 @@ fn summary_round_trip<A>(time: i64, moment: i64, aggregate: A) {
     assert(read == Ok((time, moment, original)));
 }
 
+/// M59 from the two live accessors through the stored fields and back to the restored accessors.
+fn live_clocks_round_trip<A>(time: i64, moment: i64, aggregate: A) {
+    let ghost expected = aggregate;
+    let source = crate::live_step::clocks(time, moment);
+    let (t, m, payload) = crate::summary::write(
+        crate::live_step::time(source), crate::live_step::moment_time(source), aggregate,
+    );
+    let decoded = crate::summary::read(t, m, payload);
+    assert(decoded is Ok);
+    if let Ok((row_at, moment_at, restored)) = decoded {
+        let opened = crate::live_step::clocks(row_at, moment_at);
+        let row_time = crate::live_step::time(opened);
+        let moment_time = crate::live_step::moment_time(opened);
+        assert((row_time, moment_time, restored) == (time, moment, expected));
+    }
+}
+
+/// Both genesis instants are present. Neither decodes as a missing field or as the Unix epoch.
+fn genesis_snapshot<A>(empty: A) {
+    let ghost original = empty;
+    let (time, moment, aggregate) = crate::live_step::genesis(empty);
+    let (t, m, payload) = crate::summary::write(time, moment, aggregate);
+    let opened = crate::summary::read(t, m, payload);
+    assert(opened == Ok((i64::MIN, i64::MIN, original)));
+}
+
 fn summary_canonical<A>(time: Option<i64>, moment: Option<i64>, aggregate: Option<A>) {
     let ghost original = (time, moment, aggregate);
     if let Ok((t, m, a)) = crate::summary::read(time, moment, aggregate) {

@@ -16,6 +16,8 @@ mod sums;
 
 #[path = "../../../rust/crates/fold-persisted/src/census/summary.rs"]
 mod summary;
+#[path = "../../../rust/crates/fold-persisted/src/census/live_step.rs"]
+mod live_step;
 
 mod laws;
 
