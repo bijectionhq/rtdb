@@ -27,6 +27,14 @@ pub(crate) enum Lowering {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is IsNotDistinctFrom <==> negated,
+    out is IsDistinctFrom <==> !negated,
+))]
+pub(crate) fn distinct_operator(negated: bool) -> Plan {
+    if negated { Plan::IsNotDistinctFrom } else { Plan::IsDistinctFrom }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out == Lowering::Json(JsonAccess::Field)) <==> (op is JsonArrow),
     (out == Lowering::Json(JsonAccess::FieldText)) <==> (op is JsonArrowText),
     (out == Lowering::Json(JsonAccess::Path)) <==> (op is JsonPath),
@@ -113,6 +121,8 @@ pub(crate) fn plan_operator(op: BinaryOp) -> Option<Plan> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn plan_operators_preserve_direction_and_exclude_special_lowerings() {
+    assert_eq!(distinct_operator(true), Plan::IsNotDistinctFrom);
+    assert_eq!(distinct_operator(false), Plan::IsDistinctFrom);
     assert_eq!(plan_operator(BinaryOp::Lt), Some(Plan::Lt));
     assert_eq!(plan_operator(BinaryOp::GtEq), Some(Plan::GtEq));
     assert_eq!(plan_operator(BinaryOp::Sub), Some(Plan::Subtract));

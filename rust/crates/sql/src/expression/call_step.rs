@@ -333,6 +333,17 @@ pub(super) fn call_name(
     }
 }
 
+/// Only the unqualified USER token first offers its name to the column resolver.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires n is User ==> call_requires(resolve, ()),
+    ensures
+        n is User ==> call_ensures(resolve, (), out),
+        !(n is User) ==> out == Ok::<Option<T>, E>(None),
+))]
+pub(super) fn user_column<T, E, F: FnOnce() -> Result<Option<T>, E>>(n: N, resolve: F) -> Result<Option<T>, E> {
+    if matches!(n, N::User) { resolve() } else { Ok(None) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is CurrentDatabase <==> (n is CurrentCatalog || n is CurrentDatabase),
     out is CurrentDate <==> n is CurrentDate,
@@ -478,6 +489,10 @@ mod tests {
 
     #[test]
     fn session_aliases_converge_and_local_timestamps_stay_local() {
+        assert_eq!(user_column(N::User, || Ok::<_, u8>(Some(4))), Ok(Some(4)));
+        assert_eq!(user_column(N::User, || Err::<Option<u8>, _>(5)), Err(5));
+        assert_eq!(user_column::<u8, u8, _>(N::SessionUser, || panic!()), Ok(None));
+        assert_eq!(user_column::<u8, u8, _>(N::CurrentUser, || panic!()), Ok(None));
         assert_eq!(niladic_function(N::SessionUser), niladic_function(N::User));
         assert_eq!(niladic_function(N::CurrentCatalog), B::CurrentDatabase);
         assert_eq!(niladic_function(N::LocalTimestamp), B::LocalTimestamp);

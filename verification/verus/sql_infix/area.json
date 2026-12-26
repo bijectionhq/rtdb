@@ -15,12 +15,18 @@
   "required_functions": {
     "proof::infix::infix": "rust/crates/sql-syntax/src/infix.rs",
     "proof::infix::level": "rust/crates/sql-syntax/src/infix.rs",
+    "proof::infix_step::distinct_operator": "rust/crates/sql/src/infix_step.rs",
     "proof::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
     "proof::infix_step::plan_operator": "rust/crates/sql/src/infix_step.rs",
     "proof::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
     "proof::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs"
   },
   "controls": {
+    "sql_ignores_distinct_negation": {
+      "defect": "The negated null-safe comparison answers the original predicate.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"if negated { Plan::IsNotDistinctFrom } else { Plan::IsDistinctFrom }","replace":"Plan::IsDistinctFrom"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"distinct_operator","category":"postcondition not satisfied"}]
+    },
     "reverse_plan_comparison": {
       "defect": "The bound comparison reverses the requested inclusive upper bound.",
       "mutate": [{"file": "rust/crates/sql/src/infix_step.rs", "find": "BinaryOp::LtEq => Plan::LtEq,", "replace": "BinaryOp::LtEq => Plan::GtEq,"}],

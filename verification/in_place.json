@@ -86559,6 +86559,7 @@
         "rtdb_sql::control::control_step::starts_transaction": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::expression::call_step::user_column": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::builtin_form": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::range_arguments": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::scalar_inputs": "rust/crates/sql/src/expression/call_step.rs",
@@ -86605,6 +86606,7 @@
         "rtdb_sql::expression::lowering_step::zone_fits": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::sum_step::cast_shape": "rust/crates/sql/src/expression/sum_step.rs",
         "rtdb_sql::expression::sum_step::include_scalar": "rust/crates/sql/src/expression/sum_step.rs",
+        "rtdb_sql::infix_step::distinct_operator": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
@@ -87028,6 +87030,12 @@
           "find": "matches!(count, Some(1) | Some(3))",
           "replace": "matches!(count, Some(1) | Some(2) | Some(3))"
         },
+        "sql_ignores_distinct_negation": {
+          "function": "rtdb_sql::infix_step::distinct_operator",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "if negated { Plan::IsNotDistinctFrom } else { Plan::IsDistinctFrom }",
+          "replace": "Plan::IsDistinctFrom"
+        },
         "sql_infix_plan_comparison": {
           "function": "rtdb_sql::infix_step::plan_operator",
           "file": "rust/crates/sql/src/infix_step.rs",
@@ -87387,6 +87395,12 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "if aggregate { WindowModifiers::UnsupportedCall }",
           "replace": "if !aggregate { WindowModifiers::UnsupportedCall }"
+        },
+        "user_ignores_matching_column": {
+          "function": "rtdb_sql::expression::call_step::user_column",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "if matches!(n, N::User) { resolve() } else { Ok(None) }",
+          "replace": "Ok(None)"
         },
         "sql_setting_skips_builtin": {
           "function": "rtdb_sql::expression::call_step::builtin_form",

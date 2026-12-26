@@ -260,14 +260,13 @@ impl ExpressionBinder<'_, '_> {
                 }
             }
             ast::ExprKind::Niladic(niladic) => {
-                if *niladic == ast::NiladicFunction::User {
+                let column = call_step::user_column(*niladic, || {
                     let name = rtdb_plan::Identifier { text: "user".into(), quoted: false };
-                    match input.scope().resolve(&mut self.state.columns, &mut self.state.ids, &[name])? {
-                        Some(column) => column,
-                        None => call(B::CurrentUser, Vec::new())?,
-                    }
-                } else {
-                    call(niladic_function(*niladic), Vec::new())?
+                    input.scope().resolve(&mut self.state.columns, &mut self.state.ids, &[name])
+                })?;
+                match column {
+                    Some(column) => column,
+                    None => call(niladic_function(*niladic), Vec::new())?,
                 }
             }
             ast::ExprKind::Ident(name) => {
@@ -369,7 +368,7 @@ impl ExpressionBinder<'_, '_> {
                 }
             }
             ast::ExprKind::IsDistinctFrom { left, right, negated } => {
-                let op = if *negated { BinaryOp::IsNotDistinctFrom } else { BinaryOp::IsDistinctFrom };
+                let op = crate::infix_step::distinct_operator(*negated);
                 Expr::binary(op, self.expr_bound(left, input, replacements)?, self.expr_bound(right, input, replacements)?)
             }
             ast::ExprKind::Between { expr, low, high, negated, symmetric } => {

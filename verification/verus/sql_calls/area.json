@@ -16,6 +16,7 @@
   ],
   "required_functions": {
     "proof::call_id::window_signatures": "rust/crates/lang/src/call_id.rs",
+    "proof::call_step::user_column": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::builtin_form": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::range_arguments": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::scalar_inputs": "rust/crates/sql/src/expression/call_step.rs",
@@ -36,6 +37,11 @@
     "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs"
   },
   "controls": {
+    "user_ignores_matching_column": {
+      "defect": "The session value hides a bound USER column or a resolution refusal.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/call_step.rs","find":"if matches!(n, N::User) { resolve() } else { Ok(None) }","replace":"Ok(None)"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/call_step.rs","function":"user_column","category":"postcondition not satisfied"}]
+    },
     "sql_setting_skips_builtin": {
       "defect": "A setting bypasses special COALESCE binding.",
       "mutate": [{"file":"rust/crates/sql/src/expression/call_step.rs","find":"B::Coalesce => BuiltinForm::Coalesce,","replace":"B::Coalesce => BuiltinForm::Setting,"}],
