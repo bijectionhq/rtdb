@@ -42,9 +42,13 @@ impl Bucket {
     pub(super) fn checked_generations(&self) -> Result<[Generation; 3]> {
         let [first, second] = &self.regional_keys;
         let expected = epoch_generations(self.database, self.epoch)?;
-        if self.database.is_nil() || first.region.is_empty() || first.region >= second.region
-            || [first.generation, second.generation, self.escrow] != expected
-        {
+        let [left, right, escrow] = expected.map(|generation| generation.number);
+        let coordinates = |generation: Generation| (generation.database.as_u128(), generation.number);
+        if !bucket_step::generations_match(
+            self.database.as_u128(), first.region.len(), first.region < second.region,
+            (left, right, escrow),
+            coordinates(first.generation), coordinates(second.generation), coordinates(self.escrow),
+        ) {
             return Err(fault("Recovery bucket generations disagree with the database and epoch"));
         }
         Ok(expected)
@@ -91,8 +95,7 @@ impl BucketSchedule {
     pub fn at_epoch(&self, database: Uuid, founder: Uuid, epoch: NonZeroU64) -> Result<Bucket> {
         let exhausted = || fault("Recovery bucket coordinates exhausted");
         let width = self.window.width_micros.get();
-        let start = bucket_step::start_of(epoch.get(), width).ok_or_else(exhausted)?;
-        let term = bucket_step::term(start, width, self.window.window_micros.get()).ok_or_else(exhausted)?;
+        let term = bucket_step::epoch_term(epoch.get(), width, self.window.window_micros.get()).ok_or_else(exhausted)?;
         let [first_key, second_key, escrow] = epoch_generations(database, epoch)?;
         let [first, second] = &self.regions;
         Ok(Bucket {
@@ -206,6 +209,25 @@ mod tests {
         repeated.regional_keys[1].generation = first.regional_keys[0].generation;
         assert!(repeated.checked_generations().is_err());
         assert!(Bucket { epoch: NonZeroU64::new(2).unwrap(), ..first }.checked_generations().is_err());
+    }
+
+    #[test]
+    fn a_foreign_escrow_or_reversed_region_order_cannot_discharge_a_bucket() {
+        let mut bucket = schedule().at_epoch(Uuid::from_u128(1), Uuid::from_u128(2), NonZeroU64::MIN).unwrap();
+        bucket.escrow.database = Uuid::from_u128(3);
+        assert!(bucket.checked_generations().is_err());
+        bucket.escrow.database = bucket.database;
+        let [first, second] = &mut bucket.regional_keys;
+        std::mem::swap(&mut first.region, &mut second.region);
+        assert!(bucket.checked_generations().is_err());
+    }
+
+    #[test]
+    fn the_last_bucket_requires_room_for_the_whole_retention_window() {
+        let last = (i64::MAX as u64 - 40) / 10 + 1;
+        let at = |epoch| schedule().at_epoch(Uuid::from_u128(1), Uuid::from_u128(2), NonZeroU64::new(epoch).unwrap());
+        assert!(at(last).is_ok());
+        assert!(at(last + 1).is_err());
     }
 
     #[test]

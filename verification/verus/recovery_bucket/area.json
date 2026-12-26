@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::bucket_step::generations_match": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+    "proof::bucket_step::epoch_term": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
     "proof::bucket_step::schedule_allowed": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
     "proof::bucket_step::epoch_at": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
     "proof::bucket_step::start_of": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
@@ -20,6 +22,40 @@
     "proof::laws::an_expired_bucket_stays_expired": "verification/verus/recovery_bucket/laws.rs"
   },
   "controls": {
+    "recovery_generations_match_defect": {
+      "defect": "An escrow of another database discharges the bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "escrow.0 == database && escrow.1 == expected.2",
+          "replace": "escrow.1 == expected.2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "function": "generations_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_epoch_term_defect": {
+      "defect": "A bucket stops retaining its keys at the end of its first width.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "Some(start) => term(start, width, window)",
+          "replace": "Some(start) => term(start, width, width)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "function": "epoch_term",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_schedule_ignores_its_width": {
       "defect": "A window shorter than the interval between buckets leaves a gap.",
       "mutate": [

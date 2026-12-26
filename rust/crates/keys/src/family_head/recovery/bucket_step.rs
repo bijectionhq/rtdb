@@ -112,6 +112,42 @@ pub(super) fn generation_numbers(epoch: u64) -> Option<(u64, u64, u64)> {
     Some((last - 2, last - 1, last))
 }
 
+/// Every position in the ordered regional pair and escrow belongs to this database and epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (database != 0 && first_len > 0 && ordered
+        && first.0 == database && second.0 == database && escrow.0 == database
+        && first.1 == expected.0 && second.1 == expected.1 && escrow.1 == expected.2),
+))]
+pub(super) fn generations_match(
+    database: u128, first_len: usize, ordered: bool, expected: (u64, u64, u64),
+    first: (u128, u64), second: (u128, u64), escrow: (u128, u64),
+) -> bool {
+    database != 0 && first_len != 0 && ordered
+        && first.0 == database && first.1 == expected.0
+        && second.0 == database && second.1 == expected.1
+        && escrow.0 == database && escrow.1 == expected.2
+}
+
+/// The entire interval of an epoch must fit, including its exclusive expiry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires epoch > 0,
+    ensures
+        out is Some <==> width <= window && (epoch - 1) * width + window <= i64::MAX,
+        out matches Some(t) ==> t.start == (epoch - 1) * width
+            && t.end == t.start + width && t.expires_at == t.start + window,
+))]
+pub(super) fn epoch_term(epoch: u64, width: u64, window: u64) -> Option<Term> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((epoch - 1) * width >= 0) by (nonlinear_arith)
+            requires epoch > 0, width >= 0;
+    }
+    match start_of(epoch, width) {
+        Some(start) => term(start, width, window),
+        None => None,
+    }
+}
+
 /// Whether a bucket of `start` and `expires_at` may be used at the witness time `now`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

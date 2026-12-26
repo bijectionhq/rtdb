@@ -32392,6 +32392,8 @@
         "rtdb_keys::database_keys::series_runs::mint": "rust/crates/keys/src/database_keys/series_runs.rs",
         "rtdb_keys::database_secret::secret_run::SecretRun::step": "rust/crates/keys/src/database_secret/secret_run.rs",
         "rtdb_keys::database_secret::secret_run::begin": "rust/crates/keys/src/database_secret/secret_run.rs",
+        "rtdb_keys::family_head::recovery::bucket_step::generations_match": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+        "rtdb_keys::family_head::recovery::bucket_step::epoch_term": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::admission": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::epoch_at": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::generation_numbers": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
@@ -32633,6 +32635,18 @@
           "file": "rust/crates/keys/src/keyrings/lease_step.rs",
           "find": "if opener < own { parent } else { lease }\n}",
           "replace": "if opener < own { lease } else { lease }\n}"
+        },
+        "recovery_epoch_term_defect": {
+          "function": "rtdb_keys::family_head::recovery::bucket_step::epoch_term",
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "Some(start) => term(start, width, window)",
+          "replace": "Some(start) => term(start, width, width)"
+        },
+        "recovery_generations_match_defect": {
+          "function": "rtdb_keys::family_head::recovery::bucket_step::generations_match",
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "escrow.0 == database && escrow.1 == expected.2",
+          "replace": "escrow.1 == expected.2"
         },
         "recovery_schedule_repeats_region": {
           "function": "rtdb_keys::family_head::recovery::bucket_step::schedule_allowed",
