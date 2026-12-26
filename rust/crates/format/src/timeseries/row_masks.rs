@@ -35,6 +35,12 @@ pub(super) open spec fn gone<T>(base: T, deltas: Seq<(Version, T)>, names: spec_
     masked(names(base), stamps(deltas), naming(deltas, names), cut)
 }
 
+/// Membership after the callback has consumed exactly the first `count` deltas.
+// lean-link: series_slot = RTDB.Erase.SeriesInstant.Slot.openAt
+pub open spec fn prefix_masked(base: bool, names: Seq<bool>, count: int) -> bool {
+    base || (exists|k: int| 0 <= k && k < count && #[trigger] names[k])
+}
+
 /// Whether one of the first `count` deltas names the row.
 spec fn among<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, count: int) -> bool {
     exists|i: int| 0 <= i < count && names((#[trigger] deltas[i]).1)
@@ -95,7 +101,9 @@ proof fn joined_rows<T, J: Fn(T, &T) -> T>(
     join: J, first: T, deltas: Seq<(Version, T)>, count: int, out: T, names: Names<T>,
 )
     requires 0 <= count <= deltas.len(), applied(join, first, deltas, count, out), joins(join, names),
-    ensures names(out) == (names(first) || among(deltas, names, count)),
+    ensures
+        names(out) == (names(first) || among(deltas, names, count)),
+        names(out) == prefix_masked(names(first), naming(deltas, names), count),
     decreases count,
 {
     if count > 0 {
@@ -103,6 +111,14 @@ proof fn joined_rows<T, J: Fn(T, &T) -> T>(
             && applied(join, first, deltas, count - 1, prev);
         joined_rows(join, first, deltas, count - 1, prev, names);
         one_more_among(deltas, names, count - 1);
+    }
+    if among(deltas, names, count) {
+        let k = choose|k: int| 0 <= k < count && names((#[trigger] deltas[k]).1);
+        assert(naming(deltas, names)[k]);
+    }
+    if !names(first) && prefix_masked(false, naming(deltas, names), count) {
+        let k = choose|k: int| 0 <= k && k < count && #[trigger] naming(deltas, names)[k];
+        assert(names(deltas[k].1));
     }
 }
 
@@ -203,7 +219,9 @@ pub(super) proof fn a_reader_misses_what_was_retracted_by_its_opening<T>(
         forall|held: T, more: &T| #[trigger] call_requires(join, (held, more)),
     ensures
         exists|count: int| seen_prefix(stamps(deltas.list()), cut.0, count)
-            && #[trigger] applied(join, base, deltas.list(), count, out),
+            && #[trigger] applied(join, base, deltas.list(), count, out)
+            && (forall|names: Names<T>| #[trigger] joins(join, names) ==>
+                names(out) == prefix_masked(names(base), naming(deltas.list(), names), count)),
         forall|names: Names<T>| #[trigger] joins(join, names) ==>
             names(out) == gone(base, deltas.list(), names, cut.0),
 ))]
@@ -235,7 +253,8 @@ pub(super) fn gathered<T, J: Fn(T, &T) -> T>(base: T, deltas: &Deltas<T>, cut: V
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|names: Names<T>| #[trigger] joins(join, names) implies
-            names(out) == gone(first, list, names, cut.0) by {
+            names(out) == gone(first, list, names, cut.0)
+            && names(out) == prefix_masked(names(first), naming(list, names), at as int) by {
             joined_rows(join, first, list, at as int, out, names);
             the_seen_hide(list, names, cut.0, at as int);
             gone_is_hidden(first, list, names, cut.0);

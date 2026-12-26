@@ -69,6 +69,11 @@
     "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
+    "a_join_starts_with_every_row_hidden": {
+      "defect": "The prefix law treats the base as hiding every row.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "prefix_masked(names(first), naming(deltas, names), count)", "replace": "prefix_masked(true, naming(deltas, names), count)"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "function": "joined_rows", "category": "postcondition not satisfied"}]
+    },
     "point_forgets_base": {
       "defect": "A point read consults deltas alone even when the base already hides a row.",
       "mutate": [{"file": "verification/verus/retraction_cut/laws.rs", "find": "masked_at(in_base, deltas.all(), cut, contains)", "replace": "masked_at(false, deltas.all(), cut, contains)"}],

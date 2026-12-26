@@ -155,8 +155,40 @@ theorem link_open_slot (s : Slot α) (cut : Nat) :
   simp only [open_slot, Slot.openAt]
   cases s.base <;> cases s.bits.any (fun v => decide (v ≤ cut)) <;> simp
 
+/-- The ordered join in `row_masks::gathered` hides exactly the rows closed by the deltas at this cut or the base.
+The count is the actual prefix length from `seen_at`. -/
+theorem link_prefix_masked (row : α) (born : Nat) (base : Bool) (stamps : List Nat) (names : List Bool)
+    (same : names.length = stamps.length) (up : stamps.Pairwise (· < ·)) (cut n : Nat)
+    (seen : seen_prefix stamps cut (n : Int)) :
+    (Slot.mk row born base (bitsOf stamps names)).openAt cut = true ↔
+      born ≤ cut ∧ ¬ prefix_masked base names (n : Int) := by
+  have size := (link_seen_prefix cut stamps up n).mp seen
+  obtain ⟨fits, low, high⟩ := counted cut stamps up
+  have in_prefix : prefix_masked base names (n : Int) ↔ base = true ∨ ∃ v ∈ bitsOf stamps names, v ≤ cut := by
+    rw [named_bit stamps names same]
+    simp only [prefix_masked, and_assoc]
+    apply or_congr Iff.rfl
+    constructor
+    · rintro ⟨i, nonneg, before, on⟩
+      obtain ⟨k, rfl⟩ := Int.eq_ofNat_of_zero_le nonneg
+      have here : k < stamps.length := by omega
+      rw [index_at names k (by omega)] at on
+      exact ⟨k, here, on, low k here (by omega)⟩
+    · rintro ⟨k, here, on, early⟩
+      have before : k < n := by
+        by_cases earlier : k < n
+        · exact earlier
+        · have late := high k here (by omega)
+          omega
+      refine ⟨(k : Int), by omega, by omega, ?_⟩
+      rw [index_at names k (by omega)]
+      exact on
+  rw [in_prefix]
+  cases base <;> simp [Slot.openAt]
+
 #print axioms link_seen_prefix
 #print axioms link_masked
 #print axioms link_open_slot
+#print axioms link_prefix_masked
 
 end RTDB.Link.series_slot

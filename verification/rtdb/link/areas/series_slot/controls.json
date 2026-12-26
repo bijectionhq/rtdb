@@ -1,5 +1,12 @@
 [
   {
+    "name": "the_join_includes_the_first_unseen_delta",
+    "file": "rust/crates/format/src/timeseries/row_masks.rs",
+    "find": "k < count && #[trigger] names[k]",
+    "replace": "k <= count && #[trigger] names[k]",
+    "theorem": "link_prefix_masked"
+  },
+  {
     "name": "a_delta_at_the_cut_is_unseen",
     "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "find": "i < seen ==> (#[trigger] stamps[i]) <= cut",
