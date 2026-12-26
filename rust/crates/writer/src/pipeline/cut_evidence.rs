@@ -72,11 +72,11 @@ pub(crate) use packs::obligations;
 
 enum VoteSource { Live, Stored }
 
-/// One link read serves both vote sources. A failed read still permits a proof of the batch itself.
+/// Both vote sources share one walk. A failed page leaves the preceding links available for an earlier vote.
 enum VoteLinks {
     Unread,
     Read(Vec<BatchSeal>),
-    Unavailable(Anomaly),
+    Unavailable(Vec<BatchSeal>, Anomaly),
 }
 
 fn links_unavailable(error: &Anomaly) -> bool {
@@ -386,7 +386,7 @@ impl WriteView<'_> {
     async fn quorum_proof(
         &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn,
     ) -> Result<rtdb_history::commit_proof::CommitProof> {
-        use rtdb_history::{commit_proof::{CommitProof, MAX_HELD_BYTES, MAX_LINKS}, writer_evidence::CommitEvidence};
+        use rtdb_history::{commit_proof::{CommitProof, MAX_HELD_BYTES}, writer_evidence::CommitEvidence};
 
         let unavailable = || Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "No keeper quorum proof is available for this decision");
         let seat = self.database.db_log.seat().ok_or_else(unavailable)?;
@@ -404,16 +404,11 @@ impl WriteView<'_> {
             kept.votes.put(&mut bytes);
             if bytes.len() > MAX_HELD_BYTES { continue; }
             if kept.last > seal.last && matches!(links, VoteLinks::Unread) {
-                links = match self.seals_past(seal.last, MAX_LINKS, CommitRequirement::KeeperQuorum).await {
-                    Ok(later) => VoteLinks::Read(later.into_iter()
-                        .map_while(|later| later.seal.filter(|_| later.genesis == *genesis)).collect()),
-                    Err(error) if links_unavailable(&error) => VoteLinks::Unavailable(error),
-                    Err(error) => return Err(error),
-                };
+                links = self.vote_links(genesis, seal, kept.last).await?;
             }
-            let between = match &links {
-                VoteLinks::Read(seals) => seals.as_slice(),
-                VoteLinks::Unread | VoteLinks::Unavailable(_) => &[],
+            let between: &[BatchSeal] = match &links {
+                VoteLinks::Unread => &[],
+                VoteLinks::Read(seals) | VoteLinks::Unavailable(seals, _) => seals.as_slice(),
             };
             let Some(path) = Self::vote_path(kept.last, seal, between) else { continue };
             let proof = CommitProof { links: path.to_vec(), successor: None, held: Some(kept.votes) };
@@ -423,9 +418,37 @@ impl WriteView<'_> {
             };
         }
         Err(match links {
-            VoteLinks::Unavailable(error) => error,
+            VoteLinks::Unavailable(_, error) => error,
             VoteLinks::Unread | VoteLinks::Read(_) => unavailable(),
         })
+    }
+
+    /// A keeper or archive can return a short page. Check the join before advancing the cursor, even when
+    /// the next page fails and only a shorter path will reach the proof verifier.
+    async fn vote_links(&self, genesis: &SegmentGenesis, seal: &BatchSeal, through: Lsn) -> Result<VoteLinks> {
+        use rtdb_history::commit_proof::MAX_LINKS;
+
+        let mut links = Vec::new();
+        let mut end = *seal;
+        while end.last < through && links.len() < MAX_LINKS {
+            let remaining = MAX_LINKS.saturating_sub(links.len());
+            let page = match self.seals_past(end.last, remaining, CommitRequirement::KeeperQuorum).await {
+                Ok(page) => page,
+                Err(error) if links_unavailable(&error) => return Ok(VoteLinks::Unavailable(links, error)),
+                Err(error) => return Err(error),
+            };
+            if page.is_empty() { break; }
+            if page.len() > remaining { return Err(invalid_evidence()); }
+            for later in page {
+                if later.genesis != *genesis { return Ok(VoteLinks::Read(links)); }
+                let next = later.seal.ok_or_else(invalid_evidence)?;
+                if !next.links_onto(&end) || next.last > through { return Err(invalid_evidence()); }
+                links.push(next);
+                end = next;
+                if end.last == through { break; }
+            }
+        }
+        Ok(VoteLinks::Read(links))
     }
 
     /// The prefix ending at the voted batch. The caller still has to verify its seals and the votes.

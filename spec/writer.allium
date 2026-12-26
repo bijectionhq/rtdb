@@ -80,7 +80,9 @@
 -- The writer carries a Submit or Publish attempt's proof requirement through reordering, joined retries and late erase inquiry.
 -- A request for keeper votes bypasses writer-only proof search and requires verified votes even if the seal itself reaches the recorded cut.
 -- When the seals linking the original batch to newer votes are unavailable, retained votes for that exact batch can still prove it independently.
--- Both vote sources share one link lookup.
+-- Both vote sources share a walk of at most 64 later seals in the same genesis.
+-- A short nonempty page resumes at the last seal until the required vote is reached or the budget or available chain ends.
+-- Stored votes reached by earlier pages remain usable when a later page is unavailable.
 -- If neither source can prove the batch without the missing links, the read error stands.
 -- Corrupt evidence and permission failures end the quorum search immediately.
 -- Failure to supply those votes after a decision leaves the outcome unsettled without changing the receipt.

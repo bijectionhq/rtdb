@@ -4978,6 +4978,80 @@ async fn a_quorum_request_reaches_past_writer_commits_and_refuses_a_missing_ledg
 }
 
 #[tokio::test]
+async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_during_an_outage() {
+    use logkeeper_contract::Refusal;
+    use logkeeper_testkit::FaultLog;
+    use rtdb_history::writer_evidence::CommitEvidence;
+
+    let cell = Cell::new();
+    let (inner, registers) = cell.logs.scoped_handle(1);
+    let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
+    let log = cell.logs.pool_log(Arc::clone(&faults)).with_scoped_heads(registers).database(DATABASE);
+    let (_, mut writer, _) = super::seated::restorable_on(&cell, log).await;
+    let epoch = define_rows(&cell, &mut writer).await;
+    let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"first")]);
+    let receipt = submit(&mut writer, epoch, request.clone()).await;
+    let frame = writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::Standard).await.unwrap().unwrap();
+    let middle = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"middle")]);
+    submit(&mut writer, epoch, middle).await;
+    writer.db_log.seat().unwrap().writer.keep_votes().await;
+    let stored = writer.db_log.seat().unwrap().stand().latest_votes().unwrap().last;
+    let last = submission(&cell, &writer, 3, vec![], vec![put_value(b"k", b"last")]);
+    submit(&mut writer, epoch, last).await;
+    let retry = submit(&mut writer, epoch, request).await;
+    assert!(retry.replayed);
+    let live = writer.db_log.seat().unwrap().stand().latest_votes().unwrap().last;
+    assert!(live > stored && stored > frame.witness.seal.unwrap().last);
+
+    let requirement = CommitRequirement::KeeperQuorum;
+    let check = |proved: &rtdb_log::sealed_frame::SealedFrame, end| {
+        assert_eq!(proved.commit.links.last().unwrap().last, end);
+        assert_eq!(proved.commit.verify(
+            &frame.witness.genesis, &frame.witness.seal.unwrap(), frame.position().unwrap(), cell.logs.verifier().as_ref(),
+        ).unwrap(), CommitEvidence::KeeperQuorum);
+    };
+    faults.plan_seal_page(Ok(1));
+    let proved = writer.write_view().adapter_exact_seal(&retry, requirement).await.unwrap().unwrap();
+    check(&proved, live);
+    let prefix = proved.commit.links.iter().position(|link| link.last == stored).unwrap() + 1;
+    faults.plan_seal_page(Ok(prefix));
+    faults.plan_seal_page(Err(Refusal::Unreachable));
+    let retained = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
+    check(&retained, stored);
+    for (failure, code) in [
+        (Refusal::Corrupted, rtdb_log::errors::REFUSED_FAULT),
+        (Refusal::NotInScope, rtdb_log::errors::LOG_SCOPE),
+    ] {
+        faults.plan_seal_page(Ok(prefix));
+        faults.plan_seal_page(Err(failure));
+        let error = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap_err();
+        assert_eq!(error.code, code);
+    }
+}
+
+#[tokio::test]
+async fn a_short_page_does_not_restart_the_quorum_link_budget() {
+    use logkeeper_testkit::FaultLog;
+    use rtdb_history::commit_proof::MAX_LINKS;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    let epoch = define_rows(&cell, &mut writer).await;
+    let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"first")]);
+    let receipt = submit(&mut writer, epoch, request).await;
+    let frame = writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::Standard).await.unwrap().unwrap();
+    for retry in 2..=u8::try_from(MAX_LINKS + 2).unwrap() {
+        let next = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", &[retry])]);
+        submit(&mut writer, epoch, next).await;
+    }
+    faults.plan_seal_page(Ok(1));
+    let error = writer.write_view().commit_shown(frame, CommitRequirement::KeeperQuorum).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::SEAL_UNAVAILABLE);
+}
+
+#[tokio::test]
 async fn unavailable_links_allow_only_independently_verified_votes_at_the_original_batch() {
     use logkeeper_contract::{Refusal, WriteError};
     use logkeeper_testkit::{FaultLog, LogCall};

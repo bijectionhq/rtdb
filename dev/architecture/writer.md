@@ -470,8 +470,11 @@ A keeper or archive read can return a seal the writer signed before its commit c
 By default the writer returns the first proof that reaches the record, consulting stored keeper votes last.
 A fresh decision without a proof fails with `SUBMIT_UNSEALED`, while a signed replay can still return `SignedOnly`.
 With `require_keeper_quorum` the writer skips those writer-only proofs and looks directly for live or stored keeper votes, even on a replay.
-Both sources share one lookup of later seals.
-If that read is unavailable, the writer can still verify stored votes for the original batch against its seal and genesis without any later seals.
+Both sources share the same chain of up to 64 later seals.
+A page may end before the requested vote, so the writer resumes after its last seal and requests only the remaining budget.
+It never crosses into another genesis to complete the path.
+If a later page is unavailable, the writer can still verify stored votes reached by the earlier pages.
+Stored votes for the original batch need no links.
 When both sources need those links the read error stands.
 Corruption and permission failures stop the search immediately.
 The receipt stands if the votes cannot be obtained, and the error leaves the outcome open to inquiry under the same key.
