@@ -19,6 +19,23 @@
     "proof::laws::a_delayed_raise_stays_behind_the_close": "verification/verus/mark_register/laws.rs"
   },
   "controls": {
+    "a_retry_consumes_another_entry": {
+      "defect": "A retry on an open mark falls through to the next-entry check and can be refused or counted twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "if join::reaches(held.erase, Some(to)) { return Ruling::Keep; }",
+          "replace": "if held.closed && join::reaches(held.erase, Some(to)) { return Ruling::Keep; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "function": "advancing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_raise_skips_the_erase_before": {
       "defect": "The mark moves whatever the erase before was.",
       "mutate": [

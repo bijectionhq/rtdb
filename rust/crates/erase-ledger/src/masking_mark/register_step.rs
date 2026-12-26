@@ -105,13 +105,15 @@ pub(crate) fn opening(held: Option<&MarkRegister>) -> Ruling<MarkRegister, MarkR
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     Ruling::Keep => held matches Some(held) && mark_covers(held.erase, Some(to)),
     Ruling::Write(next) => held matches Some(held) && {
+        &&& !mark_covers(held.erase, Some(to))
         &&& follows(Some(*held), next)
         &&& next == (MarkRegister { erase: Some(to), entries: number, closed: false })
         &&& is_next(*held, after, number)
     },
     Ruling::Refuse(MarkRefusal::Missing) => held is None,
     Ruling::Refuse(MarkRefusal::Closed) => held matches Some(held) && held.closed && !mark_covers(held.erase, Some(to)),
-    Ruling::Refuse(MarkRefusal::Skipped) => held matches Some(held) && !held.closed && !is_next(*held, after, number),
+    Ruling::Refuse(MarkRefusal::Skipped) => held matches Some(held) && !held.closed
+        && !mark_covers(held.erase, Some(to)) && !is_next(*held, after, number),
 }))]
 pub(crate) fn advancing(held: Option<&MarkRegister>, to: u64, after: Option<u64>, number: u64) -> Ruling<MarkRegister, MarkRefusal> {
     let Some(held) = held else { return Ruling::Refuse(MarkRefusal::Missing) };

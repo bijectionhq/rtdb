@@ -24,10 +24,13 @@ fn a_mark_never_falls(held: Option<&MarkRegister>, to: u64, after: Option<u64>, 
 /// MARK-3: once an erase is marked, the close answers a mark that covers it, and a delayed raise past the close is refused.
 fn a_delayed_raise_stays_behind_the_close(held: &MarkRegister, to: u64, after: Option<u64>, number: u64, late: u64) {
     if let Ruling::Write(raised) = advancing(Some(held), to, after, number) {
+        let retry = advancing(Some(&raised), to, after, number);
+        assert(retry is Keep);
         if let Ruling::Write(closed) = closing(Some(&raised)) {
             assert(mark_covers(closed.erase, Some(to)));
             let delayed = advancing(Some(&closed), late, None, number);
             assert(late > to ==> delayed is Refuse);
+            assert(late <= to ==> delayed is Keep);
         }
     }
 }
