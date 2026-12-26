@@ -72829,8 +72829,14 @@
         "journal_register_metadata_refused": {
           "function": "rtdb_typed_memory::durable::stored::checked_kind",
           "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "find": "if !matches!(kind, Some(DecisionKind::Register)) && !host.is_empty() {",
+          "find": "if !matches!(kind, Ok(DecisionKind::Register)) && !host.is_empty() {",
           "replace": "if !host.is_empty() {"
+        },
+        "journal_unknown_tag_becomes_register": {
+          "function": "rtdb_typed_memory::durable::stored::checked_kind",
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "        Err(_) => Err(InvalidDecision::UnknownOrEmpty),\n        Ok(tag) => Ok(tag),",
+          "replace": "        Err(_) => Ok(DecisionKind::Register),\n        Ok(tag) => Ok(tag),"
         },
         "journal_witness_without_clock": {
           "function": "rtdb_typed_memory::durable::stored::checked_kind",

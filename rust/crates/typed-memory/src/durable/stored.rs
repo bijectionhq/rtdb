@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::codec::CanonicalCodec;
+use rtdb_value::codec::{CanonicalCodec, ImageError};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -48,35 +48,35 @@ pub enum InvalidDecision {
 /// A submit owns both trailing effects, and only submits and registers carry host metadata.
 /// Check those fields before reporting an unknown tag or a malformed witness.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if kind != Some(DecisionKind::Submit) && (after@.len() > 0 || collection@.len() > 0) {
+    ensures out == if kind != Ok(DecisionKind::Submit) && (after@.len() > 0 || collection@.len() > 0) {
         Err(InvalidDecision::SubmitEffects)
-    } else if kind != Some(DecisionKind::Submit) && kind != Some(DecisionKind::Register) && host@.len() > 0 {
+    } else if kind != Ok(DecisionKind::Submit) && kind != Ok(DecisionKind::Register) && host@.len() > 0 {
         Err(InvalidDecision::ControlMetadata)
-    } else if kind == Some(DecisionKind::Witness) && (clock@.len() == 0 || body@.len() > 0) {
+    } else if kind == Ok(DecisionKind::Witness) && (clock@.len() == 0 || body@.len() > 0) {
         Err(InvalidDecision::UnknownOrEmpty)
     } else {
         match kind {
-            Some(tag) => Ok(tag),
-            None => Err(InvalidDecision::UnknownOrEmpty),
+            Ok(tag) => Ok(tag),
+            Err(_) => Err(InvalidDecision::UnknownOrEmpty),
         }
     },
 ))]
 pub fn checked_kind(
-    kind: Option<DecisionKind>, clock: &[u8], host: &[u8], body: &[u8], after: &[u8], collection: &[u8],
+    kind: Result<DecisionKind, ImageError>, clock: &[u8], host: &[u8], body: &[u8], after: &[u8], collection: &[u8],
 ) -> Result<DecisionKind, InvalidDecision> {
-    if !matches!(kind, Some(DecisionKind::Submit)) {
+    if !matches!(kind, Ok(DecisionKind::Submit)) {
         if !after.is_empty() || !collection.is_empty() {
             return Err(InvalidDecision::SubmitEffects);
         }
-        if !matches!(kind, Some(DecisionKind::Register)) && !host.is_empty() {
+        if !matches!(kind, Ok(DecisionKind::Register)) && !host.is_empty() {
             return Err(InvalidDecision::ControlMetadata);
         }
     }
-    if matches!(kind, Some(DecisionKind::Witness)) && (clock.is_empty() || !body.is_empty()) {
+    if matches!(kind, Ok(DecisionKind::Witness)) && (clock.is_empty() || !body.is_empty()) {
         return Err(InvalidDecision::UnknownOrEmpty);
     }
     match kind {
-        None => Err(InvalidDecision::UnknownOrEmpty),
-        Some(tag) => Ok(tag),
+        Err(_) => Err(InvalidDecision::UnknownOrEmpty),
+        Ok(tag) => Ok(tag),
     }
 }

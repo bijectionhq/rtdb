@@ -67,7 +67,7 @@ impl<'a> Decision<'a> {
         let (tag, fields) = bytes.split_first_chunk::<1>().ok_or_else(|| invalid("invalid WAL decision"))?;
         let (clock, host, body, after, collection): Parts<'a> = bincode::DefaultOptions::new()
             .with_fixint_encoding().reject_trailing_bytes().deserialize(fields).map_err(|_| invalid("invalid WAL decision"))?;
-        let kind = checked_kind(read_image(tag).ok(), clock, host, body, after, collection).map_err(|error| match error {
+        let kind = checked_kind(read_image(tag), clock, host, body, after, collection).map_err(|error| match error {
             InvalidDecision::SubmitEffects => invalid("unexpected submit effects"),
             InvalidDecision::ControlMetadata => invalid("unexpected control metadata"),
             InvalidDecision::UnknownOrEmpty => invalid("unknown or empty WAL decision"),

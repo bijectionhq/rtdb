@@ -140,8 +140,17 @@
       "defect": "Recovery refuses host metadata accompanying a register decision.",
       "mutate": [{
         "file": "rust/crates/typed-memory/src/durable/stored.rs",
-        "find": "if !matches!(kind, Some(DecisionKind::Register)) && !host.is_empty() {",
+        "find": "if !matches!(kind, Ok(DecisionKind::Register)) && !host.is_empty() {",
         "replace": "if !host.is_empty() {"
+      }],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/stored.rs", "function": "checked_kind", "category": "postcondition not satisfied"}]
+    },
+    "journal_unknown_tag_becomes_register": {
+      "defect": "A failed tag read installs a register mutation.",
+      "mutate": [{
+        "file": "rust/crates/typed-memory/src/durable/stored.rs",
+        "find": "        Err(_) => Err(InvalidDecision::UnknownOrEmpty),\n        Ok(tag) => Ok(tag),",
+        "replace": "        Err(_) => Ok(DecisionKind::Register),\n        Ok(tag) => Ok(tag),"
       }],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/stored.rs", "function": "checked_kind", "category": "postcondition not satisfied"}]
     },
