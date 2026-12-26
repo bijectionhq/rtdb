@@ -524,9 +524,19 @@ class SystemShellTests(ShellCase):
             ("cache eviction checks the admitted weight and removes the oldest entry",
              "self.order.pop_first()", "self.order.pop_last()"),
             ("cache eviction checks the admitted weight and removes the oldest entry",
-             "is_crowded(self.used, weight, self.capacity)", "is_crowded(self.used, 0, self.capacity)"),
+             "insertion(self.used, weight, self.capacity)", "insertion(self.used, 0, self.capacity)"),
+            ("cache eviction checks the admitted weight and removes the oldest entry",
+             "insertion(self.used, weight, self.capacity)", "insertion(0, weight, self.capacity)"),
+            ("cache eviction checks the admitted weight and removes the oldest entry",
+             "used_without(self.used, removed)", "used_without(self.used, weight)"),
+            ("cache eviction checks the admitted weight and removes the oldest entry",
+             "Insertion::TooHeavy => return,", "Insertion::TooHeavy => continue,"),
             ("cache insertion records the same charge it adds to the total",
-             "used_with(self.used, weight)", "used_with(self.used, 0)"),
+             "break (charged, total)", "break (weight, total)"),
+            ("cache insertion records the same charge it adds to the total",
+             "(value, self.next, charged)", "(value, self.next, weight)"),
+            ("cache insertion records the same charge it adds to the total",
+             "self.used = total;", "self.used = 0;"),
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 

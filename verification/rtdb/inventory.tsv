@@ -597,7 +597,7 @@ rust/crates/budget/src/fair/tenant.rs	tenant_share	verus	keep	r-w1-core	The shar
 rust/crates/budget/src/fair_share.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/budget/src/fair_share.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/budget/src/lru.rs	w24_c04_steps	verus	keep	r-w1-core	A cache hit and insertion issue fresh ages after ordered compaction while eviction releases the stored charge [spec/rtdb.allium]	design	active
-rust/crates/budget/src/lru_step.rs	w24_c04_steps	verus	keep	r-w1-core	The weighted cache charges every entry and compacts exhausted ages without collisions or reversals [spec/rtdb.allium]	design	active
+rust/crates/budget/src/lru_step.rs	w24_c04_steps	verus	keep	r-w1-core	Every insertion rejects an oversized charge, requests the oldest eviction or admits the exact new total, and exhausted ages compact in order [spec/rtdb.allium]	design	active
 rust/crates/budget/src/memory.rs	budget_level	verus	keep	r-w1-core	A chain of memory budgets (no Lean rule): over every level what is held is what was taken, after each refusal and return, and no budget passes its limit (budget_level)	design	active
 rust/crates/budget/src/memory.rs	byte_budget	verus	keep	r-w1-core	The memory that an erase holds beyond the budget of the node: a release gives the parent back no more than it gave [spec/erasure.allium; rtdb-budget]	design	active
 rust/crates/budget/src/memory.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	inferred	active

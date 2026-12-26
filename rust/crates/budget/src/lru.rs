@@ -8,7 +8,7 @@ use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
 
-use lru_step::{admitted, compact_to, is_crowded, next_age, used_with, used_without};
+use lru_step::{Insertion, compact_to, insertion, next_age, used_without};
 
 /// A least-recently-used cache with a caller-defined weight budget.
 #[derive(Debug)]
@@ -51,17 +51,23 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
 
     pub fn insert(&mut self, key: K, value: V, weight: usize) {
         self.remove(&key);
-        let Some(weight) = admitted(weight, self.capacity) else { return; };
-        while is_crowded(self.used, weight, self.capacity) {
-            // Used capacity always belongs to an entry. Without one to evict, the value stays out of the cache.
-            let Some((_, oldest)) = self.order.pop_first() else { return; };
-            if let Some((_, _, weight)) = self.entries.remove(&oldest) { self.used = used_without(self.used, weight); }
-        }
+        let (charged, total) = loop {
+            match insertion(self.used, weight, self.capacity) {
+                Insertion::TooHeavy => return,
+                Insertion::EvictOldest => {
+                    let Some((_, oldest)) = self.order.pop_first() else { return; };
+                    if let Some((_, _, removed)) = self.entries.remove(&oldest) {
+                        self.used = used_without(self.used, removed);
+                    }
+                }
+                Insertion::Store { charged, total } => break (charged, total),
+            }
+        };
         self.compact_ages();
         self.next = next_age(self.next);
         self.order.insert(self.next, key.clone());
-        self.entries.insert(key, (value, self.next, weight));
-        self.used = used_with(self.used, weight);
+        self.entries.insert(key, (value, self.next, charged));
+        self.used = total;
     }
 
     pub fn remove<Q: ?Sized + Eq + Hash>(&mut self, key: &Q)
@@ -116,6 +122,28 @@ mod tests {
         cache.remove(&2);
         assert_eq!(cache.used, 0);
         assert!(cache.order.is_empty());
+    }
+
+    #[test]
+    fn replacing_an_entry_releases_its_charge_before_deciding_what_else_must_go() {
+        let mut cache = Lru::new(usize::MAX);
+        cache.insert(1, 10, usize::MAX - 1);
+        cache.insert(2, 20, 0);
+        cache.insert(2, 21, 1);
+        assert_eq!(cache.used, usize::MAX);
+        assert_eq!(cache.get_mut(&1).copied(), Some(10));
+        cache.insert(3, 30, 0);
+        assert!(cache.get_mut(&2).is_none());
+        assert_eq!(cache.get_mut(&1).copied(), Some(10));
+        assert_eq!(cache.used, usize::MAX);
+
+        let mut small = Lru::new(2);
+        small.insert(1, 10, 0);
+        small.insert(2, 20, 1);
+        small.insert(1, 11, 3);
+        assert_eq!(small.used, 1);
+        assert!(small.get_mut(&1).is_none());
+        assert_eq!(small.get_mut(&2).copied(), Some(20));
     }
 
     #[test]

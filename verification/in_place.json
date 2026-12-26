@@ -9063,6 +9063,7 @@
         "rtdb_budget::lru::lru_step::admitted": "rust/crates/budget/src/lru_step.rs",
         "rtdb_budget::lru::lru_step::charged": "rust/crates/budget/src/lru_step.rs",
         "rtdb_budget::lru::lru_step::compact_to": "rust/crates/budget/src/lru_step.rs",
+        "rtdb_budget::lru::lru_step::insertion": "rust/crates/budget/src/lru_step.rs",
         "rtdb_budget::lru::lru_step::is_admissible": "rust/crates/budget/src/lru_step.rs",
         "rtdb_budget::lru::lru_step::is_crowded": "rust/crates/budget/src/lru_step.rs",
         "rtdb_budget::lru::lru_step::next_age": "rust/crates/budget/src/lru_step.rs",
@@ -9607,6 +9608,12 @@
           "file": "rust/crates/budget/src/lru_step.rs",
           "find": "if last == u128::MAX { Some(live as u128) }",
           "replace": "if last == u128::MAX { Some(last) }"
+        },
+        "w24_c04_lru_insertion": {
+          "function": "rtdb_budget::lru::lru_step::insertion",
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "charged: weight, total: used_with(used, weight)",
+          "replace": "charged: requested, total: used_with(used, weight)"
         },
         "w24_c04_lru_is_admissible": {
           "function": "rtdb_budget::lru::lru_step::is_admissible",

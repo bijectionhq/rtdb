@@ -2979,6 +2979,7 @@ rust/crates/budget/src/future.rs	boxed	shell	pins the one future returned by the
 rust/crates/budget/src/future.rs	boxed_with	shell	passes the receiver to the constructor once and pins its future
 rust/crates/budget/src/lru.rs	compact_ages	shell	budget-counters checks that compact_to gates an ascending traversal and next_age supplies both indexes with the same rank for each key
 rust/crates/budget/src/lru.rs	get_mut	shell	budget-counters checks that a hit removes its own age and installs the requested key at the next age after compaction
+rust/crates/budget/src/lru.rs	insert	shell	budget-counters checks that insertion decides every retry, eviction releases the oldest stored charge and Store supplies both the charge and the new total
 rust/crates/budget/src/lru.rs	remove	shell	budget-counters checks that removing the entry releases its age and its stored charge through used_without
 rust/crates/budget/src/lru.rs	retain	shell	budget-counters checks the predicate and releases only rejected ages and their stored charges through used_without
 rust/crates/budget/src/memory.rs	absorb	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 4 <= 8)

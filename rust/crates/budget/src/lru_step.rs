@@ -58,6 +58,27 @@ pub(super) fn used_without(used: usize, weight: usize) -> usize {
     if weight <= used { used - weight } else { 0 }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Insertion {
+    TooHeavy,
+    EvictOldest,
+    Store { charged: usize, total: usize },
+}
+
+/// Reconsider the same request after each eviction. Only a value that fits carries a new total.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is TooHeavy <==> charge(requested) > capacity,
+    out is EvictOldest <==> charge(requested) <= capacity && used + charge(requested) > capacity,
+    out is Store <==> used + charge(requested) <= capacity,
+    out matches Insertion::Store { charged: taken, total: after } ==>
+        taken == charge(requested) && after == used + taken && after <= capacity,
+))]
+pub(super) fn insertion(used: usize, requested: usize, capacity: usize) -> Insertion {
+    let Some(weight) = admitted(requested, capacity) else { return Insertion::TooHeavy; };
+    if is_crowded(used, weight, capacity) { return Insertion::EvictOldest; }
+    Insertion::Store { charged: weight, total: used_with(used, weight) }
+}
+
 /// At exhaustion the live entries take ages one through their count in recency order.
 /// The returned base leaves room for the next hit or insertion.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

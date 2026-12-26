@@ -122,21 +122,43 @@ fn compaction_preserves_the_order_of_every_pair(older: usize, younger: usize)
     assert(earlier > 0 && earlier < later);
 }
 
+/// An eviction releases a stored charge, so a retry strictly reduces usage and cannot become too heavy.
+fn each_eviction_moves_towards_admission(used: usize, requested: usize, capacity: usize, removed: usize)
+    requires 0 < removed <= used,
+{
+    let before = lru::insertion(used, requested, capacity);
+    if let lru::Insertion::EvictOldest = before {
+        let left = lru::used_without(used, removed);
+        assert(left < used && left + removed == used);
+        let retry = lru::insertion(left, requested, capacity);
+        assert(!(retry is TooHeavy));
+        assert((retry is Store) <==> used + lru::charge(requested) <= capacity + removed);
+        assert(left == 0 ==> retry is Store);
+    }
+}
+
 /// At the end of eviction, inserting the admitted charge and removing it gives the original usage.
 fn insertion_and_removal_balance(used: usize, requested: usize, capacity: usize) {
+    let action = lru::insertion(used, requested, capacity);
     let admission = lru::admitted(requested, capacity);
     if let Some(weight) = admission {
         assert(weight >= 1);
         let crowded = lru::is_crowded(used, weight, capacity);
         assert(crowded <==> used + lru::charge(requested) > capacity);
+        assert(crowded <==> action is EvictOldest);
         if !crowded {
             let total = lru::used_with(used, weight);
             assert(total <= capacity && total == used + lru::charge(requested));
+            assert(action is Store);
+            if let lru::Insertion::Store { charged, total: stored } = action {
+                assert(charged == weight && stored == total);
+            }
             let remaining = lru::used_without(total, weight);
             assert(remaining == used);
         }
     } else {
         assert(lru::charge(requested) > capacity);
+        assert(action is TooHeavy);
     }
 }
 

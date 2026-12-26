@@ -46,6 +46,7 @@
     "proof::bound_merge_step::is_before": "rust/crates/query-scan/src/bound_merge_step.rs",
     "proof::lru_step::charged": "rust/crates/budget/src/lru_step.rs",
     "proof::lru_step::compact_to": "rust/crates/budget/src/lru_step.rs",
+    "proof::lru_step::insertion": "rust/crates/budget/src/lru_step.rs",
     "proof::lru_step::is_admissible": "rust/crates/budget/src/lru_step.rs",
     "proof::lru_step::admitted": "rust/crates/budget/src/lru_step.rs",
     "proof::lru_step::is_crowded": "rust/crates/budget/src/lru_step.rs",
@@ -65,9 +66,35 @@
     "proof::laws::the_next_age_stands_above_every_retained_age": "verification/verus/w24_c04_steps/laws.rs",
     "proof::laws::compaction_preserves_the_order_of_every_pair": "verification/verus/w24_c04_steps/laws.rs",
     "proof::laws::insertion_and_removal_balance": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::each_eviction_moves_towards_admission": "verification/verus/w24_c04_steps/laws.rs",
     "proof::laws::every_entry_takes_room": "verification/verus/w24_c04_steps/laws.rs"
   },
   "controls": {
+    "lru_evicts_for_a_value_that_can_never_fit": {
+      "defect": "A request larger than the entire cache displaces an unrelated entry.",
+      "mutate": [{"file":"rust/crates/budget/src/lru_step.rs","find":"return Insertion::TooHeavy;","replace":"return Insertion::EvictOldest;"}],
+      "expect": [{"file":"rust/crates/budget/src/lru_step.rs","function":"insertion","category":"postcondition not satisfied"}]
+    },
+    "lru_skips_an_eviction_for_zero_weight": {
+      "defect": "The check for available room omits the minimum charge.",
+      "mutate": [{"file":"rust/crates/budget/src/lru_step.rs","find":"if is_crowded(used, weight, capacity)","replace":"if is_crowded(used, requested, capacity)"}],
+      "expect": [{"file":"rust/crates/budget/src/lru_step.rs","function":"insertion","category":"postcondition not satisfied"}]
+    },
+    "lru_stores_a_different_charge": {
+      "defect": "The charge retained with an entry differs from the charge included in the total.",
+      "mutate": [{"file":"rust/crates/budget/src/lru_step.rs","find":"charged: weight, total: used_with(used, weight)","replace":"charged: requested, total: used_with(used, weight)"}],
+      "expect": [{"file":"rust/crates/budget/src/lru_step.rs","function":"insertion","category":"postcondition not satisfied"}]
+    },
+    "lru_omits_the_admitted_weight": {
+      "defect": "The reported new usage omits the admitted charge.",
+      "mutate": [{"file":"rust/crates/budget/src/lru_step.rs","find":"total: used_with(used, weight)","replace":"total: used_with(used, 0)"}],
+      "expect": [{"file":"rust/crates/budget/src/lru_step.rs","function":"insertion","category":"postcondition not satisfied"}]
+    },
+    "lru_retries_with_stale_usage": {
+      "defect": "An eviction releases the oldest charge but the next admission still counts it.",
+      "mutate": [{"file":"verification/verus/w24_c04_steps/laws.rs","find":"let retry = lru::insertion(left, requested, capacity);","replace":"let retry = lru::insertion(used, requested, capacity);"}],
+      "expect": [{"file":"verification/verus/w24_c04_steps/laws.rs","function":"each_eviction_moves_towards_admission","category":"assertion failed"}]
+    },
     "lru_checks_the_raw_weight": {
       "defect": "A zero-weight insertion skips eviction when the budget is full.",
       "mutate": [{
