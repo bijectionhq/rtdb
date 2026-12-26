@@ -332,12 +332,29 @@ fn expression_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result
 }
 fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
     let child = |expr: &Expr| expression_type(expr, input, emitter);
+    let case_type = |operand: Option<L>, branches: &[(Expr, Expr)], otherwise: &Expr| -> Result<L> {
+        let mut types = Vec::with_capacity(branches.len() + 1);
+        rtdb_value::walks::each(&mut types, branches.iter(), |types, (test, value)| -> Result<()> {
+            let candidate = child(test)?;
+            if let Some(operand) = &operand {
+                rtdb_plan::validate_equality_types(operand, &candidate)?;
+            }
+            types.push(child(value)?);
+            Ok(())
+        })?;
+        types.push(child(otherwise)?);
+        Ok(L::join_all(&types))
+    };
     Ok(match expr {
         Expr::Literal(value) => value.logical_type(),
         Expr::DurationLiteral(_) => expr.data_type(),
         Expr::Column { id, .. } => input.get(*id).ok_or_else(|| invalid(crate::errors::RUNTIME_COLUMN, "Runtime input column is absent"))?.data_type.clone(),
-        Expr::Parameter { index, data_type } => emitter.parameters.get(index).cloned().unwrap_or_else(|| if *data_type == L::Nothing { L::Null } else { emitter.mode.field_type(data_type) }),
-        Expr::Correlated { depth, id, data_type } => emitter.outer.iter().rev().nth(*depth).and_then(|schema| schema.get(*id)).map_or_else(|| data_type.clone(), |field| field.data_type.clone()),
+        Expr::Parameter { index, data_type } => schema_step::parameter_type(
+            emitter.parameters.get(index).cloned(), *data_type == L::Nothing, L::Null,
+            || emitter.mode.field_type(data_type),
+        ),
+        Expr::Correlated { depth, id, data_type } => schema_step::outer_scope(emitter.outer, *depth)
+            .and_then(|schema| schema.get(*id)).map_or_else(|| data_type.clone(), |field| field.data_type.clone()),
         Expr::Cast { expr, plan } => {
             let source = child(expr)?;
             plan.target.validate_source(&source)?;
@@ -349,8 +366,8 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         }
         Expr::Binary { op, left, right } => {
             let (left_type, right_type) = (child(left)?, child(right)?);
-            let planned = left_type == left.data_type() && right_type == right.data_type();
-            binary_type(*op, planned.then_some(expr), left_type, right_type)?
+            let planned = schema_step::binary_plan(expr, left_type == left.data_type(), || right_type == right.data_type());
+            binary_type(*op, planned, left_type, right_type)?
         }
         Expr::Call { dispatch, args, return_type } => call_type(dispatch.scalar_id(), args, return_type, input, emitter)?,
         Expr::Between { operand,low,high,symmetric,order } => {
@@ -359,16 +376,8 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             rtdb_plan::validate_predicate_comparison_types(&operand,&high)?;
             Expr::Between { operand: Box::new(typed(operand)),low: Box::new(typed(low)),high: Box::new(typed(high)),symmetric: *symmetric,order: *order }.data_type()
         },
-        Expr::SimpleCase { operand, branches, otherwise } => {
-            let operand = child(operand)?;
-            let mut types = Vec::with_capacity(branches.len() + 1);
-            for (candidate,value) in branches { rtdb_plan::validate_equality_types(&operand,&child(candidate)?)?;types.push(child(value)?); }
-            types.push(child(otherwise)?);
-            L::join_all(&types)
-        }
-        Expr::Case { branches, otherwise } => {
-            let mut types = branches.iter().map(|(condition, value)| { child(condition)?; child(value) }).collect::<Result<Vec<_>>>()?; types.push(child(otherwise)?); L::join_all(&types)
-        }
+        Expr::SimpleCase { operand, branches, otherwise } => case_type(Some(child(operand)?), branches, otherwise)?,
+        Expr::Case { branches, otherwise } => case_type(None, branches, otherwise)?,
         Expr::Coalesce(args) => coalesce_type(args, input, emitter)?,
         Expr::List(args) => L::list(L::join_all(&args.iter().map(child).collect::<Result<Vec<_>>>()?)),
         Expr::Struct(fields) => L::Struct(fields.iter().map(|(name, expr)| Ok((name.clone(), child(expr)?))).collect::<Result<_>>()?),
@@ -409,12 +418,12 @@ fn binary_type(op: BinaryOp, planned: Option<&Expr>, left: L, right: L) -> Resul
     check_operands(op, &left, &right)?;
     let bitwise = matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight);
     let reads_null = matches!(op, BinaryOp::And | BinaryOp::Or | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom);
-    match (schema_step::binary_rule(bitwise, planned.is_some(), left == L::Null || right == L::Null, reads_null), planned) {
-        (BinaryRule::Bitwise, _) => bitwise_type(op, &left, &right),
-        (BinaryRule::Planned, Some(planned)) => Ok(planned.data_type()),
-        (BinaryRule::Null, _) => Ok(L::Null),
+    match schema_step::binary_rule(bitwise, planned, left == L::Null || right == L::Null, reads_null) {
+        BinaryRule::Bitwise => bitwise_type(op, &left, &right),
+        BinaryRule::Planned(expr) => Ok(expr.data_type()),
+        BinaryRule::Null => Ok(L::Null),
         // The type of a parameter can be known here first, so an operator that nothing computes is refused here too.
-        (BinaryRule::Operator | BinaryRule::Planned, _) => Ok(Expr::operator(op, typed(left), typed(right))?.data_type()),
+        BinaryRule::Operator => Ok(Expr::operator(op, typed(left), typed(right))?.data_type()),
     }
 }
 

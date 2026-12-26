@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::schema_step::parameter_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::outer_scope": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::binary_plan": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::keeps_declared": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::declares": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::with_parameter": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -69,6 +72,21 @@
     "proof::laws::a_shorter_period_can_be_counted": "verification/verus/w19_c06_steps/laws.rs"
   },
   "controls": {
+    "runtime_parameter_untyped_overrides_binding": {
+      "defect": "An untyped use masks an actual parameter binding with NULL.",
+      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"Some(actual) => actual,","replace":"Some(actual) => null,"}],
+      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"parameter_type","category":"postcondition not satisfied"}]
+    },
+    "runtime_scope_reversed": {
+      "defect": "A correlated column resolves depth zero in the oldest scope.",
+      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"scopes[scopes.len() - 1 - depth]","replace":"scopes[depth]"}],
+      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"outer_scope","category":"postcondition not satisfied"}]
+    },
+    "runtime_plan_ignores_changed_right": {
+      "defect": "The plan is reused after the right operand changes type.",
+      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"if left && right() { Some(expr) }","replace":"if left { Some(expr) }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"binary_plan","category":"postcondition not satisfied"}]
+    },
     "ingress_watch_asks_instead": {
       "defect": "An ordinary request skips the pool witness.",
       "mutate": [

@@ -28,11 +28,12 @@ pub(super) enum UnaryRule {
 
 /// Where the type of a binary operator comes from.
 #[derive(Clone, Copy)]
-pub(super) enum BinaryRule {
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum BinaryRule<T> {
     /// From the operator over the types that execution has.
     Bitwise,
     /// The plan's own, since both operands have the types that it planned with.
-    Planned,
+    Planned(T),
     Null,
     /// From the operator over the types that its operands have here.
     Operator,
@@ -86,6 +87,41 @@ pub(super) fn keeps_declared(is_null: bool, nullable: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (local || untyped)))]
 pub(super) fn declares(local: bool, untyped: bool) -> bool {
     !local && !untyped
+}
+
+/// A local or execution binding takes precedence over the type written on a parameter.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires bound is None && !untyped ==> call_requires(declared, ()),
+    ensures
+        bound matches Some(actual) ==> out == actual,
+        bound is None && untyped ==> out == null,
+        bound is None && !untyped ==> call_ensures(declared, (), out),
+))]
+pub(super) fn parameter_type<T, F: FnOnce() -> T>(bound: Option<T>, untyped: bool, null: T, declared: F) -> T {
+    match bound {
+        Some(actual) => actual,
+        None if untyped => null,
+        None => declared(),
+    }
+}
+
+/// Depth zero is the last pushed scope. A missing scope must not resolve against another one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> depth >= scopes@.len(),
+    out matches Some(scope) ==> depth < scopes@.len() && *scope == scopes@[scopes@.len() - 1 - depth],
+))]
+pub(super) fn outer_scope<T>(scopes: &[T], depth: usize) -> Option<&T> {
+    if depth < scopes.len() { Some(&scopes[scopes.len() - 1 - depth]) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires left ==> call_requires(right, ()),
+    ensures
+        out matches Some(plan) ==> plan == expr && left && call_ensures(right, (), true),
+        out is None ==> !left || call_ensures(right, (), false),
+))]
+pub(super) fn binary_plan<T, F: FnOnce() -> bool>(expr: T, left: bool, right: F) -> Option<T> {
+    if left && right() { Some(expr) } else { None }
 }
 
 /// The reservation of `bytes` with one more parameter type, or `None` where it is more than memory has addresses.
@@ -146,19 +182,39 @@ pub(super) fn unary_rule(bit_not: bool, planned: bool, null: bool, reads_null: b
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Bitwise <==> bitwise,
-        out is Planned <==> !bitwise && planned,
-        out is Null <==> !bitwise && turns_null(planned, null, reads_null),
+        out is Planned <==> !bitwise && planned is Some,
+        out matches BinaryRule::Planned(plan) ==> planned == Some(plan),
+        out is Null <==> !bitwise && turns_null(planned is Some, null, reads_null),
 ))]
-pub(super) fn binary_rule(bitwise: bool, planned: bool, null: bool, reads_null: bool) -> BinaryRule {
+pub(super) fn binary_rule<T>(bitwise: bool, planned: Option<T>, null: bool, reads_null: bool) -> BinaryRule<T> {
     if bitwise {
         BinaryRule::Bitwise
-    } else if planned {
-        BinaryRule::Planned
+    } else if let Some(plan) = planned {
+        BinaryRule::Planned(plan)
     } else if null && !reads_null {
         BinaryRule::Null
     } else {
         BinaryRule::Operator
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn bindings_shadow_declarations_and_only_matching_operands_keep_the_plan() {
+    assert_eq!(parameter_type(Some(7), true, 0, || panic!()), 7);
+    assert_eq!(parameter_type(None, true, 0, || panic!()), 0);
+    assert_eq!(parameter_type(None, false, 0, || 8), 8);
+    assert_eq!(outer_scope(&[4, 5], 0), Some(&5));
+    assert_eq!(outer_scope(&[4, 5], 1), Some(&4));
+    assert_eq!(outer_scope(&[4, 5], 2), None);
+    assert_eq!(outer_scope(&[4, 5], usize::MAX), None);
+    assert_eq!(binary_plan(9, false, || panic!()), None);
+    assert_eq!(binary_plan(9, true, || false), None);
+    let plan = binary_plan(9, true, || true);
+    assert!(matches!(binary_rule(false, plan, true, false), BinaryRule::Planned(9)));
+    assert!(matches!(binary_rule(true, plan, true, false), BinaryRule::Bitwise));
+    assert!(matches!(binary_rule::<u8>(false, None, true, false), BinaryRule::Null));
+    assert!(matches!(binary_rule::<u8>(false, None, true, true), BinaryRule::Operator));
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
