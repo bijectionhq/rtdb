@@ -2171,8 +2171,8 @@ rust/crates/format/src/metadata.rs	rust/crates/format	kernel+test	187	0	0	6	0	0	
 rust/crates/format/src/metadata/element_place.rs	rust/crates/format	kernel+test	7	5	0	0	0	0	0	0	2	0	5	0	element_place
 rust/crates/format/src/metadata/iid_path.rs	rust/crates/format	kernel	3	0	0	1	0	0	0	2	0	0	0	0	-
 rust/crates/format/src/metadata/metadata_step.rs	rust/crates/format	kernel	21	20	0	0	0	0	0	0	0	1	20	0	format_col_engine_steps
-rust/crates/format/src/ordered_atom_step.rs	rust/crates/format	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	w20_c16_steps
-rust/crates/format/src/ordered_index_key.rs	rust/crates/format	kernel+test	18	0	0	1	0	4	0	3	10	0	0	0	-
+rust/crates/format/src/ordered_atom_step.rs	rust/crates/format	kernel+test	11	9	0	0	0	0	0	0	1	1	9	0	w20_c16_steps
+rust/crates/format/src/ordered_index_key.rs	rust/crates/format	kernel+test	17	0	0	1	0	4	0	2	10	0	0	0	-
 rust/crates/format/src/ordered_index_key/family.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	sql_key_order;w19_c14_steps;w20_c16_steps
 rust/crates/format/src/ordered_index_key_step.rs	rust/crates/format	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w19_c14_steps;w20_c16_steps
 rust/crates/format/src/packed_bits.rs	rust/crates/format	kernel+test	13	10	0	0	0	0	0	0	3	0	10	0	arrow_allocation;arrow_slice_rules;column_values;packed_bits;w23_c07_steps

@@ -26,6 +26,10 @@
     "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
     "proof::ordered_atom_step::read_shared": "rust/crates/format/src/ordered_atom_step.rs",
     "proof::ordered_atom_step::read_wide": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::fields::Held::read": "rust/crates/value/src/index_key/fields.rs",
+    "proof::ordered_atom_step::Scalar::owned": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::laws::retaining_an_atom_keeps_its_key": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::direct_shared_prefix_is_canonical": "verification/verus/w20_c16_steps/laws.rs",
     "proof::ordered_atom_step::Scalar::borrowed": "rust/crates/format/src/ordered_atom_step.rs",
     "proof::laws::shared_atom_keeps_its_suffix": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::wide_prefix_is_canonical": "verification/verus/w20_c16_steps/laws.rs",
@@ -111,6 +115,21 @@
       "defect": "A date changes family while borrowing an owned SQL atom.",
       "mutate": [{"file":"rust/crates/format/src/ordered_atom_step.rs","find":"Self::Day(value) => Scalar::Day(*value),","replace":"Self::Day(value) => Scalar::InstantMicros(*value),"}],
       "expect": [{"file":"rust/crates/format/src/ordered_atom_step.rs","function":"borrowed","category":"postcondition not satisfied"}]
+    },
+    "w20_c16_owned_loses_instant_family": {
+      "defect": "Retaining an instant changes its tag to a day.",
+      "mutate": [{"file":"rust/crates/format/src/ordered_atom_step.rs","find":"Self::InstantMicros(value) => Scalar::InstantMicros(value),","replace":"Self::InstantMicros(value) => Scalar::Day(value),"}],
+      "expect": [{"file":"rust/crates/format/src/ordered_atom_step.rs","function":"owned","category":"postcondition not satisfied"}]
+    },
+    "w20_c16_retained_value_replaces_prefix": {
+      "defect": "Rebuilding a retained key discards the preceding fields.",
+      "mutate": [{"file":"verification/verus/w20_c16_steps/laws.rs","find":"after.extend_from_slice(prefix);","replace":"after.extend_from_slice(&[]);"}],
+      "expect": [{"file":"verification/verus/w20_c16_steps/laws.rs","function":"retaining_an_atom_keeps_its_key","category":"assertion failed"}]
+    },
+    "w20_c16_shared_prefix_uses_whole_input": {
+      "defect": "Rewriting a shared SQL atom appends its own encoding a second time before the suffix.",
+      "mutate": [{"file":"verification/verus/w20_c16_steps/laws.rs","find":"canonical.extend_from_slice(tail);","replace":"canonical.extend_from_slice(input);"}],
+      "expect": [{"file":"verification/verus/w20_c16_steps/laws.rs","function":"direct_shared_prefix_is_canonical","category":"assertion failed"}]
     },
     "w20_c16_shared_atom_drops_suffix": {
       "defect": "A shared atom is read back without its supplied tail.",

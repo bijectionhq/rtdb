@@ -43275,6 +43275,7 @@
         "rtdb_format::ordered_index_key::atom::Scalar::borrowed": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::Scalar::family": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::Scalar::is_bound": "rust/crates/format/src/ordered_atom_step.rs",
+        "rtdb_format::ordered_index_key::atom::Scalar::owned": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::Scalar::scalar": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::decimal": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::read_shared": "rust/crates/format/src/ordered_atom_step.rs",
@@ -44653,6 +44654,12 @@
           "file": "rust/crates/format/src/ipc/projection_step.rs",
           "find": "if positions.len() == width { None } else { Some(positions) }",
           "replace": "if positions.len() != width { None } else { Some(positions) }"
+        },
+        "ordered_atom_ownership_loses_precision": {
+          "function": "rtdb_format::ordered_index_key::atom::Scalar::owned",
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "find": "Scalar::Decimal128(precision, scale, value)\n            }",
+          "replace": "Scalar::Decimal128(0, scale, value)\n            }"
         },
         "ordered_atom_borrow_loses_scale": {
           "function": "rtdb_format::ordered_index_key::atom::Scalar::borrowed",

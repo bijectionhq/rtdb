@@ -135,6 +135,50 @@ impl Scalar<String, Vec<u8>> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Scalar<&'a str, &'a [u8]> {
+    /// Owning the key preserves the payload used for comparison, including the signed decimal scale.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self {
+        Scalar::Bool(value) => out == Scalar::Bool(value),
+        Scalar::Integer(value) => out == Scalar::Integer(value),
+        Scalar::Text(value) => out matches Scalar::Text(text) && text@ == value@,
+        Scalar::Binary(value) => out matches Scalar::Binary(bytes) && bytes@ == value@,
+        Scalar::Uuid(value) => out == Scalar::Uuid(value),
+        Scalar::Day(value) => out == Scalar::Day(value),
+        Scalar::InstantMicros(value) => out == Scalar::InstantMicros(value),
+        Scalar::FloatOrder(value) => out == Scalar::FloatOrder(value),
+        Scalar::Decimal128(p, s, value) => out == Scalar::Decimal128(p, s, value),
+        Scalar::Unordered => out == Scalar::Unordered,
+        Scalar::Null => out == Scalar::Null,
+    }))]
+    pub fn owned(self) -> Atom {
+        match self {
+            Self::Bool(value) => Scalar::Bool(value),
+            Self::Integer(value) => Scalar::Integer(value),
+            Self::Text(value) => {
+                let mut text = String::new();
+                text.push_str(value);
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(text@ =~= value@); }
+                Scalar::Text(text)
+            }
+            Self::Binary(value) => {
+                let mut bytes = Vec::new();
+                bytes.extend_from_slice(value);
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(bytes@ =~= value@); }
+                Scalar::Binary(bytes)
+            }
+            Self::Uuid(value) => Scalar::Uuid(value),
+            Self::Day(value) => Scalar::Day(value),
+            Self::InstantMicros(value) => Scalar::InstantMicros(value),
+            Self::FloatOrder(value) => Scalar::FloatOrder(value),
+            Self::Decimal128(precision, scale, value) => {
+                Scalar::Decimal128(precision, scale, value)
+            }
+            Self::Unordered => Scalar::Unordered,
+            Self::Null => Scalar::Null,
+        }
+    }
+
     /// The value as the shared key encoder writes it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
         Scalar::Bool(value) => out == KeyScalar::Bool(value),

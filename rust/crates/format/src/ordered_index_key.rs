@@ -91,24 +91,6 @@ impl<'a> AtomRef<'a> {
             _ => return None,
         })
     }
-
-    pub fn owned(self) -> Atom {
-        match self {
-            Self::Bool(value) => Scalar::Bool(value),
-            Self::Integer(value) => Scalar::Integer(value),
-            Self::Text(value) => Scalar::Text(value.to_owned()),
-            Self::Binary(value) => Scalar::Binary(value.to_vec()),
-            Self::Uuid(value) => Scalar::Uuid(value),
-            Self::Day(value) => Scalar::Day(value),
-            Self::InstantMicros(value) => Scalar::InstantMicros(value),
-            Self::FloatOrder(value) => Scalar::FloatOrder(value),
-            Self::Decimal128(precision, scale, value) => {
-                Scalar::Decimal128(precision, scale, value)
-            }
-            Self::Unordered => Scalar::Unordered,
-            Self::Null => Scalar::Null,
-        }
-    }
 }
 
 pub use rtdb_value::float_order::{f64_from_key as float_from_order, f64_key as float_order};
@@ -200,6 +182,9 @@ mod tests {
         let atoms = families.into_iter().flatten().collect::<Vec<_>>();
         for atom in &atoms {
             let key = encode(atom);
+            let held = atom.borrowed().owned();
+            assert_eq!(&held, atom);
+            assert_eq!(encode(&held), key);
             let mut rest = key.as_slice();
             assert_eq!(&KeyCodec::decode_atom(&mut rest).unwrap(), atom);
             assert!(rest.is_empty());

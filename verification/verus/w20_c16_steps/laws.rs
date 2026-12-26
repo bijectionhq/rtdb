@@ -2,7 +2,7 @@
 
 use crate::{dml_step, family::Family, field::Scalar as KeyScalar, ordered_atom_step, pg_catalog_step, resources_step,
     runtime_step, scan_parts_step, step};
-use crate::{field::{append_scalar, code, key, tag}, fields::{field_is_its_code, field_read_back, held_key, split_held, split_wide_field, wide_key},
+use crate::{field::{append_scalar, code, key, tag}, fields::{Held, field_is_its_code, field_read_back, held_key, split_held, split_wide_field, wide_key},
     ordered_atom_step::{AtomRef, Scalar, read_shared, read_wide}, value::OrderedField};
 use vstd::prelude::*;
 
@@ -70,6 +70,58 @@ fn shared_atom_keeps_its_suffix(atom: AtomRef<'_>, tail: &[u8])
             assert(rest@ == tail@);
         },
         None => assert(false),
+    }
+}
+
+/// M59. A retained atom writes exactly the original field, even when appended to a nonempty key.
+fn retaining_an_atom_keeps_its_key(atom: AtomRef<'_>, prefix: &[u8]) {
+    let mut before = Vec::<u8>::new();
+    before.extend_from_slice(prefix);
+    let scalar = atom.scalar();
+    let ghost original = key(scalar);
+    append_scalar(scalar, &mut before);
+    let held = atom.owned();
+    let borrowed = held.borrowed();
+    let retained = borrowed.scalar();
+    assert(key(retained) == original);
+    let mut after = Vec::<u8>::new();
+    after.extend_from_slice(prefix);
+    append_scalar(retained, &mut after);
+    assert(after@ =~= before@);
+}
+
+/// M59. The shared fields independent of float conversion and UTF-8 validation rewrite byte for byte.
+/// A narrow integer and every identifier of a different width are refused.
+fn direct_shared_prefix_is_canonical(input: &[u8]) {
+    if let Some((held, tail)) = split_held(input) {
+        proof { field_is_its_code(input@); }
+        match held {
+            Held::Float64(_) | Held::Utf8(_) => {},
+            direct => {
+                let ghost original = held_key(direct);
+                let read = direct.read(|_word: u64| None, |_text: Vec<u8>| None);
+                match read {
+                    Some(field) => {
+                        let decoded = read_shared(field, |_value: f64| 0u64);
+                        assert(decoded is Some <==> match original {
+                            crate::field::Key::Int64(_) => false,
+                            crate::field::Key::Id(bytes) => bytes.len() == 16,
+                            _ => true,
+                        });
+                        if let Some(atom) = decoded {
+                            let borrowed = atom.borrowed();
+                            let scalar = borrowed.scalar();
+                            assert(key(scalar) == original);
+                            let mut canonical = Vec::<u8>::new();
+                            append_scalar(scalar, &mut canonical);
+                            canonical.extend_from_slice(tail);
+                            assert(canonical@ =~= input@);
+                        }
+                    },
+                    None => assert(false),
+                }
+            },
+        }
     }
 }
 
