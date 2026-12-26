@@ -75,6 +75,11 @@ impl UnnestRuns {
             (#[trigger] self.groups.items()[run]).has_room(self.groups.ends(run) - self.groups.starts(run))
     }
 
+    /// The last run can have no rows and still record a parent.
+    pub closed spec fn tail(self) -> Option<UnnestPiece> {
+        if self.size() == 0 { None } else { Some(self.groups.items()[self.size() - 1]) }
+    }
+
     /// `piece` reads on where the last run ends.
     pub closed spec fn continues(self, piece: UnnestPiece) -> bool {
         let last = self.groups.size() - 1;
@@ -118,7 +123,7 @@ impl UnnestPiece {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl UnnestRuns {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.size() == 0, out.total() == 0))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.size() == 0, out.total() == 0, out.tail() is None))]
     pub fn new() -> Self { Self { groups: RowRuns::new() } }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.size()))]
@@ -126,6 +131,13 @@ impl UnnestRuns {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.total()))]
     pub fn rows(&self) -> usize { self.groups.rows() }
+
+    /// The parent from which the unmatched suffix continues, including a final empty run.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.tail()))]
+    pub fn last(&self) -> Option<UnnestPiece> {
+        let count = self.groups.count();
+        if count == 0 { None } else { Some(*self.groups.item(count - 1)) }
+    }
 
     /// The row past the last one of `run`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -191,6 +203,7 @@ impl UnnestRuns {
             final(self).well(),
             out == (piece.has_room(count as int) && old(self).total() + count <= usize::MAX),
             out ==> old(self).grows(*final(self), count as int, piece),
+            out ==> final(self).tail() == Some(piece),
             !out ==> *final(self) == *old(self),
     ))]
     pub fn push(&mut self, count: usize, piece: UnnestPiece) -> bool {
@@ -233,8 +246,7 @@ impl UnnestRuns {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.well(), ensures out == self.continues(piece)))]
     pub fn goes_on(&self, piece: UnnestPiece) -> bool {
         let count = self.groups.count();
-        if count == 0 { return false; }
-        let last = *self.groups.item(count - 1);
+        let Some(last) = self.last() else { return false };
         let length = self.groups.length(count - 1);
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -257,6 +269,7 @@ impl UnnestRuns {
             final(self).well(),
             out == (piece.has_room(count as int) && old(self).total() + count <= usize::MAX),
             out ==> old(self).grows(*final(self), count as int, piece),
+            final(self).tail() == old(self).tail(),
             !out ==> *final(self) == *old(self),
     ))]
     pub fn lengthen(&mut self, count: usize, piece: UnnestPiece) -> bool {
@@ -372,8 +385,6 @@ impl UnnestRuns {
     pub fn runs(&self) -> impl Iterator<Item = (UnnestPiece, usize)> + '_ {
         (0..self.groups.count()).map(|run| (*self.groups.item(run), self.groups.length(run)))
     }
-
-    pub fn last(&self) -> Option<UnnestPiece> { self.groups.count().checked_sub(1).map(|last| *self.groups.item(last)) }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -386,6 +397,20 @@ mod tests {
 
     fn read(runs: &UnnestRuns) -> Vec<(usize, Option<(usize, usize)>, usize)> {
         (0..runs.rows()).map(|row| runs.read(row)).map(|row| (row.parent, row.child, row.ordinal_start)).collect()
+    }
+
+    #[test]
+    fn the_last_parent_includes_empty_runs_and_survives_extension_or_refusal() {
+        let mut runs = UnnestRuns::new();
+        assert!(runs.last().is_none());
+        assert!(runs.push(2, piece(4, None, 0)));
+        let tail = piece(9, Some((3, 5)), 7);
+        assert!(runs.push(0, tail));
+        assert_eq!(runs.last().unwrap().parent, 9);
+        assert!(runs.lengthen(1, tail));
+        assert!(!runs.push(1, piece(10, None, usize::MAX)));
+        let last = runs.last().unwrap();
+        assert_eq!((last.parent, last.child, last.ordinal_start), (9, Some((3, 5)), 7));
     }
 
     #[test]

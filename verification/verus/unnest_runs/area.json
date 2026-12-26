@@ -11,6 +11,7 @@
     "proof::unnest_runs::UnnestRuns::new": "rust/crates/columnar/src/unnest_runs.rs",
     "proof::unnest_runs::UnnestRuns::count": "rust/crates/columnar/src/unnest_runs.rs",
     "proof::unnest_runs::UnnestRuns::rows": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::last": "rust/crates/columnar/src/unnest_runs.rs",
     "proof::unnest_runs::UnnestRuns::end": "rust/crates/columnar/src/unnest_runs.rs",
     "proof::unnest_runs::UnnestRuns::at": "rust/crates/columnar/src/unnest_runs.rs",
     "proof::unnest_runs::UnnestRuns::read": "rust/crates/columnar/src/unnest_runs.rs",
@@ -24,6 +25,23 @@
     "proof::laws::lent_elements_are_those_of_the_rows": "verification/verus/unnest_runs/laws.rs"
   },
   "controls": {
+    "unmatched_parents_restart_at_the_first_run": {
+      "defect": "The unmatched suffix follows the first parent even after a later run was opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "Some(*self.groups.item(count - 1))",
+          "replace": "Some(*self.groups.item(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_row_reads_the_first_element": {
       "defect": "Every row of a run reads the first element of it.",
       "mutate": [

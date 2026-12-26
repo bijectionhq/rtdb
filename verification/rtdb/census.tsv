@@ -967,7 +967,7 @@ rust/crates/columnar/src/text.rs	rust/crates/columnar	kernel	5	0	0	0	0	4	0	0	0	1
 rust/crates/columnar/src/under_null.rs	rust/crates/columnar	kernel+test	14	9	0	0	0	0	0	0	5	0	9	0	under_null
 rust/crates/columnar/src/union_legs.rs	rust/crates/columnar	kernel+test	11	8	0	0	0	0	0	0	3	0	8	0	union_legs
 rust/crates/columnar/src/union_places.rs	rust/crates/columnar	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	value_columns
-rust/crates/columnar/src/unnest_runs.rs	rust/crates/columnar	kernel+test	20	12	0	0	0	4	0	0	4	0	12	0	unnest_runs
+rust/crates/columnar/src/unnest_runs.rs	rust/crates/columnar	kernel+test	21	13	0	0	0	3	0	0	5	0	13	0	unnest_runs
 rust/crates/columnar/src/values.rs	rust/crates/columnar	kernel+test	101	0	0	1	0	0	0	85	14	1	0	0	-
 rust/crates/columnar/src/values_funded.rs	rust/crates/columnar	kernel	32	0	0	0	0	6	0	26	0	0	0	0	-
 rust/crates/columnar/src/values_funded/values_funded_step.rs	rust/crates/columnar	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w16_c05_steps

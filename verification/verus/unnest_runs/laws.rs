@@ -10,6 +10,7 @@ fn kept_rows_read_as_they_were_given(runs: UnnestRuns, count: usize, piece: Unne
     requires runs.well(),
     ensures
         out matches Some(later) ==> later.well() && runs.grows(later, count as int, piece),
+        out matches Some(later) ==> later.tail() == if runs.continues(piece) { runs.tail() } else { Some(piece) },
         out is None ==> !piece.has_room(count as int) || runs.total() + count > usize::MAX,
 {
     let mut later = runs;

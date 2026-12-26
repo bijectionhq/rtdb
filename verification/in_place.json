@@ -13560,6 +13560,7 @@
         "rtdb_columnar::unnest_runs::UnnestRuns::elements": "rust/crates/columnar/src/unnest_runs.rs",
         "rtdb_columnar::unnest_runs::UnnestRuns::end": "rust/crates/columnar/src/unnest_runs.rs",
         "rtdb_columnar::unnest_runs::UnnestRuns::goes_on": "rust/crates/columnar/src/unnest_runs.rs",
+        "rtdb_columnar::unnest_runs::UnnestRuns::last": "rust/crates/columnar/src/unnest_runs.rs",
         "rtdb_columnar::unnest_runs::UnnestRuns::lengthen": "rust/crates/columnar/src/unnest_runs.rs",
         "rtdb_columnar::unnest_runs::UnnestRuns::new": "rust/crates/columnar/src/unnest_runs.rs",
         "rtdb_columnar::unnest_runs::UnnestRuns::push": "rust/crates/columnar/src/unnest_runs.rs",
