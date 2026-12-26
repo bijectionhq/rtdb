@@ -23,7 +23,7 @@ The shell `format-tags` binds each reader below to its tag.
 
 | Object | Tag | Reader | On mismatch |
 | --- | --- | --- | --- |
-| Durable local family | `rtdb/typed-memory/durable-family/v2` | `typed-memory` `FamilyDirectory::open` | Invalid data before decryption |
+| Durable local family | `rtdb/typed-memory/durable-family/v3` | `typed-memory` `FamilyDirectory::open` | Invalid data before decryption |
 | Annex control record | `rtdb/annex-standing/v1`, `rtdb/annex-move/v1`, `rtdb/annex-terminal/v1`, `rtdb/annex-resume/v1` | `log` `annex_records::checked_control_body` | `Corrupted` |
 | Annex neutral record | `rtdb/annex-neutral/v1` | `log` `annex_records::open_annex` | malformed register |
 | Seal preparations | `rtdb/seal-preparations/v1` | `log` `annex_records::read_preparations` | malformed register |

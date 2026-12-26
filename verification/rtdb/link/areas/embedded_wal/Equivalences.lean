@@ -67,6 +67,28 @@ theorem link_clock_witness (lower ordered : Option Int) :
     clock_witness lower ordered = EmbeddedWal.clockWitness lower ordered := by
   cases lower <;> rfl
 
+theorem link_group_covers (same : Bool) (start required through : Nat) :
+    group_covers same start required through ↔ EmbeddedWal.groupCovers same start required through := by
+  simp [group_covers, EmbeddedWal.groupCovers, and_assoc]
+
+theorem link_receipt_origin (log : Bool) (pos : Nat) (time : Int) (head : Nat) (stamp : Int) :
+    receipt_origin log pos time head stamp ↔ EmbeddedWal.receiptOrigin log pos time head stamp := by
+  simp [receipt_origin, EmbeddedWal.receiptOrigin, and_assoc]
+
+#print axioms link_group_covers
+#print axioms link_receipt_origin
+#print axioms EmbeddedWal.group_covers_iff
+#print axioms EmbeddedWal.release_exact
+
+theorem link_window_elapsed (recorded lower : Int) (micros : Nat) :
+    window_elapsed recorded lower micros ↔ EmbeddedWal.windowElapsed recorded lower micros := by
+  simp [window_elapsed, EmbeddedWal.windowElapsed]
+
+#print axioms link_window_elapsed
+#print axioms EmbeddedWal.elapsed_prefix_safe
+#print axioms EmbeddedWal.elapsed_prefix_exact
+#print axioms EmbeddedWal.elapsed_monotone
+
 theorem link_later_time (prior : Option Int) (offered : Int) :
     later_time prior offered = EmbeddedWal.laterTime prior offered := by
   cases prior with

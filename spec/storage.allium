@@ -10,7 +10,7 @@
 -- It samples a new barrier only for those frozen positions still undated after replay and synchronized replacement of the live suffix.
 -- A collection during replay cannot make another erase eligible for this barrier.
 -- A family replacement dates newly settled positions by a second authenticated write of the same logical generation after the first directory barrier.
--- Reopening a family completes any missing dates after reissuing its published bytes.
+-- Reopening a family completes missing dates only for a selected undated checkpoint after retiring all predecessor files and synchronizing the directory.
 -- An isolated snapshot reports memory settlement only.
 -- A quiescent family image binds all live database identities and histories to one intake directory and one erasure ledger per root.
 -- The exact set of live token keys authenticates every byte before any directory or database can open.
@@ -22,12 +22,21 @@
 -- A missing database, conflicting parent, repeated member, wrong key, omitted obligation or substituted record cannot produce a partial opening.
 -- All live histories in one lineage share the reopened erase ledger, including outstanding masks and pending settlement obligations.
 -- Independently opened copies share no mutable histories or obligations.
--- A local family directory publishes a single authenticated encrypted checkpoint of its membership, histories, obligations, live keys, sequence and opaque host metadata.
+-- One encrypted journal binds family membership, live keys, histories, obligations and opaque host metadata in each generation.
+-- A family marker authenticates its checkpoint slot, generation interval, receipt flag, exact committed extent, final record and reconstructed image digest.
+-- A record authenticates its predecessor, scope, slot, kind and generation. All copy spans address only the prior complete image.
+-- An incomplete or divergent committed prefix prevents opening. Bytes after the marker's committed end are discarded before serving.
+-- The local profile bounds a reconstructed image at 128 MiB and a checkpoint suffix at 64 turns and 64 MiB.
+-- Compaction preserves the selected sequence. Each new decision increases it once, including a decision without a head advance.
+-- A durable member retains its root, birth and token key. Every removed identity remains retired.
+-- A new erase, a retirement or a newly ready erasure forces replacement and removal of the preceding slot.
+-- A receipt at the checkpoint generation never spends another transaction position.
 -- Its scope and storage secret stand independently of a retired founder and of all member tokens.
 -- Opening an existing directory never creates it and never promotes a staging image, even if the published image is damaged.
 -- Observation of an installed family does not touch the staging file or increment the durable generation.
 -- Mutable authority requires a single family publication even for a stationary edit and an uncertain response.
--- The local writer acknowledges a mutating family turn only after the staging file is synced, renamed over its predecessor, and the directory is synced.
+-- A family reply follows synchronization of the selected data, atomic replacement of the synced marker and synchronization of its directory.
+-- A slot switch also waits for durable removal of the old slot before sampling an erasure witness.
 -- Uncertain publication fences the entire family until reopening. A family purge cannot be reported complete before this barrier.
 -- Recovery repeats pending work once per affected lineage before exposing any live handle and retains deferred work under the same mask.
 -- Single-database standalone and installation writers use one incremental decision format.
@@ -50,7 +59,13 @@
 -- A local cursor acknowledgement changes its caller's handle only after durable acceptance.
 -- A due deadline firing survives recovery even when the head position stands still.
 -- An embedded writer acknowledges a group only after both the active file and any recovery mirror have crossed their barriers.
--- A failed barrier stops that writer until a fresh opening.
+-- A failed barrier stops that writer until a fresh opening and yields no completion.
+-- A pending reply belongs to exactly one writer opening and group even when several groups share the same WAL sequence.
+-- Every admitted answer, including a recorded refusal or retry, requires coverage through its observed sequence.
+-- A stopped writer declines admission before a turn can produce an answer.
+-- Losing the waiter discards only its reply. Recovery still projects the installed decision and subsequent stationary effects.
+-- A live and a replayed submission expose the same log, pre/post timed cuts, WAL sequence, disposition, fingerprint and custody effect.
+-- A replayed receipt names the answering database and matches the current stamp exactly at the current position.
 -- A recorded submission exposes the custody position its fingerprint binds, distinguishing zero from absence.
 -- A definite refusal without a recorded position can still settle armed pins and fence their request.
 -- An incremental journal installs that in-place settlement only at the same database, head and predecessor, without the refused request.

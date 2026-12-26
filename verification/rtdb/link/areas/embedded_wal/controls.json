@@ -56,6 +56,27 @@
     "theorem": "link_clock_witness"
   },
   {
+    "name": "another_group_can_answer",
+    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "find": "same && start <= required && required <= through",
+    "replace": "start <= required && required <= through",
+    "theorem": "link_group_covers"
+  },
+  {
+    "name": "receipt_inherits_a_later_stamp",
+    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "find": "(pos < head && time < stamp)",
+    "replace": "(pos < head && time <= stamp)",
+    "theorem": "link_receipt_origin"
+  },
+  {
+    "name": "retention_excludes_exact_endpoint",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "recorded as int + micros as int <= lower as int",
+    "replace": "recorded as int + micros as int < lower as int",
+    "theorem": "link_window_elapsed"
+  },
+  {
     "name": "older_witness_lowers_time",
     "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "find": "if at < offered { offered } else { at }",

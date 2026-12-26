@@ -98,9 +98,6 @@ pub enum Stop<E> {
     Injected,
 }
 
-/// A group has ended and its replies may leave.
-pub struct Ended(());
-
 pub(super) enum FinishError<E> {
     UnfinishedClock,
     Log(Stop<E>),
@@ -280,41 +277,16 @@ impl<F: Medium> Log<F> {
                 && final(self).decisions() == old(self).decisions()
                 && final(self).has_mirror() == old(self).has_mirror()
                 && final(self).mirror_stream() == old(self).mirror_stream()
-                && (final(self).answered() || old(self).has_stopped() && !old(self).grouped()),
+                && final(self).answered(),
     ))]
-    pub(super) fn finish_turn(&mut self, clock: &Option<Vec<u8>>) -> Result<Ended, FinishError<F::Error>> {
+    pub(super) fn finish_turn(&mut self, clock: &Option<Vec<u8>>) -> Result<(), FinishError<F::Error>> {
         if clock.is_some() {
             self.stop();
             return Err(FinishError::UnfinishedClock);
         }
-        match self.end_group() {
-            Ok(ended) => Ok(ended),
-            Err(error) => Err(FinishError::Log(error)),
-        }
-    }
-
-    /// Ends the group. A log that had stopped before it took no decision in it,
-    /// and its replies are refusals.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(self).wf(),
-        ensures
-            final(self).wf(),
-            !final(self).grouped(),
-            out is Ok ==> final(self).has_mirror() == old(self).has_mirror()
-                && final(self).mirror_stream() == old(self).mirror_stream(),
-            out is Ok ==> final(self).accepted() == old(self).accepted()
-                && final(self).decisions() == old(self).decisions()
-                && (final(self).answered() || old(self).has_stopped() && !old(self).grouped()),
-            out is Ok ==> final(self).has_stopped() == old(self).has_stopped(),
-            out is Err ==> final(self).has_stopped(),
-    ))]
-    fn end_group(&mut self) -> Result<Ended, Stop<F::Error>> {
-        if self.failed && !self.grouping {
-            return Ok(Ended(()));
-        }
         match self.flush() {
-            Ok(()) => Ok(Ended(())),
-            Err(stop) => Err(stop),
+            Ok(()) => Ok(()),
+            Err(error) => Err(FinishError::Log(error)),
         }
     }
 
@@ -484,7 +456,7 @@ fn publication_chooses_the_recovery_file_and_the_checkpoint_together() {
         assert!(!log.mirrored());
         assert_eq!(log.complete_publication(Publication::Settled, 7, 9, vec![8]), None);
         assert!(log.stopped());
-        assert!(log.finish_turn(&None).is_ok());
+        assert!(log.finish_turn(&None).is_err());
         assert!(log.stopped());
     }
 }

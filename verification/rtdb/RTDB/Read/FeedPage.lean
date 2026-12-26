@@ -56,7 +56,7 @@ theorem charged_prefix {used limit next : Nat} {fragment accepted : Bool}
     simp [charge, room] at step ⊢ <;> omega
 
 def nativeFits (used limit groups cap bytes ceiling : Nat) : Prop :=
-  used < limit ∧ groups ≤ cap ∧ bytes ≤ ceiling
+  used < limit ∧ groups ≤ cap ∧ (used = 0 ∨ bytes ≤ ceiling)
 
 def wireFits (deliveries limit bytes ceiling : Nat) : Prop :=
   deliveries ≤ limit ∧ (deliveries = 1 ∨ bytes ≤ ceiling)
@@ -64,12 +64,127 @@ def wireFits (deliveries limit bytes ceiling : Nat) : Prop :=
 theorem native_reservation_funds_wire_count {used limit groups cap bytes ceiling : Nat}
     (fits : nativeFits used limit groups cap bytes ceiling) :
     charge used limit false true (used + 1) ∧ wireFits (used + 1) limit bytes ceiling := by
-  exact ⟨by simp [charge, fits.1], Nat.succ_le_of_lt fits.1, Or.inr fits.2.2⟩
+  refine ⟨by simp [charge, fits.1], Nat.succ_le_of_lt fits.1, ?_⟩
+  rcases fits.2.2 with first | small
+  · exact Or.inl (by simp [first])
+  · exact Or.inr small
 
 theorem oversized_wire_page_is_one_delivery {deliveries limit bytes ceiling : Nat}
     (fits : wireFits deliveries limit bytes ceiling) (over : ceiling < bytes) :
     deliveries = 1 :=
   fits.2.resolve_right (Nat.not_le_of_lt over)
+
+/-- A source ending exactly on the inclusive bound still owes its partial commit. -/
+def needsDrain (through : Nat) (inside : Bool) (upper : Nat) : Prop :=
+  inside = true ∧ through ≤ upper
+
+def shortens (current : Option Nat) (offered : Nat) : Prop :=
+  match current with
+  | none => True
+  | some known => offered < known
+
+def wouldTruncate (kept limit : Nat) : Prop := limit ≤ kept
+
+namespace Assembly
+
+/-- A native ordinal or a wire writer-key / interest pair is relative to
+the commit. Every nonempty run of one identity is one delivery. -/
+abbrev Identity := Nat × Nat × Nat
+
+def census : Option Identity → List Identity → Nat
+  | _, [] => 0
+  | prior, key :: rest =>
+    (if prior = some key then 0 else 1) + census (some key) rest
+
+/-- Use the very test that supplies the fragment bit to the page fold. -/
+def accepted : Option Identity → List Identity → Nat → Nat → Nat → Prop
+  | _, [], used, _, finalCount => used = finalCount
+  | prior, key :: rest, used, limit, finalCount =>
+    ∃ next, charge used limit (decide (prior = some key)) true next ∧
+      accepted (some key) rest next limit finalCount
+
+theorem charged_census {prior : Option Identity} {entries : List Identity}
+    {used limit finalCount : Nat} (room : used ≤ limit)
+    (page : accepted prior entries used limit finalCount) :
+    finalCount = used + census prior entries ∧ finalCount ≤ limit := by
+  induction entries generalizing prior used with
+  | nil =>
+    change used = finalCount at page
+    subst finalCount
+    exact ⟨rfl, room⟩
+  | cons key rest ih =>
+    rw [accepted] at page
+    obtain ⟨next, step, suffix⟩ := page
+    obtain ⟨funded, _, _⟩ := charged_prefix room step
+    obtain ⟨count, fits⟩ := ih funded suffix
+    refine ⟨?_, fits⟩
+    by_cases same : prior = some key <;> by_cases capacity : used < limit <;>
+      simp [census, charge, same, capacity] at step ⊢ <;> omega
+
+/-- A page split between receipts preserves the census, even for an
+arbitrary split through a repeated run when the seam key is carried. -/
+def lastKey : Option Identity → List Identity → Option Identity
+  | prior, [] => prior
+  | _, key :: rest => lastKey (some key) rest
+
+theorem census_append (prior : Option Identity) (left right : List Identity) :
+    census prior (left ++ right) = census prior left + census (lastKey prior left) right := by
+  induction left generalizing prior with
+  | nil => simp [census, lastKey]
+  | cons key rest ih => simp [census, lastKey, ih, Nat.add_assoc]
+
+/-- Every unfinished source must be drained or lie strictly beyond the
+requested window. The intersection includes sources with no matches. -/
+theorem source_complete (position upper : Nat) (inside : Bool)
+    (done : ¬ needsDrain position inside upper) :
+    min position upper ≤ upper ∧ (inside = true → min position upper < position) := by
+  constructor
+  · exact Nat.min_le_right _ _
+  · intro partialGroup
+    have later : upper < position := Nat.lt_of_not_ge (fun within => done ⟨partialGroup, within⟩)
+    exact Nat.lt_of_le_of_lt (Nat.min_le_right _ _) later
+
+def intersectSource (current offered : Nat) : Nat :=
+  if offered < current then offered else current
+
+theorem source_intersection (sources : List Nat) (opened p : Nat) :
+    p ≤ sources.foldl intersectSource opened ↔ p ≤ opened ∧ ∀ s ∈ sources, p ≤ s := by
+  induction sources generalizing opened with
+  | nil => simp
+  | cons source rest ih =>
+    simp only [List.foldl_cons, ih, List.forall_mem_cons]
+    have bound : p ≤ intersectSource opened source ↔ p ≤ opened ∧ p ≤ source := by
+      unfold intersectSource
+      split <;> omega
+    rw [bound, and_assoc]
+
+/-- Each admitted page gives the pieces to append and the number now
+belonging to complete commits. Only the unfinished suffix carries over. -/
+def assemble {α : Type} (held : List α) : List (List α × Nat) → List α × List α
+  | [] => ([], held)
+  | (page, emit) :: rest =>
+    let combined := held ++ page
+    let later := assemble (combined.drop emit) rest
+    (combined.take emit ++ later.1, later.2)
+
+/-- The seam never loses, duplicates or reorders a piece. The caller
+must still identify complete cuts in the concrete receipt stream. -/
+theorem assembled_prefix {α : Type} (held : List α) (pages : List (List α × Nat)) :
+    (assemble held pages).1 ++ (assemble held pages).2 = held ++ (pages.map Prod.fst).flatten := by
+  induction pages generalizing held with
+  | nil => simp [assemble]
+  | cons step rest ih =>
+    rcases step with ⟨page, emit⟩
+    simp only [assemble, List.append_assoc, ih, List.map_cons, List.flatten_cons]
+    rw [← List.append_assoc, List.take_append_drop, List.append_assoc]
+
+#print axioms charged_census
+#print axioms census_append
+#print axioms source_complete
+#print axioms source_intersection
+#print axioms assembled_prefix
+
+end Assembly
 
 def movesOn (after through : Nat) (inside same : Bool) : Prop :=
   through ≠ after ∨ (inside = true ∧ same = false)

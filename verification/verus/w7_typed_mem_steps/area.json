@@ -83,6 +83,7 @@
     "proof::retention_step::expiry_plan": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::laws::expiry_commit_cannot_widen_the_witness": "verification/verus/w7_typed_mem_steps/laws.rs",
     "proof::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::window_elapsed": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::observed_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::next_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::window_admits": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -188,6 +189,11 @@
       "defect": "An older observation lowers the retained witness.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"Some(at) if at > offered => at","replace":"Some(at) if at < offered => at"}],
       "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"later_time","category":"postcondition not satisfied"}]
+    },
+    "miss_exact_window_endpoint": {
+      "defect": "The cut at the exact age boundary remains ineligible.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"(micros as i128) <= (lower as i128)","replace":"(micros as i128) < (lower as i128)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"window_elapsed","category":"postcondition not satisfied"}]
     },
     "observation_ignores_lower": {
       "defect": "An older ordered time hides a newer lower bound.",

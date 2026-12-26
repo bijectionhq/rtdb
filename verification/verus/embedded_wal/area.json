@@ -65,7 +65,6 @@
     "proof::wal::Log::begin_group": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::between_turns": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::finish_turn": "rust/crates/typed-memory/src/durable/wal.rs",
-    "proof::wal::Log::end_group": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::flush": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::write_out": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::mirror_to": "rust/crates/typed-memory/src/durable/wal.rs",
@@ -80,9 +79,9 @@
       "expect": [{"file": "verification/verus/embedded_wal/laws.rs", "function": "installed_clock_cannot_repeat", "category": "assertion failed"}]
     },
     "a_refusal_only_turn_clears_the_stop": {
-      "defect": "Ending a turn with no live group makes an uncertain file readable again.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if self.failed && !self.grouping {\n            return Ok(Ended(()));", "replace": "if self.failed && !self.grouping {\n            self.failed = false;\n            return Ok(Ended(()));"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "end_group", "category": "postcondition not satisfied"}]
+      "defect": "A previously stopped writer falsely reports a completed turn.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "match self.flush() {\n            Ok(()) => Ok(()),", "replace": "if self.failed && !self.grouping { return Ok(()); }\n        match self.flush() {\n            Ok(()) => Ok(()),"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "finish_turn", "category": "postcondition not satisfied"}]
     },
     "an_uncertain_writer_looks_like_memory": {
       "defect": "A stopped journal can still serve a local answer.",
@@ -317,14 +316,14 @@
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "        if self.failed && !self.grouping {\n",
-          "replace": "        if self.failed {\n"
+          "find": "        match self.flush() {\n",
+          "replace": "        if self.failed { return Ok(()); }\n        match self.flush() {\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "function": "end_group",
+          "function": "finish_turn",
           "category": "postcondition not satisfied"
         }
       ]

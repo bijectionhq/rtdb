@@ -55,7 +55,15 @@ pub open spec fn charged(used: usize, limit: usize, fragment: bool, accepted: bo
 
 // lean-link: feed_delivery = RTDB.Read.FeedPage.nativeFits
 pub open spec fn native_fits(used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize) -> bool {
-    used < limit && groups <= cap && bytes <= ceiling
+    used < limit && groups <= cap && (used == 0 || bytes <= ceiling)
+}
+
+// lean-link: feed_delivery = RTDB.Read.FeedPage.shortens
+pub open spec fn shorter_source(current: Option<u64>, offered: u64) -> bool {
+    match current {
+        None => true,
+        Some(known) => known > offered,
+    }
 }
 
 } // verus!
@@ -195,14 +203,17 @@ pub fn charge(used: usize, limit: usize, fragment: bool) -> Option<usize> {
     if fragment { Some(used) } else if used < limit { Some(used + 1) } else { None }
 }
 
-/// A producer funds a whole delivery only when its final group and byte totals also fit.
+/// The first indivisible delivery may exceed the page target. The caller also enforces its hard ceiling.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> native_fits(used, limit, groups, cap, bytes, ceiling),
     out matches Some(next) ==> next == used + 1 && next <= limit,
 ))]
 pub(super) fn native_charge(used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize) -> Option<usize> {
-    if groups > cap || bytes > ceiling { return None; }
-    charge(used, limit, false)
+    if groups > cap { return None; }
+    match charge(used, limit, false) {
+        Some(next) => if within_limits(next, limit, bytes, ceiling) { Some(next) } else { None },
+        None => None,
+    }
 }
 
 /// Whether a commit of a page comes after the one before it, within the page, and shows something.
@@ -249,11 +260,38 @@ pub fn moves_on(after: u64, through: u64, began_within: bool, same_event: bool) 
     through != after || (began_within && !same_event)
 }
 
-/// Whether a page is within the limits of its reader. One delivery is told whatever its size, since no smaller page has it.
+/// A single delivery may exceed the page target. Each representation enforces its own hard limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (deliveries <= most && (deliveries == 1 || bytes <= most_bytes)),
 ))]
 // lean-link: feed_delivery = RTDB.Read.FeedPage.wireFits
 pub fn within_limits(deliveries: usize, most: usize, bytes: usize, most_bytes: usize) -> bool {
     deliveries <= most && (deliveries == 1 || bytes <= most_bytes)
+}
+
+/// A partial commit at the inclusive bound still needs its suffix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (inside && through <= upper),
+))]
+// lean-link: feed_delivery = RTDB.Read.FeedPage.needsDrain
+pub(super) fn needs_drain(through: u64, inside: bool, upper: u64) -> bool {
+    through <= upper && inside
+}
+
+/// Include quiet sources when intersecting the complete intervals.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == shorter_source(current, offered),
+))]
+pub(super) fn shortens(current: Option<u64>, offered: u64) -> bool {
+    match current {
+        None => true,
+        Some(known) => offered < known,
+    }
+}
+
+/// Called only when there is another complete group within the shared cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (kept >= limit)))]
+// lean-link: feed_delivery = RTDB.Read.FeedPage.wouldTruncate
+pub(super) fn would_truncate(kept: usize, limit: usize) -> bool {
+    limit <= kept
 }

@@ -1,0 +1,259 @@
+//! One authenticated root for the whole family. A slot begins with a
+//! checkpoint and may carry one receipt at that generation, then consecutive
+//! turns. The root alone commits a prefix. A tail past it is never promoted.
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+};
+
+use bincode::Options;
+use rtdb_crypto::symmetric::Aes256Siv;
+use sha2::{Digest as _, Sha256};
+
+use super::{DOMAIN, Directory, Id, Locked, NAME, delta, family_step, invalid};
+use super::super::clear_staging;
+
+pub(super) const IMAGE_LIMIT: usize = 128 * 1024 * 1024;
+const FRAME_LIMIT: usize = IMAGE_LIMIT + 1024;
+const MAX_TURNS: u64 = 64;
+const JOURNAL_LIMIT: u64 = 64 * 1024 * 1024;
+const FILE_LIMIT: u64 = FRAME_LIMIT as u64 + 8 + JOURNAL_LIMIT;
+const MARK_LIMIT: u64 = 1024;
+type Digest = [u8; 32];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Slot { A, B }
+
+impl Slot {
+    fn other(self) -> Self { match self { Self::A => Self::B, Self::B => Self::A } }
+    fn name(self) -> &'static str { match self { Self::A => "family.a", Self::B => "family.b" } }
+}
+
+#[derive(Clone, Copy)]
+enum Kind { Checkpoint, Receipt, Turn }
+
+impl Kind {
+    fn label(self) -> &'static [u8] {
+        match self { Self::Checkpoint => b"checkpoint", Self::Receipt => b"receipt", Self::Turn => b"turn" }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Head {
+    slot: Slot,
+    base: u64,
+    sequence: u64,
+    dated: bool,
+    checkpoint_bytes: u64,
+    committed: u64,
+    tail: Digest,
+    image: Digest,
+}
+
+impl Head {
+    fn encode(self, cipher: &mut Aes256Siv, scope: Id) -> io::Result<Vec<u8>> {
+        let bytes = bincode::serialize(&(
+            self.slot == Slot::B, self.base, self.sequence, self.dated,
+            self.checkpoint_bytes, self.committed, self.tail, self.image,
+        )).map_err(io::Error::other)?;
+        cipher.seal(&[DOMAIN, &scope, b"head"], &bytes).map_err(|_| invalid("cannot seal family marker"))
+    }
+
+    fn read(directory: &Locked, cipher: &mut Aes256Siv, scope: Id) -> io::Result<Self> {
+        let mut bytes = Vec::new();
+        File::open(directory.root.join(NAME))?.take(MARK_LIMIT + 1).read_to_end(&mut bytes)?;
+        require!(bytes.len() as u64 <= MARK_LIMIT, "oversize family marker");
+        let body = rtdb_value::format_tag::body(DOMAIN, &bytes).ok_or_else(|| invalid("unknown family directory format"))?;
+        let data = cipher.open(&[DOMAIN, &scope, b"head"], body).map_err(|_| invalid("family marker authentication failed"))?;
+        type Fields = (bool, u64, u64, bool, u64, u64, Digest, Digest);
+        let (second, base, sequence, dated, checkpoint_bytes, committed, tail, image): Fields =
+            bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
+                .deserialize(&data).map_err(|_| invalid("invalid family marker"))?;
+        require!(family_step::is_published(base) && sequence >= base && sequence - base <= MAX_TURNS,
+            "invalid family generation");
+        require!(checkpoint_bytes > 8 && checkpoint_bytes <= FRAME_LIMIT as u64 + 8 && committed >= checkpoint_bytes
+            && committed - checkpoint_bytes <= JOURNAL_LIMIT, "invalid family stream length");
+        let slot = if second { Slot::B } else { Slot::A };
+        Ok(Self { slot, base, sequence, dated, checkpoint_bytes, committed, tail, image })
+    }
+}
+
+/// A passive writer. Its cached image is the predecessor of the next edit.
+/// The writer swaps it only after the commit marker and directory are durable.
+pub(super) struct Journal {
+    directory: Locked,
+    scope: Id,
+    cipher: Aes256Siv,
+    head: Head,
+    image: Vec<u8>,
+}
+
+struct Frame {
+    kind: Kind,
+    slot: Slot,
+    sequence: u64,
+    prior: Digest,
+}
+
+impl Frame {
+    fn seal(&self, cipher: &mut Aes256Siv, scope: Id, bytes: &[u8]) -> io::Result<Vec<u8>> {
+        cipher.seal(&[
+            DOMAIN, &scope, self.slot.name().as_bytes(), self.kind.label(), &self.sequence.to_le_bytes(), &self.prior,
+        ], bytes).map_err(|_| invalid("cannot seal family record"))
+    }
+
+    fn read(
+        &self, stream: &mut impl Read, cipher: &mut Aes256Siv, scope: Id, previous: &[u8],
+    ) -> io::Result<(Vec<u8>, Digest)> {
+        let mut size = [0; 8];
+        stream.read_exact(&mut size)?;
+        let size = u64::from_le_bytes(size);
+        require!(size > 0 && size <= FRAME_LIMIT as u64, "invalid family frame length");
+        let mut bytes = vec![0; size as usize];
+        stream.read_exact(&mut bytes)?;
+        let data = cipher.open(&[
+            DOMAIN, &scope, self.slot.name().as_bytes(), self.kind.label(), &self.sequence.to_le_bytes(), &self.prior,
+        ], &bytes).map_err(|_| invalid("family record authentication failed"))?;
+        let image = match self.kind {
+            Kind::Checkpoint => {
+                require!(data.len() <= IMAGE_LIMIT, "oversize family checkpoint");
+                data.to_vec()
+            }
+            Kind::Receipt | Kind::Turn => delta::apply(previous, &data, IMAGE_LIMIT)?,
+        };
+        Ok((image, Sha256::digest(&bytes).into()))
+    }
+}
+
+fn write_record(file: &mut File, bytes: &[u8]) -> io::Result<()> {
+    file.write_all(&(bytes.len() as u64).to_le_bytes())?;
+    file.write_all(bytes)
+}
+
+/// Synchronize the selected data before moving the only authoritative
+/// name. Only then can another slot be removed.
+fn commit(directory: &Locked, cipher: &mut Aes256Siv, scope: Id, head: Head) -> io::Result<()> {
+    let sealed = head.encode(cipher, scope)?;
+    directory.replace(NAME, |file| {
+        file.write_all(DOMAIN)?;
+        file.write_all(&sealed)
+    })?;
+    Ok(())
+}
+
+fn retire(directory: &Locked, slot: Slot) -> io::Result<()> {
+    clear_staging(&directory.root.join(slot.name()))?;
+    directory.sync_directory()
+}
+
+fn checkpoint(
+    directory: &Locked, cipher: &mut Aes256Siv, scope: Id, slot: Slot, sequence: u64, image: &[u8],
+) -> io::Result<Head> {
+    require!(image.len() <= IMAGE_LIMIT, "oversize family checkpoint");
+    let frame = Frame { kind: Kind::Checkpoint, slot, sequence, prior: [0; 32] };
+    let bytes = frame.seal(cipher, scope, image)?;
+    require!(bytes.len() <= FRAME_LIMIT, "oversize family frame");
+    let committed = 8 + bytes.len() as u64;
+    let head = Head {
+        slot, base: sequence, sequence, dated: false, checkpoint_bytes: committed, committed,
+        tail: Sha256::digest(&bytes).into(), image: Sha256::digest(image).into(),
+    };
+    directory.replace(slot.name(), |file| write_record(file, &bytes))?;
+    commit(directory, cipher, scope, head)?;
+    retire(directory, slot.other())?;
+    Ok(head)
+}
+
+impl Journal {
+    pub(super) fn create(directory: Locked, scope: Id, mut cipher: Aes256Siv, sequence: u64, image: Vec<u8>) -> io::Result<Self> {
+        let head = checkpoint(&directory, &mut cipher, scope, Slot::A, sequence, &image)?;
+        Ok(Self { directory, scope, cipher, head, image })
+    }
+
+    pub(super) fn open(directory: Locked, scope: Id, mut cipher: Aes256Siv) -> io::Result<Self> {
+        let head = Head::read(&directory, &mut cipher, scope)?;
+        let file = OpenOptions::new().read(true).write(true).open(directory.root.join(head.slot.name()))?;
+        let length = file.metadata()?.len();
+        require!(length >= head.committed && length <= FILE_LIMIT, "invalid family file length");
+        let mut stream = (&file).take(head.committed);
+        let base = Frame { kind: Kind::Checkpoint, slot: head.slot, sequence: head.base, prior: [0; 32] };
+        let (mut image, mut prior) = base.read(&mut stream, &mut cipher, scope, &[])?;
+        require!(head.committed - stream.limit() == head.checkpoint_bytes, "invalid family checkpoint boundary");
+        if head.dated {
+            let frame = Frame { kind: Kind::Receipt, slot: head.slot, sequence: head.base, prior };
+            (image, prior) = frame.read(&mut stream, &mut cipher, scope, &image)?;
+        }
+        for previous in head.base..head.sequence {
+            let frame = Frame { kind: Kind::Turn, slot: head.slot, sequence: previous + 1, prior };
+            (image, prior) = frame.read(&mut stream, &mut cipher, scope, &image)?;
+        }
+        require!(stream.limit() == 0 && prior == head.tail && Digest::from(Sha256::digest(&image)) == head.image,
+            "family publication disagrees with marker");
+        // Resolve an uncertain rename before dropping either possible root.
+        // Bytes outside the selected prefix have no committed effect.
+        directory.sync_directory()?;
+        if length != head.committed { file.set_len(head.committed)?; }
+        file.sync_all()?;
+        for name in [NAME, Slot::A.name(), Slot::B.name()] {
+            clear_staging(&directory.root.join(format!("{name}.tmp")))?;
+        }
+        retire(&directory, head.slot.other())?;
+        Ok(Self { directory, scope, cipher, head, image })
+    }
+
+    pub(super) fn scope(&self) -> Id { self.scope }
+    pub(super) fn sequence(&self) -> u64 { self.head.sequence }
+    pub(super) fn image(&self) -> &[u8] { &self.image }
+    pub(super) fn undated_base(&self) -> bool { self.head.sequence == self.head.base && !self.head.dated }
+
+    pub(super) fn compact(&mut self) -> io::Result<()> {
+        if self.head.committed != self.head.checkpoint_bytes {
+            self.head = checkpoint(&self.directory, &mut self.cipher, self.scope, self.head.slot.other(), self.head.sequence, &self.image)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn publish(&mut self, sequence: u64, image: Vec<u8>, replace: bool) -> io::Result<()> {
+        require!(family_step::next_sequence(self.head.sequence) == Some(sequence), "nonconsecutive family publication");
+        self.install(sequence, image, replace, Kind::Turn)
+    }
+
+    pub(super) fn date(&mut self, image: Vec<u8>) -> io::Result<()> {
+        require!(self.undated_base(), "family receipt outside its checkpoint");
+        self.install(self.head.sequence, image, false, Kind::Receipt)
+    }
+
+    fn install(&mut self, sequence: u64, image: Vec<u8>, replace: bool, kind: Kind) -> io::Result<()> {
+        require!(image.len() <= IMAGE_LIMIT, "oversize family image");
+        let head = self.head;
+        if !replace && sequence - head.base <= MAX_TURNS {
+            let delta = delta::encode(&self.image, &image);
+            // Bound the entire delta suffix, even when it contains a receipt.
+            let room = JOURNAL_LIMIT - (head.committed - head.checkpoint_bytes);
+            if delta.len() as u64 + 1024 <= room {
+                // Refuse to acknowledge a checkpoint that the actual reader
+                // would reconstruct differently, even if a copy hint is wrong.
+                require!(delta::apply(&self.image, &delta, IMAGE_LIMIT)? == image, "family delta disagrees with source image");
+                let frame = Frame { kind, slot: head.slot, sequence, prior: head.tail };
+                let bytes = frame.seal(&mut self.cipher, self.scope, &delta)?;
+                let increment = 8 + bytes.len() as u64;
+                require!(increment <= room, "oversize family suffix");
+                let mut file = OpenOptions::new().append(true).open(self.directory.root.join(head.slot.name()))?;
+                require!(file.metadata()?.len() == head.committed, "family append outside committed prefix");
+                write_record(&mut file, &bytes)?;
+                file.sync_all()?;
+                let next = Head {
+                    sequence, dated: head.dated || matches!(kind, Kind::Receipt), committed: head.committed + increment,
+                    tail: Sha256::digest(&bytes).into(), image: Sha256::digest(&image).into(), ..head
+                };
+                commit(&self.directory, &mut self.cipher, self.scope, next)?;
+                self.head = next;
+                self.image = image;
+                return Ok(());
+            }
+        }
+        self.head = checkpoint(&self.directory, &mut self.cipher, self.scope, head.slot.other(), sequence, &image)?;
+        self.image = image;
+        Ok(())
+    }
+}

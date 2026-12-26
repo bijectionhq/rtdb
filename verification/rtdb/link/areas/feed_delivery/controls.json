@@ -1,9 +1,30 @@
 [
   {
+    "name": "split_at_inclusive_bound_is_complete",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "out == (inside && through <= upper)",
+    "replace": "out == (inside && through < upper)",
+    "theorem": "link_needs_drain"
+  },
+  {
+    "name": "later_source_extends_shared_cut",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "Some(known) => known > offered,",
+    "replace": "Some(known) => known < offered,",
+    "theorem": "link_shorter_source"
+  },
+  {
+    "name": "extra_group_does_not_truncate",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "out == (kept >= limit)",
+    "replace": "out == (kept > limit)",
+    "theorem": "link_would_truncate"
+  },
+  {
     "name": "native_charge_ignores_the_group_cap",
     "file": "rust/crates/typed/src/changes/delivery.rs",
-    "find": "used < limit && groups <= cap && bytes <= ceiling",
-    "replace": "used < limit && bytes <= ceiling",
+    "find": "used < limit && groups <= cap && (used == 0 || bytes <= ceiling)",
+    "replace": "used < limit && (used == 0 || bytes <= ceiling)",
     "theorem": "link_native_fits"
   },
   {

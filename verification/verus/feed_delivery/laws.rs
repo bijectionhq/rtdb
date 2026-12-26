@@ -23,7 +23,7 @@ fn funded_delivery_fits_both_counts(used: usize, limit: usize, groups: usize, ca
     let reserved = crate::delivery::native_charge(used, limit, groups, cap, bytes, ceiling);
     if let Some(next) = reserved {
         let fits = crate::delivery::within_limits(next, limit, bytes, ceiling);
-        assert(fits && next == used + 1 && groups <= cap && bytes <= ceiling);
+        assert(fits && next == used + 1 && groups <= cap && (next == 1 || bytes <= ceiling));
     }
 }
 

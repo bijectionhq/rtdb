@@ -1040,6 +1040,22 @@ In positioned Data Changes, one delivery includes every fragment of an original 
 A first delivery can exceed the requested page byte target and still settle alone.
 Packing verifies the reply size with exact seal evidence and protobuf framing and can shorten the prepared prefix without reopening row images.
 If the delivery cannot fit even alone, the definite page-byte refusal names its original receipt and interest.
+Native readers use the same first-delivery rule with retained image costs and a hard limit of 64 MiB.
+
+[Complete-commit assembly](../../rust/crates/typed/src/changes/assembly.rs) runs after raw page admission.
+The decoder validates order and the exact opening event. The assembler joins a continuation only at the same stamped commit.
+A returned prefix can leave a private cursor and a charged tail. Neither the cursor nor the tail advances public coverage.
+An embedded turn drains each partial source at or below its bound, takes the minimum completed cut including quiet sources,
+then orders projected events by writer and truncates only between groups. A quiet suffix survives when every group fits.
+
+An unfinished assembly or one multi-source turn has 128 MiB of logical charge and 65,536 work items.
+Each read costs a step, even for an empty page. The decoder charges events and repeated references before projection.
+The assembler enforces an inline event minimum. Callers must also charge variable-size payloads, including expansion
+of shared images, and keep the same allowance through each source walk. The charge bounds admitted data and steps,
+not allocator overhead, temporary codec storage or CPU time. A refusal leaves the last public cut unchanged.
+A client whose commit cannot fit this budget needs a positioned consumer or a narrower selection.
+For keyed lanes, the in-memory engine owns both directions of the writer receipt conversion.
+An event cursor must match a receipt in this database before the next page is projected.
 
 Witness work follows the indexed tables and places of signed posting ranges, routing inputs, summary contributors and memberships.
 For T touches, `Witnesses::candidates` traverses each touched table’s whole posting at most once for place touches and skips places after a definition touch.

@@ -29,6 +29,13 @@ fn main() -> io::Result<()> {
         assert_eq!(snapshot.metadata, b"branch created");
     })?;
     assert_eq!(reopened.sequence(), generation);
+    let mut reopened = reopened;
+    reopened.checkpoint()?;
+    assert_eq!(reopened.sequence(), generation);
     drop(reopened);
+    let compacted = LocalFamily::open(&path, scope, &secret, || Timestamp(200))?;
+    assert_eq!(compacted.sequence(), generation);
+    assert_eq!(compacted.observe(|state| state.metadata.clone())?, b"branch created");
+    drop(compacted);
     fs::remove_dir_all(path)
 }

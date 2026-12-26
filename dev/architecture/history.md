@@ -160,6 +160,12 @@ An unflushed loss successor checks the lost child's registered birth before open
 Embedded read, fork and restore use the passive `History::open_basis` decision with the admitted in-memory history map.
 The returned `OpenedBasis` binds the selected database and version and its recorded time to borrowed coverage from the same observation.
 Exact opening tests the version floor and strict restore interval before opening the retained entry.
+For local collection, `RetentionPolicy::Window` requests the last surviving cut in the elapsed prefix or its first cut for incremental work.
+Eligibility requires the recorded stamp plus the entire unsigned interval to fit under the witnessed lower bound.
+A missing witness keeps the floor in place, an unclocked or fresh cut closes the prefix, and a restore marker cannot advance the witness.
+`LocalDatabase::reclaim_window` runs this selection before the ordinary pin, fork and reaction clamps.
+A durable submission resolves its policy on the post-decision proposal after installing the witness.
+The WAL binds the request, floor and clamp to that history, so replay can check the same observation without the original host policy.
 A caller can supply a separate time floor, which judges the selected version's recorded time.
 The floor clamp, backup pin admission and restorable floor projection resolve time-based holds through the same surviving version map as AsOf.
 A hold strictly inside a refused AsOf interval protects the cap carried by the refusal, so a version floor cannot advance past that cap while the hold lives.

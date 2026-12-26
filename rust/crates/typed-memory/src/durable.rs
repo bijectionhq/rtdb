@@ -27,7 +27,10 @@ macro_rules! require {
 mod checkpoint;
 pub use checkpoint::{MirrorDirectory, Opening, Restored, Rotation, initialize};
 mod writer;
-pub use writer::{Installed, LocalSubmission, Projection, Published, Recovery, SingleWriter};
+pub use writer::{
+    GroupCompletion, Installed, LocalSubmission, PendingReply, Projection, Published, Recovery, SingleWriter,
+    Submission, SubmissionKind, Transition,
+};
 mod maintenance;
 pub use maintenance::{ExpiryPage, SweepFailure, Swept};
 mod local;

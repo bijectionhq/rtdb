@@ -171,7 +171,7 @@ impl LocalDatabase {
     fn register<T>(&mut self, apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>) -> io::Result<Result<T, Anomaly>> {
         self.ready()?;
         match &mut self.writer {
-            Some(writer) => writer.journal.register(&mut self.database, &[], apply),
+            Some(writer) => writer.journal.register(&mut self.database, &[], apply).map(|(reply, _)| reply),
             None => Ok(apply(&mut self.database)),
         }
     }
@@ -239,9 +239,9 @@ impl LocalDatabase {
         let prepared = input.prepared;
         let answer = match &mut self.writer {
             Some(writer) => {
-                let target = self.database.retained_floor();
-                writer.journal.submit(&mut self.database, input, |_, _| {
-                    Ok(Projection { target, metadata: Vec::new(), value: () })
+                let retention = crate::memory::RetentionPolicy::Keep;
+                writer.journal.submit(&mut self.database, input, |_| {
+                    Ok(Projection { retention, metadata: Vec::new(), value: () })
                 })?.map_err(|_| invalid("unrequested epoch refusal"))?.answer
             }
             None => input.order(&mut self.database).map_err(|_| invalid("unrequested epoch refusal"))?.0,
@@ -318,6 +318,13 @@ impl LocalDatabase {
         Ok(reply)
     }
 
+    /// Apply a window against the retained witness. Replay installs the
+    /// resolved target and clamp even if the opening clock or policy changes.
+    pub fn reclaim_window(&mut self, policy: crate::memory::RetentionPolicy) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
+        self.ready()?;
+        self.reclaim(self.database.retention_target(policy))
+    }
+
     pub fn reclaim(&mut self, requested: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
         self.ready()?;
         match &mut self.writer {
@@ -385,6 +392,76 @@ mod tests {
 
     fn submit(db: &mut LocalDatabase) -> Evidence {
         db.submit(&request(), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1)).unwrap().unwrap()
+    }
+
+    #[test]
+    fn replies_belong_to_one_group_even_across_reopen_and_stationary_turns() -> io::Result<()> {
+        type Reply = Result<Result<u64, bool>, ()>;
+        let success: Reply = Ok(Ok(7));
+        let recorded: Reply = Ok(Err(true));
+        let bare: Reply = Ok(Err(false));
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut local = LocalDatabase::create(&path, ID, KEY)?;
+        let writer = &mut local.writer.as_mut().unwrap().journal;
+        let before = local.database.cut();
+        assert!(writer.begin_group());
+        assert!(writer.witness(&mut local.database, WitnessedLower::from_persisted_widened(Timestamp(17)))?);
+        assert!(writer.defer(success).is_err());
+        writer.flush(&mut local.database)?;
+        assert_eq!(writer.sequence(), 1);
+        assert_eq!(local.database.cut(), before);
+        assert!(writer.finish_reply(&mut local.database, success).is_err());
+        let lost = writer.defer(success)?;
+        let refusal = writer.defer(recorded)?;
+        let prior = writer.defer(success)?;
+        let foreign = writer.defer(success)?;
+        drop(lost);
+        let first = writer.end_group()?;
+        assert_eq!(first.release(refusal)?, recorded);
+        assert!(writer.begin_group());
+        let same = writer.defer(success)?;
+        let second = writer.end_group()?;
+        assert!(second.release(prior).is_err());
+        assert_eq!(second.release(same)?, success);
+        drop(local);
+
+        let mut local = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
+        let writer = &mut local.writer.as_mut().unwrap().journal;
+        assert_eq!(writer.sequence(), 1);
+        assert_eq!(local.database.cut(), before);
+        assert!(writer.begin_group());
+        assert!(writer.end_group()?.release(foreign).is_err());
+        assert!(writer.begin_group());
+        assert!(writer.witness(&mut local.database, WitnessedLower::from_persisted_widened(Timestamp(19)))?);
+        writer.flush(&mut local.database)?;
+        let pending = writer.defer(recorded)?;
+        writer.simulate_sync(0, true);
+        assert!(writer.end_group().is_err());
+        assert!(writer.stopped());
+        assert!(!writer.begin_group());
+        assert!(writer.defer(recorded).is_err());
+        assert!(writer.defer(success).is_err());
+        assert!(writer.defer(bare).is_err());
+        assert!(writer.end_group().is_err());
+        assert!(first.release(pending).is_err());
+        drop(local);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn receipt_origin_rejects_another_database_or_forged_time() {
+        let mut local = LocalDatabase::memory(ID, KEY);
+        let Evidence::Applied { mut head, .. } = submit(&mut local) else { panic!("expected application") };
+        assert_eq!(local.database.recorded_cut(head), Some(local.database.cut()));
+        assert!(MemoryDatabase::create([2; 16], KEY).recorded_cut(head).is_none());
+        let own = head.cut.log;
+        head.cut.log = LogId::of(DatabaseId([2; 16]));
+        assert!(local.database.recorded_cut(head).is_none());
+        head.cut.log = own;
+        head.time = Some(Timestamp(2));
+        assert!(local.database.recorded_cut(head).is_none());
+        head.time = None;
+        assert!(local.database.recorded_cut(head).is_none());
     }
 
     #[test]
@@ -503,6 +580,90 @@ mod tests {
     }
 
     #[test]
+    fn live_and_replayed_projections_share_sequence_cut_and_disposition() -> io::Result<()> {
+        use crate::durable::{Installed, Recovery, SubmissionKind, Transition};
+
+        struct Seen {
+            db: MemoryDatabase,
+            steps: Vec<(Transition, Option<SubmissionKind>)>,
+        }
+        impl Recovery for Seen {
+            type Error = io::Error;
+            fn engine(&mut self) -> &mut MemoryDatabase { &mut self.db }
+            fn project(&mut self, step: Transition, effect: Installed, host: &[u8]) -> io::Result<()> {
+                assert_eq!(step.after(), self.db.cut());
+                let kind = match effect {
+                    Installed::Submission { decision, .. } => {
+                        assert_eq!(host, b"custody");
+                        assert_eq!(decision.cut(), step.after());
+                        assert_eq!(self.db.recorded_cut(decision.record().head()), Some(step.after()));
+                        Some(decision.kind())
+                    }
+                    Installed::Stationary => {
+                        assert!(host.is_empty());
+                        None
+                    }
+                    _ => panic!("unexpected recovered decision"),
+                };
+                self.steps.push((step, kind));
+                Ok(())
+            }
+        }
+
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut local = LocalDatabase::create(&path, ID, KEY)?;
+        let before = local.database.cut();
+        let request = request();
+        let visibility = DecisionVisibility::unrestricted();
+        let fresh = request.prepare_local(false, false).unwrap();
+        let writer = &mut local.writer.as_mut().unwrap().journal;
+        let input = LocalSubmission {
+            predecessor: before, prepared: &fresh, principal: [4; 32], visibility: &visibility,
+            stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
+        };
+        let applied = writer.submit(&mut local.database, input, |decision| Ok(Projection {
+            retention: crate::memory::RetentionPolicy::Keep,
+            metadata: b"custody".to_vec(),
+            value: decision.kind(),
+        }))?.expect("no epoch premise");
+        let (kind, _) = applied.projection.expect("first submission");
+        assert_eq!(kind, SubmissionKind::Applied { erased: false });
+        assert_eq!(applied.transition.before(), before);
+        assert_eq!(applied.transition.sequence(), Some(1));
+        let current = local.database.cut();
+        assert_eq!(applied.transition.after(), current);
+
+        // A replay carries a pending clock with no fresh submission frame.
+        writer.witness(&mut local.database, WitnessedLower::from_persisted_widened(Timestamp(17)))?;
+        let replay = request.prepare_local(false, true).unwrap();
+        let input = LocalSubmission {
+            predecessor: current, prepared: &replay, principal: [4; 32], visibility: &visibility,
+            stamp: Timestamp(17), witness: None, cover: None, lease: None, epochs: None,
+        };
+        let retry = writer.submit::<()>(&mut local.database, input, |_| panic!("duplicate projection"))?
+            .expect("no epoch premise");
+        assert!(retry.projection.is_none());
+        assert_eq!(retry.transition.sequence(), Some(2));
+        assert_eq!(retry.transition.before(), current);
+        assert_eq!(retry.transition.after(), current);
+        drop(local);
+
+        let directory = Locked::acquire(&path, false)?;
+        let bytes = fs::read(directory.root.join("checkpoint.bin"))?;
+        let Restored { database, sequence, .. } =
+            Restored::read(FORMAT, &bytes, Opening::Independent { id: ID, key: KEY })?;
+        let mut seen = Seen { db: database, steps: Vec::new() };
+        let file = OpenOptions::new().read(true).write(true).open(directory.root.join("wal"))?;
+        let length = file.metadata()?.len();
+        let reopened = SingleWriter::recover(&directory, file, length, sequence, &mut seen, || Timestamp(100))?;
+        assert_eq!(reopened.sequence(), 2);
+        assert_eq!(seen.steps, vec![(applied.transition, Some(kind)), (retry.transition, None)]);
+        drop(reopened);
+        drop(directory);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
     fn replay_preparation_never_admits_a_fresh_slot_and_the_host_cannot_publish_half_a_turn() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut local = LocalDatabase::create(&path, ID, KEY)?;
@@ -515,7 +676,7 @@ mod tests {
             predecessor: original, prepared: &replay, principal: [4; 32], visibility: &visibility,
             stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
         };
-        let rejected = writer.submit::<()>(&mut local.database, input, |_, _| panic!("unadmitted turn"))?
+        let rejected = writer.submit::<()>(&mut local.database, input, |_| panic!("unadmitted turn"))?
             .expect("no epoch premise");
         assert!(matches!(rejected.answer, SubmitOrder::Refused(Refusal::EvidenceUnavailable)));
         assert_eq!(writer.sequence(), 0);
@@ -533,8 +694,8 @@ mod tests {
         assert!(matches!(wrong_predecessor.order(&mut unrelated),
             Ok((SubmitOrder::Refused(Refusal::EvidenceUnavailable), None))));
         assert_eq!(unrelated.cut(), before);
-        let failed = writer.submit::<()>(&mut local.database, input, |record, _| {
-            assert_eq!(record.head().cut.through, Version(1));
+        let failed = writer.submit::<()>(&mut local.database, input, |decision| {
+            assert_eq!(decision.record().head().cut.through, Version(1));
             Err(io::Error::other("projection cancelled"))
         });
         assert!(failed.is_err());
@@ -590,6 +751,36 @@ mod tests {
         reopened.witness_time(Timestamp(11))?;
         assert_eq!(reopened.snapshot()?.storage_witness(), Some(Timestamp(11)));
         drop(reopened);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn witnessed_windows_agree_in_memory_and_across_journal_and_checkpoint() -> io::Result<()> {
+        use crate::memory::{CollectionPace, RetentionPolicy};
+        use rtdb_history::history_pin::{FloorClamp, FloorHolder};
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let policy = RetentionPolicy::Window { micros: 10, pace: CollectionPace::Through };
+        for mut db in [LocalDatabase::memory(ID, KEY), LocalDatabase::create(&path, ID, KEY)?] {
+            db.witness_time(Timestamp(0))?;
+            let _ = submit(&mut db);
+            let cursor = ChangeCursor::Commit(Version(1));
+            let pin = db.enroll_cursor(cursor, 3, b"reader", Timestamp(2), None)?.unwrap();
+            db.witness_time(Timestamp(10))?;
+            assert_eq!(db.reclaim_window(policy)?.unwrap().floor.basis.version(), Version(0));
+            db.witness_time(Timestamp(12))?;
+            let raised = db.reclaim_window(policy)?.unwrap();
+            assert_eq!(raised.floor.basis.version(), Version(1));
+            assert_eq!(raised.clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: 1 }));
+            assert_eq!(db.snapshot()?.retention_target(policy), pin.enrollment());
+        }
+        let mut db = LocalDatabase::open(&path, ID, KEY, || Timestamp(0))?;
+        assert_eq!(db.snapshot()?.retained_floor(), Version(1));
+        assert_eq!(db.snapshot()?.storage_witness(), Some(Timestamp(12)));
+        db.checkpoint(|| Timestamp(12))?;
+        drop(db);
+        let mut db = LocalDatabase::open(&path, ID, KEY, || Timestamp(0))?;
+        assert_eq!(db.reclaim_window(policy)?.unwrap().clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: 1 }));
+        drop(db);
         fs::remove_dir_all(path)
     }
 

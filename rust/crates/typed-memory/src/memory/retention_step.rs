@@ -22,6 +22,16 @@ pub fn clock_witness(lower: Option<i64>, ordered: Option<i64>) -> Option<i64> {
     match lower { None => ordered, Some(bound) => Some(bound) }
 }
 
+/// Widen before arithmetic. Saturating a cutoff to i64::MIN would
+/// prematurely collect a cut at the first representable instant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (recorded as int + micros as int <= lower as int),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.windowElapsed
+pub fn window_elapsed(recorded: i64, lower: i64, micros: u64) -> bool {
+    (recorded as i128) + (micros as i128) <= (lower as i128)
+}
+
 /// A first witness can predate the epoch. An older witness never lowers the floor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (match prior { None => offered, Some(at) => if at < offered { offered } else { at } }),

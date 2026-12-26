@@ -28,6 +28,22 @@ use rtdb_value::labels::ReaderScope;
 
 use super::{MemoryDatabase, Result, Shared, StampRefusal, ended_rows::EndedRows, retention_step};
 
+/// The host selects a window and a work schedule. The database supplies both
+/// the retained cuts and the physical lower bound used to interpret it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RetentionPolicy {
+    Keep,
+    Window { micros: u64, pace: CollectionPace },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CollectionPace {
+    /// Advance by at most one surviving cut, useful for incremental maintenance.
+    First,
+    /// Request the full eligible prefix. Native holds still clamp the request.
+    Through,
+}
+
 /// Authority for time on a single writer. A clock-driven database accepts an
 /// external lower bound. Only a logical fixture advances its clock by ordering.
 /// Observation may see the ordered head without granting expiry authority.
@@ -793,6 +809,25 @@ impl MemoryDatabase {
         }
         self.publish_control(at, time);
         Ok(())
+    }
+
+    /// Compute the request before applying holds. The first unclocked or fresh
+    /// cut closes the prefix. A rewind can leave physically retained cuts that
+    /// no longer belong to the surviving history. Never pick one as a basis.
+    pub fn retention_target(&self, policy: RetentionPolicy) -> Version {
+        let floor = self.retained_floor();
+        let RetentionPolicy::Window { micros, pace } = policy else { return floor };
+        let Some(lower) = self.storage_witness() else { return floor };
+        let Some(start) = floor.0.checked_add(1) else { return floor };
+        let mut target = floor;
+        for (&at, entry) in self.history.range(start..) {
+            if self.undone_by(at).is_some() { continue; }
+            let Some(stamp) = entry.state.time else { break };
+            if !retention_step::window_elapsed(stamp.0, lower.0, micros) { break; }
+            target = Version(at);
+            if pace == CollectionPace::First { break; }
+        }
+        target
     }
 
     /// Raise the retained floor and synchronously discard snapshots and change groups below it.

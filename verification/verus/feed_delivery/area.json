@@ -40,6 +40,9 @@
     "proof::delivery::within_limits": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::page_window": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::charge": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::shortens": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::needs_drain": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::would_truncate": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::native_charge": "rust/crates/typed/src/changes/delivery.rs",
     "proof::laws::funded_delivery_fits_both_counts": "verification/verus/feed_delivery/laws.rs",
     "proof::delivery::owed": "rust/crates/typed/src/changes/delivery.rs",
@@ -150,9 +153,24 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
-    "native_charge_waives_the_first_byte_limit": {
-      "defect": "The producer grants an oversized first delivery against the native byte budget.",
-      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "if groups > cap || bytes > ceiling", "replace": "if groups > cap || (used != 0 && bytes > ceiling)"}],
+    "broken_shortens": {
+      "defect": "A later source extends a shorter read.",
+      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "Some(known) => offered < known,", "replace": "Some(known) => offered > known,"}],
+      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "shortens", "category": "postcondition not satisfied"}]
+    },
+    "broken_needs_drain": {
+      "defect": "A partial commit is returned at the inclusive bound.",
+      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "through <= upper && inside", "replace": "through < upper && inside"}],
+      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "needs_drain", "category": "postcondition not satisfied"}]
+    },
+    "broken_would_truncate": {
+      "defect": "One extra group enters a full prefix.",
+      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "    limit <= kept", "replace": "    limit < kept"}],
+      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "would_truncate", "category": "postcondition not satisfied"}]
+    },
+    "native_charge_waives_the_second_byte_limit": {
+      "defect": "The producer grants a second delivery beyond the byte target.",
+      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "if within_limits(next, limit, bytes, ceiling)", "replace": "if next == 2 || within_limits(next, limit, bytes, ceiling)"}],
       "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "native_charge", "category": "postcondition not satisfied"}]
     },
     "native_delivery_spends_no_slot": {

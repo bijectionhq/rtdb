@@ -131,6 +131,7 @@ impl NativeBudget {
 
     pub fn reserve(&mut self, group_count: usize, bytes: usize) -> bool {
         let used = self.bytes.saturating_add(bytes);
+        if used > super::MAX_BYTES { return false; }
         let Some(next) = delivery::native_charge(
             self.deliveries, self.limits.event_limit(), group_count, group_limit(self.limits.groups),
             used, self.limits.byte_limit(),
@@ -160,7 +161,9 @@ pub fn native(
     }))?;
     let bytes = groups.iter().flat_map(|group| &group.events)
         .fold(0usize, |total, entry| total.saturating_add(change_bytes(&entry.change)));
-    if bytes > limits.byte_limit() { return Err(InvalidPage::ByteLimit); }
+    if bytes > super::MAX_BYTES || !within_limits(admitted.deliveries, limits.event_limit(), bytes, limits.byte_limit()) {
+        return Err(InvalidPage::ByteLimit);
+    }
     if ranges.iter().any(|range| range.complete_through.0 != admitted.complete_through) {
         return Err(InvalidPage::PartialEvidence);
     }
@@ -220,7 +223,7 @@ mod tests {
         let group = ChangeGroup { at: Version(9), events: vec![event.clone(), event] };
         let limits = ChangeLimits { groups: 1, events: 1, bytes: bytes as u32 };
         let mut budget = NativeBudget::new(limits);
-        assert!(!budget.reserve(1, bytes + 1));
+        assert!(!budget.reserve(1, super::super::MAX_BYTES + 1));
         assert!(!budget.reserve(2, bytes));
         assert_eq!((budget.deliveries, budget.bytes), (0, 0));
         assert!(budget.reserve(1, bytes));
@@ -231,7 +234,11 @@ mod tests {
             native(database, ChangeCursor::Commit(Version(8)), 9, limits, commit, receipt.cursor(), &[group], &[mark])
         };
         assert_eq!(check(group.clone(), limits, 8).unwrap().deliveries, 1);
-        assert_eq!(check(group.clone(), ChangeLimits { bytes: limits.bytes - 1, ..limits }, 8), Err(InvalidPage::ByteLimit));
+        let narrow = ChangeLimits { bytes: limits.bytes - 1, events: 2, ..limits };
+        assert_eq!(check(group.clone(), narrow, 8).unwrap().deliveries, 1);
+        let mut budget = NativeBudget::new(narrow);
+        assert!(budget.reserve(1, bytes));
+        assert!(!budget.reserve(1, 0));
         assert_eq!(check(group.clone(), limits, 9), Err(InvalidPage::PartialEvidence));
         let mut wrong = group;
         wrong.events[0].receipt.commit = Cut::new([7; 16], 9);

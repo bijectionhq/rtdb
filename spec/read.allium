@@ -2679,8 +2679,14 @@ rule AdvanceFeed {
     -- A partial cursor names the last visible delivery in the final group at through, before any host-side filtering.
     -- A partial commit carries no transition evidence and cannot advance range completeness past its predecessor.
     -- Native pages charge the retained sizes of every fragment, including survivors beside an erase.
-    -- Hosted pages count the encoded groups and shared images, and allow an oversized single delivery under the hard transport limit.
-    -- All fragments of that delivery fit the encoded prefix together, including their visible before and put images.
+    -- Hosted pages count the encoded groups and shared images.
+    -- Both allow a first delivery over the requested byte target alone, within the native 64 MiB ceiling or the framed transport ceiling.
+    -- No page splits a delivery. A later delivery that does not fit remains unread.
+    -- Complete-commit readers join adjacent fragments at the same stamped cut and acknowledge only through the last complete commit.
+    -- A partial source at or below its upper bound needs another page. Each finished source bounds the union, even with no matches.
+    -- Truncation cuts at the last retained whole group. Without truncation the quiet suffix remains covered.
+    -- One unfinished assembly or one multi-source turn charges at most 128 MiB and 65536 items across fragments and interests.
+    -- Read steps, projected pieces and repeated image references count before filtering. Exhaustion refuses without a new public cursor.
     when: FeedPagePushed(feed, page)
     requires: feed.live_interests > 0
         and page.after == feed.position

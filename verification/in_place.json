@@ -93625,6 +93625,9 @@
         "rtdb_typed::changes::cursor_order::complete_through": "rust/crates/typed/src/changes/cursor_order.rs",
         "rtdb_typed::changes::cursor_order::cursor_order": "rust/crates/typed/src/changes/cursor_order.rs",
         "rtdb_typed::changes::delivery::charge": "rust/crates/typed/src/changes/delivery.rs",
+        "rtdb_typed::changes::delivery::shortens": "rust/crates/typed/src/changes/delivery.rs",
+        "rtdb_typed::changes::delivery::needs_drain": "rust/crates/typed/src/changes/delivery.rs",
+        "rtdb_typed::changes::delivery::would_truncate": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::examined": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::expired": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs",
@@ -95728,11 +95731,29 @@
           "find": "enabled || !(after || through)",
           "replace": "enabled || !after"
         },
+        "feed_broken_shortens": {
+          "function": "rtdb_typed::changes::delivery::shortens",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "Some(known) => offered < known,",
+          "replace": "Some(known) => offered > known,"
+        },
+        "feed_broken_needs_drain": {
+          "function": "rtdb_typed::changes::delivery::needs_drain",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "through <= upper && inside",
+          "replace": "through < upper && inside"
+        },
+        "feed_broken_would_truncate": {
+          "function": "rtdb_typed::changes::delivery::would_truncate",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    limit <= kept",
+          "replace": "    limit < kept"
+        },
         "native_change_group_overflow": {
           "function": "rtdb_typed::changes::delivery::native_charge",
           "file": "rust/crates/typed/src/changes/delivery.rs",
-          "find": "if groups > cap || bytes > ceiling",
-          "replace": "if bytes > ceiling"
+          "find": "if groups > cap { return None; }",
+          "replace": "if groups > cap && used != 0 { return None; }"
         },
         "feed_same_event_advances": {
           "function": "rtdb_typed::changes::delivery::moves_on",
@@ -103540,7 +103561,6 @@
         "rtdb_typed_memory::durable::wal::Log::begin_group": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::between_turns": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::complete_publication": "rust/crates/typed-memory/src/durable/wal.rs",
-        "rtdb_typed_memory::durable::wal::Log::end_group": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::end_mirror": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::finish_turn": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::flush": "rust/crates/typed-memory/src/durable/wal.rs",
@@ -103564,12 +103584,14 @@
         "rtdb_typed_memory::durable::wal::stamp_matches": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::writer::writer_step::before_seal": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::durable::writer::writer_step::group_covers": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::decisions_since": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::following": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::following_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::judged": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::owed": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::pending_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::durable::writer::writer_step::receipt_origin": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::memory::clock_step::all_held": "rust/crates/typed-memory/src/memory/clock_step.rs",
         "rtdb_typed_memory::memory::clock_step::carries_register": "rust/crates/typed-memory/src/memory/clock_step.rs",
@@ -103792,6 +103814,7 @@
         "rtdb_typed_memory::memory::retention_step::first_told_version": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::fresh_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::window_elapsed": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::next_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::observed_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::pin_feed_refused_check": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -105008,6 +105031,12 @@
           "find": "entry.split_at(length)",
           "replace": "entry.split_at(0)"
         },
+        "w22_c02_writer_covered": {
+          "function": "rtdb_typed_memory::durable::writer::writer_step::group_covers",
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "if !same { return false; }",
+          "replace": "if !same { return true; }"
+        },
         "w22_c02_writer_decisions_since": {
           "function": "rtdb_typed_memory::durable::writer::writer_step::decisions_since",
           "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
@@ -105044,6 +105073,12 @@
           "find": "        Some(bytes) => bytes.as_slice(),\n",
           "replace": "        Some(_) => &[],\n"
         },
+        "w22_c02_writer_receipt_origin": {
+          "function": "rtdb_typed_memory::durable::writer::writer_step::receipt_origin",
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "log && pos != 0 && if pos == head",
+          "replace": "pos != 0 && if pos == head"
+        },
         "w22_c02_writer_states": {
           "function": "rtdb_typed_memory::durable::writer::writer_step::states",
           "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
@@ -105069,10 +105104,10 @@
           "replace": "Some(_) => true,"
         },
         "a_refusal_only_turn_clears_the_stop": {
-          "function": "rtdb_typed_memory::durable::wal::Log::end_group",
+          "function": "rtdb_typed_memory::durable::wal::Log::finish_turn",
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "if self.failed && !self.grouping {\n            return Ok(Ended(()));",
-          "replace": "if self.failed && !self.grouping {\n            self.failed = false;\n            return Ok(Ended(()));"
+          "find": "match self.flush() {\n            Ok(()) => Ok(()),",
+          "replace": "if self.failed && !self.grouping { return Ok(()); }\n        match self.flush() {\n            Ok(()) => Ok(()),"
         },
         "w22_c04_local_staging_is_free": {
           "function": "rtdb_typed_memory::durable::local::local_step::staging_is_free",
@@ -105217,6 +105252,12 @@
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "find": "None => ordered, Some(bound) => Some(bound)",
           "replace": "None => ordered, Some(bound) => ordered"
+        },
+        "miss_exact_window_endpoint": {
+          "function": "rtdb_typed_memory::memory::retention_step::window_elapsed",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "(micros as i128) <= (lower as i128)",
+          "replace": "(micros as i128) < (lower as i128)"
         },
         "older_observation_lowers_witness": {
           "function": "rtdb_typed_memory::memory::retention_step::later_time",

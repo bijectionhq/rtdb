@@ -71,6 +71,9 @@ impl Families {
 
     pub fn epoch(&self) -> u64 { self.epoch }
 
+    /// Retiring the last live member cannot free its identity for reuse.
+    pub(crate) fn retired_roots(&self) -> &BTreeMap<Id, Option<Id>> { &self.retired }
+
     pub fn len(&self) -> usize { self.members.len() }
 
     pub fn is_empty(&self) -> bool { self.members.is_empty() }

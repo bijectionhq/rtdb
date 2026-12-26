@@ -98,7 +98,7 @@ mod source_step;
 
 pub use decided::DecidedSubmit;
 pub use controls::RegisterBasis;
-pub use retention::{CursorPin, IndexedSealedChanges, LocalClock};
+pub use retention::{CollectionPace, CursorPin, IndexedSealedChanges, LocalClock, RetentionPolicy};
 pub use retention_step::StampRefusal;
 pub(crate) use retention_step::{ExpiryPlan, expiry_plan};
 
@@ -2002,7 +2002,7 @@ impl MemoryDatabase {
             let new_group = groups.last().is_none_or(|group| group.at.0 != at);
             if !budget.reserve(groups.len() + usize::from(new_group), charge) {
                 let Some(last) = groups.last() else {
-                    return Err(Anomaly::overloaded(Overload::ChangeFeedBytes, "A change exceeds the requested page byte limit"));
+                    return Err(Anomaly::overloaded(Overload::ChangeFeedBytes, "A change exceeds the hard native page byte limit"));
                 };
                 next = if new_group {
                     ChangeCursor::Commit(last.at)

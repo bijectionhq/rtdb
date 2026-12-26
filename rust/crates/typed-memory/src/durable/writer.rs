@@ -1,18 +1,18 @@
 //! One passive incremental writer per independent database. Its owner serializes turns and
 //! withholds replies until the group barrier. The engine is the sole interpreter of WAL effects.
-use std::{collections::BTreeMap, io};
-use rtdb_typed::{purge::ErasureState, submit::Evidence};
+use std::{collections::BTreeMap, io, sync::Arc};
+use rtdb_typed::{purge::ErasureState, submit::{Evidence, Head}};
 use bincode::Options as _;
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_value::codec::{image, read_image};
 use rtdb_typed::{generation_floor::GenerationLease, reservation::Order, submit::PreparedSubmission};
 use rtdb_value::{
-    coord::{TimedCut, Version}, epochs::{EpochExpectation, EpochRefusal}, error::Anomaly, hash::Digest,
+    coord::{Cut, DatabaseId, LogId, TimedCut, Version}, epochs::{EpochExpectation, EpochRefusal}, error::Anomaly, hash::Digest,
     labels::DecisionVisibility, lapse::WitnessedLower, timestamp::Timestamp,
 };
 
 use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
-use super::{Directory, Stamp, invalid, wal::{Ended, FinishError, Log, Medium, Stop}};
+use super::{Directory, Stamp, invalid, wal::{FinishError, Log, Medium, Stop}};
 use super::stored::{DecisionKind, InvalidDecision, checked_kind};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -39,10 +39,30 @@ impl<'a> LocalSubmission<'a> {
     pub fn prepared(&self) -> &'a PreparedSubmission<'a> { self.prepared }
     pub fn witness(&self) -> Option<WitnessedLower> { self.witness }
 
+    /// The volatile path judges directly against the shared family ledger.
+    /// Its projection sees the same checked decision as WAL publication and recovery.
+    pub fn volatile(self, db: &mut MemoryDatabase)
+        -> io::Result<Result<(SubmitOrder, Option<(Submission, Transition)>), EpochRefusal>>
+    {
+        let before = db.cut();
+        let ordered = self.order(db);
+        match ordered {
+            Ok((answer, Some(record))) => {
+                let decision = Submission::checked(record, &answer, db.cut())?;
+                let step = Transition::submission(before, db.cut(), None)?;
+                Ok(Ok((answer, Some((decision, step)))))
+            }
+            other => {
+                db.unchanged_since(before)?;
+                Ok(other.map(|(answer, _)| (answer, None)))
+            }
+        }
+    }
+
     /// Consume the one-shot handoff. No public constructor or field can
     /// replace its request, time, admission policy or predecessor.
     /// Volatile family members must decide against their shared ledger.
-    pub fn order(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), EpochRefusal> {
+    pub(crate) fn order(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), EpochRefusal> {
         if db.cut() != self.predecessor {
             return Ok((SubmitOrder::Refused(rtdb_typed::submit::Refusal::EvidenceUnavailable), None));
         }
@@ -53,16 +73,114 @@ impl<'a> LocalSubmission<'a> {
     }
 }
 
-/// A host may project a native record and request a collection target.
+/// A host may project a native record and supply its retention policy.
 /// Only RTDB can create, install or publish the corresponding decision.
 pub struct Projection<T> {
-    pub target: Version,
+    pub retention: crate::memory::RetentionPolicy,
     pub metadata: Vec<u8>,
     pub value: T,
 }
 
+/// Only the native interpreter decides whether a record carries an applied
+/// batch or a recorded refusal. A replay of an old receipt takes no new step.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SubmissionKind {
+    Applied { erased: bool },
+    RecordedRefusal,
+}
+
+pub struct Submission {
+    cut: TimedCut,
+    record: DecidedSubmit,
+    kind: SubmissionKind,
+}
+
+impl Submission {
+    fn checked(record: DecidedSubmit, answer: &SubmitOrder, after: TimedCut) -> io::Result<Self> {
+        let (head, kind) = match answer {
+            SubmitOrder::RecordedRefusal { head, .. } => (*head, SubmissionKind::RecordedRefusal),
+            SubmitOrder::Settled(Evidence::Applied { head, batch_digest, erasures, .. }) => {
+                require!(batch_digest == record.fingerprint(), "submitted fingerprint mismatch");
+                (*head, SubmissionKind::Applied { erased: !erasures.is_empty() })
+            }
+            _ => return Err(invalid("unrecorded answer on a submitted decision")),
+        };
+        require!(record.head() == head && receipt_cut(after, head) == Some(after), "submitted head mismatch");
+        Ok(Self { cut: after, record, kind })
+    }
+
+    pub fn cut(&self) -> TimedCut { self.cut }
+    pub fn record(&self) -> &DecidedSubmit { &self.record }
+    pub fn kind(&self) -> SubmissionKind { self.kind }
+}
+
+/// A WAL sequence counts effects, including stationary effects. A volatile
+/// transition and an unchanged register without a WAL entry have no sequence.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct Transition {
+    before: TimedCut,
+    after: TimedCut,
+    sequence: Option<u64>,
+}
+
+impl Transition {
+    pub fn before(self) -> TimedCut { self.before }
+    pub fn after(self) -> TimedCut { self.after }
+    pub fn sequence(self) -> Option<u64> { self.sequence }
+    pub fn advanced(self) -> bool { self.before != self.after }
+
+    fn submission(before: TimedCut, after: TimedCut, sequence: Option<u64>) -> io::Result<Self> {
+        // Resolving a family erase can take a position before the submission.
+        require!(after.follows(before) && (before.basis.position() == 0 || before.system_time < after.system_time),
+            "submission did not advance its database and clock");
+        Ok(Self { before, after, sequence })
+    }
+
+    fn control(before: TimedCut, after: TimedCut, sequence: Option<u64>, register: bool) -> io::Result<Self> {
+        if before == after { return Ok(Self { before, after, sequence }); }
+        require!(register && writer_step::following(before.basis.position()) == Some(after.basis.position()),
+            "unexpected control motion");
+        Self::submission(before, after, sequence)
+    }
+
+    fn installed(before: TimedCut, after: TimedCut, sequence: u64, installed: &Installed) -> io::Result<Self> {
+        match installed {
+            Installed::Submission { .. } => Self::submission(before, after, Some(sequence)),
+            other => Self::control(before, after, Some(sequence), matches!(other, Installed::Register)),
+        }
+    }
+}
+
+fn receipt_cut(current: TimedCut, head: Head) -> Option<TimedCut> {
+    let id = current.basis.database_id();
+    let time = head.time?;
+    let pos = head.cut.through.0;
+    writer_step::receipt_origin(
+        head.cut.log == LogId::of(DatabaseId(id)), pos, time.0, current.basis.position(), current.system_time.0,
+    ).then_some(TimedCut { basis: Cut::new(id, pos), system_time: time })
+}
+
+impl MemoryDatabase {
+    /// A replayed receipt may predate the retained row history. Check its
+    /// provenance against the answering log before a host signs anything.
+    pub fn recorded_cut(&self, head: Head) -> Option<TimedCut> { receipt_cut(self.cut(), head) }
+
+    pub fn unchanged_since(&self, before: TimedCut) -> io::Result<Transition> {
+        Transition::control(before, self.cut(), None, false)
+    }
+
+    pub fn volatile_register<T>(&mut self, apply: impl FnOnce(&mut Self) -> Result<T, Anomaly>)
+        -> io::Result<(Result<T, Anomaly>, Transition)>
+    {
+        let before = self.cut();
+        let result = apply(self);
+        Ok((result, Transition::control(before, self.cut(), None, true)?))
+    }
+}
+
 pub struct Published<T> {
     pub answer: SubmitOrder,
+    pub transition: Transition,
     pub projection: Option<(T, Collection)>,
 }
 
@@ -70,14 +188,14 @@ pub struct Published<T> {
 /// No caller may pair a record with another proposal or supply an answer.
 struct PreparedTurn {
     proposal: MemoryDatabase,
-    record: DecidedSubmit,
+    decision: Submission,
     after: Option<WitnessedLower>,
 }
 
 /// A host can reconstruct its projection from these results and its own opaque metadata.
 /// A changed register may or may not have taken a position. The before and after heads decide.
 pub enum Installed {
-    Submission { record: Box<DecidedSubmit>, answer: Box<SubmitOrder>, raised: Collection },
+    Submission { decision: Box<Submission>, answer: Box<SubmitOrder>, raised: Collection },
     Register,
     Collection(Collection),
     Stationary,
@@ -89,16 +207,24 @@ pub trait Recovery {
     fn engine(&mut self) -> &mut MemoryDatabase;
     /// Check the end of the supplied image before a repair can extend it.
     fn replayed(&mut self, _sequence: u64) -> Result<(), Self::Error> { Ok(()) }
-    fn project(&mut self, before: Version, installed: Installed, host: &[u8]) -> Result<(), Self::Error>;
+    fn project(&mut self, transition: Transition, installed: Installed, host: &[u8]) -> Result<(), Self::Error>;
 }
 
 impl Recovery for MemoryDatabase {
     type Error = io::Error;
     fn engine(&mut self) -> &mut MemoryDatabase { self }
-    fn project(&mut self, _: Version, _: Installed, host: &[u8]) -> io::Result<()> {
+    fn project(&mut self, _: Transition, _: Installed, host: &[u8]) -> io::Result<()> {
         require!(!writer_step::states(host), "unexpected metadata on a standalone database");
         Ok(())
     }
+}
+
+fn project_recovered<T: Recovery>(
+    target: &mut T, transition: Transition, installed: Installed, host: &[u8],
+) -> Result<(), T::Error> {
+    target.project(transition, installed, host)?;
+    require!(target.engine().cut() == transition.after(), "projection changed the recovered cut");
+    Ok(())
 }
 
 enum Decision<'a> {
@@ -184,7 +310,8 @@ fn install_submission(database: &mut MemoryDatabase, record: &[u8], after: &[u8]
     let answer = database.install_decided(&record).map_err(|_| invalid("divergent submitted decision"))?;
     install_stated_clock(database, after)?;
     let raised = database.install_collection(collection).map_err(io::Error::other)?;
-    Ok(Installed::Submission { record: Box::new(record), answer: Box::new(answer), raised })
+    let decision = Submission::checked(record, &answer, database.cut())?;
+    Ok(Installed::Submission { decision: Box::new(decision), answer: Box::new(answer), raised })
 }
 
 fn install_stated_clock(database: &mut MemoryDatabase, clock: &[u8]) -> io::Result<()> {
@@ -192,10 +319,38 @@ fn install_stated_clock(database: &mut MemoryDatabase, clock: &[u8]) -> io::Resu
     Ok(())
 }
 
+/// A group allocation belongs to exactly one writer opening. Even two
+/// no-op groups ending at the same sequence have different identities.
+struct Group { start: u64 }
+
+/// The only route from a grouped turn to its reply. This carries the value,
+/// not a transferable permission to acknowledge an arbitrary answer.
+#[must_use]
+pub struct PendingReply<T> {
+    group: Arc<Group>,
+    required: u64,
+    value: T,
+}
+
+pub struct GroupCompletion {
+    group: Arc<Group>,
+    through: u64,
+}
+
+impl GroupCompletion {
+    pub fn release<T>(&self, pending: PendingReply<T>) -> io::Result<T> {
+        require!(writer_step::group_covers(
+            Arc::ptr_eq(&self.group, &pending.group), self.group.start, pending.required, self.through,
+        ), "reply outside its completed WAL group");
+        Ok(pending.value)
+    }
+}
+
 /// A clock is folded before judging a turn. Flush it with the first effect, or on its own
 /// before returning even a refusal. A group can contain several such turns.
 pub struct SingleWriter<F> {
     pub(super) log: Log<F>,
+    group: Option<Arc<Group>>,
     pending: Option<Vec<u8>>,
     pub(super) checkpoint: u64,
     /// Last checkpoint head. A later erase still needs a replacement to
@@ -228,7 +383,7 @@ fn stopped(error: Stop<io::Error>) -> io::Error {
 
 impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     pub(super) fn created(file: F) -> Self {
-        Self { log: Log::opened(file, 0), pending: None, checkpoint: 0, replaced: Version(0), outstanding: BTreeMap::new() }
+        Self { log: Log::opened(file, 0), group: None, pending: None, checkpoint: 0, replaced: Version(0), outstanding: BTreeMap::new() }
     }
 
     pub fn recover<T: Recovery>(
@@ -243,25 +398,26 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         let log = directory.recover::<T::Error>(file, length, checkpoint, |entry| {
             sequence = writer_step::following(sequence).ok_or_else(|| invalid("WAL sequence exhausted"))?;
             let db = target.engine();
-            let before = db.cut().basis.version();
+            let before = db.cut();
             let bytes = db.open_entry(sequence, entry).map_err(io::Error::other)?;
             let (decision, clock, host) = Decision::decode(bytes)?;
             install_stated_clock(db, clock)?;
             let installed = decision.install(db)?;
             let observed = stamp(db);
-            target.project(before, installed, host)?;
+            let transition = Transition::installed(before, db.cut(), sequence, &installed)?;
+            project_recovered(target, transition, installed, host)?;
             Ok(observed)
         })?;
+        require!(log.sequence() == sequence && !log.stopped(), "recovered WAL coverage mismatch");
         target.replayed(sequence)?;
         let db = target.engine();
         let outstanding = db.checkpoint_erases();
         let retired = captured.into_iter().filter(|at| outstanding.contains_key(at)).collect();
-        let mut writer = Self { log, pending: None, checkpoint, replaced, outstanding };
+        let mut writer = Self { log, group: None, pending: None, checkpoint, replaced, outstanding };
         // A recovery repair is itself a committed decision. A host that
         // tracks WAL coverage must observe that extra stationary record too.
-        let before = db.cut().basis.version();
-        if let Some(installed) = writer.record_barrier(db, retired, now)? {
-            target.project(before, installed, &[])?;
+        if let Some((transition, installed)) = writer.record_barrier(db, retired, now)? {
+            project_recovered(target, transition, installed, &[])?;
         }
         Ok(writer)
     }
@@ -271,7 +427,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     /// A torn record leaves the checkpoint eligible for a new recovery stamp.
     pub(super) fn record_barrier(
         &mut self, db: &mut MemoryDatabase, retired: Vec<Version>, now: impl FnOnce() -> Timestamp,
-    ) -> io::Result<Option<Installed>> {
+    ) -> io::Result<Option<(Transition, Installed)>> {
         if retired.is_empty() { return Ok(None); }
         if !self.idle() || retired.iter().any(|at| !self.outstanding.contains_key(at)) {
             self.stop();
@@ -312,13 +468,43 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     pub fn stop(&mut self) { self.log.stop(); }
     pub fn idle(&self) -> bool { self.log.between_turns(&self.pending) }
     pub fn copying(&self) -> bool { self.log.mirrored() }
-    pub fn begin_group(&mut self) { self.log.begin_group(); }
+    /// A stopped writer refuses admission before the caller runs a turn.
+    /// No arbitrary answer can pass as a refusal after a failed barrier.
+    #[must_use]
+    pub fn begin_group(&mut self) -> bool {
+        if self.group.is_some() { self.stop(); }
+        if self.stopped() { return false; }
+        self.group = Some(Arc::new(Group { start: self.sequence() }));
+        self.log.begin_group();
+        true
+    }
 
-    pub fn end_group(&mut self) -> io::Result<Ended> {
+    pub fn grouping(&self) -> bool { self.group.is_some() }
+
+    /// Require the same prefix for every admitted answer. In particular,
+    /// refusal and retry variants cannot opt out by claiming no new write.
+    pub fn defer<T>(&self, value: T) -> io::Result<PendingReply<T>> {
+        let group = self.group.as_ref().ok_or_else(|| invalid("no active WAL group"))?;
+        require!(!self.stopped() && self.pending.is_none(), "unfinished WAL turn");
+        Ok(PendingReply { group: Arc::clone(group), required: self.sequence(), value })
+    }
+
+    /// Only a synchronous, ungrouped turn can answer here. A grouped turn
+    /// must settle its clock, defer under the lock and await end_group.
+    pub fn finish_reply<T>(&mut self, db: &mut MemoryDatabase, value: T) -> io::Result<T> {
+        require!(!self.grouping() && !self.stopped(), "cannot answer outside a WAL barrier");
+        self.flush(db)?;
+        Ok(value)
+    }
+
+    pub fn end_group(&mut self) -> io::Result<GroupCompletion> {
+        let group = self.group.take().ok_or_else(|| invalid("no active WAL group"))?;
         self.log.finish_turn(&self.pending).map_err(|error| match error {
             FinishError::UnfinishedClock => invalid("unfinished clock decision"),
             FinishError::Log(stop) => stopped(stop),
-        })
+        })?;
+        require!(!self.stopped(), "stopped WAL group");
+        Ok(GroupCompletion { group, through: self.sequence() })
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -333,7 +519,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
 
     // Stage installation on a detached root, then expose the result only once the log took it.
     // The identical decoder runs on reopen. A group holds the serialization lock until end_group.
-    fn publish(&mut self, db: &mut MemoryDatabase, decision: Decision<'_>, host: &[u8]) -> io::Result<Installed> {
+    fn publish(&mut self, db: &mut MemoryDatabase, decision: Decision<'_>, host: &[u8]) -> io::Result<(Transition, Installed)> {
         let result = (|| {
             let sequence = self.log.next().ok_or_else(|| invalid("WAL sequence exhausted"))?;
             let mut entry = decision.encode(writer_step::pending_clock(&self.pending), host)?;
@@ -342,11 +528,13 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
             let (effect, _, _) = Decision::decode(writer_step::before_seal(&entry, length))?;
             let mut next = db.fork_snapshot();
             let installed = effect.install(&mut next)?;
+            let transition = Transition::installed(db.cut(), next.cut(), sequence, &installed)?;
             self.log.decide(stamp(&next), &entry).map_err(stopped)?;
+            require!(self.sequence() == sequence && !self.stopped(), "WAL publication sequence mismatch");
             record_erases(&mut self.outstanding, next.cut().basis.version(), &installed);
             *db = next;
             self.pending = None;
-            Ok(installed)
+            Ok((transition, installed))
         })();
         if result.is_err() { self.stop(); }
         result
@@ -361,17 +549,22 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     }
 
     pub fn flush(&mut self, db: &mut MemoryDatabase) -> io::Result<()> {
-        self.settle(db, None)
+        self.settle(db, None).map(drop)
     }
 
     /// Writes what the turn owes before its answer leaves.
-    fn settle(&mut self, db: &mut MemoryDatabase, effect: Option<Decision<'_>>) -> io::Result<()> {
+    fn settle(&mut self, db: &mut MemoryDatabase, effect: Option<Decision<'_>>) -> io::Result<Transition> {
         let decision = match writer_step::owed(self.pending.is_some(), effect) {
-            Owed::Nothing => return Ok(()),
+            Owed::Nothing => return db.unchanged_since(db.cut()),
             Owed::Clock => Decision::Witness,
             Owed::Effect(decision) => decision,
         };
-        self.publish(db, decision, &[]).map(drop)
+        let (step, _) = self.publish(db, decision, &[])?;
+        if step.advanced() {
+            self.stop();
+            return Err(invalid("stationary settlement took a position"));
+        }
+        Ok(step)
     }
 
     /// One publication path for native and host-integrated databases. The
@@ -379,7 +572,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     /// bypasses a pending witness or the settlement of an armed pin.
     pub fn submit<T>(
         &mut self, db: &mut MemoryDatabase, input: LocalSubmission<'_>,
-        project: impl FnOnce(&DecidedSubmit, &SubmitOrder) -> io::Result<Projection<T>>,
+        project: impl FnOnce(&Submission) -> io::Result<Projection<T>>,
     ) -> io::Result<Result<Published<T>, EpochRefusal>> {
         require!(!self.stopped(), "cannot submit on a stopped writer");
         let (principal, prepared, after) = (input.principal, input.prepared, input.witness);
@@ -392,13 +585,14 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
             Judged::Settled(answer) => {
                 let effect = db.journal_refused_pins(&proposal, &principal, &prepared.request().retry_key)
                     .map_err(io::Error::other)?;
-                self.settle(db, effect.as_deref().map(Decision::Register))?;
-                return Ok(Ok(Published { answer, projection: None }));
+                let transition = self.settle(db, effect.as_deref().map(Decision::Register))?;
+                return Ok(Ok(Published { answer, transition, projection: None }));
             }
             Judged::Decided(answer, record) => (answer, record),
         };
-        let turn = PreparedTurn { proposal, record, after };
-        let projection = match project(&turn.record, &answer) {
+        let decision = Submission::checked(record, &answer, proposal.cut()).inspect_err(|_| self.stop())?;
+        let turn = PreparedTurn { proposal, decision, after };
+        let projection = match project(&turn.decision) {
             Ok(projection) => projection,
             Err(error) => {
                 self.flush(db)?;
@@ -411,30 +605,40 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     fn publish_turn<T>(
         &mut self, db: &mut MemoryDatabase, turn: PreparedTurn, projection: Projection<T>,
     ) -> io::Result<Published<T>> {
-        let PreparedTurn { mut proposal, record, after } = turn;
+        let PreparedTurn { mut proposal, decision: proposed, after } = turn;
         let clock = writer_step::following_clock(match after {
             Some(lower) => proposal.journal_clock(lower.as_timestamp()).map_err(io::Error::other)?,
             None => None,
         });
         install_stated_clock(&mut proposal, &clock)?;
-        let collection = proposal.journal_collection(projection.target).map_err(io::Error::other)?;
+        let target = proposal.retention_target(projection.retention);
+        let collection = proposal.journal_collection(target).map_err(io::Error::other)?;
         drop(proposal);
-        let encoded = record.encode().map_err(io::Error::other)?;
+        let encoded = proposed.record.encode().map_err(io::Error::other)?;
         let decision = Decision::Submit { record: &encoded, after: &clock, collection: &collection };
-        let Installed::Submission { answer, raised, .. } = self.publish(db, decision, &projection.metadata)? else { unreachable!() };
-        Ok(Published { answer: *answer, projection: Some((projection.value, raised)) })
+        let (transition, Installed::Submission { decision, answer, raised }) =
+            self.publish(db, decision, &projection.metadata)? else { unreachable!() };
+        if decision.kind != proposed.kind || decision.record != proposed.record {
+            self.stop();
+            return Err(invalid("published submission differs from proposal"));
+        }
+        Ok(Published { answer: *answer, transition, projection: Some((projection.value, raised)) })
     }
 
     pub fn register<T>(
         &mut self, db: &mut MemoryDatabase, host: &[u8], apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>,
-    ) -> io::Result<Result<T, Anomaly>> {
+    ) -> io::Result<(Result<T, Anomaly>, Transition)> {
+        let before = db.cut();
         let basis = db.register_basis().map_err(io::Error::other)?;
         let mut candidate = db.fork_snapshot();
         let reply = apply(&mut candidate);
         let change = candidate.journal_register(basis).map_err(io::Error::other)?;
         drop(candidate);
-        if let Some(record) = change { self.publish(db, Decision::Register(&record), host)?; }
-        Ok(reply)
+        let transition = match change {
+            Some(record) => self.publish(db, Decision::Register(&record), host)?.0,
+            None => db.unchanged_since(before)?,
+        };
+        Ok((reply, transition))
     }
 
     pub fn answers(&mut self, db: &mut MemoryDatabase, read: &MemoryRead) -> io::Result<()> {
@@ -457,7 +661,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
             Ok(record) => record,
             Err(error) => return Ok(Err(error)),
         };
-        let Installed::Collection(raised) = self.publish(db, Decision::Collection(&record), &[])? else { unreachable!() };
+        let (_, Installed::Collection(raised)) = self.publish(db, Decision::Collection(&record), &[])? else { unreachable!() };
         Ok(Ok(raised))
     }
 }
@@ -551,14 +755,14 @@ mod tests {
             let mut writer = SingleWriter::created(NoFile);
             let mut db = MemoryDatabase::create([1; 16], [9; 32]);
             assert!(writer.idle());
-            writer.begin_group();
+            assert!(writer.begin_group());
             assert!(!writer.idle());
             writer.end_group()?;
             assert!(writer.idle());
-            if clock_inside_group { writer.begin_group(); }
+            if clock_inside_group { assert!(writer.begin_group()); }
             assert!(writer.witness(&mut db, WitnessedLower::from_persisted_widened(Timestamp(17)))?);
             assert!(!writer.idle());
-            if !clock_inside_group { writer.begin_group(); }
+            if !clock_inside_group { assert!(writer.begin_group()); }
             assert!(matches!(writer.end_group(), Err(error) if error.kind() == io::ErrorKind::InvalidData));
             assert!(writer.stopped());
             assert_eq!(writer.sequence(), 0);

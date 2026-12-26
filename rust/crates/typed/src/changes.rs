@@ -76,6 +76,7 @@ use told::{PutSeen, PutTold, told_of_end, told_of_put};
 pub mod events;
 pub mod page;
 pub mod whole;
+pub mod assembly;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod feed_hold_step;
 pub mod lanes;

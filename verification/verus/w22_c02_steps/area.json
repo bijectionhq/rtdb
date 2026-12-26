@@ -19,6 +19,8 @@
     "proof::writer_step::judged": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::owed": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::following": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::group_covers": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::receipt_origin": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::decisions_since": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::following_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
@@ -101,6 +103,40 @@
         {
           "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
           "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_writer_covered": {
+      "defect": "Release a reply for a different group at the same sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "if !same { return false; }",
+          "replace": "if !same { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "group_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_writer_receipt_origin": {
+      "defect": "Sign a receipt for another log at the same head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "log && pos != 0 && if pos == head",
+          "replace": "pos != 0 && if pos == head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "receipt_origin",
           "category": "postcondition not satisfied"
         }
       ]

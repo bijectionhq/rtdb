@@ -1,0 +1,272 @@
+//! Passive accumulation after page admission and before acknowledgement.
+//! The caller owns authorization, row projection, stamps and evidence joins.
+//! A turn owns one allowance across all pages and sources, including work
+//! later dropped by projection or intersection. A refusal releases no cursor.
+
+use super::{MAX_BYTES, MAX_EVENTS};
+
+/// Allow a decoded page beside its unfinished predecessor. The byte charge
+/// includes projected expansion (each reference to a shared row counts).
+/// The item ceiling also bounds empty reads, tiny pieces and quiet sources.
+pub const ASSEMBLY_BYTES: usize = 2 * MAX_BYTES;
+pub const ASSEMBLY_ITEMS: usize = 16 * MAX_EVENTS;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Refused {
+    Bytes,
+    Items,
+    Continuation,
+    Commit,
+}
+
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
+pub struct Work {
+    bytes: usize,
+    items: usize,
+}
+
+impl Work {
+    pub fn charge(&mut self, bytes: usize, items: usize) -> Result<(), Refused> {
+        let bytes = self.bytes.saturating_add(bytes);
+        let items = self.items.saturating_add(items);
+        if bytes > ASSEMBLY_BYTES { return Err(Refused::Bytes); }
+        if items > ASSEMBLY_ITEMS { return Err(Refused::Items); }
+        *self = Self { bytes, items };
+        Ok(())
+    }
+
+    /// Count all native pieces before projecting, including repeated
+    /// receipts and entries past the shared frontier.
+    pub fn native_page(
+        &mut self, groups: &[super::ChangeGroup<super::ReceiptedChange>],
+        ranges: &[super::RangeCompleteness], projected_event: usize,
+    ) -> Result<(), Refused> {
+        let mut cost = Self::default();
+        for group in groups {
+            for event in &group.events {
+                let bytes = super::page::change_bytes(&event.change).saturating_add(projected_event);
+                cost.charge(bytes, event.change.before.len().saturating_add(1))?;
+            }
+        }
+        for range in ranges {
+            let bytes = range.start.len().saturating_add(range.end.as_ref().map_or(0, |end| end.len()));
+            cost.charge(bytes.saturating_add(std::mem::size_of_val(range)), 1)?;
+        }
+        self.page(cost)
+    }
+
+    /// The caller charges each event and each read, even if it is filtered.
+    pub fn page(&mut self, expanded: Self) -> Result<(), Refused> {
+        self.charge(expanded.bytes, expanded.items + 1)
+    }
+}
+
+/// A caller-supplied cut carries its stamp and identity, compared together.
+#[derive(Debug, Eq, PartialEq)]
+pub struct Commit<C, E> {
+    pub cut: C,
+    pub events: Vec<E>,
+}
+
+pub struct Prefix<C, E, D> {
+    pub after: u64,
+    pub through: C,
+    pub groups: Vec<Commit<C, E>>,
+    pub evidence: D,
+}
+
+struct Tail<C, E, K, D> {
+    group: Commit<C, E>,
+    cursor: K,
+    evidence: D,
+    work: Work,
+}
+
+/// A consumer of admitted positioned pages. Only a committed prefix can
+/// move the public watermark. The private cursor may name a later event.
+pub struct Assembler<C, E, K, D> {
+    covered: u64,
+    tail: Option<Tail<C, E, K, D>>,
+}
+
+impl<C: Eq + Clone, E, K: PartialEq, D: Copy> Assembler<C, E, K, D> {
+    pub fn new(after: u64) -> Self { Self { covered: after, tail: None } }
+
+    pub fn after_event(&self) -> Option<&K> { self.tail.as_ref().map(|tail| &tail.cursor) }
+
+    /// Include this charge when reserving decode expansion, before
+    /// duplicating shared values. A complete prefix does not pay off a tail.
+    pub fn retained(&self) -> Work {
+        self.tail.as_ref().map_or(Work::default(), |tail| tail.work)
+    }
+
+    /// The page fold already checked exclusive receipt order, nonempty
+    /// groups and the exact opening and closing event keys. Recheck the
+    /// seam, including the cut's stamp, before moving any buffered events.
+    /// Each projected event requires one item and at least its inline size.
+    /// A decoder must also charge owned payloads and references before
+    /// expansion. Those allocations are opaque to this generic accumulator.
+    pub fn accept(
+        &mut self, mut page: Prefix<C, E, D>, end: Option<K>, cost: Work,
+        position: impl Fn(&C) -> u64, join: impl FnOnce(D, D) -> D,
+    ) -> Result<Option<Prefix<C, E, D>>, Refused> {
+        let opening = self.tail.as_ref().map_or(self.covered, |tail| position(&tail.group.cut));
+        let high = position(&page.through);
+        if page.after != opening || high < opening || (high == opening && self.after_event() == end.as_ref()) {
+            return Err(Refused::Continuation);
+        }
+        let mut charged = Work::default();
+        charged.page(cost)?;
+        let mut work = self.retained();
+        work.charge(charged.bytes, charged.items)?;
+        let mut previous = None;
+        let mut pieces = 0usize;
+        for group in &page.groups {
+            pieces = pieces.saturating_add(group.events.len());
+            let at = position(&group.cut);
+            if group.events.is_empty() || at > high || at < opening || (at == opening && self.tail.is_none())
+                || previous.is_some_and(|last| at <= last)
+                || (at == high && group.cut != page.through)
+            {
+                return Err(Refused::Commit);
+            }
+            previous = Some(at);
+        }
+        if cost.items < pieces || cost.bytes < pieces.saturating_mul(std::mem::size_of::<E>()) {
+            return Err(Refused::Commit);
+        }
+        if end.is_some() && previous != Some(high) { return Err(Refused::Continuation); }
+        if let Some(tail) = &self.tail {
+            if (high == opening && tail.group.cut != page.through)
+                || page.groups.first().is_some_and(|first| position(&first.cut) == opening && first.cut != tail.group.cut)
+            {
+                return Err(Refused::Commit);
+            }
+        }
+        if let Some(mut tail) = self.tail.take() {
+            page.evidence = join(page.evidence, tail.evidence);
+            if let Some(first) = page.groups.first_mut().filter(|group| position(&group.cut) == opening) {
+                tail.group.events.append(&mut first.events);
+                *first = tail.group;
+            } else {
+                page.groups.insert(0, tail.group);
+            }
+        }
+        if let Some(cursor) = end {
+            let group = page.groups.pop().ok_or(Refused::Continuation)?;
+            // A later tail no longer owns earlier pages. Conservatively
+            // retain the entire current page's charge with its final group.
+            if high != opening { work = charged; }
+            self.tail = Some(Tail { group, cursor, evidence: page.evidence, work });
+            let Some(complete) = page.groups.last() else { return Ok(None); };
+            page.through = complete.cut.clone();
+        }
+        page.after = self.covered;
+        self.covered = position(&page.through);
+        Ok(Some(page))
+    }
+}
+
+/// Every source must complete its original window, possibly over several
+/// pages. A source may read beyond the user's upper bound for a witness.
+pub fn ceiling(after: u64, through: Option<u64>, opened: u64) -> Option<u64> {
+    let stop = through.map_or(opened, |limit| limit.min(opened));
+    (after <= stop).then_some(stop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Cut = (u64, u64);
+    type Pages = Assembler<Cut, u8, u8, u8>;
+
+    fn prefix(after: u64, through: Cut, groups: &[(Cut, &[u8])], evidence: u8) -> Prefix<Cut, u8, u8> {
+        Prefix {
+            after, through, evidence,
+            groups: groups.iter().map(|(cut, rows)| Commit { cut: *cut, events: rows.to_vec() }).collect(),
+        }
+    }
+
+    fn pieces(count: usize) -> Work { Work { bytes: count, items: count } }
+
+    fn take(
+        pages: &mut Pages, input: Prefix<Cut, u8, u8>, end: Option<u8>, cost: Work,
+    ) -> Result<Option<Prefix<Cut, u8, u8>>, Refused> {
+        pages.accept(input, end, cost, |cut| cut.0, u8::max)
+    }
+
+    #[test]
+    fn arbitrary_fragmentation_gives_the_same_prefix_at_the_final_cut() {
+        let cut = (4, 9);
+        let all = [2, 3, 5, 7, 11];
+        for split in 1..all.len() {
+            let mut reader = Pages::new(1);
+            let first = prefix(1, cut, &[(cut, &all[..split])], 8);
+            assert!(take(&mut reader, first, Some(1), pieces(split)).unwrap().is_none());
+            let next = prefix(4, (7, 13), &[(cut, &all[split..]), ((6, 12), &[8])], 3);
+            let actual = take(&mut reader, next, None, pieces(all.len() - split + 1)).unwrap().unwrap();
+            let whole = prefix(1, (7, 13), &[(cut, &all), ((6, 12), &[8])], 8);
+            assert_eq!(actual.groups, whole.groups);
+            assert_eq!((actual.after, actual.through, actual.evidence), (1, (7, 13), 8));
+            assert_eq!(reader.after_event(), None);
+        }
+    }
+
+    #[test]
+    fn refusal_preserves_the_unacknowledged_tail_and_never_joins_another_stamp() {
+        let mut reader = Pages::new(1);
+        let cost = Work { bytes: ASSEMBLY_BYTES - 1, items: 2 };
+        let first = prefix(1, (4, 8), &[((3, 7), &[1]), ((4, 8), &[2])], 2);
+        let whole = take(&mut reader, first, Some(7), cost).unwrap().unwrap();
+        assert_eq!(whole.through, (3, 7));
+        assert_eq!(whole.groups.len(), 1);
+        let last = || prefix(4, (4, 8), &[((4, 8), &[3])], 4);
+        assert!(matches!(take(&mut reader, last(), None, cost), Err(Refused::Bytes)));
+        assert!(matches!(take(&mut reader, last(), Some(7), Work::default()), Err(Refused::Continuation)));
+        let wrong = prefix(4, (5, 9), &[((4, 99), &[3])], 3);
+        assert!(matches!(take(&mut reader, wrong, None, pieces(1)), Err(Refused::Commit)));
+        assert_eq!(reader.after_event(), Some(&7));
+        assert!(matches!(take(&mut reader, last(), None, Work::default()), Err(Refused::Commit)));
+        let tail = take(&mut reader, last(), None, pieces(1)).unwrap().unwrap();
+        assert_eq!(tail.groups[0].events, [2, 3]);
+        assert_eq!((tail.after, tail.through), (3, (4, 8)));
+    }
+
+    #[test]
+    fn quiet_sources_bound_the_union_and_only_truncation_loses_a_quiet_suffix() {
+        assert_eq!(ceiling(5, Some(4), 7), None);
+        assert_eq!(ceiling(5, Some(5), 7), Some(5));
+        let merged = |limit| {
+            let mut union = super::super::whole::WholeWindow::new(9, super::super::ChangeLimits { groups: limit, ..Default::default() });
+            assert_eq!(union.page(5, true, 5), Some(5));
+            assert_eq!(union.through(), None);
+            union.push(2, (3, 9), 0);
+            union.push(2, (1, 8), 0);
+            union.push(2, (1, 7), 0);
+            union.push(4, (4, 5), 0);
+            union.push(6, (5, 6), 0);
+            assert_eq!(union.page(9, true, 7), None);
+            union.cover(5);
+            union.cover(9);
+            union.finish(|event| event.0)
+        };
+        let (end, groups) = merged(2);
+        assert_eq!(end, 5);
+        assert_eq!(groups, [(2, vec![(1, 8), (1, 7), (3, 9)]), (4, vec![(4, 5)])]);
+        let (end, kept) = merged(1);
+        assert_eq!(end, 2);
+        assert_eq!(kept, groups[..1]);
+    }
+
+    #[test]
+    fn work_exhaustion_includes_quiet_turns_and_fails_atomically() {
+        let mut used = Work::default();
+        used.charge(0, ASSEMBLY_ITEMS - 1).unwrap();
+        used.page(Work::default()).unwrap();
+        let before = used;
+        assert_eq!(used.page(Work::default()), Err(Refused::Items));
+        assert_eq!(used.charge(usize::MAX, 0), Err(Refused::Bytes));
+        assert_eq!(used, before);
+    }
+}

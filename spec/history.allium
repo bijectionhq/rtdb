@@ -2,6 +2,10 @@
 -- A commit proof may carry at most 64 later seals across the path to the votes and the links within the votes.
 -- Decoding and verification reject a longer combined path even if each part fits on its own.
 -- A standalone embedded checkpoint freezes the materialized head and the suffix from the oldest feed or reaction hold, as if collecting through the head.
+-- A local retention window uses the stored lower bound and surviving cuts strictly after the floor.
+-- A cut qualifies when its stamp plus the window is at most that bound, with exact arithmetic even before the epoch.
+-- A missing bound holds the floor. A missing or fresh stamp ends the prefix. The policy may select only its first cut.
+-- The local WAL records the resolved request, effective floor and exact clamp. Replay checks that observation without a policy.
 -- Live collection caps the requested position at every stored after, linked child and reaction position, then takes the maximum with the existing floor.
 -- A standalone export uses the head as the request and has no linked children.
 -- Neither collector resamples expiry, and both keep the floor itself including all answer digests there.

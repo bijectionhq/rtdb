@@ -56,6 +56,22 @@ theorem link_within_limits (deliveries limit bytes ceiling : Nat) :
     within_limits deliveries limit bytes ceiling ↔ FeedPage.wireFits deliveries limit bytes ceiling := by
   simp [within_limits, FeedPage.wireFits]
 
+theorem link_needs_drain (through : Nat) (inside : Bool) (upper : Nat) :
+    needs_drain through inside upper ↔ FeedPage.needsDrain through inside upper := by
+  cases inside <;> simp [needs_drain, FeedPage.needsDrain]
+
+theorem link_shorter_source (current : Option Nat) (offered : Nat) :
+    shorter_source current offered ↔ FeedPage.shortens current offered := by
+  cases current <;> simp [shorter_source, FeedPage.shortens]
+
+theorem link_would_truncate (kept limit : Nat) :
+    would_truncate kept limit ↔ FeedPage.wouldTruncate kept limit := by
+  simp [would_truncate, FeedPage.wouldTruncate]
+
+#print axioms link_needs_drain
+#print axioms link_shorter_source
+#print axioms link_would_truncate
+
 theorem link_moves_on (after through : Nat) (inside same : Bool) :
     moves_on after through inside same ↔ FeedPage.movesOn after through inside same := by
   cases inside <;> cases same <;> simp [moves_on, FeedPage.movesOn]

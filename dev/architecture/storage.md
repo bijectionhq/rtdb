@@ -856,14 +856,22 @@ The installation controls authorization, custody, host metadata, scheduling and 
 
 Inside the writer lock, call `witness` with the clock lower bound before admission.
 The first decision carries the clock effect, including retired receipt keys and any changed register.
-Call `flush` before returning from every turn, even a refusal.
-For a group, withhold all replies until `end_group` succeeds.
+Use `finish_reply` only for ungrouped turns. It settles the pending clock even on a refusal.
+For a group, require successful `begin_group` before applying any turn.
+Use `flush` to settle each turn's clock. Pass its provisional answer to `defer` under the writer lock before the next turn.
+Every admitted result, including a recorded refusal or retry, needs the full WAL prefix that the responding turn observed.
+Only the matching `GroupCompletion` from `end_group` can release the bound value, even across groups with identical sequences.
+An already stopped writer rejects admission before work starts.
+A failed barrier yields no completion. A lost waiter drops the reply and leaves the decision available for retry.
 Give `SingleWriter::submit` a `LocalSubmission` carrying the admitted order, decision time and authority.
 The writer decides against a detached snapshot and retains exclusive ownership of the record and proposal.
-Only a positioned decision calls the host projection for a collection target and opaque metadata.
+Only a positioned decision calls the host projection for a retention policy and opaque metadata.
 A failed projection publishes neither the proposal nor a receipt.
 An armed pin settled by a stationary refusal publishes its register effect under the same writer.
 The installed decision supplies the live answer through the same decoder used at recovery.
+A `Transition` identifies the preceding and installed timed cuts and the WAL sequence, including stationary entries and publication repairs.
+A `Submission` binds the record to the installed answer, including its log, timestamp, fingerprint and erase disposition.
+Use `MemoryDatabase::recorded_cut` before signing an old receipt. The host still checks retained headers and signer identity.
 The record exposes the exact submitted custody cover, including an observed zero, for projecting host metadata.
 The submission, any intervening clock update and its effective collection cut and clamp share one WAL entry.
 Use `register` for explicit pin and cursor operations, `fire` for deadline slots, `collect` for explicit collection and `answers` for recorded reads.
@@ -899,12 +907,13 @@ An independent database still has a separate full snapshot format and the increm
 
 ## Local durable families
 
-`rtdb_typed_memory::durable::LocalFamily` owns one directory lock and one passive checkpoint writer.
+`rtdb_typed_memory::durable::LocalFamily` owns one directory lock and one passive journal writer.
 The [standalone example](../../rust/crates/typed-memory/examples/durable_family.rs) creates a root and a branch, commits an application receipt, and reopens both in one transaction history.
 Read the committed image with `LocalFamily::observe` when no answer handle needs retention.
 It inspects a detached copy without publishing a generation.
 A standalone transaction uses `FamilyState::create_root`, `fork`, `restore`, `retire`, `submit`, `reclaim` and `progress`.
 These operations keep the member roster and the family's intake positions together.
+`reclaim_window` asks the engine to select the target under a retention policy before applying the ordinary holds and family clamps.
 Integrating hosts use `Families::transact` or `Families::control` with their own projections under their exclusive lock.
 Returning an error discards the detached candidate.
 An application that has ordered a refusal or a lost response must commit the decision and return that response as a value.
@@ -913,21 +922,33 @@ The clock callbacks on `create`, `open` and `transaction` supply post-publicatio
 Use `FamilyState::erase_status` inside the transaction for the durable status, which remains pending until publication.
 Read the committed receipt through `LocalFamily::erase_status` after the transaction returns.
 The underlying member's `MemoryDatabase::erase_status` covers memory only.
-If the replacement settles new erases, RTDB stores their dates in a second authenticated replacement of the same logical generation.
+If the replacement settles new erases, RTDB appends their dates in a single authenticated receipt at the same logical generation.
 A crash before the dates reach disk causes recovery to attach its own post-replacement witness.
 
 Hosts already holding an exclusive directory lock over their in-memory objects use `FamilyDirectory` with that lock held through publication.
-The published file begins with the tag `rtdb/typed-memory/durable-family/v2`.
-RTDB seals the complete family image and the exact host metadata together under the directory's external scope and storage secret.
+Pass the slot identity alongside each database so RTDB can reject mislabeled, repeated and missing members.
+RTDB checks continuity of the intake, token keys, roots, births, cuts and retired identities before it publishes.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
-The writer synchronizes a private staging file, replaces the published file, and synchronizes its parent directory before acknowledging.
-Recovery accepts only the published file and reissues the recovered bytes before admitting writes.
+
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v3` domain.
+It chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
+The [delta codec](../../rust/crates/typed-memory/src/durable/local/family/delta.rs) copies exact spans of the prior image and supplies literal changes.
+Each frame binds the scope, slot, record kind, generation and preceding sealed frame.
+The writer synchronizes the selected stream before replacing the synced marker and synchronizing its parent directory.
+Recovery requires the exact committed prefix, final record commitment and recovered image digest, then discards uncommitted tails, staging files and inactive slots.
 The owner retries pending work once per lineage through `Families::recover_pending` and commits its projected effects before admitting clients.
 Failures during publication fence the writer until the directory reopens.
-No background thread or per-member WAL participates.
 
-Each publication costs space and time proportional to the complete retained image.
+An explicit `checkpoint()` compacts the committed generation without publishing a new decision.
+RTDB also compacts on a new erase, final settlement, retirement or before a suffix would exceed 64 turns or 64 MiB.
+The new slot is durable before the marker moves and the previous slot is unlinked and its directory synced before sampling the erase clock.
+A crash during receipt publication leaves either an undated checkpoint that recovery can date or a committed receipt that recovery preserves.
+The marker and frames authenticate all openings without a per-member WAL or background thread.
+
+The encoded family including metadata is limited to 128 MiB.
+Ordinary writes append differences plus a fixed-size marker, but each turn still encodes and compares the full retained image in memory.
+The writer caches the current image, and recovery and compaction need temporary space for multiple images.
 Use small directories with trusted local locking, atomic same-directory replacement and durable file and directory synchronization.
 Keep a random secret and unique nonzero scope outside each directory.
 Authentication detects mix-ups, corruption and substitution across scopes, but cannot detect rollback to an older valid image of the same directory.

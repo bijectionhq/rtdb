@@ -21,10 +21,13 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/durable/local/family.rs"
+        "rust/crates/typed-memory/src/durable/local/family/journal.rs"
       ],
       "require": {
-        "the family tag is checked before authenticated opening": "let body = format_tag::body\\(DOMAIN, &sealed\\)[^;]*;\\s*let bytes = cipher\\.open\\(&\\[DOMAIN, &scope\\], body\\)"
+        "the family tag is checked before authenticated opening": "let body = rtdb_value::format_tag::body\\(DOMAIN, &bytes\\)[^;]*;\\s*let data = cipher\\.open\\(&\\[DOMAIN, &scope, b\"head\"\\], body\\)",
+        "the published prefix must finish on the exact sealed record and reconstructed image": "stream\\.limit\\(\\) == 0 && prior == head\\.tail && Digest::from\\(Sha256::digest\\(&image\\)\\) == head\\.image",
+        "a new checkpoint is durable before selection and old slot retirement": "directory\\.replace\\(slot\\.name\\(\\), \\|file\\| write_record\\(file, &bytes\\)\\)\\?;\\s+commit\\(directory, cipher, scope, head\\)\\?;\\s+retire\\(directory, slot\\.other\\(\\)\\)\\?;",
+        "an ordinary journal commit follows data sync and precedes in-memory publication": "write_record\\(&mut file, &bytes\\)\\?;\\s+file\\.sync_all\\(\\)\\?;\\s+let next = Head \\{[^;]+;\\s+commit\\(&self\\.directory, &mut self\\.cipher, self\\.scope, next\\)\\?;\\s+self\\.head = next;\\s+self\\.image = image;"
       }
     },
     {

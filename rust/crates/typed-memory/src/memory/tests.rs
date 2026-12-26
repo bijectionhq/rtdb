@@ -27,6 +27,32 @@ fn complete<F: Future>(future: F) -> F::Output {
 }
 
 #[test]
+fn retained_window_follows_the_surviving_prefix_and_never_uses_a_marker_as_a_clock() {
+    use CollectionPace::{First, Through};
+    let policy = |micros, pace| RetentionPolicy::Window { micros, pace };
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    db.witness_time(Timestamp(0));
+    apply(&mut db, 1, vec![definition(), put(1, "body", b"unit/one")]);
+    apply(&mut db, 2, vec![put(2, "second", b"unit/two")]);
+    apply(&mut db, 3, vec![put(3, "third", b"unit/three")]);
+    db.witness_time(Timestamp(8));
+    assert_eq!(db.retention_target(RetentionPolicy::Keep), Version(0));
+    assert_eq!(db.retention_target(policy(6, Through)), Version(2));
+    assert_eq!(db.retention_target(policy(6, First)), Version(1));
+    let marker = db.restore(1, Timestamp(30)).unwrap();
+    assert_eq!(db.retention_target(policy(0, Through)), Version(1));
+    db.reclaim(Version(1)).unwrap();
+    db.witness_time(Timestamp(35));
+    assert_eq!(db.retention_target(policy(6, Through)), Version(1));
+    db.witness_time(Timestamp(36));
+    db.witness_time(Timestamp(5));
+    assert_eq!(db.retention_target(policy(6, First)), marker.basis.version());
+    assert!(!retention_step::window_elapsed(i64::MIN, i64::MIN, 1));
+    assert!(retention_step::window_elapsed(i64::MIN, i64::MAX, u64::MAX));
+    assert!(!retention_step::window_elapsed(0, i64::MAX, u64::MAX));
+}
+
+#[test]
 fn visible_rows_borrow_the_event_until_the_read_shape_changes() {
     use rtdb_typed::model::WRITTEN_COLUMN;
 
@@ -8329,7 +8355,10 @@ fn change_image_limits_apply_after_matching_and_column_selection() {
     assert_eq!(left.before[0].columns, BTreeMap::from([("title".into(), Value::Utf8("desk".into()))]));
     assert!(left.before[0].units.is_empty());
     selection.projection = ChangeProjection::Full;
-    assert!(db.changes(start, None, limits, &selection, &scope).is_err());
+    let Changes::Page { groups: large, cursor: first, .. } = db.changes(start, None, limits, &selection, &scope).unwrap()
+        else { panic!("indivisible full image") };
+    assert_eq!(large.len(), 1);
+    assert_eq!(first, ChangeCursor::Commit(Version(3)));
     let Changes::Page { groups: full, through: cut, cursor: end, range_completeness: marks } =
         db.changes(start, None, ChangeLimits::default(), &selection, &scope).unwrap() else { panic!("full page") };
     assert_eq!((cut, end, marks), (through, cursor, range_completeness));
@@ -8628,6 +8657,12 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
         &lookup.lane, None, ChangeLimits::default(), &selection, &scope,
     ).unwrap() else { panic!("expected a lane page"); };
     let through = db.writer_change_cursor(groups[0].events[0].receipt.cursor()).unwrap();
+
+    assert_eq!(db.embedded_cursor(through).unwrap(), groups[0].events[0].receipt.cursor());
+    let mut altered = through.receipt().unwrap();
+    altered[31] ^= 1;
+    let wrong = rtdb_typed::changes::WriterChangeCursor::event(through.version(), altered);
+    assert!(db.embedded_cursor(wrong).is_err());
 
     let before_firing = db.head;
     let empty_prefix = rtdb_typed::changes::WriterChangeCursor::commit(Version(2));
@@ -9122,7 +9157,10 @@ fn memory_changes_resume_inside_a_commit_after_erasure() {
         else { panic!("byte-bounded event") };
     assert_eq!(byte_cursor, cursor);
     let too_small = ChangeLimits { bytes: bytes - 1, ..ChangeLimits::default() };
-    assert!(db.changes(start, Some(2), too_small, &selection, &scope).is_err());
+    let Changes::Page { cursor: indivisible, groups: alone, .. } = db.changes(start, Some(2), too_small, &selection, &scope).unwrap()
+        else { panic!("first delivery alone") };
+    assert_eq!(indivisible, cursor);
+    assert_eq!(alone, groups);
 
     apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
@@ -15097,6 +15135,49 @@ fn family_receipt_uses_the_first_completed_file_barrier() -> std::io::Result<()>
     assert!(matches!(&receipt, ErasureState::Purged { observed: Timestamp(900), .. }));
     drop(store);
     let reopened = LocalFamily::open(&path, id, &[7; 32], || panic!("cannot redate a settled erase"))?;
+    assert_eq!(reopened.erase_status(id, &erase)?, receipt);
+    drop(reopened);
+    fs::remove_dir_all(path)
+}
+
+#[test]
+fn a_family_receipt_interrupted_after_slot_retirement_uses_the_recovery_barrier() -> std::io::Result<()> {
+    use crate::durable::LocalFamily;
+    use rtdb_typed::purge::ErasureState;
+    use std::{fs, io};
+
+    let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let id = [1; 16];
+    let mut store = LocalFamily::create(&path, id, &[7; 32], || panic!("empty directory"))?;
+    let mut erased = None;
+    let interrupted = store.transaction(|| {
+        assert!(!path.join("family.a").exists());
+        fs::create_dir(path.join("family.bin.tmp")).unwrap();
+        Timestamp(500)
+    }, |state| {
+        let mut db = MemoryDatabase::create(id, [8; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "fox", b"subject")]);
+        let Evidence::Applied { erasures, .. } = apply(&mut db, 3, vec![erase_unit(b"subject")])
+            else { panic!("erase should apply") };
+        db.reclaim(db.cut().basis.version()).map_err(io::Error::other)?;
+        state.families.register_root(&db).map_err(io::Error::other)?;
+        state.members.insert(id, db);
+        erased = Some(erasures[0]);
+        Ok(())
+    });
+    let erase = erased.unwrap();
+    assert!(interrupted.is_err());
+    assert!(store.erase_status(id, &erase).is_err());
+    drop(store);
+    fs::remove_dir(path.join("family.bin.tmp"))?;
+    let store = LocalFamily::open(&path, id, &[7; 32], || Timestamp(900))?;
+    let receipt = store.erase_status(id, &erase)?;
+    assert!(matches!(&receipt, ErasureState::Purged { observed: Timestamp(900), .. }));
+    let seq = store.sequence();
+    drop(store);
+    let reopened = LocalFamily::open(&path, id, &[7; 32], || panic!("already settled"))?;
+    assert_eq!(reopened.sequence(), seq);
     assert_eq!(reopened.erase_status(id, &erase)?, receipt);
     drop(reopened);
     fs::remove_dir_all(path)

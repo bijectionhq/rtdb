@@ -11,6 +11,65 @@ def follows (previous : Option Nat) (number checkpoint : Nat) : Prop :=
 
 def covered (number checkpoint : Nat) : Prop := number ≤ checkpoint
 
+/-- A fresh identity denotes one writer opening and one group under its lock.
+Even groups at the same sequence are distinct. Failure yields no completion. -/
+structure GroupCompletion where
+  identity : Nat
+  start : Nat
+  through : Nat
+
+def authorizes (group : GroupCompletion) (owner required : Nat) : Prop :=
+  group.identity = owner ∧ group.start ≤ required ∧ required ≤ group.through
+
+def groupCovers (same : Bool) (start required through : Nat) : Prop :=
+  same = true ∧ start ≤ required ∧ required ≤ through
+
+theorem group_covers_iff (group : GroupCompletion) (owner required : Nat) :
+    groupCovers (decide (group.identity = owner)) group.start required group.through ↔
+      authorizes group owner required := by
+  simp [groupCovers, authorizes]
+
+/-- All admitted values need a barrier, including a recorded refusal.
+A lost waiter can drop its pending value without changing the prefix. -/
+def release {T : Type} (completed : Option GroupCompletion) (owner required : Nat)
+    (value : T) : Option T :=
+  match completed with
+  | none => none
+  | some group =>
+    if group.identity = owner ∧ group.start ≤ required ∧ required ≤ group.through
+    then some value else none
+
+theorem release_exact {T : Type} {owner required : Nat} {group : GroupCompletion} {value sent : T} :
+    release (some group) owner required value = some sent ↔
+      authorizes group owner required ∧ value = sent := by
+  by_cases admitted : group.identity = owner ∧ group.start ≤ required ∧ required ≤ group.through
+  · simp [release, authorizes, admitted.1, admitted.2.1, admitted.2.2]
+  · simp [release, authorizes, admitted]
+
+theorem no_foreign_release {T : Type} {group : GroupCompletion} {owner : Nat}
+    (other : group.identity ≠ owner) (required : Nat) (value : T) :
+    release (some group) owner required value = none := by
+  simp [release, other]
+
+theorem failed_barrier_releases_nothing {T : Type} (owner required : Nat) (value : T) :
+    release none owner required value = none := by
+  rfl
+
+theorem stationary_group_covered (owner n : Nat) (value : Bool) :
+    release (some ⟨owner, n, n⟩) owner n value = some value := by
+  simp [release]
+
+/-- Receipt provenance compares against the answering history, independently
+of which frames still have retained payload. -/
+def receiptOrigin (sameLog : Bool) (pos : Nat) (time : Int) (head : Nat) (stamp : Int) : Prop :=
+  sameLog = true ∧ 0 < pos ∧ ((pos = head ∧ time = stamp) ∨ (pos < head ∧ time < stamp))
+
+theorem receipt_at_head {sameLog : Bool} {pos head : Nat} {time stamp : Int}
+    (origin : receiptOrigin sameLog pos time head stamp) : pos = head ↔ time = stamp := by
+  rcases origin.2.2 with ⟨h, t⟩ | ⟨h, t⟩
+  · simp [h, t]
+  · simp [Nat.ne_of_lt h, ne_of_lt t]
+
 def familySuccessor (stopped : Bool) (current next : Nat) : Prop :=
   stopped = false ∧ next = current + 1
 
@@ -177,6 +236,54 @@ theorem expiry_stamp_is_least {witness last stamp other : Int}
   simp [clockWitness]
   omega
 
+/-- The window belongs to the host. Expiry compares the cut against a
+witnessed lower bound in mathematical time, including before the epoch. -/
+def windowElapsed (recorded lower : Int) (micros : Nat) : Prop :=
+  recorded + (micros : Int) ≤ lower
+
+/-- Input is the surviving history strictly above the retained floor. -/
+def elapsedPrefix (lower : Int) (micros : Nat) : List (Option Int) → List (Option Int)
+  | [] => []
+  | none :: _ => []
+  | some stamp :: tail =>
+    if stamp + (micros : Int) ≤ lower then some stamp :: elapsedPrefix lower micros tail else []
+
+theorem elapsed_prefix_safe (lower : Int) (micros : Nat) (cuts : List (Option Int)) :
+    ∀ cut ∈ elapsedPrefix lower micros cuts,
+      ∃ stamp, cut = some stamp ∧ windowElapsed stamp lower micros := by
+  induction cuts with
+  | nil => simp [elapsedPrefix]
+  | cons head tail ih =>
+    cases head with
+    | none => simp [elapsedPrefix]
+    | some stamp =>
+      simp only [elapsedPrefix]
+      split
+      · rename_i eligible
+        intro cut member
+        rcases List.mem_cons.mp member with rfl | later
+        · exact ⟨stamp, rfl, eligible⟩
+        · exact ih cut later
+      · simp
+
+/-- Exactly the expired prefix is eligible. No suffix after a missing or
+fresh cut can change the target, even if its stamps would qualify. -/
+theorem elapsed_prefix_exact (lower : Int) (micros : Nat) (prior rest : List (Option Int))
+    (eligible : ∀ cut ∈ prior, ∃ stamp, cut = some stamp ∧ windowElapsed stamp lower micros)
+    (closed : elapsedPrefix lower micros rest = []) :
+    elapsedPrefix lower micros (prior ++ rest) = prior := by
+  induction prior with
+  | nil => exact closed
+  | cons head tail ih =>
+    obtain ⟨stamp, rfl, elapsed⟩ := eligible head (by simp)
+    have suffix := ih (fun cut h => eligible cut (List.mem_cons.mpr (.inr h)))
+    unfold windowElapsed at elapsed
+    simp [elapsedPrefix, elapsed, suffix]
+
+theorem elapsed_monotone {stamp lower later : Int} {micros : Nat}
+    (elapsed : windowElapsed stamp lower micros) (h : lower ≤ later) :
+    windowElapsed stamp later micros := Int.le_trans elapsed h
+
 def laterTime (prior : Option Int) (offered : Int) : Int :=
   match prior with
   | none => offered
@@ -308,5 +415,80 @@ theorem replay_count {checkpoint : Nat} {previous last : Option Nat} {frames : L
     by_cases h : checkpoint < number
     · simp [h, Nat.not_le.mpr h] <;> omega
     · simp [h, Nat.le_of_not_gt h]
+
+namespace FamilyJournal
+
+/- Authentication, file barriers and the exact slot named by the marker
+are premises. The model starts at decoded spans. All copies refer to the
+same predecessor, including when a member moves within the next image. -/
+inductive Span where
+  | literal (bytes : List UInt8)
+  | copy (start size : Nat)
+
+def materialize (base : List UInt8) : List Span → List UInt8
+  | [] => []
+  | .literal bytes :: rest => bytes ++ materialize base rest
+  | .copy start size :: rest => (base.drop start).take size ++ materialize base rest
+
+theorem moved_member (before member after fresh extra : List UInt8) :
+    materialize (before ++ member ++ after)
+      [.literal fresh, .copy before.length member.length, .literal extra] =
+    fresh ++ member ++ extra := by
+  simp [materialize, List.append_assoc]
+
+structure Image where
+  sequence : Nat
+  bytes : List UInt8
+
+def turn (prior : Image) (change : List Span) : Image :=
+  ⟨prior.sequence + 1, materialize prior.bytes change⟩
+
+def recover (base : Image) (frames : List (List Span)) : Image :=
+  frames.foldl turn base
+
+theorem consecutive (base : Image) (frames : List (List Span)) :
+    (recover base frames).sequence = base.sequence + frames.length := by
+  induction frames generalizing base with
+  | nil => simp [recover]
+  | cons change rest ih =>
+    change (recover (turn base change) rest).sequence = _
+    rw [ih, List.length_cons]
+    simp only [turn]
+    omega
+
+/-- Ignoring uncommitted bytes cannot extend a generation. Replacing the
+selected prefix by its exact recovered image preserves every future turn. -/
+theorem marker_and_compaction (base : Image)
+    (committed abandoned future : List (List Span)) :
+    recover base ((committed ++ abandoned).take committed.length ++ future) =
+      recover (recover base committed) future := by
+  rw [List.take_left]
+  simp [recover, List.foldl_append]
+
+/-- A receipt may follow only the selected replacement, once the previous
+slot has disappeared and both directory operations have settled. -/
+def date (base : Image) (change : List Span)
+    (retired synced : Bool) (atBase alreadyDated : Bool) : Option Image :=
+  if retired && synced && atBase && !alreadyDated
+  then some ⟨base.sequence, materialize base.bytes change⟩ else none
+
+theorem receipt_barrier {base finalImage : Image} {change : List Span}
+    {retired synced atBase alreadyDated : Bool}
+    (recorded : date base change retired synced atBase alreadyDated = some finalImage) :
+    retired = true ∧ synced = true ∧ atBase = true ∧ alreadyDated = false ∧
+      finalImage.sequence = base.sequence := by
+  unfold date at recorded
+  split at recorded
+  · rename_i ok
+    cases Option.some.inj recorded
+    cases retired <;> cases synced <;> cases atBase <;> cases alreadyDated <;> simp_all
+  · contradiction
+
+#print axioms moved_member
+#print axioms consecutive
+#print axioms marker_and_compaction
+#print axioms receipt_barrier
+
+end FamilyJournal
 
 end RTDB.Recovery.EmbeddedWal

@@ -90,6 +90,26 @@ pub(super) fn decisions_since(sequence: u64, checkpoint: u64) -> u64 {
     sequence - checkpoint
 }
 
+/// Only a reply from this group may leave. Even an old receipt is
+/// dependent on the prefix observed by its current turn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same && start <= required && required <= through),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.groupCovers
+pub(super) fn group_covers(same: bool, start: u64, required: u64, through: u64) -> bool {
+    if !same { return false; }
+    start <= required && required <= through
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (log && 0 < pos && ((pos == head && time == stamp) || (pos < head && time < stamp))),
+    out ==> pos <= head && time <= stamp,
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.receiptOrigin
+pub(super) fn receipt_origin(log: bool, pos: u64, time: i64, head: u64, stamp: i64) -> bool {
+    log && pos != 0 && if pos == head { time == stamp } else { pos < head && time < stamp }
+}
+
 /// Whether a field of a decision states anything. An absent field has no bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> field@.len() > 0))]
 pub(super) fn states(field: &[u8]) -> bool {

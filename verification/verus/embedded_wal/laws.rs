@@ -14,7 +14,7 @@ fn installed_clock_cannot_repeat(prior: Option<i64>, offered: i64, snapshot: Opt
     }
 }
 
-/// An already stopped writer may finish a refusal-only turn without regaining authority to answer.
+/// A stopped writer cannot finish a turn or regain authority to answer.
 fn local_reply_after_turn<F: wal::Medium>(input: wal::Log<F>, clock: Option<Vec<u8>>)
     requires input.wf(),
 {
@@ -24,6 +24,7 @@ fn local_reply_after_turn<F: wal::Medium>(input: wal::Log<F>, clock: Option<Vec<
     let stopped = log.stopped();
     let ready = crate::local_step::may_answer(Some(stopped));
     assert(ready == (!before && finish is Ok));
+    assert(before ==> finish is Err);
     assert(ready ==> clock is None && log.answered());
 }
 

@@ -227,7 +227,10 @@ impl MemoryDatabase {
         Ok(WriterChangeCursor::event(version, receipt))
     }
 
-    fn embedded_cursor(&self, cursor: WriterChangeCursor) -> Result<ChangeCursor> {
+    /// Recover a local change position from a writer cursor. A complete
+    /// position is checked by the ensuing feed read. An event must name
+    /// the exact receipt still present in this database.
+    pub fn embedded_cursor(&self, cursor: WriterChangeCursor) -> Result<ChangeCursor> {
         let Some(receipt) = cursor.receipt() else { return Ok(ChangeCursor::Commit(cursor.version())); };
         if !is_writer_change_key(&receipt) { return Err(stale_lane()); }
         let ordinal = std::num::NonZeroU64::new(u64::from_be_bytes(receipt[1..9].try_into().expect("writer ordinal width")))

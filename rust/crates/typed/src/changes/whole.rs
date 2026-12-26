@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{ChangeLimits, group_limit};
+use super::{ChangeLimits, delivery, group_limit};
 
 struct Group<T> {
     entries: Vec<T>,
@@ -17,6 +17,7 @@ struct Group<T> {
 /// commits before acknowledging them.
 pub struct WholeWindow<T> {
     through: u64,
+    contributed: bool,
     groups: BTreeMap<u64, Group<T>>,
     first_omitted: Option<u64>,
     limits: ChangeLimits,
@@ -25,16 +26,41 @@ pub struct WholeWindow<T> {
 
 impl<T> WholeWindow<T> {
     pub fn new(ceiling: u64, limits: ChangeLimits) -> Self {
-        Self { through: ceiling, groups: BTreeMap::new(), first_omitted: None, limits, bytes: 0 }
+        Self { through: ceiling, contributed: false, groups: BTreeMap::new(), first_omitted: None, limits, bytes: 0 }
     }
 
     /// An admitted source can shorten the window even if its projection is empty.
     pub fn cover(&mut self, through: u64) {
-        self.through = self.through.min(through);
+        self.contributed = true;
+        if !delivery::shortens(Some(self.through), through) { return; }
+        self.through = through;
         while self.groups.last_key_value().is_some_and(|(&at, _)| at > self.through) {
             if let Some((_, group)) = self.groups.pop_last() {
                 self.bytes -= group.bytes;
             }
+        }
+    }
+
+    /// Common coverage before applying the output page limit. An opening
+    /// ceiling alone is never evidence that a source completed its walk.
+    pub fn through(&self) -> Option<u64> { self.contributed.then_some(self.through) }
+
+    /// Return the tighter bound to drain if the page stopped inside a
+    /// selected commit. An over-read strictly past the bound is complete.
+    pub fn page(&mut self, through: u64, partial: bool, upper: u64) -> Option<u64> {
+        if delivery::needs_drain(through, partial, upper) { return Some(through); }
+        self.cover(through.min(upper));
+        None
+    }
+
+    /// Project a host control once at a covered position. Its bytes have
+    /// already been accounted for by the reader's aggregate work budget.
+    pub fn control(&mut self, at: u64, entry: T, same: impl Fn(&T, &T) -> bool) {
+        if !self.contributed || at > self.through || self.first_omitted.is_some_and(|stop| at >= stop) { return; }
+        if let Some(group) = self.groups.get_mut(&at) {
+            if !group.entries.iter().any(|prior| same(prior, &entry)) { group.entries.insert(0, entry); }
+        } else {
+            self.push(at, entry, 0);
         }
     }
 
@@ -50,7 +76,7 @@ impl<T> WholeWindow<T> {
         group.entries.push(entry);
         group.bytes += bytes as u128;
         self.bytes += bytes as u128;
-        while self.groups.len() > group_limit(self.limits.groups)
+        while delivery::would_truncate(self.groups.len().saturating_sub(1), group_limit(self.limits.groups))
             || (self.groups.len() > 1 && self.bytes > self.limits.byte_limit() as u128)
         {
             let Some((at, group)) = self.groups.pop_last() else { break };
@@ -63,12 +89,21 @@ impl<T> WholeWindow<T> {
     /// be left for another page. Stable order keeps the pieces of a receipt
     /// together. Use a constant key for a stream already in delivery order.
     pub fn finish<K: Ord>(self, key: impl Fn(&T) -> K) -> (u64, Vec<(u64, Vec<T>)>) {
+        self.finish_by(|left, right| key(left).cmp(&key(right)))
+    }
+
+    /// Stable order for borrowed receipt keys, without allocating per comparison.
+    pub fn finish_receipts<K: Ord>(self, key: impl Fn(&T) -> Option<&K>) -> (u64, Vec<(u64, Vec<T>)>) {
+        self.finish_by(|left, right| key(left).cmp(&key(right)))
+    }
+
+    fn finish_by(self, compare: impl Fn(&T, &T) -> std::cmp::Ordering) -> (u64, Vec<(u64, Vec<T>)>) {
         let through = match (self.first_omitted, self.groups.last_key_value()) {
             (Some(stop), Some((&last, _))) if stop <= self.through => last,
             _ => self.through,
         };
         let groups = self.groups.into_iter().map(|(at, mut group)| {
-            group.entries.sort_by_key(&key);
+            group.entries.sort_by(&compare);
             (at, group.entries)
         }).collect();
         (through, groups)
