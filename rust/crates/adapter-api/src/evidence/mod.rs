@@ -15,6 +15,7 @@ pub mod commit;
 pub mod cut;
 pub mod database_end;
 pub mod floors;
+#[path = "../../../wire/limit.rs"]
 pub mod limit;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod observation;

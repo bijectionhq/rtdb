@@ -163,6 +163,22 @@ fn erasure_and_byte_limits_survive_refusal_admission() {
         let error = refusal(Reason::LimitExceeded(wire::refusal::LimitExceeded { kind: kind as i32, ..Default::default() }));
         assert_eq!(error.page_size_exceeded(), kind != LimitKind::MemoryBudget);
     }
+    let delivery = wire::refusal::FeedItemPosition {
+        position: Some(wire::refusal::feed_item_position::Position::Cell(
+            wire::refusal::feed_item_position::Cell {
+                database_id: vec![7; 16].into(), head_version: 2, source_id: 3, source_sequence: 4,
+            },
+        )),
+    };
+    for (kind, feed_item) in [
+        (99999, None),
+        (LimitKind::PageBytes as i32, Some(wire::refusal::FeedItemPosition::default())),
+        (LimitKind::PageBytes as i32, Some(delivery)),
+    ] {
+        let error = refusal(Reason::LimitExceeded(wire::refusal::LimitExceeded { kind, limit: Some(11), feed_item }));
+        assert!(matches!(error, ReadError::Protocol(_)));
+        assert!(!error.page_size_exceeded());
+    }
     let error = rtdb_value::error::Anomaly::from_code(rtdb_value::error::ERASED_SINCE_BASIS, "erased");
     let bytes = rtdb_wire::error_codec::encode_error_bytes(&error);
     assert!(matches!(ReadStatus::decode(&bytes), Ok(ReadStatus::ErasedSinceBasis { .. })));

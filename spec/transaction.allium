@@ -3,6 +3,8 @@
 -- The live register decides both cases at its own persisted witness, without a new grant.
 -- A feed item limit identifies a committed row event or a named cell delivery and requires a positive page byte ceiling.
 -- Unknown limit classes and partial delivery coordinates cannot authorize a retry decision.
+-- An analytical page admits only ordinary limits and may retry with a smaller page only for a page or message byte limit.
+-- Even a complete feed item coordinate is invalid on PrimaryRows.
 -- ExecProcedure binds a registered single-place vector of distinct bounded counter cells and a positive signed big-endian multiplier.
 -- The scaled delta must itself fit signed 64 bits before any addition to a predecessor.
 -- The writer epoch or embedded incarnation guards fresh execution and the history window constrains assigned time.

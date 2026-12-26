@@ -48,7 +48,11 @@ impl From<wire::Refusal> for ReadError {
             Reason::Forbidden(_) => Self::Unauthorized("forbidden"),
             Reason::InvalidPredicate(error) => Self::InvalidPredicate { code: error.code, detail: error.detail },
             Reason::Unsupported(error) => Self::Unsupported(error.feature),
-            Reason::LimitExceeded(error) => Self::LimitExceeded { kind: error.kind, limit: error.limit },
+            Reason::LimitExceeded(error) => match error.admitted_bound() {
+                Ok(crate::limit::Bound::Ordinary { kind, limit }) => Self::LimitExceeded { kind: kind as i32, limit },
+                Ok(crate::limit::Bound::Delivery { .. }) => Self::Protocol("feed item bound on a PrimaryRows read"),
+                Err(_) => Self::Protocol("invalid Data.Read limit"),
+            },
             Reason::Unavailable(_) => Self::Transient("unavailable"),
             Reason::Overloaded(_) => Self::Transient("overloaded"),
             Reason::NotWriter(_) => Self::Transient("not_writer"),

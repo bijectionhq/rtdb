@@ -16,6 +16,8 @@ mod data {
 }
 
 mod admission;
+#[path = "../../wire/limit.rs"]
+mod limit;
 mod request;
 mod refusal;
 #[cfg(test)]
