@@ -70113,10 +70113,14 @@
         "rtdb_plan::test_stages::rising": "rust/crates/plan/src/test_stages.rs",
         "rtdb_plan::tests_beneath::beneath": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::byte_key": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::tests_beneath::candidate": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::guarded_probe": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::tests_beneath::id_source": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::tests_beneath::mark_column": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
-        "rtdb_plan::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs"
+        "rtdb_plan::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::tests_beneath::split_candidates": "rust/crates/plan/src/tests_beneath.rs"
       },
       "controls": {
         "plan_membership_unsigned_key": {
@@ -70670,6 +70674,30 @@
           "file": "rust/crates/plan/src/row_need.rs",
           "find": "{ is_count && !distinct }",
           "replace": "{ is_count }"
+        },
+        "plan_mark_forgets_volatility": {
+          "function": "rtdb_plan::tests_beneath::mark_column",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "if volatile { None } else { sole }\n}",
+          "replace": "sole\n}"
+        },
+        "plan_mark_inverts_safety": {
+          "function": "rtdb_plan::tests_beneath::candidate",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "if safe { Candidate::Keep(cell) } else { Candidate::Ask(compared) }\n}",
+          "replace": "if !safe { Candidate::Keep(cell) } else { Candidate::Ask(compared) }\n}"
+        },
+        "plan_mark_loses_last_comparison": {
+          "function": "rtdb_plan::tests_beneath::split_candidates",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "if above.is_empty() { return None; }",
+          "replace": "if above.len() <= 1 { return None; }"
+        },
+        "plan_mark_admits_any_name": {
+          "function": "rtdb_plan::tests_beneath::id_source",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "output == requested && name == \"_id\"",
+          "replace": "output == requested"
         },
         "plan_rewrite_unary_lost": {
           "function": "rtdb_plan::rules_step::changed_child",

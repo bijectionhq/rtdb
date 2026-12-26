@@ -23433,7 +23433,9 @@ rust/crates/plan/src/rules/equalities.rs	input_equalities	shell	Visits scan pred
 rust/crates/plan/src/rules/equalities.rs	new	shell	Collects equations and indexes the labels returned by equal_columns::classes when has_classes holds.
 rust/crates/plan/src/rules/equalities.rs	record	shell	Visits conjuncts from join_term and collects the equalities selected by is_new_constant.
 rust/crates/plan/src/rules/equalities.rs	typed_position	shell	Passes the schema lookup and field type comparison to equality_step::typed_position.
+rust/crates/plan/src/rules/membership.rs	failing_candidates_apart	shell	Substitutes the mark_column operand, places each comparison according to candidate and materializes split_candidates with only the arguments still read.
 rust/crates/plan/src/rules/membership.rs	id_domain	shell	Unwraps the optional type and borrows its scalar for tests_beneath::scalar_domain
+rust/crates/plan/src/rules/membership.rs	id_in_mark_disjunction	shell	Binds the needle and id_source of a bounded list, then renders the equalities admitted by point_operand and joins them with any_of.
 rust/crates/plan/src/rules/presence.rs	count_presence	shell	Wraps the result of of_counted_columns in the original aggregate schema and a Rewrite
 rust/crates/plan/src/rules/presence.rs	nullness_type	shell	Constructs the nullable Boolean type for a presence column
 rust/crates/plan/src/rules/presence.rs	of_counted_columns	shell	Collects direct count_source requests and references from all readers, retains them with presence_serves and retypes only returned column IDs.

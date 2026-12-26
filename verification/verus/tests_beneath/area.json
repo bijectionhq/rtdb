@@ -11,6 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::tests_beneath::candidate": "rust/crates/plan/src/tests_beneath.rs",
+    "proof::tests_beneath::id_source": "rust/crates/plan/src/tests_beneath.rs",
+    "proof::tests_beneath::mark_column": "rust/crates/plan/src/tests_beneath.rs",
+    "proof::tests_beneath::split_candidates": "rust/crates/plan/src/tests_beneath.rs",
     "proof::tests_beneath::byte_key": "rust/crates/plan/src/tests_beneath.rs",
     "proof::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
     "proof::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs",
@@ -21,6 +25,26 @@
     "proof::laws::no_row_of_the_answer_is_left_out": "verification/verus/tests_beneath/laws.rs"
   },
   "controls": {
+    "a_volatile_mark_is_split": {
+      "defect": "A volatile expression moves from a shared mark table to each input row.",
+      "mutate": [{"file":"rust/crates/plan/src/tests_beneath.rs","find":"if volatile { None } else { sole }\n}","replace":"sole\n}"}],
+      "expect": [{"file":"rust/crates/plan/src/tests_beneath.rs","function":"mark_column","category":"postcondition not satisfied"}]
+    },
+    "a_failure_stays_in_the_mark": {
+      "defect": "A failing comparison can abort the table even when another candidate matches.",
+      "mutate": [{"file":"rust/crates/plan/src/tests_beneath.rs","find":"if safe { Candidate::Keep(cell) } else { Candidate::Ask(compared) }\n}","replace":"Candidate::Keep(cell)\n}"}],
+      "expect": [{"file":"rust/crates/plan/src/tests_beneath.rs","function":"candidate","category":"postcondition not satisfied"}]
+    },
+    "a_residual_mark_is_omitted": {
+      "defect": "A nonempty residual table is forgotten when some comparisons move above it.",
+      "mutate": [{"file":"rust/crates/plan/src/tests_beneath.rs","find":"if kept.is_empty() { None }","replace":"if kept.len() <= 1 { None }"}],
+      "expect": [{"file":"rust/crates/plan/src/tests_beneath.rs","function":"split_candidates","category":"postcondition not satisfied"}]
+    },
+    "a_different_copy_names_the_key": {
+      "defect": "An unrelated copy of _id can authorize the current needle.",
+      "mutate": [{"file":"rust/crates/plan/src/tests_beneath.rs","find":"output == requested && name == \"_id\"","replace":"name == \"_id\""}],
+      "expect": [{"file":"rust/crates/plan/src/tests_beneath.rs","function":"id_source","category":"postcondition not satisfied"}]
+    },
     "a_binary_id_is_discarded": {
       "defect": "Equal binary keys disappear from scans by text or UUID.",
       "mutate": [{"file":"rust/crates/plan/src/tests_beneath.rs","find":"ScalarType::Binary => Some(ByteKey::Binary),","replace":"ScalarType::Binary => None,"}],

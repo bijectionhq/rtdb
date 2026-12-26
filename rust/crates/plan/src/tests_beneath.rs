@@ -11,6 +11,46 @@ use rtdb_value::logical::ScalarType;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Moving a candidate out of a mark would turn one volatile evaluation into one per row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if volatile { None } else { sole },
+))]
+pub(crate) fn mark_column<T>(sole: Option<T>, volatile: bool) -> Option<T> {
+    if volatile { None } else { sole }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Candidate<C, E> { Keep(C), Ask(E) }
+
+/// Keep the original value in the mark, but ask the substituted comparison above it if it can fail.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if safe { Candidate::Keep(cell) } else { Candidate::Ask(compared) },
+))]
+pub(crate) fn candidate<C, E>(safe: bool, cell: C, compared: E) -> Candidate<C, E> {
+    if safe { Candidate::Keep(cell) } else { Candidate::Ask(compared) }
+}
+
+/// Without a failing comparison there is no rewrite.
+/// A split needs a residual mark exactly when some candidates remain in its table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if above@.len() == 0 { None } else {
+        Some((above, if kept@.len() == 0 { None } else { Some(kept) }))
+    },
+))]
+pub(crate) fn split_candidates<T>(above: Vec<T>, kept: Vec<T>) -> Option<(Vec<T>, Option<Vec<T>>)> {
+    if above.is_empty() { return None; }
+    let mark = if kept.is_empty() { None } else { Some(kept) };
+    Some((above, mark))
+}
+
+/// For a copied field, the output ID must be the needle and the input name must identify the key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (output == requested && name@ == "_id"@),
+))]
+pub(crate) fn id_source(output: u32, requested: u32, name: &str) -> bool {
+    output == requested && name == "_id"
+}
+
 /// The domains in which a point seek preserves the equality of a mark.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -135,6 +175,25 @@ pub(crate) fn guarded_probe(stores: bool) -> Probe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failing_candidate_supplies_the_comparison_and_never_its_raw_value() {
+        assert_eq!(mark_column(Some(7), true), None);
+        assert_eq!(mark_column(None::<u32>, false), None);
+        assert_eq!(mark_column(Some(7), false), Some(7));
+        assert!(matches!(candidate(true, 5, "test"), Candidate::Keep(5)));
+        assert!(matches!(candidate(false, 5, "test"), Candidate::Ask("test")));
+        assert_eq!(split_candidates(vec![], vec![4]), None);
+        assert_eq!(split_candidates(vec![9], vec![]), Some((vec![9], None)));
+        assert_eq!(split_candidates(vec![9, 3], vec![4]), Some((vec![9, 3], Some(vec![4]))));
+    }
+
+    #[test]
+    fn an_id_copy_cannot_certify_a_different_output() {
+        assert!(id_source(7, 7, "_id"));
+        assert!(!id_source(8, 7, "_id"));
+        assert!(!id_source(7, 7, "id"));
+    }
 
     #[test]
     fn a_point_equality_preserves_the_operand_and_never_coerces_a_key() {

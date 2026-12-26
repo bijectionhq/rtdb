@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 use crate::{BinaryOp, ColumnId, Expr, Ids, NamedExpr, Relation, RelationNode, Schema};
 use crate::can_fail::infallible;
-use crate::tests_beneath::{IdDomain, needle, point_operand, scalar_domain};
+use crate::tests_beneath::{self, Candidate, IdDomain, id_source, needle, point_operand, scalar_domain};
 use crate::test_places::{Place, parted};
 use super::{Rewrite, decorrelate::{Correlation, hidden}};
 
@@ -18,39 +18,42 @@ use super::{Rewrite, decorrelate::{Correlation, hidden}};
 pub(crate) fn failing_candidates_apart(query: &Arc<Relation>, ids: &mut Ids) -> Result<Option<Rewrite>> {
     let RelationNode::Mark { input, dependent, arguments, condition: None, comparison, output } = query.node() else { return Ok(None) };
     let RelationNode::Values { rows } = dependent.node() else { return Ok(None) };
-    let [candidate] = dependent.schema().fields() else { return Ok(None) };
-    // The table computes a volatile candidate once, for all rows.
-    if rows.iter().flatten().chain([comparison]).chain(arguments.iter().map(|(_, argument)| argument)).any(Expr::is_volatile) {
-        return Ok(None);
-    }
+    let sole = match dependent.schema().fields() { [field] => Some(field), _ => None };
+    let volatile = rows.iter().flatten().chain([comparison]).chain(arguments.iter().map(|(_, argument)| argument)).any(Expr::is_volatile);
+    let Some(candidate) = tests_beneath::mark_column(sole, volatile) else { return Ok(None) };
     let correlation = Correlation { arguments };
     let mut placed = Vec::with_capacity(rows.len());
     for row in rows {
         let [cell] = row.as_slice() else { return Ok(None) };
         let mut compared = comparison.clone();
         compared.rewrite(&mut |expression| if matches!(expression, Expr::Column { id, .. } if *id == candidate.id) { *expression = cell.clone(); });
-        placed.push(if infallible(&compared) { (Place::Right, cell.clone()) } else { (Place::Above, correlation.substitute(compared)) });
+        placed.push(match tests_beneath::candidate(infallible(&compared), cell, compared) {
+            Candidate::Keep(value) => (Place::Right, value.clone()),
+            Candidate::Ask(test) => (Place::Above, correlation.substitute(test)),
+        });
     }
     let placed = parted(placed);
-    if placed.above.is_empty() { return Ok(None); }
-    let (marked, mark) = if placed.right.is_empty() { (Arc::clone(input), None) } else {
+    let Some((above, kept)) = tests_beneath::split_candidates(placed.above, placed.right) else { return Ok(None) };
+    let (marked, mark) = if let Some(kept) = kept {
         let read = |index: usize| {
             let mut read = false;
-            for expression in placed.right.iter().chain([comparison]) {
+            for expression in kept.iter().chain([comparison]) {
                 expression.visit(&mut |expression| read |= matches!(expression, Expr::Parameter { index: other, .. } if *other == index));
             }
             read
         };
         let arguments = arguments.iter().filter(|(index, _)| read(*index)).cloned().collect();
         let mark = hidden(ids.next()?, "_mark", output.data_type.clone());
-        let table = RelationNode::Values { rows: placed.right.into_iter().map(|cell| vec![cell]).collect() };
+        let table = RelationNode::Values { rows: kept.into_iter().map(|cell| vec![cell]).collect() };
         let marked = Relation::new(input.schema().concat(&Schema::new(vec![mark.clone()])?)?, RelationNode::Mark {
             input: Arc::clone(input), dependent: Arc::new(Relation::new(dependent.schema().clone(), table)?), arguments,
             condition: None, comparison: comparison.clone(), output: mark.clone(),
         })?;
         (Arc::new(marked), Some(mark.expression()))
+    } else {
+        (Arc::clone(input), None)
     };
-    let Some(listed) = Expr::any_of(mark.into_iter().chain(placed.above).collect()) else { return Ok(None) };
+    let Some(listed) = Expr::any_of(mark.into_iter().chain(above).collect()) else { return Ok(None) };
     let listed = if listed.data_type() == output.data_type { listed } else { Expr::Coalesce(vec![listed, Expr::Literal(Value::Null)]) };
     let expressions = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
         .chain([NamedExpr { field: output.clone(), expr: listed }]).collect();
@@ -84,13 +87,13 @@ pub(super) fn id_in_mark_disjunction(child: &Relation, dependent: &Relation, com
         Expr::Column { id, data_type } if *id == needle_id => Some(data_type),
         _ => None,
     })?;
-    let is_id_column = child.schema().get(needle_id).is_some_and(|field| field.name == "_id")
+    let is_id_column = child.schema().get(needle_id).is_some_and(|field| id_source(field.id.0, needle_id.0, &field.name))
         || matches!(
             child.node(),
             RelationNode::Extend { input: base, expressions }
                 if expressions.iter().any(|named| {
-                    named.field.id == needle_id
-                        && matches!(named.expr, Expr::Column { id: src, .. } if base.schema().get(src).is_some_and(|field| field.name == "_id"))
+                    named.expr.direct_column_id().and_then(|src| base.schema().get(src))
+                        .is_some_and(|field| id_source(named.field.id.0, needle_id.0, &field.name))
                 })
         );
     if !is_id_column {
