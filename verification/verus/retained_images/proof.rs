@@ -8,6 +8,13 @@ use vstd::prelude::*;
 
 verus! {
 
+fn registration_cannot_release_an_unresolved_newest_root(turn: Option<bool>, registered: bool) {
+    let owed = production::needs_writer(turn);
+    let hold = production::member_hold(true, registered);
+    assert(!owed <==> turn == Some(false));
+    assert(owed ==> hold is Newest);
+}
+
 /// An upload at or past the bounds' version is at or past the version every retained root is clean from.
 fn an_accepted_upload_follows_every_reflection(roots: &[Root], projected: u64) {
     if let Some(kept) = Retained::of(roots) {

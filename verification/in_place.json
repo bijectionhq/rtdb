@@ -26868,6 +26868,8 @@
         "rtdb_erasure::passes::erasure::retained::Retained::of": "rust/crates/erasure/src/passes/erasure/retained.rs",
         "rtdb_erasure::passes::erasure::retained::Retained::oldest": "rust/crates/erasure/src/passes/erasure/retained.rs",
         "rtdb_erasure::passes::erasure::retained::Retained::reflected_at": "rust/crates/erasure/src/passes/erasure/retained.rs",
+        "rtdb_erasure::passes::erasure::retained::member_hold": "rust/crates/erasure/src/passes/erasure/retained.rs",
+        "rtdb_erasure::passes::erasure::retained::needs_writer": "rust/crates/erasure/src/passes/erasure/retained.rs",
         "rtdb_erasure::passes::erasure::retained::retired_after": "rust/crates/erasure/src/passes/erasure/retained.rs",
         "rtdb_erasure::passes::erasure::searched_step::answers_for_rows": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::by_own_entry": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
@@ -28500,6 +28502,20 @@
           "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
           "find": "        held + 512 + marked\n",
           "replace": "        held + marked\n"
+        },
+        "unresolved_root_clears_writer": {
+          "function": "rtdb_erasure::passes::erasure::retained::needs_writer",
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "match turn { Some(held) => held, None => true }",
+          "replace": "match turn { Some(held) => held, None => false }",
+          "defect": "A missing turn reading clears the writer requirement."
+        },
+        "newest_registered_root_can_lapse": {
+          "function": "rtdb_erasure::passes::erasure::retained::member_hold",
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "if newest { MemberHold::Newest }",
+          "replace": "if newest && !registered { MemberHold::Newest }",
+          "defect": "Registration hides that a newer publication is owed."
         },
         "w19_c05_collector_is_admitted_incident": {
           "function": "rtdb_erasure::passes::collector::collector_step::is_admitted_incident",

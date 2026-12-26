@@ -9,6 +9,34 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The turn reading is absent until the image opens and reflects the erase.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !(turn matches Some(held) && !held),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.RootNeedsWriter
+pub(super) fn needs_writer(turn: Option<bool>) -> bool {
+    match turn { Some(held) => held, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MemberHold {
+    Newest,
+    Registered,
+    Neither,
+}
+
+/// A registration alone can lapse, but the newest root needs a successor even when also registered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Newest <==> newest,
+        out is Registered <==> (!newest && registered),
+        out is Neither <==> (!newest && !registered),
+))]
+pub(super) fn member_hold(newest: bool, registered: bool) -> MemberHold {
+    if newest { MemberHold::Newest } else if registered { MemberHold::Registered } else { MemberHold::Neither }
+}
+
 /// One retained root: whether the member published it itself, the position it covers, and the version from which its image
 /// holds nothing the erase covers ([`super::frame_bound::reflected`]), or `None` where the image still holds something.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

@@ -34,12 +34,21 @@
     },
     {
       "paths": [
+        "rust/crates/erasure/src/passes/erasure/holders.rs"
+      ],
+      "require": {
+        "missing images keep a root in the holder review": "for \\(owner, at, digest\\) in kept \\{\\s*let turn = match self\\.root_image\\(owner, at, digest, &cache\\)\\.await\\? \\{\\s*Some\\(image\\) => resolved\\(&image, &resolutions, &closed\\)\\?\\s*\\.map\\(\\|from\\| image\\.reservation_register\\(\\)\\.holds_turn_from\\(from\\)\\),\\s*None => None,\\s*\\};\\s*if !retained::needs_writer\\(turn\\) \\{ continue; \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erasure/src/passes/erasure/images.rs"
       ],
       "require": {
         "a member retires its images only once its ended deadline copies are gone": "\\(None, Some\\(receipt\\)\\) => receipt\\.unread\\(member, now\\)\\.map\\(CopyBasis::Unread\\),\\s*\\(None, None\\) => records\\.final_retirement\\(member\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.unread_loss\\(now\\)\\)\\.map\\(CopyBasis::Unread\\),[\\s\\S]*?None if self\\.storage\\.keeps_deadline_copies\\(\\) => EndedCopies::Stored,[\\s\\S]*?let live = match copies \\{\\s*EndedCopies::Cleared => BTreeSet::new\\(\\),\\s*EndedCopies::Named \\{ ends \\} => ends,\\s*EndedCopies::Stored => return Ok\\(Standing::owed\\(ImagesHeld::Deadlines, due, now\\)\\),\\s*EndedCopies::Wake \\{ enrollment \\} => \\{\\s*return Ok\\(Standing::owed\\(ImagesHeld::Wake \\{ enrollment \\}, due, now\\)\\);\\s*\\}\\s*\\};\\s*let names_ended_row = match &kept \\{\\s*Some\\(\\(_, places, _\\)\\) => self\\.names_ended_row\\(member, places, &live\\)\\.await\\?,\\s*None => !live\\.is_empty\\(\\),\\s*\\};\\s*if names_ended_row \\{ return Ok\\(Standing::owed\\(ImagesHeld::Deadlines, due, now\\)\\); \\}",
         "a member retires its images only once no kept census declaration names an erased row": "if\\s+let\\s+Some\\(\\(_,\\s+places,\\s+entries\\)\\)\\s+=\\s+&kept\\s+&&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position,\\s+reflected_at,\\s+entries\\.as_deref\\(\\),\\s+places\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+due,\\s+now\\)\\);\\s+\\}",
         "a member retires its images only once no kept root holds a turn from before the erase": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.turns_before\\(member,\\s+reflected_at\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+due,\\s+now\\)\\);\\s+\\}",
+        "writer need is read at the resolved image version": "let turn = resolved\\(image, &resolutions, &closed\\)\\?\\s*\\.map\\(\\|from\\| image\\.reservation_register\\(\\)\\.holds_turn_from\\(from\\)\\);\\s*Ok\\(retained::needs_writer\\(turn\\)\\)",
         "a root that cannot be read counts as one that holds a turn": "\\.is_none_or\\(\\|image\\|\\s+image\\.reservation_register\\(\\)\\.holds_turn_from\\(reflected_at\\)\\);",
         "an erase whose rows nothing records can have ended one at any place": "if resolution\\.last\\.is_none\\(\\) && !self\\.ended\\(issuer\\)\\.await\\? \\{ return Ok\\(None\\); \\}[\\s\\S]*?if resolution\\.last\\.is_none\\(\\) && \\(unnamed \\|\\| !self\\.shares_erase\\(member, issuer, position\\)\\.await\\?\\) \\{ return Ok\\(None\\); \\}[\\s\\S]*?let\\s+Some\\(entries\\)\\s+=\\s+entries\\s+else\\s+\\{\\s+return\\s+Ok\\(ErasedPlaces::unrecorded\\(keys\\)\\)\\s+\\};",
         "an erase by unit is proven on another history only past a resolution that lies in it": "(?s)\\.filter\\(\\|&\\(database, &at\\)\\| image\\.contains_origin\\(Basis::new\\(\\*database\\.as_bytes\\(\\), at\\)\\)\\)\\s*\\.map\\(\\|\\(_, &at\\)\\| at\\)\\.min\\(\\);\\s*let\\s+ordered\\s+=\\s+super::frame_bound::ordered\\(shared, self\\.position, mask, self\\.entries\\.is_some\\(\\), resolution\\)\\?;.*?IssuedRows::Whole => return Some\\(ordered\\),\\s*IssuedRows::Through\\(last\\) => image\\.erase_on_history\\(\\*self\\.issuer\\.as_bytes\\(\\), last\\)\\?\\.0,\\s*IssuedRows::Owed => return None,\\s*IssuedRows::Ended => resolution\\?,\\s*\\};\\s*Some\\(ordered\\.max\\(named\\)\\).*?pub\\(super\\) fn resolved\\(.*?super::frame_bound::reflected\\(image\\.head\\(\\)\\.basis\\.version\\(\\)\\.0, resolutions\\.order\\(image\\)\\);",

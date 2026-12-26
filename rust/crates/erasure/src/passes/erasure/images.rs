@@ -454,8 +454,9 @@ impl Collector {
     ) -> Result<bool> {
         let closed: BTreeSet<_> = entry.units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
         let resolutions = self.resolutions(member, issuer, position).await?;
-        Ok(resolved(image, &resolutions, &closed)?
-            .is_none_or(|reflected_at| image.reservation_register().holds_turn_from(reflected_at)))
+        let turn = resolved(image, &resolutions, &closed)?
+            .map(|from| image.reservation_register().holds_turn_from(from));
+        Ok(retained::needs_writer(turn))
     }
 
     /// Whether a wake of `member` is due for an erase of its own or of a database it descends from. It is the rule of the

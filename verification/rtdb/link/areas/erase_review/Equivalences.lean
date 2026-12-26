@@ -84,6 +84,12 @@ theorem link_answers_for_rows (units : Nat) (deferred : Bool) :
     answers_for_rows units deferred ↔ Review.AnswersForRows units deferred := by
   cases deferred <;> simp [answers_for_rows, Review.AnswersForRows]
 
+theorem link_needs_writer (turn : Option Bool) :
+    needs_writer turn ↔ Review.RootNeedsWriter turn := by
+  cases turn with
+  | none => simp [needs_writer, Review.RootNeedsWriter]
+  | some held => cases held <;> simp [needs_writer, Review.RootNeedsWriter]
+
 theorem link_owes_no_resolution (units : Nat) (resolves : Bool) :
     owes_no_resolution units resolves ↔ Review.NoResolution units resolves := by
   cases resolves <;> simp [owes_no_resolution, Review.NoResolution]
@@ -180,6 +186,7 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_owes_reading_spec
 #print axioms link_passed_spec
 #print axioms link_answers_for_rows
+#print axioms link_needs_writer
 #print axioms link_owes_no_resolution
 #print axioms link_needs_evidence
 #print axioms link_recheck_postings

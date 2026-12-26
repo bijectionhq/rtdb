@@ -2188,6 +2188,15 @@ class ControlPlaneShellTests(ShellCase):
             ("if kept.is_some() && let Some(held) = self.turns_before(member, position).await? {",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "writer need is read at the resolved image version",
+            "Ok(retained::needs_writer(turn))", ("Ok(false)",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "missing images keep a root in the holder review",
+            "if !retained::needs_writer(turn) { continue; }",
+            ("if turn.is_none() || !retained::needs_writer(turn) { continue; }",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "a root that cannot be read counts as one that holds a turn",
             ".is_none_or(|image| image.reservation_register().holds_turn_from(reflected_at));",
             (".is_some_and(|image| image.reservation_register().holds_turn_from(reflected_at));",),

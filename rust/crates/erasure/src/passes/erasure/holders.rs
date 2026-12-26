@@ -10,7 +10,7 @@
 use rtdb_lineage::lineage;
 
 use super::super::collection::current_roots_unbounded;
-use super::{images::resolved, *};
+use super::{images::resolved, retained::MemberHold, *};
 
 /// What keeps one root from before an erase.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -42,12 +42,12 @@ impl Collector {
         let newest = kept.iter().filter(|(owner, ..)| *owner == member).map(|&(_, at, digest)| (at, digest)).max();
         let (mut held, mut holders) = (BTreeSet::new(), BTreeSet::new());
         for (owner, at, digest) in kept {
-            let clean = match self.root_image(owner, at, digest, &cache).await? {
+            let turn = match self.root_image(owner, at, digest, &cache).await? {
                 Some(image) => resolved(&image, &resolutions, &closed)?
-                    .is_some_and(|from| !image.reservation_register().holds_turn_from(from)),
-                None => false,
+                    .map(|from| image.reservation_register().holds_turn_from(from)),
+                None => None,
             };
-            if clean { continue; }
+            if !retained::needs_writer(turn) { continue; }
             if owner == member { held.insert((at, digest)); } else { holders.insert(RootHolder::Inherited { owner }); }
         }
         if held.is_empty() { return Ok(holders); }
@@ -65,20 +65,31 @@ impl Collector {
 fn held_by_member(
     root: (u64, [u8; 32]), newest: Option<(u64, [u8; 32])>, registered: &BTreeSet<(u64, [u8; 32])>,
 ) -> Option<RootHolder> {
-    if Some(root) == newest { return Some(RootHolder::Newest); }
-    registered.contains(&root).then_some(RootHolder::Registered)
+    match retained::member_hold(Some(root) == newest, registered.contains(&root)) {
+        MemberHold::Newest => Some(RootHolder::Newest),
+        MemberHold::Registered => Some(RootHolder::Registered),
+        MemberHold::Neither => None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The newest root needs a later one. Below it the register is the holder, or nothing of the member is.
+    #[test]
+    fn only_a_resolved_image_without_an_older_turn_clears_the_writer() {
+        assert!(retained::needs_writer(None));
+        assert!(retained::needs_writer(Some(true)));
+        assert!(!retained::needs_writer(Some(false)));
+    }
+
     #[test]
     fn a_root_below_the_newest_one_is_held_by_the_register_or_by_no_need_of_the_member() {
         let (old, new) = ((4, [1; 32]), (9, [2; 32]));
         let both = BTreeSet::from([old, new]);
         assert_eq!(held_by_member(new, Some(new), &both), Some(RootHolder::Newest));
+        assert_eq!(held_by_member(new, Some(new), &BTreeSet::new()), Some(RootHolder::Newest));
+        assert_eq!(held_by_member((9, [3; 32]), Some(new), &both), None);
         assert_eq!(held_by_member(old, Some(new), &both), Some(RootHolder::Registered));
         assert_eq!(held_by_member(old, Some(new), &BTreeSet::from([new])), None);
     }

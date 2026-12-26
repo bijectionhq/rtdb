@@ -106,6 +106,16 @@ theorem an_unread_candidate_prevents_a_clean_answer {whole before named judged :
   | false => rfl
   | true => exact False.elim (complete h candidate)
 
+/-- A missing image or unresolved erase supplies no turn reading. -/
+def RootNeedsWriter (turn : Option Bool) : Prop :=
+  turn ≠ some false
+
+theorem a_quiet_review_has_a_clear_reading_for_every_root {Root : Type} (roots : List Root)
+    (turn : Root → Option Bool) (quiet : ∀ root ∈ roots, ¬ RootNeedsWriter (turn root)) :
+    ∀ root ∈ roots, turn root = some false := by
+  intro root kept
+  simpa [RootNeedsWriter] using quiet root kept
+
 def NoResolution (units : Nat) (resolves : Bool) : Prop := units = 0 ∨ resolves = true
 
 def NeedsEvidence (ended unposted owing : Bool) : Prop :=

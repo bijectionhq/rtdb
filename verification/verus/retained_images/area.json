@@ -4,9 +4,13 @@
     "--no-external-by-default"
   ],
   "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/holders.rs",
     "rust/crates/erasure/src/passes/erasure/images.rs"
   ],
   "required_functions": {
+    "proof::production::member_hold": "rust/crates/erasure/src/passes/erasure/retained.rs",
+    "proof::production::needs_writer": "rust/crates/erasure/src/passes/erasure/retained.rs",
+    "proof::registration_cannot_release_an_unresolved_newest_root": "verification/verus/retained_images/proof.rs",
     "proof::production::Retained::of": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "proof::production::retired_after": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "proof::production::Retained::follows": "rust/crates/erasure/src/passes/erasure/retained.rs",
@@ -16,6 +20,16 @@
     "proof::a_member_with_no_root_accepts_no_retirement": "verification/verus/retained_images/proof.rs"
   },
   "controls": {
+    "unresolved_root_clears_writer": {
+      "defect": "A missing turn reading clears the writer requirement.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/retained.rs", "find": "match turn { Some(held) => held, None => true }", "replace": "match turn { Some(held) => held, None => false }"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/retained.rs", "function": "needs_writer", "category": "postcondition not satisfied"}]
+    },
+    "newest_registered_root_can_lapse": {
+      "defect": "Registration hides that a newer publication is owed.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/retained.rs", "find": "if newest { MemberHold::Newest }", "replace": "if newest && !registered { MemberHold::Newest }"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/retained.rs", "function": "member_hold", "category": "postcondition not satisfied"}]
+    },
     "keep_the_first_reflection": {
       "mutate": [
         {

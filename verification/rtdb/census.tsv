@@ -1406,7 +1406,7 @@ rust/crates/erasure/src/passes/erasure/fold/fold_step.rs	rust/crates/erasure	ker
 rust/crates/erasure/src/passes/erasure/frame_bound.rs	rust/crates/erasure	kernel+test	12	1	5	0	0	0	0	0	5	1	6	0	frame_bound;restored_erase
 rust/crates/erasure/src/passes/erasure/frames.rs	rust/crates/erasure	kernel	31	0	0	0	0	0	0	30	0	1	0	0	-
 rust/crates/erasure/src/passes/erasure/frames/frames_step.rs	rust/crates/erasure	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w17_c07_steps
-rust/crates/erasure/src/passes/erasure/holders.rs	rust/crates/erasure	kernel+test	4	0	0	0	0	2	0	0	1	1	0	0	-
+rust/crates/erasure/src/passes/erasure/holders.rs	rust/crates/erasure	kernel+test	5	0	0	0	0	0	0	2	2	1	0	0	-
 rust/crates/erasure/src/passes/erasure/images.rs	rust/crates/erasure	kernel+test	47	0	0	0	0	2	0	37	6	2	0	0	-
 rust/crates/erasure/src/passes/erasure/images_step.rs	rust/crates/erasure	kernel	12	11	1	0	0	0	0	0	0	0	12	0	w14_c01_steps
 rust/crates/erasure/src/passes/erasure/joins.rs	rust/crates/erasure	kernel+test	19	7	3	0	0	0	0	1	7	1	10	0	erase_joins;outside_readers
@@ -1420,7 +1420,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	rust/crates/erasure	kernel+test	9
 rust/crates/erasure/src/passes/erasure/plan/plan_step.rs	rust/crates/erasure	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w9_we_steps
 rust/crates/erasure/src/passes/erasure/plan/search_step.rs	rust/crates/erasure	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	erase_search
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	rust/crates/erasure	kernel	5	0	0	0	0	2	0	3	0	0	0	0	-
-rust/crates/erasure/src/passes/erasure/retained.rs	rust/crates/erasure	kernel+test	9	4	2	0	0	0	0	0	3	0	6	0	final_receipt;retained_images
+rust/crates/erasure/src/passes/erasure/retained.rs	rust/crates/erasure	kernel+test	12	5	3	0	0	0	0	0	3	1	8	0	final_receipt;retained_images
 rust/crates/erasure/src/passes/erasure/retractions.rs	rust/crates/erasure	kernel	11	0	0	2	0	3	0	6	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/searched_step.rs	rust/crates/erasure	kernel+test	20	5	8	0	0	0	0	0	6	1	13	0	unnamed_row
 rust/crates/erasure/src/passes/erasure/swap.rs	rust/crates/erasure	kernel+test	62	0	0	2	0	5	0	40	13	2	0	0	-

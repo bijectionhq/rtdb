@@ -10008,6 +10008,8 @@ rust/crates/erasure/src/passes/erasure/frames.rs	shown	shell	destroyed of the ve
 rust/crates/erasure/src/passes/erasure/frames.rs	standing_held	shell	segment_hold of the verified frames_step names what the segment says
 rust/crates/erasure/src/passes/erasure/frames.rs	unlogged	shell	takes_record and rewrites_marker of the verified frames_step decide
 rust/crates/erasure/src/passes/erasure/frames.rs	whole	shell	asks the clock whether a lease is over
+rust/crates/erasure/src/passes/erasure/holders.rs	held_by_member	shell	Projects full root identity and register membership into member_hold and maps its answer to the incident
+rust/crates/erasure/src/passes/erasure/holders.rs	root_holders	shell	Reads every retained image for needs_writer and reports inherited roots, fork pins and member holds while propagating read failures
 rust/crates/erasure/src/passes/erasure/images.rs	ancestors	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	awaits_writer	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	clean	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
@@ -10018,7 +10020,7 @@ rust/crates/erasure/src/passes/erasure/images.rs	ended	shell	Reads ledgers, root
 rust/crates/erasure/src/passes/erasure/images.rs	erased_places	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	holder	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	holds_rows	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
-rust/crates/erasure/src/passes/erasure/images.rs	image_awaits_writer	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
+rust/crates/erasure/src/passes/erasure/images.rs	image_awaits_writer	shell	Reads the resolution before the turn at its exact version and sends missing evidence to retained::needs_writer
 rust/crates/erasure/src/passes/erasure/images.rs	image_inventory	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	inherited_entries	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	issued_rows	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
