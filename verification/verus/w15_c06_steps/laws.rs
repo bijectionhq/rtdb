@@ -18,10 +18,13 @@ proof fn blocks_that_abut_hold_the_rows_of_both(start: int, middle: int, end: in
 {
 }
 
-/// A reservation that covers a prefix covers every shorter one.
-proof fn a_shorter_prefix_needs_no_more_room(shorter: int, longer: int, reserved: int)
-    requires shorter <= longer, run_index_step::prefix_room(longer) <= reserved,
-    ensures run_index_step::prefix_room(shorter) <= reserved,
+/// Smaller components fit the same reservation, including both decoded inventories.
+proof fn a_shorter_prefix_needs_no_more_room(
+    d: int, t: int, n: int, p: int, directory: int, topology: int, nodes: int, pages: int, reserved: int,
+)
+    requires d <= directory, t <= topology, n <= nodes, p <= pages,
+        run_index_step::prefix_room(directory, topology, nodes, pages) <= reserved,
+    ensures run_index_step::prefix_room(d, t, n, p) <= reserved,
 {
 }
 

@@ -1216,14 +1216,14 @@ async fn load_point_directory(
 ) -> Result<Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>> {
     let Some((index, length)) = trie.and_then(|trie| trie.run_index.zip(trie.metadata_file_size)) else { return Ok(None); };
     index.validate_length(length)?;
-    let bound = PointDirectory::allocation_bound(index.prefix_length as usize)?;
     let meta_digest = trie.and_then(|trie| trie.metadata_file.expected.as_ref().map(|expected| expected.sha256));
     if let Some(hit) = lookup_point_directory(storage, key, meta_digest, length, index.prefix_length, memory)? {
         return Ok(Some(hit));
     }
-    let charge = memory.reserve(bound)?;
     let bytes = read_point_prefix_bytes(storage, key, length, index.prefix_length, memory).await?;
     index.verify_prefix(bytes.as_slice(), length)?;
+    let bound = PointDirectory::allocation_bound(bytes.as_slice())?;
+    let charge = memory.reserve(bound)?;
     let point = decode_and_cache_point_directory(storage, key, meta_digest, length, index.prefix_length, bound, bytes, &charge)?;
     Ok(Some((point, charge)))
 }

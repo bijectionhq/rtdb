@@ -811,14 +811,15 @@ impl MetadataFile {
             return Err(crate::errors::RUN_INDEX_PREFIX.because("Run index prefix differs from its publication"));
         }
         if !metadata_step::point_prefix_fits_file(prefix_length, length) { return Err(damaged("Run index has no statistics suffix")); }
-        let bound = PointDirectory::allocation_bound(prefix_length)?;
-        let opening = memory.reserve(bound)?;
-        let charge = match cache_directory(bound) { Some(cached) => cached, None => Arc::clone(&opening) };
+        let _read = memory.reserve(prefix_length)?;
         let mut prefix = vec![0; prefix_length];
         let (head, rest) = prefix.split_first_chunk_mut::<12>().ok_or_else(|| damaged("Run index is shorter than its header"))?;
         *head = header;
         reader.read_exact(rest).map_err(unread)?;
         if let Some((index, length)) = publication { index.verify_prefix(&prefix, length)?; }
+        let bound = PointDirectory::allocation_bound(&prefix)?;
+        let opening = memory.reserve(bound)?;
+        let charge = match cache_directory(bound) { Some(cached) => cached, None => Arc::clone(&opening) };
         Ok((length, Arc::new(PointDirectory::decode(&prefix, charge)?), opening))
     }
 

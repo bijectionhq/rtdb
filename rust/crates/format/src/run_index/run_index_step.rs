@@ -13,9 +13,9 @@ pub open spec fn block_bytes(rows: int) -> int {
     16 * rows
 }
 
-/// What decoding a prefix of `length` bytes can allocate at most.
-pub open spec fn prefix_room(length: int) -> int {
-    52 * length + 65_536
+/// The directory charge, recency edge storage, and both inventories.
+pub open spec fn prefix_room(directory: int, topology: int, node_bytes: int, page_bytes: int) -> int {
+    16 * directory + 65_536 + 2 * topology + node_bytes + page_bytes
 }
 
 pub open spec fn within(start: int, end: int, length: int) -> bool {
@@ -74,11 +74,28 @@ pub(super) fn root_of(nodes: usize) -> Option<usize> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Some(room) ==> (room as int == prefix_room(length as int)),
-        out is None ==> prefix_room(length as int) > usize::MAX as int,
+        out matches Some(room) ==> (room as int == prefix_room(directory as int, topology as int,
+            nodes as int * node_size as int, pages as int * page_size as int)),
+        out is None ==> prefix_room(directory as int, topology as int,
+            nodes as int * node_size as int, pages as int * page_size as int) > usize::MAX as int,
 ))]
-pub(super) fn allocation_room(length: usize) -> Option<usize> {
-    match length.checked_mul(52) {
+pub(super) fn allocation_room(
+    directory: usize, topology: usize, nodes: usize, node_size: usize, pages: usize, page_size: usize,
+) -> Option<usize> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(nodes as int * node_size as int >= 0) by(nonlinear_arith)
+            requires nodes >= 0, node_size >= 0;
+        assert(pages as int * page_size as int >= 0) by(nonlinear_arith)
+            requires pages >= 0, page_size >= 0;
+    }
+    let node_bytes = match nodes.checked_mul(node_size) { Some(n) => n, None => return None };
+    let page_bytes = match pages.checked_mul(page_size) { Some(n) => n, None => return None };
+    // Each twelve-byte edge decodes into a timestamp and an index, at most sixteen bytes.
+    let edges = match topology.checked_mul(2) { Some(n) => n, None => return None };
+    let inventory = match count_node(edges, node_bytes, page_bytes) { Some(n) => n, None => return None };
+    let charge = match directory.checked_mul(16) { Some(n) => n, None => return None };
+    match charge.checked_add(inventory) {
         Some(bytes) => bytes.checked_add(65_536),
         None => None,
     }

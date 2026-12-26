@@ -171,8 +171,17 @@ impl PointDirectory {
     pub fn root_index(&self) -> Option<usize> { step::root_of(self.nodes.len()) }
     pub fn reservation(&self) -> &Arc<MemoryReservation> { self.pages.reservation() }
 
-    pub fn allocation_bound(length: usize) -> Result<usize> {
-        step::allocation_room(length).ok_or_else(|| invalid("Run index prefix allocation exceeds addressable memory"))
+    /// Charge the directory at its standalone rate and the topology by its actual inventories.
+    pub fn allocation_bound(bytes: &[u8]) -> Result<usize> {
+        let Header { nodes, directory, topology, .. } = header::read(bytes).map_err(misread)?;
+        let pages = crate::page_directory::encoded_page_count(directory)?;
+        // Every node has a tag. The topology reader rejects a larger count before allocating.
+        // The extra byte per node and per page covers the parent and leaf marks.
+        let nodes = (nodes as usize).min(topology.len());
+        let node_size = size_of::<PointNode>() + 1;
+        let page_size = size_of::<topology::BlockPlace>() + size_of::<IidBlock>() + 1;
+        step::allocation_room(directory.len(), topology.len(), nodes, node_size, pages, page_size)
+            .ok_or_else(|| invalid("Run index prefix allocation exceeds addressable memory"))
     }
 
     pub(crate) fn metadata_inventory_bound(&self) -> Result<usize> {
@@ -191,7 +200,7 @@ impl PointDirectory {
     }
 
     pub fn decode(bytes: &[u8], charge: Arc<MemoryReservation>) -> Result<Self> {
-        if !step::covers(charge.bytes(), Self::allocation_bound(bytes.len())?) {
+        if !step::covers(charge.bytes(), Self::allocation_bound(bytes)?) {
             return Err(invalid("Run index reservation does not cover its prefix"));
         }
         let Header { exact, nodes, directory, topology } = header::read(bytes).map_err(misread)?;

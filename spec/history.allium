@@ -435,6 +435,7 @@
 -- Primary point reads and entity-history indexes apply the same clip before selecting the visible version.
 -- A published run's sealed `PageDirectory` (`RTDBDIR3`) may carry salted per-page `PageZoneMap` summaries (IFC label/place bitset, erasure-unit bloom and single-unit salted commitment, `all_erased_before_epoch`, and bitemporal valid-time min-max bounds) alongside optional salted audit commitments while remaining backward-compatible with `RTDBDIR1` and `RTDBDIR2` fixtures.
 -- The nodes of a run index are one tree: each child precedes its one parent, and only the last node has none.
+-- A reader charges the encoded prefix while it reads it and reserves the decoded directory, nodes, edges and page inventory before materializing them.
 -- The writer refuses any other file by the reader's own rule, so a flush or a merge never publishes a file that no read opens.
 -- A metadata file without a run index is held to the same tree when it is read, and its leaves name each data page from the first on once.
 -- Where such a file records a page directory, it has as many leaves as the directory has pages.

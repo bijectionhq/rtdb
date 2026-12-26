@@ -296,8 +296,10 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
     assert!(published.verify_prefix(prefix, prefix.len() as u64).is_err());
     assert!(prefix.len() < index.len());
 
-    let bound = PointDirectory::allocation_bound(prefix.len()).unwrap();
-    let tight = MemoryBudget::new(bound - 1);
+    let bound = PointDirectory::allocation_bound(prefix).unwrap();
+    assert!(bound < 52 * prefix.len() + 65_536);
+    assert!(PointDirectory::decode(prefix, memory.reserve(bound - 1).unwrap()).is_err());
+    let tight = MemoryBudget::new(prefix.len() + bound - 1);
     let denied = MetadataFile::read_reserved(Cursor::new(index.clone()), Some((&published, index.len() as u64)), &tight).err().unwrap();
     assert!(denied.is(&Kind::Busy(BusyKind::ResourceExhausted)));
     assert_eq!(tight.used_bytes(), 0);

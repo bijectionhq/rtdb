@@ -418,6 +418,13 @@ fn decoder(footer: &[u8], footer_start: u64, refuse: fn(&'static str) -> Anomaly
     Ok(decoder)
 }
 
+/// Read the same block vector as PageDecoder without materializing the schema or the blocks.
+pub(crate) fn encoded_page_count(mut bytes: &[u8]) -> Result<usize> {
+    let head = read_head(&mut bytes).map_err(misread)?;
+    let footer = arrow_ipc::root_as_footer(head.footer).map_err(|_| damaged("Invalid page directory footer"))?;
+    Ok(footer.recordBatches().ok_or_else(|| damaged("Arrow footer has no record-batch inventory"))?.len())
+}
+
 fn allocation_bound(encoded_bytes: usize) -> Result<usize> {
     page_directory_step::allocation_bytes(encoded_bytes)
         .ok_or_else(|| invalid("Page directory allocation exceeds addressable memory"))
