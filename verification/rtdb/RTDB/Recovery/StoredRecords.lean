@@ -413,6 +413,27 @@ def Declaration.fields : Iso (Method × Nat × Nat) Declaration where
 def declaration : Codec Declaration :=
   ((method.pair ((word 4).pair (word 8))).behind [1]).along Declaration.fields
 
+/-- The catalog accepts positive dimensions and positive binary64 recall up to and including one. -/
+def checkedDeclaration (bytes : List Byte) : Option Declaration :=
+  (declaration.decode bytes).bind fun d =>
+    if 0 < d.dimensions ∧ 0 < d.recallBits ∧ d.recallBits ≤ 0x3ff0000000000000 then some d else none
+
+theorem checkedDeclaration_iff (bytes : List Byte) (d : Declaration) :
+    checkedDeclaration bytes = some d ↔ declaration.ok d ∧ declaration.write d = bytes ∧
+      0 < d.dimensions ∧ 0 < d.recallBits ∧ d.recallBits ≤ 0x3ff0000000000000 := by
+  unfold checkedDeclaration
+  constructor
+  · intro h
+    obtain ⟨read, found, accepted⟩ := Option.bind_eq_some_iff.mp h
+    split at accepted
+    · rename_i valid
+      cases Option.some.inj accepted
+      exact ⟨((declaration.decode_iff _ _).mp found).1, ((declaration.decode_iff _ _).mp found).2, valid⟩
+    · cases accepted
+  · rintro ⟨fits, written, valid⟩
+    rw [(declaration.decode_iff bytes d).mpr ⟨fits, written⟩]
+    exact ite_eq_left valid
+
 /-- `collection/staged_payload/stored.rs`. -/
 structure Custody where
   epoch : Nat

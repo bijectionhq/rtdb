@@ -1,5 +1,8 @@
 {
   "summary": "A record whose codec is derived has one form: what was written reads back field by field, no two values share their bytes, and every other byte string is refused, one with an unknown tag, an earlier version, a missing byte or a byte too many included. The trait, the forms of the fields and the packing of any number of fields are proved once, and the derive expands to proofs that the verifier checks for each record.",
+  "caller_sources": [
+    "rust/crates/format/src/vector_index_spec.rs"
+  ],
   "macros": [
     "codec-derive"
   ],
@@ -75,6 +78,10 @@
     "laws"
   ],
   "required_functions": {
+    "proof::vector_declaration::valid": "rust/crates/format/src/vector_index_spec/stored.rs",
+    "proof::vector_declaration::write_checked": "rust/crates/format/src/vector_index_spec/stored.rs",
+    "proof::vector_declaration::read_checked": "rust/crates/format/src/vector_index_spec/stored.rs",
+    "proof::laws::vector_declaration_reads_back": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::wal_prefix_is_not_a_whole_frame": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::member_prefix_preserves_tail": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::member_cursor_reads_back": "verification/verus/canonical_codec/laws.rs",
@@ -98,6 +105,26 @@
     "proof::laws::a_restored_arming_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
+    "vector_zero_dimensions": {
+      "defect": "The catalog permits zero dimensions.",
+      "mutate": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "find": "value.dimensions != 0 && value.recall_bits != 0", "replace": "value.recall_bits != 0"}],
+      "expect": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "function": "valid", "category": "postcondition not satisfied"}]
+    },
+    "vector_writer_omits_validation": {
+      "defect": "The writer stores a declaration with inadmissible recall.",
+      "mutate": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "find": "if valid(value) { Some(image(value)) } else { None }", "replace": "Some(image(value))"}],
+      "expect": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "function": "write_checked", "category": "postcondition not satisfied"}]
+    },
+    "vector_reader_omits_validation": {
+      "defect": "Any syntactically valid declaration passes the reader.",
+      "mutate": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "find": "if valid(&value) { Ok(Some(value)) } else { Ok(None) }", "replace": "Ok(Some(value))"}],
+      "expect": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "function": "read_checked", "category": "postcondition not satisfied"}]
+    },
+    "vector_reader_loses_dimensions": {
+      "defect": "The reader is said to return zero dimensions for every admitted declaration.",
+      "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "assert(written.same(&value));\n        },\n        Ok(None)", "replace": "assert(value.dimensions == 0);\n        },\n        Ok(None)"}],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "vector_declaration_reads_back", "category": "assertion failed"}]
+    },
     "wal_header_consumes_the_suffix": {
       "defect": "The reader treats the complete buffer as the header and loses the trailing checksum and sequence.",
       "mutate": [{

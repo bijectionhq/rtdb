@@ -1,7 +1,6 @@
 //! The persisted SQL vector declaration.
 
 use rtdb_value::{
-    codec::{image, read_image},
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     value::Value,
 };
@@ -45,29 +44,19 @@ impl VectorSpec {
         Ok(())
     }
 
-    /// What both the writer and the reader of a declaration require of it.
-    fn check(&self) -> Result<()> {
-        if self.dimensions == 0 || !(self.recall > 0.0 && self.recall <= 1.0) {
-            return Err(Anomaly::from_code(INVALID_SPEC, "Invalid vector dimensions or recall"));
-        }
-        Ok(())
-    }
-
     pub fn encode(&self) -> Result<Vec<u8>> {
-        self.check()?;
-        Ok(image(&stored::Declaration {
+        stored::write_checked(&stored::Declaration {
             method: self.method, dimensions: self.dimensions, recall_bits: self.recall.to_bits(),
-        }))
+        }).ok_or_else(|| Anomaly::from_code(INVALID_SPEC, "Invalid vector dimensions or recall"))
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let stored: stored::Declaration = read_image(bytes)
-            .map_err(|_| Anomaly::from_code(INVALID_SPEC, "Malformed vector index specification"))?;
-        let spec = Self {
+        let stored = stored::read_checked(bytes)
+            .map_err(|_| Anomaly::from_code(INVALID_SPEC, "Malformed vector index specification"))?
+            .ok_or_else(|| Anomaly::from_code(INVALID_SPEC, "Invalid vector dimensions or recall"))?;
+        Ok(Self {
             dimensions: stored.dimensions, method: stored.method, recall: f64::from_bits(stored.recall_bits),
-        };
-        spec.check()?;
-        Ok(spec)
+        })
     }
 }
 
@@ -111,6 +100,19 @@ mod tests {
     #[test]
     fn a_declaration_that_no_reader_takes_is_not_written() {
         let spec = |dimensions, recall| VectorSpec { dimensions, method: Method::Ivf, recall };
-        for refused in [spec(0, 0.5), spec(3, 0.0), spec(3, 1.5), spec(3, f64::NAN)] { assert!(refused.encode().is_err()); }
+        for recall in [f64::from_bits(1), f64::MIN_POSITIVE, 0.5, 1.0] {
+            let accepted = spec(u32::MAX, recall);
+            assert_eq!(VectorSpec::decode(&accepted.encode().unwrap()).unwrap(), accepted);
+        }
+        for refused in [
+            spec(0, 0.5), spec(3, 0.0), spec(3, -0.0), spec(3, -0.5), spec(3, f64::from_bits(1.0f64.to_bits() + 1)),
+            spec(3, 1.5), spec(3, f64::INFINITY), spec(3, f64::NEG_INFINITY), spec(3, f64::NAN), spec(3, -f64::NAN),
+        ] {
+            assert!(refused.encode().is_err());
+            let bytes = rtdb_value::codec::image(&stored::Declaration {
+                method: refused.method, dimensions: refused.dimensions, recall_bits: refused.recall.to_bits(),
+            });
+            assert!(VectorSpec::decode(&bytes).is_err());
+        }
     }
 }

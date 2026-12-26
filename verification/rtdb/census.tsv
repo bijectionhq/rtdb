@@ -1984,8 +1984,8 @@ rust/crates/format/src/trie/select_step.rs	rust/crates/format	kernel	2	1	1	0	0	0
 rust/crates/format/src/trie/summary_step.rs	rust/crates/format	kernel	4	1	3	0	0	0	0	0	0	0	4	0	page_summary
 rust/crates/format/src/trie/walk_step.rs	rust/crates/format	kernel	6	5	0	0	0	0	0	0	0	1	5	0	trie_insert
 rust/crates/format/src/trie_place.rs	rust/crates/format	kernel+test	10	9	0	0	0	0	0	0	1	0	9	0	table_name;trie_place
-rust/crates/format/src/vector_index_spec.rs	rust/crates/format	kernel+test	10	0	0	0	0	8	0	0	2	0	0	0	-
-rust/crates/format/src/vector_index_spec/stored.rs	rust/crates/format	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
+rust/crates/format/src/vector_index_spec.rs	rust/crates/format	kernel+test	9	0	0	0	0	5	0	2	2	0	0	0	-
+rust/crates/format/src/vector_index_spec/stored.rs	rust/crates/format	kernel	4	3	0	0	0	0	0	0	0	1	3	0	canonical_codec
 rust/crates/format/src/zone_map.rs	rust/crates/format	kernel+test	81	0	0	14	0	0	0	44	23	0	0	0	-
 rust/crates/format/src/zone_map/compiled.rs	rust/crates/format	kernel	12	11	0	0	0	0	0	0	0	1	11	0	zone_compiled
 rust/crates/format/src/zone_map/entry.rs	rust/crates/format	kernel+test	11	4	0	1	0	0	0	0	5	1	4	0	directory_parts;label_lattice;zone_compiled;zone_map_entry

@@ -1,5 +1,6 @@
 // What an owner of stored records relies on, for every record whose codec is derived.
-use crate::codec::{CanonicalCodec, Image, image, image_exact, image_spec, read_image};
+use crate::codec::{CanonicalCodec, Image, Pair, image, image_exact, image_spec, read_image};
+use crate::vector_declaration::{admissible, read_checked, write_checked};
 use crate::{
     birth_root::BirthRoot, census_cursor::CursorHeader, conflict_header::ConflictHeader, edge_page::Page,
     family_birth::FamilyBirth, layout_witness::Witness, payload_custody::Custody, seal_index::Index,
@@ -24,6 +25,35 @@ use crate::samples::{Act, Phase, Versioned, Wide};
 use vstd::prelude::*;
 
 verus! {
+
+/// Validation of dimensions and recall survives the same tagged record that the catalog stores.
+fn vector_declaration_reads_back(written: &Declaration)
+    requires admissible(written),
+{
+    let bytes = match write_checked(written) {
+        Some(bytes) => bytes,
+        None => { assert(false); return; },
+    };
+    match read_checked(bytes.as_slice()) {
+        Ok(Some(value)) => {
+            proof { image_exact(written, &value); }
+            assert(written.same(&value));
+        },
+        Ok(None) => {
+            proof {
+                let other = choose|value: Declaration| !admissible(&value) && value.fits()
+                    && bytes@ == #[trigger] image_spec(&value);
+                image_exact(written, &other);
+                reveal(Declaration::__codec_same);
+                reveal(Declaration::__codec_pack_0);
+                reveal(Pair::__same);
+                assert(other.dimensions == written.dimensions && other.recall_bits == written.recall_bits);
+                assert(false);
+            }
+        },
+        Err(_) => { assert(false); },
+    }
+}
 
 /// What was written of a value reads back as that value, field by field.
 pub fn a_written_record_reads_back<T: CanonicalCodec>(written: &T) {

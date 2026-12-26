@@ -3094,6 +3094,7 @@ rust/crates/format/src/trie_place.rs	table_name	verus	keep	r-w2-fold	The names o
 rust/crates/format/src/trie_place.rs	trie_place	verus	keep	r-w2-fold	The place of a trie file (no Lean rule): a merge holds the last commit of its inputs, a group has its four siblings, and no row has two members of a pack	inferred	active
 rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	retire	r-w2-replication	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
 rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+rust/crates/format/src/vector_index_spec.rs	canonical_codec	verus	keep	r-w1-core	Dimensions and recall admitted by the catalog survive the tagged declaration codec (Lean RTDB.Recovery.StoredRecords.checkedDeclaration_iff)	design	active
 rust/crates/format/src/vector_index_spec/stored.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
 rust/crates/format/src/zone_map.rs	byte_fields	verus	keep	r-w1-core	Fixed-width field reader (no Lean rule): a field is read from untrusted bytes whole or not at all, and the bytes after it are left exactly (byte_fields)	inferred	active
 rust/crates/format/src/zone_map.rs	directory_parts	verus	keep	r-w1-core	Parts of a stored page directory and the summaries of its pages (directory_parts)	design	active

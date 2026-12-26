@@ -13651,6 +13651,8 @@ rust/crates/format/src/trie/memory.rs	sorted_rows	shell	is_settled decides; keep
 rust/crates/format/src/trie/memory.rs	sorted_rows_in	shell	reserves before it copies; is_settled decides
 rust/crates/format/src/trie/memory.rs	stored_order	shell	gives each node that nodes_of lists
 rust/crates/format/src/trie/memory.rs	try_visit_leaves	shell	visits each leaf that next_leaf gives, until the visitor refuses
+rust/crates/format/src/vector_index_spec.rs	decode	shell	maps the two read_checked failures to catalog diagnostics and converts the admitted recall bits to binary64
+rust/crates/format/src/vector_index_spec.rs	encode	shell	passes dimensions, method and binary64 bits to write_checked and reports a refused declaration
 rust/crates/format/src/zone_map.rs	arrow_cell_as_label_bytes	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	compile	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	compile_with	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
