@@ -44,41 +44,52 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
         -> Result<Option<(Version, &'a Sample)>>
     {
         self.sample = None;
-        for (instant, chain) in overlay.unmasked(&self.store.slots, lo, hi, reverse) {
+        let store = self.store;
+        for (instant, chain) in overlay.unmasked(&store.slots, lo, hi, reverse) {
             let hidden = |(index, slot): (usize, u32)| match &self.decoded {
                 Some((held, _, Some(mask))) if sample_retention_step::same_block(*held, index) => mask.contains(slot),
                 _ => self.store.block(index).retractions.at(self.cut).hides(slot),
             };
             let created = |index: usize| self.store.block(index).created_at;
             let Some((index, slot)) = super::standing(chain, created, hidden, self.cut.version()) else { continue };
-            let block = self.store.block(index);
-            let opened = match self.decoded.take() {
-                Some(opened) if sample_retention_step::same_block(opened.0, index) => opened,
-                other => {
-                    if !block.overlaps(lo, hi, self.zones) {
-                        self.decoded = other;
-                        continue;
-                    }
-                    drop(other);
-                    let extent = self.store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
-                    let decoded = block.sample_block(|need| {
-                        if let Some((additional, peak)) = sample_retention_step::grow_scratch(*scratch, extent, need as u64) {
-                            budget.charge(additional)?;
-                            *scratch = peak;
-                        }
-                        Ok(())
-                    })?;
-                    let mask = sample_retention_step::cache_mask(reverse, lo, hi).then(|| block.retractions.at(self.cut).all());
-                    (index, decoded, mask)
-                }
-            };
-            let (_, decoded, _) = self.decoded.insert(opened);
-            let (origin, sample) = PersistedTimeSeriesBlock::versioned_at(decoded, slot as usize, block.created_at)?;
+            let Some((decoded, created_at)) = self.open_sample_block(index, lo, hi, reverse, scratch, budget)? else { continue };
+            let (origin, sample) = PersistedTimeSeriesBlock::versioned_at(decoded, slot as usize, created_at)?;
             let (origin, sample) = sample_retention_step::checked_slot(instant, sample.at_micros, origin, sample)
                 .ok_or_else(|| invalid("Invalid transaction slot"))?;
             return Ok(Some((origin, self.sample.insert(sample))));
         }
         Ok(None)
+    }
+}
+
+impl Cursor<'_> {
+    fn open_sample_block(
+        &mut self, index: usize, lo: i64, hi: i64, reverse: bool,
+        scratch: &mut u64, budget: &mut impl rtdb_typed::read::Admission,
+    ) -> Result<Option<(&super::TimeSeriesBlock, Version)>> {
+        let block = self.store.block(index);
+        let opened = match self.decoded.take() {
+            Some(opened) if sample_retention_step::same_block(opened.0, index) => opened,
+            other => {
+                if !block.overlaps(lo, hi, self.zones) {
+                    self.decoded = other;
+                    return Ok(None);
+                }
+                drop(other);
+                let extent = self.store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
+                let decoded = block.sample_block(|need| {
+                    if let Some((additional, peak)) = sample_retention_step::grow_scratch(*scratch, extent, need as u64) {
+                        budget.charge(additional)?;
+                        *scratch = peak;
+                    }
+                    Ok(())
+                })?;
+                let mask = sample_retention_step::cache_mask(reverse, lo, hi).then(|| block.retractions.at(self.cut).all());
+                (index, decoded, mask)
+            }
+        };
+        let (_, decoded, _) = self.decoded.insert(opened);
+        Ok(Some((decoded, block.created_at)))
     }
 }
 
@@ -97,23 +108,16 @@ impl DisplacedSamples<'_> {
     ) -> Result<Displaced> {
         let Some((first, last)) = edit.op.extent() else { return Ok(Displaced::Nothing) };
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
-        let Some(store) = self.manifest.series_store(&key) else { return Ok(Displaced::Nothing) };
-        let folded = absorbs(self.manifest.retained_floor(), at);
+        let manifest = self.manifest;
+        let Some(store) = manifest.series_store(&key) else { return Ok(Displaced::Nothing) };
+        let folded = absorbs(manifest.retained_floor(), at);
         let mut found = Found::none();
         for (index, block) in store.blocks().iter().enumerate() {
-            let ended = block.retractions.deltas().iter().find(|(version, _)| *version == at).map(|(_, mask)| (mask, true));
-            let hidden = folded.then(|| (block.retractions.base(), false));
             let extent = store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?;
-            let mut slots = ended.into_iter().chain(hidden).flat_map(|(mask, surely)| mask.iter().map(move |slot| (slot, surely)))
-                .filter(|(slot, _)| extent.starts.get(*slot as usize).is_some_and(|start| sample_retention_step::in_extent(first, last, *start))).peekable();
+            let mut slots = ended_slots(block, extent, at, folded, first, last).peekable();
             if slots.peek().is_none() { continue; }
             let held = (key.clone(), index);
-            if let Some(closed) = &closed && !self.erased.contains_key(&held) {
-                let samples = block.versioned_samples(|need| admission.charge(sample_retention_step::decode_charge(extent.decode_bytes, need as u64)))?;
-                let erased = samples.iter().zip(0u32..).filter(|((_, sample), _)| sample.is_erased(closed)).map(|(_, slot)| slot).collect();
-                self.erased.insert(held.clone(), erased);
-            }
-            let erased = self.erased.get(&held);
+            let erased = self.erased_slots(&held, block, extent, closed.as_ref(), admission)?;
             for (slot, surely) in slots {
                 found = found.with(Ended { surely, erased: erased.is_some_and(|erased| erased.contains(slot)) });
             }
@@ -121,6 +125,27 @@ impl DisplacedSamples<'_> {
         }
         Ok(found.answer())
     }
+
+    fn erased_slots(
+        &mut self, held: &(InstantSeriesKey, usize), block: &PersistedTimeSeriesBlock, extent: &super::InlineExtent,
+        closed: Option<&impl Fn(&UnitDigest) -> bool>, admission: &mut impl rtdb_typed::read::Admission,
+    ) -> Result<Option<&RoaringBitmap>> {
+        if let Some(closed) = closed && !self.erased.contains_key(held) {
+            let samples = block.versioned_samples(|need| admission.charge(sample_retention_step::decode_charge(extent.decode_bytes, need as u64)))?;
+            let erased = samples.iter().zip(0u32..).filter(|((_, sample), _)| sample.is_erased(closed)).map(|(_, slot)| slot).collect();
+            self.erased.insert(held.clone(), erased);
+        }
+        Ok(self.erased.get(held))
+    }
+}
+
+fn ended_slots<'a>(
+    block: &'a PersistedTimeSeriesBlock, extent: &'a super::InlineExtent, at: Version, folded: bool, first: i64, last: i64,
+) -> impl Iterator<Item = (u32, bool)> + 'a {
+    let ended = block.retractions.deltas().iter().find(|(version, _)| *version == at).map(|(_, mask)| (mask, true));
+    let hidden = folded.then(|| (block.retractions.base(), false));
+    ended.into_iter().chain(hidden).flat_map(|(mask, surely)| mask.iter().map(move |slot| (slot, surely)))
+        .filter(move |(slot, _)| extent.starts.get(*slot as usize).is_some_and(|start| sample_retention_step::in_extent(first, last, *start)))
 }
 
 /// What a closure took from readers. The places go to the reactions that follow them and are not kept in the history.
@@ -997,7 +1022,7 @@ mod tests {
             for cut in [Version(1), Version(2)] {
                 let live = manifest.live_samples(&key, cut, |_| false)?;
                 let zones = rtdb_format::zone_map::ZoneMapQuery::unrestricted();
-                let mut cursor = super::Cursor::new(&manifest.series[&key], cut, &zones);
+                let mut cursor = super::Cursor::new(&manifest.series[&key], manifest.check_retained_version(cut)?, &zones);
                 let mut expected = rtdb_typed::read::series::range::Index::default();
                 for (version, row) in live.values() { expected.put(*version, row); }
                 if cut >= since {
@@ -1011,6 +1036,13 @@ mod tests {
                 for probe in [i64::MIN, 4, 5, 10, 15, 19, 20, i64::MAX] {
                     let before = cursor.seek(&overlay, i64::MIN, probe, true, &mut scratch, &mut budget)?;
                     assert_eq!(before, live.range(..=probe).next_back().map(|(_, (v, s))| (*v, s)));
+                    if let Some((origin, sample)) = before {
+                        let instant = sample.at_micros;
+                        let peak = scratch;
+                        let repeated = cursor.seek(&overlay, instant, instant, false, &mut scratch, &mut budget)?;
+                        assert_eq!(repeated, Some((origin, &live[&instant].1)));
+                        assert_eq!(scratch, peak);
+                    }
                     if let Some(lo) = probe.checked_add(1) {
                         let after = cursor.seek(&overlay, lo, i64::MAX, false, &mut scratch, &mut budget)?;
                         assert_eq!(after, live.range(lo..).next().map(|(_, (v, s))| (*v, s)));

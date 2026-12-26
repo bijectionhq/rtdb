@@ -14361,6 +14361,8 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	ad
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	append_run	shell	appends a nonempty run as a versioned block
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	capped_valid_time	shell	retains capped slots and passes their ends to the edit filter
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	close_at	shell	records the places, labels and table marks of removed samples
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	ended_slots	shell	Projects the matching delta and any absorbed base into slot evidence, selecting starts through in_extent under series-slots.
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	erased_slots	shell	Looks up the block by series and index. On a miss with an erasure predicate it charges decode_charge before caching the erased positions.
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	excluding	shell	collects removed instants and uses newest to select surviving labels
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	forget_commit	shell	collects the affected addresses and follows preserve_edit for each removal
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	forget_edits	shell	collects closed puts and rewrites each commit in order
@@ -14370,11 +14372,14 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	ho
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	index	shell	selects the index admitted by index_available
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	keep_capped_edit	shell	applies the displaced sample clipping rules before looking up surviving starts
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	merge_settled	shell	packs reached blocks by the settled run placement rule
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	of	shell	Walks the admitted extent, folds each ended and erased slot through Found and stops on a standing witness under series-slots.
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	open_sample_block	shell	Uses same_block for a cache hit, preserves the cached block on a zone miss, and applies grow_scratch before caching the mask picked by cache_mask.
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	pack_settled	shell	packs runs in block order according to the settled run placement
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	removes_kept_start	shell	looks for an ended or retained put within the nonempty clipped range
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	retain_samples	shell	reuses unchanged blocks and re-encodes filtered slots
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	retained_samples	shell	combines held blocks with their matching events and rejects duplicate starts
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	rewrite_excluding	shell	forwards the closure set without a loss observer
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	seek	shell	Uses standing at the admitted cut and passes the selected block's creation version and slot to versioned_at. checked_slot binds the result to the instant.
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	transaction_slots	shell	zips decoded samples with their slot ends
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	versioned_samples	shell	decodes a charged block and visits each slot
 rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs	all	shell	one read of the effective mask at the admitted cut; open callee: effective_at (format/src/timeseries.rs)

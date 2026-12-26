@@ -60,11 +60,15 @@ class ReadShellTests(ShellCase):
         for law, original, mutant in (
             (cursor, "same_block(*held, index)", "same_block(*held, *held)"),
             (cursor, "same_block(opened.0, index)", "same_block(index, index)"),
+            (cursor, "self.open_sample_block(index, lo, hi, reverse, scratch, budget)", "self.open_sample_block(0, lo, hi, reverse, scratch, budget)"),
             (result, "budget.charge(additional)?;", "budget.charge(0)?;"),
+            (result, "Ok(Some((decoded, block.created_at)))", "Ok(Some((decoded, self.cut.version())))"),
             (result, "checked_slot(instant, sample.at_micros, origin, sample)", "checked_slot(instant, instant, origin, sample)"),
             (certainty, "find(|(version, _)| *version == at)", "find(|(version, _)| *version <= at)"),
             (certainty, "block.retractions.base(), false", "block.retractions.base(), true"),
+            (certainty, "ended_slots(block, extent, at, folded, first, last)", "ended_slots(block, extent, at, folded, first, first)"),
             (erased, "let held = (key.clone(), index);", "let held = (key.clone(), 0);"),
+            (erased, "self.erased_slots(&held, block, extent, closed.as_ref(), admission)", "self.erased_slots(&held, block, extent, None, admission)"),
             (erased, "erased.contains(slot)", "erased.contains(0)"),
             (erased, "if found.stands { break; }", "if found.folded { break; }"),
         ):
