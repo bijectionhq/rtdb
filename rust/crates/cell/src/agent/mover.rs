@@ -80,11 +80,11 @@ pub struct Mover {
 impl Mover {
     pub(super) fn new(
         network: Arc<dyn rtdb_net::Network>, identity: NodeIdentity, wall: Arc<dyn WallClock>, residency: Arc<NodeServing>,
-        presence: Arc<NodePresence>, drain_per_second: u32, exit: CancellationToken,
+        presence: Arc<NodePresence>, asked_passes: Arc<AskedPasses>, drain_per_second: u32, exit: CancellationToken,
     ) -> Result<Self> {
         Ok(Self {
             residency, presence, exit,
-            asked_passes: Arc::default(),
+            asked_passes,
             followers: Dialer::new(network.clone(), identity.clone(), FOLLOWER_DIAL_WITHIN, Arc::clone(&wall))?,
             dialer: Dialer::new(network, identity, TAKEOVER_WITHIN, Arc::clone(&wall))?,
             wall,

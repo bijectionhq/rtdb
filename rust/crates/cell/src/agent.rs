@@ -476,6 +476,7 @@ impl Agent {
         // advertising membership. A binding alone carries no clock authority.
         let policy = rtdb_cell_records::timing::ValidatedClockBounds::new(log.policy_floor())?;
         route_control.register_receipt_policy(policy).await?;
+        let asked_passes = Arc::new(asked_passes::AskedPasses::default());
         let residency = Arc::new_cyclic(|me| {
             presence.bind_residency(me.clone());
             let seats = Arc::new(Seats::new(SeatsParts {
@@ -493,11 +494,11 @@ impl Agent {
             ));
             NodeServing::new(
                 me.clone(), Arc::clone(&monotonic), acts, seats, presence.clone(), standing, databases.clone(),
-                jobs, attachments, route_control, &options, views,
+                jobs, Arc::clone(&asked_passes), attachments, route_control, &options, views,
             )
         });
         let exit = CancellationToken::new();
-        let mover = Arc::new(Mover::new(network, identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?);
+        let mover = Arc::new(Mover::new(network, identity, Arc::clone(&wall), residency.clone(), presence.clone(), asked_passes, options.drain_per_second, exit.clone())?);
         let pending_retirements = Arc::clone(databases.collection().pending_retirements());
         let (due_runner, awaited_births) = DueWiring {
             cell: cell_id, pool, monotonic, wall, registers, log, databases, ownership, register_disposal,

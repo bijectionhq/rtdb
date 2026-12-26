@@ -197,6 +197,7 @@ pub struct NodeServing {
     standing: Receiver<Standing>,
     databases: Arc<dyn WriterDatabases>,
     jobs: Arc<JobDispatcher>,
+    asked_passes: Arc<super::asked_passes::AskedPasses>,
     attachments: Arc<dyn LocalAttachments>,
     control: Arc<crate::peer::control_client::ControlLifecycleClient>,
     residency: Arc<Residency>,
@@ -213,7 +214,7 @@ impl NodeServing {
     pub(super) fn new(
         me: Weak<Self>, monotonic: Arc<dyn Monotonic>, acts: Arc<LifecycleActs>, seats: Arc<Seats>,
         presence: Arc<NodePresence>, standing: Receiver<Standing>, databases: Arc<dyn WriterDatabases>,
-        jobs: Arc<JobDispatcher>, attachments: Arc<dyn LocalAttachments>,
+        jobs: Arc<JobDispatcher>, asked_passes: Arc<super::asked_passes::AskedPasses>, attachments: Arc<dyn LocalAttachments>,
         control: Arc<crate::peer::control_client::ControlLifecycleClient>,
         options: &AgentOptions, views: crate::cut_views::CutViews,
     ) -> Self {
@@ -224,7 +225,7 @@ impl NodeServing {
         }));
         Self {
             residency: Arc::clone(acts.residency()),
-            me, monotonic, acts, seats, presence, standing, databases, jobs, attachments, control, reads,
+            me, monotonic, acts, seats, presence, standing, databases, jobs, asked_passes, attachments, control, reads,
             admission,
             cover_failures: AtomicU64::new(0),
             job_delay: options.job_every,
@@ -1209,6 +1210,9 @@ impl NodeServing {
             self.visit_soon_for(db_id, serving);
             return false;
         }
+        if serving.writer().status().compaction_backlog {
+            self.start_backlog_compaction(db_id, db, serving);
+        }
         if let Err(error) = self.invite_row_expiry(db, serving).await {
             tracing::warn!(%db, code = %error.code.name, "Could not arm the row expiry of a held database");
             self.visit_soon_for(db_id, serving);
@@ -1309,6 +1313,31 @@ impl NodeServing {
         self.plan_jobs_for(db_id, expected.as_ref()).await
     }
 
+    fn start_backlog_compaction(&self, db_id: DatabaseId, db: Db, serving: &Arc<Seat>) {
+        if self.presence.is_draining() {
+            return;
+        }
+        let Some(pass) = self.asked_passes.try_begin_local(db) else { return };
+        let Ok(Some(hold)) = self.use_holding_for(db_id, WakeKind::Demand) else { return };
+        if !hold.attachment.ptr_eq(&Arc::downgrade(serving)) {
+            return;
+        }
+        let Some(residency) = self.me.upgrade() else { return };
+        let seat = Arc::clone(serving);
+        tokio::spawn(async move {
+            let _pass = pass;
+            let running = Arc::clone(&residency);
+            let running_seat = Arc::clone(&seat);
+            let result = residency.acts.started().to_its_end(async move {
+                running.maintain_held_pass(db, hold, &running_seat).await
+            }).await;
+            if let Err(error) = result {
+                tracing::warn!(%db, code = %error.code.name, "Backlog compaction pass did not finish; maintenance due retries");
+                residency.visit_soon_for(db_id, &seat);
+            }
+        });
+    }
+
     async fn plan_jobs_for(&self, db_id: DatabaseId, expected: Option<&Arc<Seat>>) -> Result<()> {
         let Some((serving, seated_epoch, appended)) = self.plan_jobs_candidate(db_id, expected) else { return Ok(()); };
         let db = Db(db_id.uuid());
@@ -1317,8 +1346,9 @@ impl NodeServing {
         if !self.holding_still_seated(db_id, &serving, seated_epoch) { return Ok(()); }
         let home = serving.writer().job_root().await?;
         let inputs = JobInputs { home, owners: Vec::new(), appended };
-        if !self.needs_job_report(db_id, &serving, seated_epoch, &inputs) { return Ok(()); }
-        self.arm_maintenance_due(db).await?;
+        let immediate = serving.writer().status().compaction_backlog;
+        if !self.needs_job_report(db_id, &serving, seated_epoch, &inputs, immediate) { return Ok(()); }
+        self.arm_maintenance_due(db, immediate).await?;
         self.record_job_report(db_id, &serving, seated_epoch, inputs);
         Ok(())
     }
@@ -1327,7 +1357,8 @@ impl NodeServing {
         let holdings = self.residency.holdings.lock();
         let (seated, tenancy) = holdings.get(&db_id)?;
         let expected_matches = expected.is_none_or(|expected| Arc::ptr_eq(&seated.seat, expected));
-        if !residency_step::plan_jobs_candidate_eligible(expected_matches, tenancy.erase_only.is_some(), tenancy.jobs.wants_root(tenancy.appended.is_some())) {
+        let backlogged = seated.seat.writer().status().compaction_backlog;
+        if !residency_step::plan_jobs_candidate_eligible(expected_matches, tenancy.erase_only.is_some(), tenancy.jobs.wants_root(tenancy.appended.is_some() || backlogged)) {
             return None;
         }
         Some((Arc::clone(&seated.seat), seated.writer_epoch(), tenancy.appended))
@@ -1338,7 +1369,7 @@ impl NodeServing {
         same_seat && epoch_matches
     }
 
-    fn needs_job_report(&self, db_id: DatabaseId, serving: &Arc<Seat>, seated_epoch: u64, inputs: &JobInputs) -> bool {
+    fn needs_job_report(&self, db_id: DatabaseId, serving: &Arc<Seat>, seated_epoch: u64, inputs: &JobInputs, immediate: bool) -> bool {
         let writer_epoch = match serving.writer().status().role {
             rtdb_writer::Role::Writer(rtdb_value::coord::WriterEpoch(epoch)) => Some(epoch),
             _ => None,
@@ -1348,12 +1379,12 @@ impl NodeServing {
         if !residency_step::plan_jobs_epoch_still_active(Arc::ptr_eq(&seated.seat, serving), seated_epoch, seated.writer_epoch(), writer_epoch) {
             return false;
         }
-        !matches!(&current.jobs, JobPlan::Reported(previous) if *previous == *inputs)
+        immediate || !matches!(&current.jobs, JobPlan::Reported(previous) if *previous == *inputs)
     }
 
-    async fn arm_maintenance_due(&self, db: Db) -> Result<()> {
+    async fn arm_maintenance_due(&self, db: Db, immediate: bool) -> Result<()> {
         let now = rtdb_cell_records::timing::wall_millis(self.presence.wall.as_ref());
-        let delay = residency_step::clamp_nonnegative_i64(self.job_delay.as_millis());
+        let delay = if immediate { 0 } else { residency_step::clamp_nonnegative_i64(self.job_delay.as_millis()) };
         let due = [rtdb_cell_due::database_dues::DatabaseDue::after(
             self.seats.pool(), db, DueKind::Maintenance, now, delay, self.presence.node().as_str(),
         )];

@@ -382,7 +382,8 @@ impl Holdings {
         let Some((seated, attachment)) = self.get_mut(&id) else { return false };
         if !seat.ptr_eq(&Arc::downgrade(&seated.seat)) { return false; }
         attachment.appended = Some(now);
-        self.schedule(id, now + tick)
+        let delay = if seated.seat.writer().status().compaction_backlog { Duration::ZERO } else { tick };
+        self.schedule(id, now + delay)
     }
 
     pub(crate) fn schedule(&mut self, id: DatabaseId, at: Instant) -> bool {

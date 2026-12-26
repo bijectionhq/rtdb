@@ -97,6 +97,18 @@ impl AskedPasses {
         Begun::Pass(RunningPass { passes: Arc::clone(self), key, failed: None })
     }
 
+    /// Begins a local catalog pass if none is already running for `db`. Preserves any unheard failure
+    /// from an earlier peer-asked pass so the due runner still observes it.
+    pub(super) fn try_begin_local(self: &Arc<Self>, db: Db) -> Option<RunningPass> {
+        let key = (db, Slot::Jobs);
+        let mut passes = self.0.lock();
+        if matches!(passes.get(&key), Some(Pass::Running)) {
+            return None;
+        }
+        let prior_failed = passes.insert(key, Pass::Running);
+        Some(RunningPass { passes: Arc::clone(self), key, failed: prior_failed })
+    }
+
     /// The asker heard how its pass for `work` ended.
     pub(super) fn told(&self, db: Db, work: &MaintenanceWork) {
         let key = (db, Slot::of(work));
@@ -153,5 +165,22 @@ mod tests {
         third.failed(MaintenanceWork::Pass, error(), now);
         assert!(matches!(passes.begin(db, &MaintenanceWork::Pass, now + STOPPED_AFTER), Begun::Pass(_)), "it is too old to tell");
         assert!(passes.0.lock().is_empty());
+    }
+
+    #[test]
+    fn local_backlog_pass_waits_for_running_pass_and_preserves_unheard_failure() {
+        let passes = Arc::new(AskedPasses::default());
+        let db = Db(uuid::Uuid::from_u128(9));
+        let now = rtdb_effects::system::monotonic().now();
+        let Begun::Pass(running) = passes.begin(db, &MaintenanceWork::Pass, now) else { panic!("starts") };
+        assert!(passes.try_begin_local(db).is_none());
+        let error = Anomaly::from_code(rtdb_cell_records::errors::DUE_STOPPED, "stopped");
+        running.failed(MaintenanceWork::Pass, error, now);
+        {
+            let local = passes.try_begin_local(db).expect("local backlog pass runs while idle");
+            assert!(passes.try_begin_local(db).is_none());
+            drop(local);
+        }
+        assert!(matches!(passes.begin(db, &MaintenanceWork::Pass, now), Begun::Failed(_)));
     }
 }

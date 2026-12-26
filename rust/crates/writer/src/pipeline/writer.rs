@@ -735,6 +735,9 @@ pub struct WriterStatus {
     space: SpaceWatch,
     pub retained_log_bytes: u64,
     pub unflushed_bytes: u64,
+    /// Whether any table's level-0 file count has reached `l0_files_per_table`, so new writes to it
+    /// are being refused with `Overload::CompactionBacklog` until compaction rolls them up.
+    pub compaction_backlog: bool,
     pub needs_reseal: bool,
     pub roll_due: Option<tokio::time::Instant>,
     /// When the next row of this database expires, in microseconds.
@@ -751,6 +754,11 @@ impl WriterStatus {
 
     fn of(database: &WriterCore) -> Self {
         let seat = database.seat_status();
+        let l0_limit = database.write_state.unpublished.limits().l0_files_per_table;
+        let compaction_backlog = database.seat.phase.prefix().is_some_and(|state| {
+            let catalog = state.transactions.head().catalog();
+            catalog.tables().any(|table| catalog.l0_count(table) >= l0_limit)
+        });
         Self {
             opened_checkpoint: seat.opened_checkpoint(),
             role: database.role(),
@@ -761,6 +769,7 @@ impl WriterStatus {
             space: database.space_watch.clone(),
             retained_log_bytes: database.retained_log_bytes().unwrap_or_default(),
             unflushed_bytes: database.write_view().unflushed_bytes(),
+            compaction_backlog,
             needs_reseal: seat.needs_reseal(),
             roll_due: seat.roll_due(),
             row_expiry_due: database.row_expiry_due(),
@@ -777,6 +786,7 @@ impl WriterStatus {
         self.seat = None;
         self.recovery = RecoveryWatch::default();
         self.space = SpaceWatch::default();
+        self.compaction_backlog = false;
         self.needs_reseal = false;
         self.roll_due = None;
         self.row_expiry_due = None;
@@ -841,6 +851,7 @@ impl Observations {
         let wake_residency = {
             let prev = self.status.borrow();
             desk_step::wakes_residency(next.needs_reseal, prev.needs_reseal, next.occupancy != prev.occupancy)
+                || (next.compaction_backlog && !prev.compaction_backlog)
         };
         self.status.send_replace(next);
         self.publish_snapshot(database);

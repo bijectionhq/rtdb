@@ -173,6 +173,16 @@ fn eight_consecutive_failovers_publish_roots_and_reclaim_log_space() {
 }
 
 #[test]
+fn l0_compaction_backlog_clears_across_extra_flushes_without_deadline_exceeded() {
+    let rec: Recording = "bijection/dst-run/1\nsuite rtdb-cluster\nsteps 8\n0 1 1 fault site writer.flush.tiny_threshold\n"
+        .parse()
+        .unwrap();
+    let outcome = tell(&start, &rec.choices, rec.steps, &Allowed::default());
+    assert_eq!(outcome.broken, None, "{:?}", outcome.story);
+    assert!(outcome.story.len() >= usize::try_from(DEPTH).unwrap(), "{:?}", outcome.story);
+}
+
+#[test]
 fn the_same_choices_give_the_same_cluster() {
     let taken = |step, name: &'static str, option| Taken { step, name: name.into(), nth: 0, option };
     let choices = [
