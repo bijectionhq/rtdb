@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_handed_write_is_settled_by_a_bare_reason",
+    "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "find": "    writes && handed",
+    "replace": "    writes && !handed",
+    "theorem": "link_reason_leaves_open_spec"
+  },
+  {
+    "name": "an_unresolved_retry_keeps_the_session",
+    "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "find": "    detached || (unresolved && !final_retry)",
+    "replace": "    detached || (unresolved && final_retry)",
+    "theorem": "link_ends_session_spec"
+  },
+  {
     "name": "a_write_that_may_be_held_is_told_as_not_applied",
     "file": "rust/crates/value/src/ending.rs",
     "find": "    write is Reads || write is NotSent\n}",

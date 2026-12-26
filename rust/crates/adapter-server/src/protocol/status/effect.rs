@@ -57,11 +57,21 @@ pub(crate) open spec fn left_open(prior_use_unknown: bool, open: bool) -> bool {
     prior_use_unknown || open
 }
 
+// lean-link: write_told = RTDB.Core.WriteTold.bareReasonOpen
+pub(crate) open spec fn reason_leaves_open_spec(writes: bool, handed: bool) -> bool {
+    writes && handed
+}
+
+// lean-link: write_told = RTDB.Core.WriteTold.endSession
+pub(crate) open spec fn ends_session_spec(detached: bool, unresolved: bool, final_retry: bool) -> bool {
+    detached || (unresolved && !final_retry)
+}
+
 } // verus!
 
 /// Whether the reason of a refusal, without the error that it tells, leaves the write open. After the hand-off of a mutating
 /// verb it does, since the same reason is told of a write that was refused and of one whose later step failed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (mutating && after_handoff)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reason_leaves_open_spec(mutating, after_handoff)))]
 pub(crate) fn reason_leaves_open(mutating: bool, after_handoff: bool) -> bool {
     mutating && after_handoff
 }
@@ -87,7 +97,7 @@ pub(crate) fn detail_leaves_key_open(order: bool, may_have_applied: bool) -> boo
 /// Whether a submit session ends after a refusal. `unbound`: its writer binding serves no later request;
 /// `may_have_applied`: the refusal leaves open whether the request applied; `retry_is_final`: no retry of it applies.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (unbound || (may_have_applied && !retry_is_final)),
+    ensures out == ends_session_spec(unbound, may_have_applied, retry_is_final),
 ))]
 pub(crate) fn ends_session(unbound: bool, may_have_applied: bool, retry_is_final: bool) -> bool {
     unbound || (may_have_applied && !retry_is_final)

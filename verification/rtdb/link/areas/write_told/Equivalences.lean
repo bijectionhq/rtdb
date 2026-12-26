@@ -22,6 +22,16 @@ theorem link_told_not_applied (write : WriteState) :
 theorem link_left_open (prior current : Bool) : left_open prior current ↔ WriteTold.leftOpen prior current = true := by
   cases prior <;> cases current <;> simp [left_open, WriteTold.leftOpen]
 
+theorem link_reason_leaves_open_spec (writes handed : Bool) :
+    reason_leaves_open_spec writes handed ↔ WriteTold.bareReasonOpen writes handed = true := by
+  cases writes <;> cases handed <;> simp [reason_leaves_open_spec, WriteTold.bareReasonOpen]
+
+theorem link_ends_session_spec (detached unresolved last : Bool) :
+    ends_session_spec detached unresolved last ↔ WriteTold.endSession detached unresolved last = true := by
+  cases detached <;> cases unresolved <;> cases last <;> simp [ends_session_spec, WriteTold.endSession]
+
+#print axioms link_reason_leaves_open_spec
+#print axioms link_ends_session_spec
 #print axioms link_told_not_applied
 #print axioms link_left_open
 

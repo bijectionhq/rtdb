@@ -39,6 +39,23 @@ theorem told_iff (prior current : Bool) : told prior current = true ↔ prior = 
 /-- An exit that loses the mark of an open send says `NOT_APPLIED`, and with the mark it does not. -/
 theorem a_lost_mark_is_a_false_answer : told true false = false ∧ told false false = true := by decide
 
+/-- A bare reason cannot settle a write once the backend has it. -/
+def bareReasonOpen (writes handed : Bool) : Bool := writes && handed
+
+/-- An unbound session cannot serve another request.
+A bound session can survive an open refusal only when retry is final. -/
+def endSession (detached unresolved finalRetry : Bool) : Bool :=
+  detached || (unresolved && !finalRetry)
+
+/-- Continuing after a bare refusal with retry still possible implies a definite answer,
+even accounting for earlier uses of the same key. -/
+theorem continuing_settles (prior writes handed detached : Bool)
+    (continues : endSession detached (leftOpen prior (bareReasonOpen writes handed)) false = false) :
+    told prior (bareReasonOpen writes handed) = true ∧ (writes = true → handed = false) := by
+  revert continues
+  cases prior <;> cases writes <;> cases handed <;> cases detached <;> decide
+
+#print axioms continuing_settles
 #print axioms told_iff
 
 end RTDB.Core.WriteTold
