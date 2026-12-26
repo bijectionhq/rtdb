@@ -14,6 +14,9 @@ use crate::protocol::read_step::PageCut;
 use super::answer_step::{FenceExtras, erased_evidence, fence_only, outcome_position};
 use super::change_step::{FeedTerms, PageClaim, moves_on, page_fits, within_limits};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reply_step;
+
 /// An applied submit's reply: its cut, frame digest and time, and the proof of its own frame. The frame opens under the
 /// reply's Exact seal at its log position, its header carries the cut's version and time, and the reply opens the
 /// decision the header signs. A reply without any of them is a fault, never a weaker answer.
@@ -26,7 +29,9 @@ pub(crate) fn applied(
     for fence in &applied.fences {
         rtdb_adapter_api::typed::fences::state(fence).map_err(|_| internal("adapter applied fence state is invalid"))?;
     }
-    if applied.batch_digest.len() != 32 || !cut.is_some_and(|cut| outcome_position(cut.position, cut.time_micros.is_some(), true)) {
+    if !reply_step::names_frame(
+        applied.batch_digest.len(), cut.is_some_and(|cut| outcome_position(cut.position, cut.time_micros.is_some(), true)),
+    ) {
         return Err(internal(
             "adapter commit has invalid frame identity or time",
         ));
@@ -34,10 +39,10 @@ pub(crate) fn applied(
     let database = database.try_into().map_err(|_| internal("adapter commit has an invalid database"))?;
     rtdb_adapter_api::evidence::certificate::exact_applied_frame(applied, database)
         .map_err(|_| internal("an applied reply carries its own frame's proof, opening its cut under an Exact seal"))?;
-    match &applied.decision {
-        Some(decision) if decision.salt.len() == 32 => Ok(()),
-        _ => Err(internal("an applied reply carries the opening of its signed decision")),
+    if !reply_step::decision_opens(applied.decision.as_ref().map(|decision| decision.salt.len())) {
+        return Err(internal("an applied reply carries the opening of its signed decision"));
     }
+    Ok(())
 }
 
 pub(crate) fn fence_noop(applied: &proto::Applied, database: &[u8]) -> Result<(), Status> {
@@ -73,7 +78,7 @@ pub(crate) fn answer_erased(answer: &proto::AnswerErased, database: &[u8]) -> Re
 }
 
 pub(crate) fn erased_late(late: &proto::ErasedLate, database: &[u8]) -> Result<(), Status> {
-    let erased = late.applied.as_ref().filter(|applied| !applied.erasures.is_empty())
+    let erased = late.applied.as_ref().filter(|applied| reply_step::names_erasures(applied.erasures.len()))
         .ok_or_else(|| internal("a late erase carries its applied decision and names its erasures"))?;
     applied(erased, database)
 }
@@ -97,10 +102,9 @@ pub(crate) fn handoff_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(
 }
 
 pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work: bool) -> Result<(), Status> {
-    if page.answers.len() != query_count || page.answers.iter().any(|answer| answer.answer.is_none())
-        || page.register_version == 0 || page.register_digest.len() != 32
-        || page.work.len() != (if report_work { query_count } else { 0 })
-    {
+    if !reply_step::page_is_whole(
+        query_count, page.answers.len(), page.register_version, page.register_digest.len(), report_work, page.work.len(),
+    ) || page.answers.iter().any(|answer| answer.answer.is_none()) {
         return Err(internal("invalid adapter read page"));
     }
     if report_work {
@@ -140,7 +144,7 @@ pub(crate) fn read_refusal(
         Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
         Reason::CutUnsealable(unsealable) => {
             let cut = unsealable.cut.as_ref().ok_or_else(invalid)?;
-            if unsealable.inherited_through.is_some_and(|through| cut.position > Some(through)) { return Err(invalid()); }
+            if !reply_step::within_inheritance(cut.position, unsealable.inherited_through) { return Err(invalid()); }
             cut
         }
         Reason::CertificateRequired(required) => required.cut.as_ref().ok_or_else(invalid)?,
@@ -151,11 +155,11 @@ pub(crate) fn read_refusal(
         Reason::Undone(undone) => {
             let marker = undone.restored_marker.as_ref().ok_or_else(invalid)?;
             let cap = undone.cap.as_ref().ok_or_else(invalid)?;
-            if !valid_read_cut(marker) || !valid_read_cut(cap)
-                || marker.position == Some(0) || cap.position >= marker.position
-                || cap.database_id != marker.database_id
-                || marker.time_micros != cap.time_micros
-                || database.is_some_and(|expected| expected != marker.database_id.as_ref())
+            if !reply_step::is_of_database(valid_read_cut(marker), database.map(|expected| expected == marker.database_id.as_ref()))
+                || !valid_read_cut(cap)
+                || !reply_step::spans_undone(
+                    marker.position, cap.position, cap.database_id == marker.database_id, marker.time_micros == cap.time_micros,
+                )
             {
                 return Err(invalid());
             }
@@ -163,9 +167,7 @@ pub(crate) fn read_refusal(
         }
         _ => return Ok(()),
     };
-    if !valid_read_cut(cut)
-        || database.is_some_and(|expected| expected != cut.database_id.as_ref())
-    {
+    if !reply_step::is_of_database(valid_read_cut(cut), database.map(|expected| expected == cut.database_id.as_ref())) {
         return Err(invalid());
     }
     Ok(())
@@ -199,7 +201,7 @@ pub(crate) fn change_page<A>(
     {
         return Err(invalid());
     }
-    if open.event_limits.is_none() && (page.after_event.is_some() || page.through_event.is_some()) {
+    if !reply_step::may_name_events(open.event_limits.is_some(), page.after_event.is_some(), page.through_event.is_some()) {
         return Err(invalid());
     }
     if open.owner_scope.is_some() {
@@ -215,7 +217,7 @@ pub(crate) fn change_page<A>(
         } else {
             sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
         }
-        if page.inherited.is_none() && open.cut_evidence && page.certificate.is_none() && through > 0 {
+        if reply_step::needs_exact_seal(page.inherited.is_some(), open.cut_evidence, page.certificate.is_some(), through) {
             seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
         }
     }

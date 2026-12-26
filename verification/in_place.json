@@ -2434,6 +2434,15 @@
         "rtdb_adapter_server::protocol::verb::table::work": "rust/crates/adapter-server/src/protocol/verb/table.rs",
         "rtdb_adapter_server::verbs::acknowledge_step::covers": "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
         "rtdb_adapter_server::verbs::acknowledge_step::may_acknowledge": "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::names_frame": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::decision_opens": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::names_erasures": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::page_is_whole": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::spans_undone": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::is_of_database": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::within_inheritance": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::may_name_events": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::needs_exact_seal": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
         "rtdb_adapter_server::verbs::answer_step::completes": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::erased_evidence": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::fence_only": "rust/crates/adapter-server/src/verbs/answer_step.rs",
@@ -2748,6 +2757,72 @@
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "find": "if expired { Loss::Deadline(claim) }",
           "replace": "if !expired { Loss::Deadline(claim) }"
+        },
+        "applied_frame_short_digest": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::names_frame",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "recorded && digest == 32",
+          "replace": "recorded && digest <= 32"
+        },
+        "absent_applied_decision": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::decision_opens",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "matches!(salt, Some(32))",
+          "replace": "matches!(salt, None | Some(32))"
+        },
+        "late_erase_without_erasures": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::names_erasures",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "    erasures != 0",
+          "replace": "    true"
+        },
+        "page_loses_work_receipt": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::page_is_whole",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "work == if report { queries } else { 0 }",
+          "replace": "work <= if report { queries } else { 0 }"
+        },
+        "page_loses_answer": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::page_is_whole",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "answers == queries && version != 0",
+          "replace": "answers <= queries && version != 0"
+        },
+        "undo_at_own_cap": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::spans_undone",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "through < at && same_database && same_time",
+          "replace": "through <= at && same_database && same_time"
+        },
+        "undo_another_database": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::spans_undone",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "through < at && same_database && same_time",
+          "replace": "through < at && same_time"
+        },
+        "wrong_surviving_database": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::is_of_database",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "valid && !matches!(expected, Some(false))",
+          "replace": "valid"
+        },
+        "inherited_cut_past_boundary": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::within_inheritance",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "(Some(at), Some(end)) => at <= end,",
+          "replace": "(Some(at), Some(end)) => true,"
+        },
+        "event_on_whole_page": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::may_name_events",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "enabled || !(after || through)",
+          "replace": "enabled || !after"
+        },
+        "positive_page_without_seal": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::needs_exact_seal",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "!inherited && requested && !certified && through != 0",
+          "replace": "!inherited && requested && !certified && through > 1"
         },
         "closed_channel_reused": {
           "function": "rtdb_adapter_server::protocol::verb::ingress_step::slot_action",

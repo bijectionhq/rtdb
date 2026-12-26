@@ -38,16 +38,19 @@
     "proof::array_step::is_padded": "rust/crates/eval/src/run/arrays/array_step.rs",
     "proof::array_step::has_place": "rust/crates/eval/src/run/arrays/array_step.rs",
     "proof::array_step::takes_all": "rust/crates/eval/src/run/arrays/array_step.rs",
-    "proof::reply_step::is_recorded": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::answer_step::outcome_position": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::answer_step::erased_evidence": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::answer_step::fence_only": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::reply_step::names_frame": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
-    "proof::reply_step::is_bare": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
-    "proof::reply_step::proves_all_or_none": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::decision_opens": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::names_erasures": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::page_is_whole": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::spans_undone": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::is_of_database": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
-    "proof::reply_step::is_inherited": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::within_inheritance": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::may_name_events": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::needs_exact_seal": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::laws::every_reported_answer_gets_one_work_receipt": "verification/verus/w20_c05_steps/laws.rs",
     "proof::names_step::names_nothing": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
     "proof::names_step::holds_by_name": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
     "proof::names_step::prefix_tells": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
@@ -77,6 +80,295 @@
     "proof::laws::a_longer_probe_reserves_no_less": "verification/verus/w20_c05_steps/laws.rs"
   },
   "controls": {
+    "applied_frame_short_digest": {
+      "defect": "A truncated digest identifies a commit frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "recorded && digest == 32",
+          "replace": "recorded && digest <= 32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "names_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_applied_decision": {
+      "defect": "A committed frame lacks its decision opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "matches!(salt, Some(32))",
+          "replace": "matches!(salt, None | Some(32))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "decision_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "late_erase_without_erasures": {
+      "defect": "A late erase has no erased item.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "    erasures != 0",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "names_erasures",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_loses_work_receipt": {
+      "defect": "A truncated work list skips checks at the end of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "work == if report { queries } else { 0 }",
+          "replace": "work <= if report { queries } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "page_is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_loses_answer": {
+      "defect": "A page omits the final answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "answers == queries && version != 0",
+          "replace": "answers <= queries && version != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "page_is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undo_at_own_cap": {
+      "defect": "The marker undoes itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "through < at && same_database && same_time",
+          "replace": "through <= at && same_database && same_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "spans_undone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undo_another_database": {
+      "defect": "The restored cap belongs to another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "through < at && same_database && same_time",
+          "replace": "through < at && same_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "spans_undone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_surviving_database": {
+      "defect": "The surviving cut names a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "valid && !matches!(expected, Some(false))",
+          "replace": "valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "is_of_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inherited_cut_past_boundary": {
+      "defect": "The inherited range ends before the surviving cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "(Some(at), Some(end)) => at <= end,",
+          "replace": "(Some(at), Some(end)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "within_inheritance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "event_on_whole_page": {
+      "defect": "A whole-commit page can end inside a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "enabled || !(after || through)",
+          "replace": "enabled || !after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "may_name_events",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "positive_page_without_seal": {
+      "defect": "The first positive end bypasses its exact seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "!inherited && requested && !certified && through != 0",
+          "replace": "!inherited && requested && !certified && through > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "function": "needs_exact_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_as_outcome": {
+      "defect": "A recorded outcome claims genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "Some(at) => at > 0 && timed == proved,",
+          "replace": "Some(_) => timed == proved,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "outcome_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "detached_erased_commit": {
+      "defect": "An erased answer carries a commit without a proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "sealed == frame && (!commit || frame)",
+          "replace": "sealed == frame"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "erased_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsealed_erased_frame": {
+      "defect": "A frame can be sent without its seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "&& sealed == frame && (!commit || frame)",
+          "replace": "&& (!commit || frame)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "erased_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "noop_attests_commit": {
+      "defect": "A fence no-op carries commit evidence without a frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "!e.decision && !e.commit",
+          "replace": "!e.decision"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "fence_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "noop_claims_admission": {
+      "defect": "A fence no-op carries a write admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "!e.admission && !e.replayed",
+          "replace": "!e.replayed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "fence_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "noop_replays_write": {
+      "defect": "A fence no-op claims to replay a write.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "!e.replayed && !e.alternative",
+          "replace": "!e.alternative"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "fence_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "plan_replays_computed_projection": {
       "defect": "A computed expression can run twice on a replay.",
       "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"positional: true, child: Some(input)","replace":"positional: _, child: Some(input)"}],

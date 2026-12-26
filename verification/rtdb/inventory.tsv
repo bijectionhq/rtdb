@@ -319,7 +319,9 @@ rust/crates/adapter-server/src/verbs.rs	watch_commands	verus	keep	r-w1-core	What
 rust/crates/adapter-server/src/verbs.rs	writer_continuation	verus	keep	r-w10-system	A later writer continues an earlier one only while no resume retired its epoch and no other restore opened the live incarnation [spec/control-plane.allium]	inferred	active
 rust/crates/adapter-server/src/verbs/acknowledge_step.rs	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/verbs/acknowledge_step.rs	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/verbs/acknowledge_step.rs	w20_c05_steps	verus	keep	r-w1-core	W20-C05: Pure decisions for physical plans, the operator listener, array calls, data answers, erased census names and text scorers. (w20_c05_steps)	design	active
 rust/crates/adapter-server/src/verbs/answer_step.rs	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/verbs/answer_step.rs	w20_c05_steps	verus	keep	r-w1-core	W20-C05: Pure decisions for physical plans, the operator listener, array calls, data answers, erased census names and text scorers. (w20_c05_steps)	design	active
 rust/crates/adapter-server/src/verbs/change_step.rs	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/verbs/data.rs	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/verbs/data.rs	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active

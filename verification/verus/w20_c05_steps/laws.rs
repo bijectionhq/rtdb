@@ -2,8 +2,27 @@
 
 use vstd::prelude::*;
 use crate::{array_step, operator_step, physical_step, score_step};
+use crate::{answer_step, reply_step};
 
 verus! {
+
+fn a_marker_above_its_cap_states_its_position(marker: Option<u64>, cap: Option<u64>) {
+    let undone = reply_step::spans_undone(marker, cap, true, true);
+    let recorded = answer_step::outcome_position(marker, true, true);
+    assert(undone ==> recorded && cap is Some);
+}
+
+fn what_lies_above_a_record_is_past_the_empty_cut(at: u64, later: u64, digest: usize) {
+    let recorded = answer_step::outcome_position(Some(at), true, true);
+    let frame = reply_step::names_frame(digest, recorded);
+    let needs_seal = reply_step::needs_exact_seal(false, true, false, later);
+    assert(frame && at < later ==> at > 0 && needs_seal);
+}
+
+fn every_reported_answer_gets_one_work_receipt(queries: usize, answers: usize, work: usize, version: u32, digest: usize) {
+    let whole = reply_step::page_is_whole(queries, answers, version, digest, true, work);
+    assert(whole ==> work == answers && answers == queries);
+}
 
 fn replay_cannot_evaluate_a_temporal_bound(stored: bool, plain: bool, predicates: usize, valid: bool, system: bool) {
     let eligible = physical_step::scan_candidate(stored, plain, predicates);

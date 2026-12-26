@@ -328,7 +328,7 @@
         "rust/crates/adapter-server/src/verbs/data.rs"
       ],
       "require": {
-        "an applied reply never leaves without its own proved frame": "exact_applied_frame\\(applied, database\\)\\s*\\.map_err\\([^\\n]*\\)\\?;\\s*match &applied\\.decision \\{\\s*Some\\(decision\\) if decision\\.salt\\.len\\(\\) == 32 => Ok\\(\\(\\)\\),"
+        "an applied reply never leaves without its own proved frame": "if !reply_step::names_frame\\(\\s*applied\\.batch_digest\\.len\\(\\), cut\\.is_some_and\\(\\|cut\\| outcome_position\\(cut\\.position, cut\\.time_micros\\.is_some\\(\\), true\\)\\),\\s*\\) \\{\\s*return Err\\(internal\\([\\s\\S]*?exact_applied_frame\\(applied, database\\)\\s*\\.map_err\\([^\\n]*\\)\\?;\\s*if !reply_step::decision_opens\\(applied\\.decision\\.as_ref\\(\\)\\.map\\(\\|decision\\| decision\\.salt\\.len\\(\\)\\)\\) \\{\\s*return Err\\(internal\\(\"[^\"]+\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
