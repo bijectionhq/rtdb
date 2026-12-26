@@ -1639,10 +1639,12 @@ rule DecidedThrough {
     -- A control record is a decision unless its family is listed as one that changes no answer: root publications, pins and their release, trust observations and turn reservations. A family that this build does not know is a decision.
     -- The writer and replay fold it from the record alone, and no caller states it.
     -- A checkpoint carries the register. An image without it leaves the register unknown until the next decision, and an unknown register ends no split.
+    -- A control folded over a later decision keeps the later version.
+    -- For this maximum the unknown register is below every recorded version.
     when: RecordFolded(fold, record)
 
     ensures:
-        fold.decided_through = if record.is_expiry_sweep or record.changes_no_answer: fold.decided_through else: record.version
+        fold.decided_through = if record.is_expiry_sweep or record.changes_no_answer: fold.decided_through else: max(fold.decided_through, record.version)
 }
 
 rule RootImageRecordsTheHeadsRegisterSnapshots {

@@ -48,6 +48,8 @@
     "proof::newest::DecidedThrough::at": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
     "proof::newest::DecidedThrough::is_known": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
     "proof::newest::DecidedThrough::decide": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+    "proof::newest::DecidedThrough::fold_family": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+    "proof::laws::family_order": "verification/verus/section_fields/laws.rs",
     "proof::newest::DecidedThrough::payload": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
     "proof::newest::DecidedThrough::read_payload": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
     "proof::record::entries_complete": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
@@ -69,6 +71,16 @@
     "proof::laws::repeated_after_a_head": "verification/verus/section_fields/laws.rs"
   },
   "controls": {
+    "an_unknown_family_is_silent": {
+      "defect": "A split can ignore a decision in an unrecognized record family.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs", "find": "!matches!(changes, Some(false))", "replace": "matches!(changes, Some(true))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs", "function": "fold_family", "category": "postcondition not satisfied"}]
+    },
+    "a_publication_advances_the_frontier": {
+      "defect": "An answer-neutral publication fabricates the missing decision of an untold head.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs", "find": "!matches!(changes, Some(false))", "replace": "changes.is_some()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs", "function": "fold_family", "category": "postcondition not satisfied"}]
+    },
     "missing_record_of_a_filtered_child_allows_erasure": {
       "defect": "A filtered child with no index record reports complete coverage.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/index_rows/record.rs", "find": "None => !filtered,", "replace": "None => true,"}],

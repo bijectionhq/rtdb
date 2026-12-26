@@ -120,6 +120,21 @@ fn covered(section: RootCovered) {
     }
 }
 
+/// A control can arrive over a later decision, including one in a family unknown to this build.
+fn family_order(section: DecidedThrough, a: crate::coord::Version, b: crate::coord::Version,
+    first: Option<bool>, second: Option<bool>) {
+    let mut forward = section;
+    forward.fold_family(a, first);
+    forward.fold_family(b, second);
+    let mut backward = section;
+    backward.fold_family(b, second);
+    backward.fold_family(a, first);
+    assert(forward.0 == backward.0);
+    if first.is_none() {
+        assert(forward.0 matches Some(held) && held.0 >= a.0);
+    }
+}
+
 fn decided(section: DecidedThrough) {
     if let Some(bytes) = section.payload() {
         let read = DecidedThrough::read_payload(bytes.as_slice());

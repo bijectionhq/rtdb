@@ -32,6 +32,21 @@ impl DecidedThrough {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0 is Some)))]
     pub(crate) fn is_known(self) -> bool { self.0.is_some() }
 
+    /// Only a recognized family known to leave answers alone can skip the decision.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).0 == if changes == Some(false) {
+            old(self).0
+        } else {
+            match old(self).0 {
+                Some(held) => if held.0 >= version.0 { Some(held) } else { Some(version) },
+                None => Some(version),
+            }
+        },
+    ))]
+    pub(super) fn fold_family(&mut self, version: Version, changes: Option<bool>) {
+        if !matches!(changes, Some(false)) { self.decide(version); }
+    }
+
     /// Folds a record at `version` that can have changed an answer. A record folded out of its order, over a head that a
     /// later one already moved, never takes the register back.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures

@@ -12359,6 +12359,8 @@ rust/crates/fold-persisted/src/history/custody_edep.rs	with_custody_edep	shell	m
 rust/crates/fold-persisted/src/history/custody_edep.rs	with_edep_at	shell	makes the change of `join_edep_at` on a copy, and none without a stamp
 rust/crates/fold-persisted/src/history/custody_edep.rs	with_edep_at_birth	shell	has one arm for each answer of `at_birth`
 rust/crates/fold-persisted/src/history/custody_edep.rs	with_stamped_restore_head	shell	Advances the cut, admits the restore schema and follows the restore_stamp disposition
+rust/crates/fold-persisted/src/history/decided_through.rs	encode	shell	maps the missing payload of an unknown version to the checkpoint refusal
+rust/crates/fold-persisted/src/history/decided_through.rs	fold_decided	shell	passes the cut version and optional SectionFamily answer classification to fold_family
 rust/crates/fold-persisted/src/history/decided_through.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/history/definitions.rs	count_constraints	shell	gives back what `tables` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/definitions.rs	dead_below	shell	passes the lines of one table to the verified rule

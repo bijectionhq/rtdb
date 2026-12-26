@@ -34033,6 +34033,7 @@
         "rtdb_fold_persisted::history::custody_edep::stamp::enters": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
         "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::at": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
         "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::decide": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+        "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::fold_family": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
         "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::is_known": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
         "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::payload": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
         "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::read_payload": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
@@ -35688,6 +35689,12 @@
           "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
           "find": "if refused { return Placing::Fenced(arm.request); }",
           "replace": ""
+        },
+        "an_unknown_family_is_silent": {
+          "function": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::fold_family",
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "!matches!(changes, Some(false))",
+          "replace": "matches!(changes, Some(true))"
         },
         "a_filtered_child_without_evidence_admits_an_erase": {
           "function": "rtdb_fold_persisted::history::index_rows::record::entries_complete",

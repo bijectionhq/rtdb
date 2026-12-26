@@ -37,9 +37,8 @@ impl IndexHead {
     /// Folds what the record at the head's version, which carries `family` outside a transaction, decided. A family that
     /// this build does not know counts as a decision.
     pub(super) fn fold_decided(&mut self, family: &str) {
-        if SectionFamily::of(family).is_none_or(SectionFamily::changes_answers) {
-            self.decided_through.decide(self.cut.basis.version());
-        }
+        let changes = SectionFamily::of(family).map(SectionFamily::changes_answers);
+        self.decided_through.fold_family(self.cut.basis.version(), changes);
     }
 }
 
@@ -74,6 +73,13 @@ mod tests {
 
     #[test]
     fn a_control_record_folded_over_a_later_decision_keeps_it() -> Result<()> {
+        let mut frontier = DecidedThrough::default();
+        frontier.fold_family(Version(10), Some(false));
+        assert_eq!(frontier.0, None);
+        frontier.fold_family(Version(9), None);
+        frontier.fold_family(Version(8), Some(true));
+        assert_eq!(frontier.0, Some(Version(9)));
+
         let staged = DbHead::genesis([1; 16]).advance(cut(9))?;
         let window = Framed::encode(&HistoryWindow { micros: 1_000 })?;
         assert_eq!(staged.fold_control(&window, 8)?.index().decided_through(), Some(Version(9)));
