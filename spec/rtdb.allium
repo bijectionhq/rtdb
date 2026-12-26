@@ -59,6 +59,8 @@
 -- The process's network provider owns every node-role listener and its address.
 -- In-memory media bind and connect through the same port without opening operating-system sockets.
 -- Exported RTDB spans identify their instrumentation scope as `rtdb` independently of the configured service name.
+-- The in-memory recorder assigns span and root trace identifiers from one sequence.
+-- Each successful allocation stores the identifier it returns, including one after the maximum unsigned 64-bit identifier.
 -- The default database name and configured single-root account name are rtdb.
 -- A Flight SQL session binds its database through the x-rtdb-database request header.
 

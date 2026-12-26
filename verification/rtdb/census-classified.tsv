@@ -21484,7 +21484,7 @@ rust/crates/observe/src/recording.rs	attribute	shell	thin telemetry/trace shell 
 rust/crates/observe/src/recording.rs	close	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/recording.rs	count	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/recording.rs	drop	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
-rust/crates/observe/src/recording.rs	next_id	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	next_id	shell	span-recording checks that only a successful atomic update returns the nonzero successor and every retry uses the observed value
 rust/crates/observe/src/recording.rs	record	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/recording.rs	start	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/recording.rs	take	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step

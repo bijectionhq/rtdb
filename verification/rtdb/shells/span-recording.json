@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/observe/src/recording.rs"],
+      "require": {
+        "only the installed sequence value is returned and contention retries from the observed value": "fn next_id\\(&self\\) -> u64 \\{\\s*let mut previous = self\\.sequence\\.load\\(Ordering::Relaxed\\);\\s*loop \\{\\s*let next = crate::observe_step::next_nonzero_sequence\\(previous\\);\\s*match self\\.sequence\\.compare_exchange_weak\\(previous, next, Ordering::Relaxed, Ordering::Relaxed\\) \\{\\s*Ok\\(_\\) => return next,\\s*Err\\(current\\) => previous = current,\\s*\\}\\s*\\}\\s*\\}",
+        "the recorder starts from zero and refuses zero capacity": "if !crate::observe_step::trace_capacity_valid\\(capacity\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CAPACITY, [^;]*;\\s*\\}\\s*let shared = Arc::new\\(Shared \\{\\s*queue: Mutex::new\\(Queue \\{\\s*closed: false,\\s*spans: VecDeque::with_capacity\\(capacity\\),\\s*waker: None,\\s*\\}\\),\\s*capacity,\\s*sequence: AtomicU64::new\\(0\\),",
+        "children inherit the trace and every span takes its own identifier": "let trace_id = match parent \\{\\s*Some\\(parent\\) => parent\\.trace_id,\\s*None => u128::from\\(self\\.shared\\.next_id\\(\\)\\)\\.to_be_bytes\\(\\),\\s*\\};\\s*let span_id = self\\.shared\\.next_id\\(\\)\\.to_be_bytes\\(\\);\\s*let mut span = OpenSpan \\{\\s*shared: Arc::clone\\(&self\\.shared\\),\\s*span: RecordedSpan \\{\\s*context: SpanContext \\{ trace_id, span_id \\},\\s*parent,",
+        "completion checks closure and capacity under the queue lock before pushing and waking": "let mut queue = self\\.shared\\.queue\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\);\\s*if !crate::observe_step::span_queue_accepts\\(queue\\.closed, queue\\.spans\\.len\\(\\), self\\.shared\\.capacity\\) \\{\\s*return;\\s*\\}\\s*queue\\.spans\\.push_back\\(span\\);\\s*queue\\.waker\\.take\\(\\)\\s*\\};\\s*if let Some\\(waker\\) = waker \\{\\s*waker\\.wake\\(\\);\\s*\\}",
+        "the receiver drains FIFO before observing closure or registering its waker": "if let Some\\(span\\) = queue\\.spans\\.pop_front\\(\\) \\{\\s*return Poll::Ready\\(Some\\(span\\)\\);\\s*\\}\\s*if queue\\.closed \\{\\s*return Poll::Ready\\(None\\);\\s*\\}\\s*queue\\.waker = Some\\(cx\\.waker\\(\\)\\.clone\\(\\)\\);\\s*Poll::Pending"
+      }
+    }
+  ]
+}

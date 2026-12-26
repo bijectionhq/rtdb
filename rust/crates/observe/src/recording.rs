@@ -48,7 +48,14 @@ struct Shared {
 
 impl Shared {
     fn next_id(&self) -> u64 {
-        crate::observe_step::next_nonzero_sequence(self.sequence.fetch_add(1, Ordering::Relaxed))
+        let mut previous = self.sequence.load(Ordering::Relaxed);
+        loop {
+            let next = crate::observe_step::next_nonzero_sequence(previous);
+            match self.sequence.compare_exchange_weak(previous, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return next,
+                Err(current) => previous = current,
+            }
+        }
     }
 }
 
@@ -254,6 +261,15 @@ mod tests {
         assert!(recorder.start(None, "third", &[]).is_none());
         assert_eq!(poll_ready(spans.next()).unwrap().name, "first");
         assert!(poll_ready(spans.next()).is_none());
+    }
+
+    #[test]
+    fn sequence_wrap_installs_the_identifier_that_was_returned() {
+        let (recorder, _receiver) = trace_recording(1, true, false).unwrap();
+        recorder.shared.sequence.store(u64::MAX - 1, Ordering::Relaxed);
+        assert_eq!(recorder.shared.next_id(), u64::MAX);
+        assert_eq!(recorder.shared.next_id(), 1);
+        assert_eq!(recorder.shared.next_id(), 2);
     }
 
     #[test]

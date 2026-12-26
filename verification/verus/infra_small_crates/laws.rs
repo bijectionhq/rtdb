@@ -72,12 +72,18 @@ proof fn aws_member_namespace_isolated(home: bool, has_member_prefix: bool, owne
 {
 }
 
-/// Observation sequence identifiers wrap safely around `u64::MAX` without ever yielding zero.
-proof fn observe_sequence_never_zero(prev: u64)
+/// Consecutive successful updates issue distinct nonzero identifiers even across a wrap.
+fn observe_sequence_never_zero(prev: u64) -> (ids: (u64, u64))
     ensures
-        (if prev == u64::MAX { 1int } else { prev + 1 }) >= 1,
-        prev < u64::MAX ==> (if prev == u64::MAX { 1int } else { prev + 1 }) > prev,
+        ids.0 == (if prev == u64::MAX { 1int } else { prev + 1 }),
+        prev < u64::MAX ==> ids.0 > prev,
+        ids.0 > 0 && ids.1 > 0,
+        ids.0 != ids.1,
+        prev == u64::MAX ==> ids.0 == 1 && ids.1 == 2,
 {
+    let first = next_nonzero_sequence(prev);
+    let second = next_nonzero_sequence(first);
+    (first, second)
 }
 
 /// Outbound policy refuses reserved or CGNAT IPs regardless of loopback/private overrides, and enforces TLS for secrets.
