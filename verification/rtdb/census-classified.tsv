@@ -3714,22 +3714,15 @@ rust/crates/cell-records/src/records/authority_cut.rs	unavailable	shell	builds a
 rust/crates/cell-records/src/records/authority_cut.rs	validate	shell	gathers evidence and maps cut_rule_step::plan_stands and closure_stands to the typed refusal
 rust/crates/cell-records/src/records/control_members.rs	cas	shell	write_route decides; writes the record or the seat, or words the refusal
 rust/crates/cell-records/src/records/control_members.rs	control_roster	shell	constructs the roster register and the sole roster key for the control pool
-rust/crates/cell-records/src/records/control_members.rs	control_roster	shell	opens the one register of the roster
 rust/crates/cell-records/src/records/control_members.rs	decode_control_members	shell	hands the map to its visitor
 rust/crates/cell-records/src/records/control_members.rs	decode_endpoint	shell	check_member_endpoint decides whether the text is an endpoint; open callees: check_member_endpoint (net/src/lib.rs)
-rust/crates/cell-records/src/records/control_members.rs	decode_registration	shell	reads the text of a registration
 rust/crates/cell-records/src/records/control_members.rs	decode_registration	shell	wraps the string read by the deserializer in SeatRegistration
 rust/crates/cell-records/src/records/control_members.rs	encode_registration	shell	hands the registration string to the serializer
-rust/crates/cell-records/src/records/control_members.rs	encode_registration	shell	writes the text of a registration
-rust/crates/cell-records/src/records/control_members.rs	expecting	shell	names what the visitor reads
 rust/crates/cell-records/src/records/control_members.rs	expecting	shell	writes the fixed diagnostic describing the roster map
 rust/crates/cell-records/src/records/control_members.rs	in_control_pool	shell	compares the name of the pool with the one of the control pool
 rust/crates/cell-records/src/records/control_members.rs	judge_end	shell	ending of member_end_step and names_instance decide; words the refusals
-rust/crates/cell-records/src/records/control_members.rs	live	shell	stays of roster_step decides on each lease
 rust/crates/cell-records/src/records/control_members.rs	live	shell	stays selects leases before each is projected to a tagged control member
-rust/crates/cell-records/src/records/control_members.rs	member	shell	copies the fields of a lease into the record of its member
 rust/crates/cell-records/src/records/control_members.rs	member	shell	projects a control lease and its key to a control advertisement without data-plane fields
-rust/crates/cell-records/src/records/control_members.rs	members	shell	gives each lease of the roster as a member
 rust/crates/cell-records/src/records/control_members.rs	members	shell	maps every node and control lease to its member projection
 rust/crates/cell-records/src/records/control_members.rs	read	shell	standing_place decides between the record and the roster
 rust/crates/cell-records/src/records/control_members.rs	read_control_roster	shell	one read of the roster
