@@ -1,5 +1,6 @@
 //! A typed text read over the signed document and posting ranges of a pinned cut.
 
+mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod text_step;
 
@@ -671,10 +672,9 @@ fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
         let (_, rest) = split_ordered_place(rest.strip_prefix(&[TEXT_TERM])?)?;
         let (id, rest) = split_ordered_place(rest)?;
         let (fields, suffix) = entry.payload.split_at_checked(text_step::posting_fields(entry.payload.len())?)?;
-        let tf = u32::from_be_bytes(suffix.get(..4)?.try_into().ok()?);
-        let len = u32::from_be_bytes(suffix.get(4..8)?.try_into().ok()?);
+        let stored::PostingSuffix { frequency, length, .. } = rtdb_value::codec::read_image(suffix).ok()?;
         (rest.len() == VersionId::ENCODED).then_some(Posting {
-            place, id, frequency: tf, length: len, fields,
+            place, id, frequency, length, fields,
         })
     }
     decode(entry).ok_or_else(corrupt_posting)
@@ -689,6 +689,21 @@ mod tests {
     use rtdb_value::id::TableRef;
 
     use super::*;
+
+    #[test]
+    fn posting_suffix_reads_the_projection_counts_then_the_signed_expiry() {
+        use rtdb_value::codec::{image, read_image};
+
+        let mut bytes = 0x0102_0304u32.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&0x8090_a0b0u32.to_be_bytes());
+        bytes.extend_from_slice(&(-7i64).to_be_bytes());
+        assert_eq!(text_step::posting_fields(bytes.len()), Some(0));
+        let suffix = read_image::<stored::PostingSuffix>(&bytes).unwrap();
+        assert_eq!((suffix.frequency, suffix.length, suffix.expiry), (0x0102_0304, 0x8090_a0b0, -7));
+        assert_eq!(image(&suffix), bytes);
+        bytes.pop();
+        assert!(read_image::<stored::PostingSuffix>(&bytes).is_err());
+    }
     use crate::{index_projection::Image, model::ValidTime};
 
     #[test]

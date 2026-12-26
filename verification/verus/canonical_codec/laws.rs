@@ -74,6 +74,7 @@ pub fn each_form_reads_back(act: &Act, phase: &Phase, versioned: &Versioned, wid
 pub fn each_record_reads_back(
     declaration: &Declaration, custody: &Custody, index: &Index, page: &Page, witness: &Witness,
     header: &ConflictHeader, cursor: &CursorHeader, memo: &Memo, root: &BirthRoot, birth: &FamilyBirth,
+    posting: &crate::posting_suffix::PostingSuffix,
 ) {
     a_written_record_reads_back(declaration);
     a_written_record_reads_back(custody);
@@ -82,6 +83,7 @@ pub fn each_record_reads_back(
     a_written_record_reads_back(witness);
     a_written_record_reads_back(header);
     a_written_record_reads_back(cursor);
+    a_written_record_reads_back(posting);
     a_written_record_reads_back(memo);
     a_written_record_reads_back(root);
     a_written_record_reads_back(birth);

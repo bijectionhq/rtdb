@@ -30,6 +30,8 @@ pub mod layout_witness;
 pub mod conflict_header;
 #[path = "../../../rust/crates/typed/src/place_census/stored.rs"]
 pub mod census_cursor;
+#[path = "../../../rust/crates/typed/src/text/stored.rs"]
+pub mod posting_suffix;
 #[path = "../../../rust/crates/index/src/read_token/stored.rs"]
 pub mod answer_handle;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/stored.rs"]

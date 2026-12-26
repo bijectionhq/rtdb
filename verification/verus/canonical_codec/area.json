@@ -30,6 +30,8 @@
     "--verify-module",
     "census_cursor",
     "--verify-module",
+    "posting_suffix",
+    "--verify-module",
     "answer_handle",
     "--verify-module",
     "terminal_memo",
