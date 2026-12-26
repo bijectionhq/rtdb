@@ -59,6 +59,45 @@ pub open spec fn brought(left: bool, value: i64, by: i64, at: i64) -> bool {
 
 }
 
+/// The high 53 bits of a draw are an exact binary64 significand.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out < 0x20_0000_0000_0000u64,
+    out == bits >> 11,
+))]
+pub(crate) fn random_significand(bits: u64) -> u64 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((bits >> 11u64) < 0x20_0000_0000_0000u64) by (bit_vector);
+    }
+    bits >> 11
+}
+
+/// Stamp the UUID version and variant while preserving all ten payload bits in these octets.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 >> 4 == 4, out.1 >> 6 == 2,
+    out.0 & 15 == sixth & 15, out.1 & 63 == eighth & 63,
+))]
+pub(crate) fn uuid_v4_octets(sixth: u8, eighth: u8) -> (u8, u8) {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(((sixth & 0x0fu8) | 0x40u8) >> 4u8 == 4u8) by (bit_vector);
+        assert(((eighth & 0x3fu8) | 0x80u8) >> 6u8 == 2u8) by (bit_vector);
+        assert(((sixth & 0x0fu8) | 0x40u8) & 15u8 == sixth & 15u8) by (bit_vector);
+        assert(((eighth & 0x3fu8) | 0x80u8) & 63u8 == eighth & 63u8) by (bit_vector);
+    }
+    ((sixth & 0x0f) | 0x40, (eighth & 0x3f) | 0x80)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn entropy_keeps_all_payload_bits() {
+    assert_eq!(random_significand(u64::MAX), (1u64 << 53) - 1);
+    assert_eq!(random_significand(2047), 0);
+    assert_eq!(random_significand(2048), 1);
+    assert_eq!(uuid_v4_octets(0, 0), (0x40, 0x80));
+    assert_eq!(uuid_v4_octets(255, 255), (0x4f, 0xbf));
+}
+
 /// Complementing a sign-extended integer preserves every signed width that held it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     forall|at: i64| 0 <= at < 64 ==> #[trigger] bit_of(out, at) == !bit_of(value, at),

@@ -1,7 +1,8 @@
 {
-  "summary": "The operators over the bits of an integer. Each bit of &, | and # is the one of the operator over the two bits, and the result lies in each integer type, signed or not, that holds both operands, so it never overflows (combined). A shift brings each bit from its place, >> fills with the sign, << drops what leaves the type, and the count goes by its low bits as in PostgreSQL (shifted).",
+  "summary": "The operators over the bits of an integer. Each bit of &, | and # is the one of the operator over the two bits, and the result lies in each integer type, signed or not, that holds both operands, so it never overflows (combined). A shift brings each bit from its place, >> fills with the sign, << drops what leaves the type, and the count goes by its low bits as in PostgreSQL (shifted). Random draws keep the high 53 bits and UUID stamps preserve the payload in both modified bytes.",
   "caller_sources": [
-    "rust/crates/lang/src/functions/bitwise.rs"
+    "rust/crates/lang/src/functions/bitwise.rs",
+    "rust/crates/lang/src/functions/volatile_effects.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -9,7 +10,9 @@
   "required_functions": {
     "proof::bits::combined": "rust/crates/lang/src/bits.rs",
     "proof::bits::complemented": "rust/crates/lang/src/bits.rs",
-    "proof::bits::shifted": "rust/crates/lang/src/bits.rs"
+    "proof::bits::shifted": "rust/crates/lang/src/bits.rs",
+    "proof::bits::random_significand": "rust/crates/lang/src/bits.rs",
+    "proof::bits::uuid_v4_octets": "rust/crates/lang/src/bits.rs"
   },
   "controls": {
     "not_preserves_input": {
@@ -110,6 +113,40 @@
         {
           "file": "rust/crates/lang/src/bits.rs",
           "function": "shifted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "random_significand_loses_bits": {
+      "defect": "Drop one extra draw bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "    bits >> 11\n}",
+          "replace": "    bits >> 12\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "function": "random_significand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uuid_v4_octets_loses_bits": {
+      "defect": "Clear a payload bit while setting the variant.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "(eighth & 0x3f) | 0x80)",
+          "replace": "(eighth & 0x1f) | 0x80)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "function": "uuid_v4_octets",
           "category": "postcondition not satisfied"
         }
       ]

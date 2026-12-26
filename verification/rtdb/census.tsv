@@ -2563,7 +2563,7 @@ rust/crates/lang/src/aggregate_absence.rs	rust/crates/lang	kernel	2	1	0	0	0	0	0	
 rust/crates/lang/src/aggregate_inputs.rs	rust/crates/lang	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	aggregate_inputs
 rust/crates/lang/src/arithmetic_step.rs	rust/crates/lang	kernel	17	13	0	0	0	0	0	0	0	4	13	0	w7_query_plan_steps
 rust/crates/lang/src/arrow_kernel.rs	rust/crates/lang	kernel	14	0	0	0	0	8	0	3	0	3	0	0	-
-rust/crates/lang/src/bits.rs	rust/crates/lang	kernel+test	5	3	0	0	0	0	0	0	1	1	3	0	bits
+rust/crates/lang/src/bits.rs	rust/crates/lang	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	bits
 rust/crates/lang/src/calendar_fields.rs	rust/crates/lang	kernel+test	14	8	0	0	0	1	0	0	4	1	8	0	calendar_fields
 rust/crates/lang/src/cast.rs	rust/crates/lang	kernel+test	99	0	0	2	0	0	0	90	7	0	0	0	-
 rust/crates/lang/src/cast_step.rs	rust/crates/lang	kernel	18	16	0	0	0	0	0	0	0	2	16	0	w10_plsx_steps
@@ -2597,7 +2597,7 @@ rust/crates/lang/src/functions/session_info/session_info_step.rs	rust/crates/lan
 rust/crates/lang/src/functions/spatial.rs	rust/crates/lang	kernel	12	0	0	0	0	12	0	0	0	0	0	0	-
 rust/crates/lang/src/functions/string.rs	rust/crates/lang	kernel	60	0	0	0	0	0	0	60	0	0	0	0	-
 rust/crates/lang/src/functions/temporal.rs	rust/crates/lang	kernel+test	68	0	0	1	0	0	0	66	1	0	0	0	-
-rust/crates/lang/src/functions/volatile_effects.rs	rust/crates/lang	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
+rust/crates/lang/src/functions/volatile_effects.rs	rust/crates/lang	kernel	3	0	0	0	0	2	0	1	0	0	0	0	-
 rust/crates/lang/src/integer_result.rs	rust/crates/lang	kernel	3	3	0	0	0	0	0	0	0	0	3	0	integer_result;operator_row
 rust/crates/lang/src/interval_cast.rs	rust/crates/lang	kernel	6	0	0	0	0	6	0	0	0	0	0	0	-
 rust/crates/lang/src/interval_fields.rs	rust/crates/lang	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	interval_fields
