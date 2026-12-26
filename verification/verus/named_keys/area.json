@@ -23,6 +23,17 @@
     "proof::laws::one_table_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
     "proof::laws::one_bound_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
     "proof::laws::the_judge_asks_with_lawful_keys": "verification/verus/named_keys/laws.rs",
+    "proof::seen::Seen::new": "rust/crates/typed/src/seen.rs",
+    "proof::seen::Seen::holds": "rust/crates/typed/src/seen.rs",
+    "proof::seen::Seen::enter": "rust/crates/typed/src/seen.rs",
+    "proof::removals::names": "rust/crates/typed/src/judge/removals.rs",
+    "proof::removals::is_told": "rust/crates/typed/src/judge/removals.rs",
+    "proof::removals::a_deadline_is_told_at_its_first_end": "rust/crates/typed/src/judge/removals.rs",
+    "proof::told::Told::new": "rust/crates/typed/src/judge/told.rs",
+    "proof::told::Told::asks": "rust/crates/typed/src/judge/told.rs",
+    "proof::told::Told::note": "rust/crates/typed/src/judge/told.rs",
+    "proof::told::what_is_kept_answers_as_the_steps": "rust/crates/typed/src/judge/told.rs",
+    "proof::laws::kept_deadline_has_one_first_end": "verification/verus/named_keys/laws.rs",
     "proof::at_order::instants_are_ordered": "rust/crates/typed/src/bound/timeline/at_order.rs",
     "proof::scan::At::eq": "rust/crates/typed/src/bound/timeline/at_order.rs",
     "proof::scan::At::partial_cmp": "rust/crates/typed/src/bound/timeline/at_order.rs",
@@ -37,6 +48,45 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
+    "a_removed_table_still_asks_for_deadlines": {
+      "defect": "A later row write ignores the removal of its table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/told.rs",
+          "find": "table: self.tables.holds(table), row: self.rows.holds(row)",
+          "replace": "table: false, row: self.rows.holds(row)"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/judge/told.rs", "function": "asks", "category": "postcondition not satisfied" }
+      ]
+    },
+    "a_row_end_is_forgotten": {
+      "defect": "The batch can tell the deadlines of a removed row twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/told.rs",
+          "find": "Names::Row => self.rows.enter(row),",
+          "replace": "Names::Row => {},"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/judge/told.rs", "function": "note", "category": "postcondition not satisfied" }
+      ]
+    },
+    "an_end_can_be_told_twice": {
+      "defect": "Every write ending a deadline is said to tell it even if an earlier write already did.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "find": "tells(kept, steps[n]) <==> ends_it(steps[n]) && forall|i: int| 0 <= i < n ==> !ends_it(#[trigger] steps[i]),",
+          "replace": "tells(kept, steps[n]) <==> ends_it(steps[n]),"
+        }
+      ],
+      "expect": [
+        { "file": "verification/verus/named_keys/laws.rs", "function": "kept_deadline_has_one_first_end", "category": "postcondition not satisfied" }
+      ]
+    },
     "tables_of_one_schema_are_one": {
       "defect": "Two tables of one schema compare as equal.",
       "mutate": [

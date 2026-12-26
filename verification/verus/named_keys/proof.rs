@@ -45,6 +45,13 @@ pub mod scan;
 #[path = "../../../rust/crates/typed/src/bound/timeline/at_order.rs"]
 pub mod at_order;
 
+#[path = "../../../rust/crates/typed/src/seen.rs"]
+mod seen;
+#[path = "../../../rust/crates/typed/src/judge/removals.rs"]
+mod removals;
+#[path = "../../../rust/crates/typed/src/judge/told.rs"]
+mod told;
+
 mod laws;
 
 fn main() {}
