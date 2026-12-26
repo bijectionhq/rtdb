@@ -69,7 +69,7 @@
         "rust/crates/tx/src/founder_authority.rs"
       ],
       "require": {
-        "The canonical founder birth body records the selected bound at revision one": "(?s)pub fn birth\\(cell: CellName, database: \\[u8; 16\\], stale_work_bound: StaleWorkBound\\) -> Result<Self> \\{.*?cell, founder: database, stale_work_bound, entry_revision: NonZeroU64::MIN,"
+        "The canonical founder birth body records the selected bound at revision one": "pub fn birth\\(cell: CellName, database: \\[u8; 16\\], stale_work_bound: StaleWorkBound\\) -> Result<Self> \\{\\s*if !founder_authority_step::names_database\\(u128::from_be_bytes\\(database\\)\\) \\{\\s*return Err\\(invalid\\(\"[^\"\\n]+\"\\)\\);\\s*\\}\\s*Ok\\(Self \\{\\s*cell, founder: database, stale_work_bound, entry_revision: NonZeroU64::MIN,\\s*\\}\\)\\s*\\}[\\s\\S]*?pub fn from_canonical_body\\(body: &\\[u8\\]\\) -> Result<Self> \\{\\s*let wire: proto::FounderAuthority = decode\\(body\\)\\?;\\s*let cell = CellName::try_from\\(wire\\.cell\\)\\?;\\s*let founder = array\\(wire\\.founder_database_id, \"founder database\"\\)\\?;\\s*let entry_revision = positive\\(wire\\.entry_revision, \"entry revision\"\\)\\?;\\s*let stale_work_bound = founder_authority_step::read_bound\\(wire\\.stale_work_bound_micros\\);\\s*let value = Self \\{ cell, founder, stale_work_bound, entry_revision \\};\\s*if !founder_authority_step::names_database\\(u128::from_be_bytes\\(founder\\)\\) \\|\\| value\\.canonical_body\\(\\) != body \\{\\s*return Err\\(invalid\\(\"[^\"\\n]+\"\\)\\);\\s*\\}\\s*Ok\\(value\\)\\s*\\}"
       }
     },
     {

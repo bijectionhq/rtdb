@@ -1234,6 +1234,15 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_founder_birth_and_decode_check_the_same_database_rule(self):
+        law = "The canonical founder birth body records the selected bound at revision one"
+        for original, mutants in (
+            ("founder_authority_step::names_database(u128::from_be_bytes(database))", ("true",)),
+            ("founder_authority_step::names_database(u128::from_be_bytes(founder))", ("true",)),
+            ("|| value.canonical_body() != body", ("",)),
+        ):
+            self.check_rejected_replacements("founder-authority", law, original, mutants)
+
     def test_logical_predecessor_is_authenticated(self):
         shell = "founder-authority"
         for law, original, mutants in (

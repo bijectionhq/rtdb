@@ -61,7 +61,9 @@ impl FounderEdit {
 
 impl FounderAuthority {
     pub fn birth(cell: CellName, database: [u8; 16], stale_work_bound: StaleWorkBound) -> Result<Self> {
-        if database == [0; 16] { return Err(invalid("A founder has a nonzero database ID")); }
+        if !founder_authority_step::names_database(u128::from_be_bytes(database)) {
+            return Err(invalid("A founder has a nonzero database ID"));
+        }
         Ok(Self {
             cell, founder: database, stale_work_bound, entry_revision: NonZeroU64::MIN,
         })
@@ -113,6 +115,17 @@ mod tests {
         let revision = NonZeroU64::new(0x0123_4567_89ab_cdef).unwrap();
         let body = b"\0entry";
         assert_eq!(signing_bytes(body, revision), [SIGNATURE_DOMAIN, &revision.get().to_be_bytes(), body].concat());
+    }
+
+    #[test]
+    fn founder_birth_and_opening_both_reject_the_reserved_database() {
+        let cell = CellName::try_from("c1".to_owned()).unwrap();
+        assert!(FounderAuthority::birth(cell.clone(), [0; 16], StaleWorkBound::Undeclared).is_err());
+        let founder = FounderAuthority::birth(cell, 1u128.to_be_bytes(), StaleWorkBound::Declared(0)).unwrap();
+        assert_eq!(FounderAuthority::from_canonical_body(&founder.canonical_body()).unwrap(), founder);
+        let mut wire = proto::FounderAuthority::decode(founder.canonical_body().as_slice()).unwrap();
+        wire.founder_database_id = vec![0; 16];
+        assert!(FounderAuthority::from_canonical_body(&wire.encode_to_vec()).is_err());
     }
 
     #[test]

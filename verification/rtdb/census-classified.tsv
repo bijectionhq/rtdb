@@ -37648,7 +37648,6 @@ rust/crates/tx/src/founder_authority.rs	canonical_body	shell	serializes the foun
 rust/crates/tx/src/founder_authority.rs	from_canonical_body	shell	decodes the typed fields and rejects a reserved identity or a different canonical encoding
 rust/crates/tx/src/founder_authority.rs	positive	shell	maps a refused NonZeroU64 construction to the founder error
 rust/crates/tx/src/founder_authority.rs	signing_bytes	shell	supplies the signature domain and nonzero trust revision to signed_body
-rust/crates/tx/src/transact/adapter_resolve/staged.rs	require_stage_rights	shell	reads row labels and delegates admission to the protected write judge
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staged_guard_reads	shell	requests the definition registry for the first guard round
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staging_unit_reads	shell	derives marker IIDs under the held lineage and emits the distinct read plan
 rust/crates/tx/src/transact/decide/author.rs	names_a_unit	shell	applies the erased unit check to a stored units cell
@@ -37660,16 +37659,10 @@ rust/crates/tx/src/transact/decide/held_copies.rs	apply_work	shell	Dispatches th
 rust/crates/tx/src/transact/decide/held_copies.rs	canonical	shell	Frames the canonical admission bytes and custody dependency for the request codec.
 rust/crates/tx/src/transact/decide/held_copies.rs	check_receipt	shell	Supplies receipt, deadline, time and metadata facts to the admission predicates.
 rust/crates/tx/src/transact/decide/held_copies.rs	check_step	shell	Dispatches the persisted step to copy counting or removal validation and refuses a finalizer.
-rust/crates/tx/src/transact/decide/held_copies.rs	checked_writes	shell	Checks preparation order and unit marks before reading holds and checks the surviving count against the same preparation.
-rust/crates/tx/src/transact/decide/held_copies.rs	count_puts	shell	Reads held row digests and folds marked puts through count_copy, accepting only held bookkeeping alongside them.
 rust/crates/tx/src/transact/decide/held_copies.rs	decide_held_copies	shell	Resolves the retry slot and frame, applies candidate work and assembles the receipt and append decision.
-rust/crates/tx/src/transact/decide/held_copies.rs	is_held_copies_record	shell	Checks the receipt namespace before validating the persisted admission.
-rust/crates/tx/src/transact/decide/held_copies.rs	kept	shell	Reads erased held units and materializes puts only for surviving rows.
 rust/crates/tx/src/transact/decide/held_copies.rs	only_held	shell	Projects effect targets and kinds into the removal and bookkeeping predicates.
-rust/crates/tx/src/transact/decide/held_copies.rs	retry_receipt	shell	Looks up the database-specific receipt slot and replays only the matching fingerprint.
 rust/crates/tx/src/transact/decide/held_copies.rs	validate_admission	shell	Decodes the tagged request and checks the unique preparation, retry slot and receipt through the admission steps.
 rust/crates/tx/src/transact/decide/resolve.rs	canonical_resolution	shell	frames the admission and forwards the custody dependency to RecordedRequest
-rust/crates/tx/src/transact/decide/resolve.rs	decide_resolution	shell	assembles the candidate and receipt using the locked carry and deadline rules
 rust/crates/tx/src/transact/decide/resolve.rs	is_family_erase_resolution	shell	checks the namespace before passing the admission result to the resolution step
 rust/crates/tx/src/transact/decide/resolve.rs	retry_receipt	shell	looks up the member slot and translates replay eligibility to a receipt or key conflict
 rust/crates/tx/src/transact/system_tables.rs	declare_count_constraints	shell	Installs the fixed count constraint columns and their document types
