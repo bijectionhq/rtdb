@@ -28,6 +28,20 @@
     "theorem": "link_takes_absent"
   },
   {
+    "name": "a_single_null_is_lost_on_the_way_to_the_child",
+    "file": "rust/crates/format/src/statistics/statistics_step.rs",
+    "find": "out == (nulls > 0)",
+    "replace": "out == (nulls > 1)",
+    "theorem": "link_parent_has_nulls"
+  },
+  {
+    "name": "a_single_selected_run_row_does_not_count",
+    "file": "rust/crates/format/src/statistics/statistics_step.rs",
+    "find": "out == (selected > 0)",
+    "replace": "out == (selected > 1)",
+    "theorem": "link_selected_run"
+  },
+  {
     "name": "a_mismatched_tail_with_a_missing_row_is_lent",
     "file": "rust/crates/format/src/ipc/record_spans_step.rs",
     "find": "mismatch is None || mismatch == Some(rows)",

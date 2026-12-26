@@ -1,4 +1,4 @@
-//! Selection offsets, clipped run spans and presence counts.
+//! Selection offsets, clipped run spans and the evidence used to count stored cells.
 
 #![forbid(unsafe_code)]
 
@@ -28,9 +28,8 @@ pub(crate) fn relative_row(row: usize, offset: usize) -> usize {
     row - offset
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (nulls != 0),
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (nulls > 0)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.needsMask
 pub(crate) fn parent_has_nulls(nulls: usize) -> bool {
     nulls != 0
 }
@@ -52,9 +51,8 @@ pub(crate) fn last_row(end: usize) -> usize {
     end - 1
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (selected > 0),
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (selected > 0)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.entryPresent
 pub(crate) fn selected_run(selected: usize) -> bool {
     selected > 0
 }
@@ -73,6 +71,33 @@ pub(crate) fn add_present(count: usize, selected: usize) -> usize {
 pub(crate) fn validity_suffices(flat: bool, list: bool, same_layout: bool, annotated: bool) -> bool {
     (flat || list) && same_layout && !annotated
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Count<T> {
+    Validity,
+    Runs(T),
+    Cells,
+}
+
+/// A reader for a different physical layout must inspect individual cells.
+/// Only matching runs can use the declared run-end type.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Validity <==> same_layout && parent,
+    out is Runs <==> same_layout && !parent && ends is Some,
+    out matches Count::Runs(width) ==> ends == Some(width),
+    out is Cells <==> !same_layout || (!parent && ends is None),
+))]
+pub(super) fn count_by<T>(same_layout: bool, parent: bool, ends: Option<T>) -> Count<T> {
+    if !same_layout { return Count::Cells; }
+    if parent { return Count::Validity; }
+    match ends { Some(width) => Count::Runs(width), None => Count::Cells }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (depth <= 128)))]
+pub(super) fn within_nesting(depth: usize) -> bool { depth <= 128 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (all || (root && iid))))]
+pub(super) fn needs_bloom(all: bool, root: bool, iid: bool) -> bool { all || root && iid }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires nulls <= rows,

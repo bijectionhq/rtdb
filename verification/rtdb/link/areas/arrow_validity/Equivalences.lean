@@ -5,6 +5,33 @@ namespace RTDB.Link.arrow_validity
 
 open RTDB.Read.ValueColumns
 
+theorem link_parent_has_nulls (nulls : Nat) :
+    parent_has_nulls nulls ↔ needsMask nulls := by
+  simp [parent_has_nulls, needsMask, entryPresent_iff]
+
+theorem link_selected_run (selected : Nat) :
+    selected_run selected ↔ entryPresent 0 selected := by
+  simp [selected_run, entryPresent_iff]
+
+/-- A selected slot hidden by the parent can trigger the raw probe even when no stored value survives. -/
+theorem selection_after_parent_validity (mask : List (Bool × Bool)) :
+    selected_run (countSet (fun bit _ => bit) mask) ↔
+      selected_run (countSet (fun bit valid => bit && valid) mask) ∨
+      selected_run (countSet (fun bit valid => bit && !valid) mask) := by
+  simp only [link_selected_run, entryPresent_iff]
+  have total := split_set_bits mask
+  omega
+
+theorem a_missing_parent_requires_the_mask (before selected after : List Bool) (missing : false ∈ selected) :
+    parent_has_nulls ((before ++ selected ++ after).count false) := by
+  rw [link_parent_has_nulls]
+  exact (clear_bit_requires_inspection before selected after missing).1
+
+#print axioms link_parent_has_nulls
+#print axioms link_selected_run
+#print axioms selection_after_parent_validity
+#print axioms a_missing_parent_requires_the_mask
+
 theorem link_needs_validity (nulls : Nat) :
     needs_validity nulls ↔ needsMask nulls := by
   simp [needs_validity, needsMask, entryPresent_iff]

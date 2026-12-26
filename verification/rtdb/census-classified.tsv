@@ -16475,6 +16475,7 @@ rust/crates/format/src/statistics.rs	times	shell	reads time extrema from root co
 rust/crates/format/src/statistics.rs	validity_count	shell	supplies validity and mask evidence to the counting steps
 rust/crates/format/src/statistics.rs	visible_run_spans	shell	clips Arrow physical run ends to the selected rows
 rust/crates/format/src/statistics.rs	with_parent_validity	shell	intersects the selected rows with parent validity
+rust/crates/format/src/statistics.rs	write_column	shell	Forwards nesting, Bloom policy and layout evidence to statistics_step, dispatches the returned count plan and records the folded summaries at summary_place.
 rust/crates/format/src/system_column.rs	from_name	shell	finds a canonical spelling in the closed vocabulary
 rust/crates/format/src/system_column.rs	is_reserved_name	shell	checks both closed name sets
 rust/crates/format/src/system_column.rs	logical_type	shell	builds the scalar type with the class nullability

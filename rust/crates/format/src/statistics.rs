@@ -1,5 +1,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod statistics_step;
+use statistics_step::Count;
 
 use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
@@ -231,29 +232,28 @@ pub fn column_metadata(field: &Field, array: &dyn Array, root: bool, calculate_b
 #[allow(clippy::too_many_arguments)]
 fn write_column(field: &Field, array: &dyn Array, root: bool, blooms: Blooms, mask: &Mask,
     output: &mut Vec<ColumnSummary>, base: i32, depth: usize) -> Result<i32> {
-    if depth > 128 { return Err(invalid("Column metadata nesting exceeds 128 levels")); }
+    if !statistics_step::within_nesting(depth) { return Err(invalid("Column metadata nesting exceeds 128 levels")); }
     let mut statistics = Statistics::default();
-    let with_bloom = blooms.all || (root && field.name() == "_iid");
+    let with_bloom = statistics_step::needs_bloom(blooms.all, root, field.name() == "_iid");
     fold(field, array, mask, with_bloom, blooms, output, &mut statistics, base, depth)?;
     let count = match present_cells(field, array, mask) {
         Some(count) => i64::try_from(count).map_err(invalid)?,
         None => {
             let reader = rtdb_columnar::ColumnPresence::new(field)?;
-            if field.data_type() == array.data_type() && reader.uses_parent_validity() {
-                i64::try_from(validity_count(array, mask)).map_err(invalid)?
-            } else if let DataType::RunEndEncoded(ends, _) = field.data_type()
-                && field.data_type() == array.data_type()
-            {
-                match ends.data_type() {
+            let ends = match field.data_type() { DataType::RunEndEncoded(ends, _) => Some(ends.data_type()), _ => None };
+            match statistics_step::count_by(field.data_type() == array.data_type(), reader.uses_parent_validity(), ends) {
+                Count::Validity => i64::try_from(validity_count(array, mask)).map_err(invalid)?,
+                Count::Runs(width) => match width {
                     DataType::Int16 => run_presence_count(downcast::<RunArray<Int16Type>>(array)?, mask, &reader)?,
                     DataType::Int32 => run_presence_count(downcast::<RunArray<Int32Type>>(array)?, mask, &reader)?,
                     DataType::Int64 => run_presence_count(downcast::<RunArray<Int64Type>>(array)?, mask, &reader)?,
                     _ => return Err(invalid("Invalid run-end index width")),
+                },
+                Count::Cells => {
+                    let span = mask.span(array.len());
+                    let present = |row: usize| -> Result<bool> { Ok(mask.keeps(row) && reader.stored(array, row)? != rtdb_columnar::StoredCell::Absent) };
+                    i64::try_from(crate::page_bounds::count_present(span.start, span.end, present)?).map_err(invalid)?
                 }
-            } else {
-                let span = mask.span(array.len());
-                let present = |row: usize| -> Result<bool> { Ok(mask.keeps(row) && reader.stored(array, row)? != rtdb_columnar::StoredCell::Absent) };
-                i64::try_from(crate::page_bounds::count_present(span.start, span.end, present)?).map_err(invalid)?
             }
         }
     };
@@ -467,7 +467,7 @@ fn run_presence_count<R: RunEndIndexType>(
 
 #[allow(clippy::too_many_arguments)]
 fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms: Blooms, output: &mut Vec<ColumnSummary>, statistics: &mut Statistics, base: i32, depth: usize) -> Result<()> {
-    if depth > 128 { return Err(invalid("Column metadata nesting exceeds 128 levels")); }
+    if !statistics_step::within_nesting(depth) { return Err(invalid("Column metadata nesting exceeds 128 levels")); }
     match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
             let union = downcast::<UnionArray>(array)?;
@@ -498,7 +498,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
                     let child_mask = match mask {
                         Mask::Selected { .. } => Mask::Selected {
                             offset: physical.start,
-                            rows: spans.map(|span| mask.count_in(span) != 0).collect(),
+                            rows: spans.map(|span| statistics_step::selected_run(mask.count_in(span))).collect(),
                         },
                         _ => Mask::Span(physical),
                     };
@@ -603,7 +603,7 @@ fn present_cells(field: &Field, array: &dyn Array, mask: &Mask) -> Option<usize>
 fn validity_count(array: &dyn Array, mask: &Mask) -> usize {
     match mask {
         Mask::All => statistics_step::valid_cells(array.len(), array.null_count()),
-        _ if array.null_count() == 0 => mask.count_in(mask.span(array.len())),
+        _ if !statistics_step::parent_has_nulls(array.null_count()) => mask.count_in(mask.span(array.len())),
         _ => mask.rows(array.len()).filter(|row| array.is_valid(*row)).count(),
     }
 }
@@ -872,6 +872,34 @@ mod float_list_tests {
             MetadataNode::Leaf { data_page_index: 0, columns: LeafColumns::new(columns) },
         ], false).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(ipc(actual), ipc(expected));
+    }
+
+    #[test]
+    fn a_presence_shortcut_requires_the_same_layout_and_run_width() {
+        let width = Some(DataType::Int64);
+        assert!(matches!(statistics_step::count_by(false, true, width.clone()), Count::Cells));
+        assert!(matches!(statistics_step::count_by(false, false, width.clone()), Count::Cells));
+        assert!(matches!(statistics_step::count_by(true, true, width.clone()), Count::Validity));
+        assert!(matches!(statistics_step::count_by(true, false, width), Count::Runs(DataType::Int64)));
+        assert!(matches!(statistics_step::count_by::<DataType>(true, false, None), Count::Cells));
+        assert!(statistics_step::within_nesting(128));
+        assert!(!statistics_step::within_nesting(129));
+    }
+
+    #[test]
+    fn an_iid_gets_a_bloom_even_when_optional_blooms_are_omitted() {
+        let seed = StatsSeed::from_subkey(&[0x5a; 32]);
+        let array = BinaryArray::from(vec![Some(&b"abc"[..])]);
+        for (root, all, name, expected) in [
+            (true, false, "_iid", true), (false, false, "_iid", false),
+            (true, false, "value", false), (false, true, "value", true),
+        ] {
+            let mut summaries = Vec::new();
+            let field = Field::new(name, DataType::Binary, false);
+            let index = column_metadata(&field, &array, root, all, seed, &mut summaries).unwrap();
+            let bloom = summaries[index].field("bytes").unwrap().field("bloom").unwrap();
+            assert_eq!(matches!(bloom, Value::Binary(_)), expected);
+        }
     }
 
     #[test]

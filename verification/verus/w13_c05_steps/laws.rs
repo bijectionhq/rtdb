@@ -5,6 +5,23 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Neither presence shortcut may substitute a declared layout for the stored one.
+fn presence_after_relayout(flat: bool, list: bool, annotated: bool, parent: bool, ends: Option<u8>) {
+    let quick = statistics_step::validity_suffices(flat, list, false, annotated);
+    let counted = statistics_step::count_by(false, parent, ends);
+    assert(!quick && counted is Cells);
+}
+
+/// An unselected run contributes no cells, even when its single physical value is present.
+fn contribution_of_a_run(prior: usize, selected: usize, present: bool)
+    requires prior as int + selected as int <= usize::MAX as int,
+{
+    let seen = statistics_step::selected_run(selected);
+    let counted = if seen && present { statistics_step::add_present(prior, selected) } else { prior };
+    assert(counted == prior <==> selected == 0 || !present);
+    assert(present ==> counted as int == prior as int + selected as int);
+}
+
 fn physical_run_lookups_are_in_bounds(start: usize, end: usize, length: usize) {
     if let Some((count, marks)) = footprint::span(start, end, length) {
         match footprint::run_rows(start, end) {

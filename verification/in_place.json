@@ -46006,13 +46006,16 @@
         "rtdb_format::statistics::statistics_step::absolute_row": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::add_present": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::bloom_filled": "rust/crates/format/src/statistics/statistics_step.rs",
+        "rtdb_format::statistics::statistics_step::count_by": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::last_row": "rust/crates/format/src/statistics/statistics_step.rs",
+        "rtdb_format::statistics::statistics_step::needs_bloom": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::parent_has_nulls": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::relative_row": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::selected_run": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::valid_cells": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::validity_suffices": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::visible_end": "rust/crates/format/src/statistics/statistics_step.rs",
+        "rtdb_format::statistics::statistics_step::within_nesting": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::system_column::system_column_step::addressability": "rust/crates/format/src/system_column_step.rs",
         "rtdb_format::system_column::system_column_step::bounds": "rust/crates/format/src/system_column_step.rs",
         "rtdb_format::system_column::system_column_step::class": "rust/crates/format/src/system_column_step.rs",
@@ -48138,6 +48141,24 @@
           "file": "rust/crates/format/src/statistics/statistics_step.rs",
           "find": "    end - 1\n}",
           "replace": "    end\n}"
+        },
+        "statistics_loses_run_width": {
+          "function": "rtdb_format::statistics::statistics_step::count_by",
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "Some(width) => Count::Runs(width)",
+          "replace": "Some(_) => Count::Validity"
+        },
+        "statistics_nested_id_gets_a_filter": {
+          "function": "rtdb_format::statistics::statistics_step::needs_bloom",
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "{ all || root && iid }",
+          "replace": "{ all || iid }"
+        },
+        "statistics_accepts_extra_depth": {
+          "function": "rtdb_format::statistics::statistics_step::within_nesting",
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "{ depth <= 128 }",
+          "replace": "{ depth <= 129 }"
         },
         "w13_c05_statistics_parent_has_nulls": {
           "function": "rtdb_format::statistics::statistics_step::parent_has_nulls",

@@ -68,6 +68,11 @@
     "proof::statistics_step::validity_suffices": "rust/crates/format/src/statistics/statistics_step.rs",
     "proof::statistics_step::valid_cells": "rust/crates/format/src/statistics/statistics_step.rs",
     "proof::statistics_step::bloom_filled": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::count_by": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::needs_bloom": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::within_nesting": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::laws::presence_after_relayout": "verification/verus/w13_c05_steps/laws.rs",
+    "proof::laws::contribution_of_a_run": "verification/verus/w13_c05_steps/laws.rs",
     "proof::rows_step::headers_match": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
     "proof::rows_step::reuse_headers": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
     "proof::rows_step::batch_charge": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
@@ -89,6 +94,31 @@
     "proof::laws::physical_run_lookups_are_in_bounds": "verification/verus/w13_c05_steps/laws.rs"
   },
   "controls": {
+    "statistics_reads_runs_from_another_layout": {
+      "defect": "A physical run of the wrong type supplies presence.",
+      "mutate": [{"file":"rust/crates/format/src/statistics/statistics_step.rs","find":"if !same_layout { return Count::Cells; }","replace":"if !same_layout && ends.is_none() { return Count::Cells; }"}],
+      "expect": [{"file":"rust/crates/format/src/statistics/statistics_step.rs","function":"count_by","category":"postcondition not satisfied"}]
+    },
+    "statistics_omits_root_id_bloom": {
+      "defect": "The root IID loses its Bloom filter when document filters are omitted.",
+      "mutate": [{"file":"rust/crates/format/src/statistics/statistics_step.rs","find":"{ all || root && iid }","replace":"{ all }"}],
+      "expect": [{"file":"rust/crates/format/src/statistics/statistics_step.rs","function":"needs_bloom","category":"postcondition not satisfied"}]
+    },
+    "statistics_rejects_last_depth": {
+      "defect": "The final permitted summary depth is rejected.",
+      "mutate": [{"file":"rust/crates/format/src/statistics/statistics_step.rs","find":"{ depth <= 128 }","replace":"{ depth < 128 }"}],
+      "expect": [{"file":"rust/crates/format/src/statistics/statistics_step.rs","function":"within_nesting","category":"postcondition not satisfied"}]
+    },
+    "statistics_counts_unreadable_cells_by_bitmap": {
+      "defect": "The fallback count trusts the parent bitmap after relayout.",
+      "mutate": [{"file":"verification/verus/w13_c05_steps/laws.rs","find":"count_by(false, parent, ends)","replace":"count_by(true, parent, ends)"}],
+      "expect": [{"file":"verification/verus/w13_c05_steps/laws.rs","function":"presence_after_relayout","category":"assertion failed"}]
+    },
+    "statistics_counts_an_absent_run": {
+      "defect": "Selected rows in an absent run contribute to the count.",
+      "mutate": [{"file":"verification/verus/w13_c05_steps/laws.rs","find":"if seen && present { statistics_step::add_present(prior, selected) }","replace":"if seen { statistics_step::add_present(prior, selected) }"}],
+      "expect": [{"file":"verification/verus/w13_c05_steps/laws.rs","function":"contribution_of_a_run","category":"assertion failed"}]
+    },
     "w13_c05_bloom_bitmap_complete": {
       "defect": "Accepts a bitmap with trailing bytes.",
       "mutate": [
