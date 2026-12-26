@@ -5,7 +5,8 @@
     "rust/crates/wire/src/admission.rs",
     "rust/crates/wire/src/grpc/pool.rs",
     "rust/crates/wire/data.rs",
-    "rust/crates/wire/limit.rs"
+    "rust/crates/wire/limit.rs",
+    "rust/crates/wire/src/requirement.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -57,7 +58,9 @@
     "proof::laws::witness_modes_are_disjoint": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::charge_skipped": "rust/crates/wire/src/fields_rule.rs",
-    "proof::laws::sibling_grouping": "verification/verus/wire_rules/laws.rs"
+    "proof::laws::sibling_grouping": "verification/verus/wire_rules/laws.rs",
+    "proof::admission_rule::revision_offset": "rust/crates/wire/src/admission_rule.rs",
+    "proof::laws::revision_frame_round_trip": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
     "child_route_checks_wrong_descriptor": {
@@ -753,6 +756,40 @@
         {
           "file": "rust/crates/wire/src/fields_rule.rs",
           "function": "charge_skipped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revision_separator": {
+      "defect": "A pipe after the feature starts a revision list.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "name[feature.len()] == b'='",
+          "replace": "name[feature.len()] == b'|'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "revision_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revision_keeps_separator": {
+      "defect": "The parser includes the separator in the first revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Some(feature.len() + 1) } else { None }",
+          "replace": "Some(feature.len()) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "revision_offset",
           "category": "postcondition not satisfied"
         }
       ]

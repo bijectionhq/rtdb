@@ -52,10 +52,10 @@ pub enum Requirement<'a> {
 impl<'a> Requirement<'a> {
     /// `None` for a set of served revisions that is not in the one form [`ServedRevisions`] writes.
     pub fn parse(name: &'a str) -> Option<Self> {
-        let Some(revisions) = name.strip_prefix(SERVED_REVISION_FEATURE).and_then(|rest| rest.strip_prefix('=')) else {
+        let Some(offset) = crate::admission_rule::revision_offset(name.as_bytes(), SERVED_REVISION_FEATURE.as_bytes()) else {
             return Some(Self::Feature(name));
         };
-        ServedRevisions::new(revisions.split('|').map(str::to_owned))
+        ServedRevisions::new(name.get(offset..)?.split('|').map(str::to_owned))
             .filter(|accepted| rtdb_value::canonical::is_encoding(name.as_bytes(), accepted.to_string().as_bytes()))
             .map(Self::ServedRevision)
     }
@@ -89,7 +89,7 @@ mod tests {
         assert_eq!(reversed.len(), name.len());
         assert_eq!(Requirement::parse(&reversed), None);
         for malformed in [
-            String::new(), "a".repeat(39), "A".repeat(40), format!("{}|", commit('a')),
+            String::new(), format!("={}", commit('a')), "a".repeat(39), "A".repeat(40), format!("{}|", commit('a')),
             format!("{}|{}", commit('a'), commit('a')),
         ] {
             assert_eq!(Requirement::parse(&format!("{SERVED_REVISION_FEATURE}={malformed}")), None, "{malformed:?}");
@@ -98,7 +98,8 @@ mod tests {
 
     #[test]
     fn every_other_name_is_a_feature() {
-        for name in [SERVED_REVISION_FEATURE, "typed.describe", "admission.served-revisions=x"] {
+        for name in [SERVED_REVISION_FEATURE, "typed.describe", "admission.served-revisions=x",
+            "admission.served-revisioné=x", "admission.served-revision|x", "admission.served-revisioN=x"] {
             assert_eq!(Requirement::parse(name), Some(Requirement::Feature(name)));
         }
     }

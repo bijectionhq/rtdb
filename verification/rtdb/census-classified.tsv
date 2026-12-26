@@ -30654,6 +30654,7 @@ rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
 rust/crates/wire/src/requirement.rs	accepts	shell	asks RevisionSet whether the served commit is a member
 rust/crates/wire/src/requirement.rs	fmt	shell	writes the feature prefix and joins ordered RevisionSet entries with a pipe
 rust/crates/wire/src/requirement.rs	new	shell	constructs a RevisionSet through its domain validator
+rust/crates/wire/src/requirement.rs	parse	shell	routes with revision_offset, splits the payload for RevisionSet and checks canonical::is_encoding against Display
 rust/crates/writer/src/due.rs	apply_report	shell	assembles keyed duties and delegates duplicate reduction to the join rule
 rust/crates/writer/src/due.rs	arm_after_erase	shell	forwards an invitation to the due reporter or returns the port's default response
 rust/crates/writer/src/due.rs	arm_erase	shell	forwards an invitation to the due reporter or returns the port's default response

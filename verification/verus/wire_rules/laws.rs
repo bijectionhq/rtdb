@@ -93,6 +93,19 @@ fn malformed_event_key_never_crosses(position: u64, time: Option<i64>, bytes: &[
     assert(row is InvalidEvent <==> position > 0 && time is Some);
 }
 
+/// M59. Even a syntactically invalid set is routed intact to the revision parser.
+fn revision_frame_round_trip(feature: &[u8], payload: &[u8], name: &[u8])
+    requires name@ == feature@ + seq![61u8] + payload@,
+{
+    assert(name@.take(feature@.len() as int) =~= feature@);
+    assert(name@[feature@.len() as int] == 61);
+    let offset = crate::admission_rule::revision_offset(name, feature);
+    assert(offset is Some);
+    if let Some(start) = offset {
+        assert(name@.skip(start as int) =~= payload@);
+    }
+}
+
 /// A reusable record in any form rules out the unwitnessed mode.
 fn evidence_requires_a_witness(answer: usize, recipe: usize, contributors: bool) {
     let recorded = crate::admission_rule::has_record(answer, recipe, contributors);

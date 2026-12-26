@@ -70980,6 +70980,7 @@
         "rtdb_wire::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::proof_wire_number": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::revision_offset": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::error_codec::table::admits_rejected_grant_root": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::copied": "rust/crates/wire/src/error_codec/table.rs",
@@ -71047,6 +71048,18 @@
           "file": "rust/crates/wire/src/admission_rule.rs",
           "find": "    wire_proof == PROOF_PROVED",
           "replace": "    wire_proof == PROOF_PROVED || wire_proof == PROOF_NAMED"
+        },
+        "revision_separator": {
+          "function": "rtdb_wire::admission_rule::revision_offset",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "name[feature.len()] == b'='",
+          "replace": "name[feature.len()] == b'|'"
+        },
+        "revision_keeps_separator": {
+          "function": "rtdb_wire::admission_rule::revision_offset",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Some(feature.len() + 1) } else { None }",
+          "replace": "Some(feature.len()) } else { None }"
         },
         "sibling_resets_limit": {
           "function": "rtdb_wire::fields_rule::merge_walks",

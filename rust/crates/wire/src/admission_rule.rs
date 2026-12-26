@@ -248,3 +248,21 @@ pub fn row_delivery(position: u64, time: Option<i64>, event: Option<(&[u8], u64)
         None => RowDelivery::InvalidEvent,
     }
 }
+
+/// Only the exact feature followed by '=' introduces a revision set.
+/// Even an empty payload belongs to the revision parser, which must refuse it.
+#[allow(clippy::indexing_slicing, reason = "The name extends past the feature before indexing the separator.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) <==> (name@.len() > feature@.len()
+        && name@.take(feature@.len() as int) == feature@
+        && name@[feature@.len() as int] == 61),
+    out matches Some(offset) ==> offset == feature@.len() + 1 && offset <= name@.len(),
+))]
+pub(crate) fn revision_offset(name: &[u8], feature: &[u8]) -> Option<usize> {
+    if name.len() <= feature.len() || !name.starts_with(feature) {
+        return None;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(name@.take(feature@.len() as int) =~= feature@); }
+    if name[feature.len()] == b'=' { Some(feature.len() + 1) } else { None }
+}
