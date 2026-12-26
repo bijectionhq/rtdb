@@ -69,6 +69,25 @@ pub(super) fn page_end(offset: usize, length: usize, limit: usize) -> Option<usi
     }
 }
 
+/// Advance the cursor by exactly the range handed to the transport.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> *old(cursor) >= length || limit == 0,
+        out is None ==> *final(cursor) == *old(cursor),
+        out matches Some(span) ==> span.0 == *old(cursor) && span.1 == *final(cursor)
+            && span.0 < span.1 && span.1 <= length && span.1 <= span.0 + limit
+            && (span.1 == length || span.1 == span.0 + limit),
+))]
+pub(super) fn take_page(cursor: &mut usize, length: usize, limit: usize) -> Option<(usize, usize)> {
+    let start = *cursor;
+    let end = match page_end(start, length, limit) {
+        Some(end) => end,
+        None => return None,
+    };
+    *cursor = end;
+    Some((start, end))
+}
+
 /// A conditional publish needs a terminal part even if no mutations were supplied.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -104,6 +123,15 @@ mod tests {
         assert_eq!(page_end(3, 5, 3), Some(5));
         assert_eq!(page_end(5, 5, 3), None);
         assert_eq!(page_end(usize::MAX - 1, usize::MAX, 3), Some(usize::MAX));
+    }
+
+    #[test]
+    fn a_zero_limit_never_consumes_the_remaining_page() {
+        let mut cursor = 3;
+        assert_eq!(take_page(&mut cursor, 5, 0), None);
+        assert_eq!(take_page(&mut cursor, 5, 2), Some((3, 5)));
+        assert_eq!(take_page(&mut cursor, 5, 2), None);
+        assert_eq!(cursor, 5);
     }
 
     #[test]

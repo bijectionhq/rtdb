@@ -1308,8 +1308,13 @@ rust/crates/adapter-server/src/data/adapter/change_feed.rs	update_cursor_pin	she
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	wait_for_floor	shell	makes one call and words its error; open callees: attachment (adapter-server/src/data/service.rs), adapter_wait_floor_raised (database/src/serving.rs), refusal_of (adapter-server/src/data/adapter.rs)
 rust/crates/adapter-server/src/data/adapter/change_port.rs	erase_status	shell	passes the call on with its own arguments; open callees: erase_status (adapter-server/src/data/service.rs or adapter-server/src/verbs.rs)
 rust/crates/adapter-server/src/data/adapter/change_port.rs	pin_register	shell	passes the call on with its own arguments
-rust/crates/adapter-server/src/data/adapter/publication.rs	next	shell	slices the committed reply up to publication_step::page_end and continues at that end
+rust/crates/adapter-server/src/data/adapter/publication.rs	cell	shell	decodes the location oneof and delegates span validation to PartCell::range
+rust/crates/adapter-server/src/data/adapter/publication.rs	digest	shell	decodes a fixed-width digest with try_into and maps a width error to invalid request
+rust/crates/adapter-server/src/data/adapter/publication.rs	left_open	shell	wraps the publication status with WriteStatus::unsettled
+rust/crates/adapter-server/src/data/adapter/publication.rs	next	shell	slices the committed bytes at the range returned by publication_step::take_page
 rust/crates/adapter-server/src/data/adapter/publication.rs	publication_terminal	shell	copies the count from publication_step::terminal_update into the terminal and appends the expectations
+rust/crates/adapter-server/src/data/adapter/publication.rs	publish_refusal	shell	converts open_refusal to a publication status
+rust/crates/adapter-server/src/data/adapter/publication.rs	refusal	shell	encodes the refusal produced by for_verb as a tonic status
 rust/crates/adapter-server/src/data/service.rs	admit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_controls	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_needs	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1502,6 +1507,10 @@ rust/crates/adapter-server/src/data/service/globals.rs	next_page	shell	runs chan
 rust/crates/adapter-server/src/data/service/page_release.rs	attach	shell	writes the witness into the metadata, if there is one; open callees: set_relay_witness (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	check_serving	shell	runs the two serving checks in turn; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	release_page	shell	runs the serving checks around the read of the authority and hands the page over; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
+rust/crates/adapter-server/src/data/service/publication.rs	abandon	shell	passes the unary abandon request to publication with local and tonic handlers
+rust/crates/adapter-server/src/data/service/publication.rs	admit_publication_part	shell	adapts a stage RPC to unary_request and publication with local and peer calls
+rust/crates/adapter-server/src/data/service/publication.rs	admit_publish	shell	decodes the unary envelope, client admission tag and generation lease before handoff
+rust/crates/adapter-server/src/data/service/publication.rs	publish	shell	passes the admitted publish call to publication with local and tonic handlers
 rust/crates/adapter-server/src/data/service/unary.rs	refusal	shell	wraps Refusal::for_verb before handoff in a gRPC status
 rust/crates/adapter-server/src/data/service/unary.rs	relay_effect	shell	asks effect_for about unavailability after handoff
 rust/crates/adapter-server/src/data/service/unary.rs	relay_unary	shell	forwards the admitted request under run_until and returns relayed_reply

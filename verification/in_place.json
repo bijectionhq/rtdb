@@ -2223,6 +2223,7 @@
         "rtdb_adapter_server::protocol::verb::ingress_step::answer": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::forward": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+        "rtdb_adapter_server::data::publication_step::take_page": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::client_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::handed_on": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::key_claim": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -2327,6 +2328,18 @@
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "find": "        Forward::Changes\n",
           "replace": "        Forward::Globals\n"
+        },
+        "replay_publication_frame": {
+          "function": "rtdb_adapter_server::data::publication_step::take_page",
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    *cursor = end;",
+          "replace": "    *cursor = start;"
+        },
+        "restart_publication_payload": {
+          "function": "rtdb_adapter_server::data::publication_step::take_page",
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    Some((start, end))",
+          "replace": "    Some((0, end))"
         },
         "a_delegation_replaces_the_client": {
           "function": "rtdb_adapter_server::protocol::verb::ingress_step::client_member",

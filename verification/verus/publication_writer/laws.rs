@@ -14,6 +14,19 @@ pub(crate) fn a_successor_cannot_settle_unknown_use(named: u64, successor: u64)
     assert(routed && unsettled);
 }
 
+/// Consecutive frames partition a prefix without replay or gaps.
+pub(crate) fn adjacent_pages_join(offset: usize, length: usize, limit: usize)
+    requires offset < length, 0 < limit, limit < length - offset,
+{
+    let mut cursor = offset;
+    let first = crate::publication_step::take_page(&mut cursor, length, limit);
+    assert(cursor == offset + limit);
+    let next = crate::publication_step::take_page(&mut cursor, length, limit);
+    assert(first is Some && next is Some);
+    assert(first.unwrap().1 == next.unwrap().0);
+    assert(next.unwrap().1 == cursor && cursor <= length);
+}
+
 /// A short page ends the reply, and no empty page follows it.
 pub(crate) fn a_short_page_is_last(offset: usize, length: usize, limit: usize)
     requires offset < length, length - offset < limit,

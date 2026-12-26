@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
 use crate::verbs::submitted::{Ordered, submit_reply};
-use crate::data::publication_step::{Step, asks_at, is_asked, missing_receipt, page_end, terminal_update};
+use crate::data::publication_step::{Step, asks_at, is_asked, missing_receipt, take_page, terminal_update};
 use super::{WriteCall, authority_step::Change, change_port::append_as, refusal_of, submit_grant, unsettled_write_reason};
 use crate::protocol::decode::data::database;
 use crate::protocol::{
@@ -371,12 +371,10 @@ impl Iterator for PublicationPages {
     type Item = proto::PublicationReplyPage;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let end = page_end(self.offset, self.bytes.len(), rtdb_adapter_api::evidence::publication::PAGE_BYTES)?;
-        let page = proto::PublicationReplyPage {
-            commitment: Some(self.commitment.clone()), offset: self.offset as u64, payload: self.bytes.slice(self.offset..end),
-        };
-        self.offset = end;
-        Some(page)
+        let (start, end) = take_page(&mut self.offset, self.bytes.len(), rtdb_adapter_api::evidence::publication::PAGE_BYTES)?;
+        Some(proto::PublicationReplyPage {
+            commitment: Some(self.commitment.clone()), offset: start as u64, payload: self.bytes.slice(start..end),
+        })
     }
 }
 
