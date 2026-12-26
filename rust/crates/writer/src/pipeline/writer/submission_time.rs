@@ -64,19 +64,15 @@ impl FrontierEvent {
         tail: Option<(WriterEpoch, Lsn)>,
     ) -> Option<Frontiers> {
         let decided = stream.lsn(decided)?;
-        let submitted = match tail {
-            Some((owner, through)) if owner == epoch => through,
-            Some(_) => return None,
-            None => applied,
+        let landing = match self {
+            Self::QuorumConfirmed(owner, through) => Some((owner.0, through.0)),
+            Self::Applied(owner) => Some((owner.0, applied.0)),
+            Self::Decided | Self::Submitted | Self::Rewound | Self::Unknown => None,
         };
-        let quorum_confirmed = match self {
-            Self::QuorumConfirmed(owner, through) if owner == epoch => through,
-            Self::Applied(owner) if owner == epoch => applied,
-            Self::QuorumConfirmed(..) | Self::Applied(_) => return None,
-            Self::Decided | Self::Submitted | Self::Rewound | Self::Unknown => applied,
-        };
-        (applied <= quorum_confirmed && quorum_confirmed <= submitted && submitted <= decided)
-            .then_some(Frontiers { decided, submitted, quorum_confirmed, applied })
+        let (submitted, confirmed) = submission_time_step::frontier_positions(
+            epoch.0, decided.0, applied.0, tail.map(|(owner, through)| (owner.0, through.0)), landing,
+        )?;
+        Some(Frontiers { decided, submitted: Lsn(submitted), quorum_confirmed: Lsn(confirmed), applied })
     }
 
     pub(super) fn report(self, database: &WriterCore, tail: Option<(WriterEpoch, Lsn)>) {
@@ -231,6 +227,19 @@ mod tests {
         assert_eq!(sample(FrontierEvent::Decided, epoch, 99), None);
         assert_eq!(sample(FrontierEvent::Submitted, epoch, 115), None);
         assert_eq!(sample(FrontierEvent::QuorumConfirmed(epoch, Lsn(17)), epoch, 119), None);
+    }
+
+    #[test]
+    fn a_confirmation_may_equal_but_never_precede_application() {
+        let epoch = WriterEpoch(7);
+        let sample = |at| FrontierEvent::QuorumConfirmed(epoch, Lsn(at)).sample(
+            epoch, FrameCoordinates::aligned(100), Version(109), Lsn(9), None,
+        );
+        assert_eq!(sample(8), None);
+        assert_eq!(sample(9), Some(Frontiers {
+            decided: Lsn(9), submitted: Lsn(9), quorum_confirmed: Lsn(9), applied: Lsn(9),
+        }));
+        assert_eq!(sample(10), None);
     }
 
     #[test]

@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::submission_time_step::frontier_positions": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
     "proof::submission_time_step::dequeued": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
     "proof::submission_time_step::decided": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
     "proof::submission_time_step::queued_at": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
@@ -73,6 +74,8 @@
     "proof::join_key_step::row_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::initial_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::resolved_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::laws::no_tail_leaves_no_room_for_another_confirmation": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::retry_preserves_service_and_replaces_only_readiness": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::service_starts_once": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_queued_write_is_never_ready": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::the_peak_ignores_the_order_of_sends": "verification/verus/w20_c06_steps/laws.rs",
@@ -249,6 +252,57 @@
         {
           "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
           "function": "resolved_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_tail_epoch": {
+      "defect": "Accepts a claimed tail from a different epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "let sent = match tail {\n        Some((owner, at)) if owner == epoch => at,",
+          "replace": "let sent = match tail {\n        Some((owner, at)) if owner != epoch => at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "frontier_positions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_confirmation_epoch": {
+      "defect": "Accepts a quorum confirmation from the prior epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "let confirmed = match landing {\n        Some((owner, at)) if owner == epoch => at,",
+          "replace": "let confirmed = match landing {\n        Some((owner, at)) if owner <= epoch => at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "frontier_positions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_reversal": {
+      "defect": "Allows a confirmed position above the submitted tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "if applied <= confirmed && confirmed <= sent && sent <= decided {",
+          "replace": "if applied <= confirmed && sent <= decided {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "frontier_positions",
           "category": "postcondition not satisfied"
         }
       ]

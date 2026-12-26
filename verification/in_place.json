@@ -81183,6 +81183,7 @@
         "rtdb_writer::pipeline::writer::submission_time::submission_time_step::decided": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
         "rtdb_writer::pipeline::writer::submission_time::submission_time_step::deepest": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
         "rtdb_writer::pipeline::writer::submission_time::submission_time_step::dequeued": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+        "rtdb_writer::pipeline::writer::submission_time::submission_time_step::frontier_positions": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
         "rtdb_writer::pipeline::writer::submission_time::submission_time_step::is_covered": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
         "rtdb_writer::pipeline::writer::submission_time::submission_time_step::is_timed": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
         "rtdb_writer::pipeline::writer::submission_time::submission_time_step::queued_at": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
@@ -83356,6 +83357,24 @@
           "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
           "find": "fn dequeued<T>(held: WriteStage<T>, now: T) -> WriteStage<T> {\n    match held {\n        WriteStage::Queued(_) => WriteStage::Serving(now),\n        WriteStage::Serving(since) => WriteStage::Serving(since)",
           "replace": "fn dequeued<T>(held: WriteStage<T>, now: T) -> WriteStage<T> {\n    match held {\n        WriteStage::Queued(_) => WriteStage::Serving(now),\n        WriteStage::Serving(_) => WriteStage::Serving(now)"
+        },
+        "w20_c06_submission_tail_epoch": {
+          "function": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::frontier_positions",
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "let sent = match tail {\n        Some((owner, at)) if owner == epoch => at,",
+          "replace": "let sent = match tail {\n        Some((owner, at)) if owner != epoch => at,"
+        },
+        "w20_c06_submission_confirmation_epoch": {
+          "function": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::frontier_positions",
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "let confirmed = match landing {\n        Some((owner, at)) if owner == epoch => at,",
+          "replace": "let confirmed = match landing {\n        Some((owner, at)) if owner <= epoch => at,"
+        },
+        "w20_c06_submission_reversal": {
+          "function": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::frontier_positions",
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "if applied <= confirmed && confirmed <= sent && sent <= decided {",
+          "replace": "if applied <= confirmed && sent <= decided {"
         },
         "w20_c06_submission_is_covered": {
           "function": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::is_covered",

@@ -33673,12 +33673,14 @@ rust/crates/writer/src/pipeline/writer/submission.rs	withdraw_unclaimed	shell	th
 rust/crates/writer/src/pipeline/writer/submission.rs	withdrawn	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	without_witness	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	yield_due	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
+rust/crates/writer/src/pipeline/writer/submission_time.rs	decide	shell	installs the stage returned by decided
 rust/crates/writer/src/pipeline/writer/submission_time.rs	dequeue	shell	traces the wait that queued_at starts and stores the stage that dequeued answers
 rust/crates/writer/src/pipeline/writer/submission_time.rs	micros	shell	hands the microseconds of a duration to told_micros
 rust/crates/writer/src/pipeline/writer/submission_time.rs	offered	shell	starts the times of a write where is_timed says that a trace reads them
+rust/crates/writer/src/pipeline/writer/submission_time.rs	ready	shell	forwards the stage to ready_at
 rust/crates/writer/src/pipeline/writer/submission_time.rs	report	shell	traces what the proved steps answer: serving_since, told_count and the sampled frontiers
-rust/crates/writer/src/pipeline/writer/submission_time.rs	settled	shell	adds the time of one flight to the sum, which stops at the end of its range
-rust/crates/writer/src/pipeline/writer/submission_time.rs	stage	shell	adds one staging to the times of a burst; counted adds the admitted writes
+rust/crates/writer/src/pipeline/writer/submission_time.rs	sample	shell	projects the event and tail into log coordinates and forwards the checked positions from frontier_positions
+rust/crates/writer/src/pipeline/writer/submission_time.rs	sent	shell	stores the peak and counts returned by deepest and counted
 rust/crates/writer/src/pipeline/writer/submission_time.rs	within	shell	maps the cut into the log and keeps each position that is_covered allows
 rust/crates/writer/src/publication/directory.rs	abandon	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer/src/publication/directory.rs	accumulate_release	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step

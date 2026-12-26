@@ -7,6 +7,27 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Without a pending submission, even a current confirmation must be exactly at application.
+fn no_tail_leaves_no_room_for_another_confirmation(epoch: u64, decided: u64, applied: u64, owner: u64, at: u64) {
+    let positions = submission_time_step::frontier_positions(epoch, decided, applied, None, Some((owner, at)));
+    assert(positions is Some <==> owner == epoch && at == applied && applied <= decided);
+    assert(positions is Some ==> positions == Some((applied, applied)));
+}
+
+/// Retrying a decided write preserves both times until the replacement decision arrives.
+fn retry_preserves_service_and_replaces_only_readiness(offered: u64, first: u64, ready: u64, again: u64, last: u64) {
+    let serving = submission_time_step::dequeued(WriteStage::Queued(offered), first);
+    let decided = submission_time_step::decided(serving, ready);
+    let retry = submission_time_step::dequeued(decided, again);
+    let previous = submission_time_step::ready_at(retry);
+    assert(previous == Some(ready));
+    let replaced = submission_time_step::decided(retry, last);
+    let start = submission_time_step::serving_since(replaced);
+    let current = submission_time_step::ready_at(replaced);
+    let queued = submission_time_step::queued_at(replaced);
+    assert(start == Some(first) && current == Some(last) && queued is None);
+}
+
 /// A write that is dequeued again and decided again keeps the start of its service, and has the time of the last decision.
 proof fn service_starts_once<T>(offered: T, first: T, second: T, third: T, last: T)
     ensures ({
