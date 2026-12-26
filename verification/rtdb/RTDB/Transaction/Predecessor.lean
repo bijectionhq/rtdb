@@ -2,6 +2,19 @@ import Std
 
 namespace RTDB.Transaction.Predecessor
 
+/-- The mask and catalog can change independently of the applied position. -/
+def sameRound (same_meta catalog mask : Bool) (pinned applied : Nat) (assigned time : Int) : Prop :=
+  same_meta = true ∧ catalog = true ∧ mask = true ∧ pinned = applied ∧ assigned = time
+
+theorem a_replay_has_one_position_and_clock {same_meta catalog mask : Bool} {pinned a b : Nat} {assigned x y : Int}
+    (first : sameRound same_meta catalog mask pinned a assigned x)
+    (second : sameRound same_meta catalog mask pinned b assigned y) : a = b ∧ x = y := by
+  exact ⟨first.2.2.2.1.symm.trans second.2.2.2.1, first.2.2.2.2.symm.trans second.2.2.2.2⟩
+
+theorem mask_changes_invalidate_even_at_the_same_position (pos : Nat) (clock : Int) :
+    ¬ sameRound true true false pos pos clock clock := by
+  simp [sameRound]
+
 def bindingClock (assignment : Option Int) (head : Int) : Int :=
   assignment.getD head
 

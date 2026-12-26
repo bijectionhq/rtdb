@@ -70,6 +70,12 @@ theorem link_copied_spec (own prior : Option Bool) (absent : Bool) :
   rcases own with _ | (_ | _) <;> rcases prior with _ | (_ | _) <;>
     cases absent <;> simp [copied_spec, copiedOf, Predecessor.copyAction]
 
+theorem link_same_round_spec (same_meta catalog mask : Bool) (pinned applied : Nat) (assigned time : Int) :
+    same_round_spec same_meta catalog mask pinned applied assigned time ↔
+      Predecessor.sameRound same_meta catalog mask pinned applied assigned time := by
+  cases same_meta <;> cases catalog <;> cases mask <;> simp [same_round_spec, Predecessor.sameRound, and_assoc]
+
+#print axioms link_same_round_spec
 #print axioms link_copied_spec
 #print axioms link_binding_clock_spec
 #print axioms link_census_time_spec

@@ -12,19 +12,18 @@ use rtdb_value::{error::Result, hash::Digest, index_key::KeyRange, labels::Reade
 
 use crate::typed::derive::TypedDerivation;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod comparison;
 mod ranked;
+
+use comparison::Read;
 
 /// A decision-local exchange between the synchronous guard judge and its ordered reader.
 /// Every loaded answer is consumed only in rounds at the same predecessor and assigned time.
 pub struct AnswerReplays {
     memory: Arc<MemoryBudget>,
     predecessor: OnceLock<(HeadState, Timestamp)>,
-    reads: Mutex<BTreeMap<(Vec<u8>, Digest), Read>>,
-}
-
-enum Read {
-    Requested(Observation),
-    Compared(bool),
+    reads: Mutex<BTreeMap<(Vec<u8>, Digest), Read<Observation>>>,
 }
 
 pub(super) struct Observation {
@@ -37,11 +36,11 @@ pub(super) struct Observation {
 
 impl AnswerReplays {
     pub fn new(memory: &Arc<MemoryBudget>) -> Self {
-        Self { memory: Arc::clone(memory), predecessor: OnceLock::new(), reads: Mutex::default() }
+        Self { memory: Arc::clone(memory), predecessor: OnceLock::new(), reads: Mutex::new(BTreeMap::new()) }
     }
 
     /// A panic under the lock leaves every read whole: each enters or leaves the map in one step.
-    fn reads(&self) -> MutexGuard<'_, BTreeMap<(Vec<u8>, Digest), Read>> {
+    fn reads(&self) -> MutexGuard<'_, BTreeMap<(Vec<u8>, Digest), Read<Observation>>> {
         self.reads.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -55,35 +54,35 @@ impl AnswerReplays {
         // Writer rounds retain the same catalog. A control frame can
         // advance without changing the row cut, and a family erase can change
         // the mask without advancing either position.
-        if !Arc::ptr_eq(&pinned.meta, &head.meta) || pinned.applied_version() != head.applied_version()
-            || !Arc::ptr_eq(pinned.catalog(), head.catalog())
-            || pinned.snapshot().lineage_erasures() != head.snapshot().lineage_erasures() || *assigned != time
-        {
+        if !comparison::same_round(
+            Arc::ptr_eq(&pinned.meta, &head.meta), Arc::ptr_eq(pinned.catalog(), head.catalog()),
+            pinned.snapshot().lineage_erasures() == head.snapshot().lineage_erasures(),
+            pinned.applied_version().0, head.applied_version().0, assigned.0, time.0,
+        ) {
             use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
             return Err(DerivedReadToken::invalid());
         }
         let mut reads = self.reads();
-        match reads.entry(key.clone()).or_insert_with(|| Read::Requested(replay())) {
-            Read::Requested(_) => Err(super::db_writer::need_reads()),
-            Read::Compared(agrees) => Ok(*agrees),
-        }
+        let read = reads.entry(key.clone()).or_insert_with(|| Read::Requested(replay()));
+        comparison::answer(read).ok_or_else(super::db_writer::need_reads)
     }
 
     /// Whether the judge asked for an answer that [`Self::read_pending`] has not compared yet.
     pub(crate) fn awaits_reads(&self) -> bool {
-        self.reads().values().any(|read| matches!(read, Read::Requested(_)))
+        self.reads().values().any(|read| comparison::answer(read).is_none())
     }
 
     pub async fn read_pending(&self, buffers: &Arc<BufferPool>, admission: &mut Admission) -> Result<()> {
         let Some((head, time)) = self.predecessor.get() else { return Ok(()); };
         let pending: Vec<_> = {
             let mut reads = self.reads();
-            reads.extract_if(.., |_, read| matches!(read, Read::Requested(_))).collect()
+            reads.extract_if(.., |_, read| comparison::answer(read).is_none()).collect()
         };
         for (key, read) in pending {
             let Read::Requested(observation) = read else { continue };
-            let agrees = observation.compare(head, *time, buffers, &self.memory, admission).await?;
-            self.reads().insert(key, Read::Compared(agrees));
+            let result = observation.compare(head, *time, buffers, &self.memory, admission).await;
+            let compared = comparison::finish(result)?;
+            self.reads().insert(key, compared);
         }
         Ok(())
     }
@@ -132,6 +131,16 @@ mod tests {
     use super::*;
     use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
     use rtdb_value::coord::{SpaceId, Version};
+
+    #[test]
+    fn a_pending_or_failed_comparison_supplies_no_answer() {
+        assert_eq!(comparison::answer(&Read::Requested(3)), None);
+        assert!(matches!(comparison::finish::<(), _>(Err(9u8)), Err(9)));
+        for agrees in [false, true] {
+            let read = comparison::finish::<(), u8>(Ok(agrees)).unwrap();
+            assert_eq!(comparison::answer(&read), Some(agrees));
+        }
+    }
 
     #[test]
     fn compared_answers_cannot_cross_a_control_frame_mask_catalog_or_clock() {

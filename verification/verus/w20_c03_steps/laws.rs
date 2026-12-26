@@ -1,9 +1,23 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
 use vstd::prelude::*;
-use crate::{arguments_step, backfill_span, backfill_step, due_step, id_step, receipt_step, replay_step};
+use crate::{arguments_step, backfill_span, backfill_step, comparison, due_step, id_step, receipt_step, replay_step};
 
 verus! {
+
+/// Only a completed comparison yields a verdict, including disagreement.
+fn replays_keep_failures_out_of_the_answer_cache(result: Result<bool, u64>) {
+    let pending = comparison::Read::Requested(0u64);
+    let absent = comparison::answer(&pending);
+    assert(absent is None);
+    match comparison::finish::<u64, u64>(result) {
+        Ok(read) => {
+            let answer = comparison::answer(&read);
+            assert(result matches Ok(agrees) && answer == Some(agrees));
+        },
+        Err(reason) => assert(result == Err::<bool, u64>(reason)),
+    }
+}
 
 /// A retained type list charges the same slots as a row plus its fixed overhead.
 /// Either the product or the subsequent addition can overflow.

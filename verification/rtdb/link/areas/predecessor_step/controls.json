@@ -1,5 +1,12 @@
 [
   {
+    "name": "replay_accepts_a_changed_catalog",
+    "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+    "find": "same_meta && catalog && mask && pinned == applied",
+    "replace": "same_meta && mask && pinned == applied",
+    "theorem": "link_same_round_spec"
+  },
+  {
     "name": "ignore_an_assigned_clock",
     "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
     "find": "match assignment { None => head, Some(given) => given }",

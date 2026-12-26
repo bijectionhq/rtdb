@@ -21,6 +21,8 @@ mod arguments_step;
 mod due_step;
 #[path = "../../../rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs"]
 mod replay_step;
+#[path = "../../../rust/crates/tx/src/transact/answer_replay/comparison.rs"]
+mod comparison;
 
 mod laws;
 

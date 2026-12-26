@@ -6552,6 +6552,8 @@ rust/crates/tx/src/transact/address_close/scan/page.rs	erase_kernel	verus	retire
 rust/crates/tx/src/transact/address_close/settlement/admission.rs	erase_kernel	verus	retire	r-w4-temporal	input deleted at cfe4648e61; was: RTDB.Erase settlement presentation and observed writer binding (eeddf6443b)	design	retired
 rust/crates/tx/src/transact/answer.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/answer.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/tx/src/transact/answer_replay.rs	w20_c03_steps	verus	keep	r-w1-core	Signed answer comparisons are reusable only at their original predecessor, family mask and assigned clock.	inferred	active
+rust/crates/tx/src/transact/answer_replay/comparison.rs	w20_c03_steps	verus	keep	r-w1-core	Only a completed comparison yields a cacheable answer in the same replay round.	design	active
 rust/crates/tx/src/transact/answer_replay/ranked.rs	w20_c03_steps	verus	keep	r-w1-core	W20-C03: Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays. (w20_c03_steps)	inferred	active
 rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs	w20_c03_steps	verus	keep	r-w1-core	W20-C03: Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays. (w20_c03_steps)	design	active
 rust/crates/tx/src/transact/answer_writer.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active

@@ -6,6 +6,7 @@
     "rust/crates/columnar/src/entity_id.rs",
     "rust/crates/cell-due/src/database_dues.rs",
     "rust/crates/columnar/src/arguments.rs",
+    "rust/crates/tx/src/transact/answer_replay.rs",
     "rust/crates/tx/src/transact/answer_replay/ranked.rs"
   ],
   "flags": [
@@ -16,6 +17,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::comparison::same_round": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+    "proof::comparison::answer": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+    "proof::comparison::finish": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+    "proof::laws::replays_keep_failures_out_of_the_answer_cache": "verification/verus/w20_c03_steps/laws.rs",
     "proof::backfill_step::is_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::holds_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::list_test": "rust/crates/plan/src/backfill/backfill_step.rs",
@@ -72,6 +77,26 @@
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs"
   },
   "controls": {
+    "replay_ignores_the_family_mask": {
+      "defect": "A family erase leaves the row cut unchanged and the cache serves an obsolete answer.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","find":"assigned == time && same_meta && catalog && mask","replace":"assigned == time && same_meta && catalog"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","function":"same_round","category":"postcondition not satisfied"}]
+    },
+    "a_pending_read_agrees": {
+      "defect": "A requested observation is accepted before its ordered read.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","find":"Read::Requested(_) => None","replace":"Read::Requested(_) => Some(true)"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","function":"answer","category":"postcondition not satisfied"}]
+    },
+    "a_failed_comparison_is_cacheable": {
+      "defect": "An inconclusive replay is stored as a disagreement.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","find":"Err(error) => Err(error),","replace":"Err(error) => Ok(Read::Compared(false)),"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","function":"finish","category":"postcondition not satisfied"}]
+    },
+    "cache_a_default_on_error": {
+      "defect": "A caller supplies a default verdict in place of the comparison result.",
+      "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"comparison::finish::<u64, u64>(result)","replace":"comparison::finish::<u64, u64>(Ok(true))"}],
+      "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"replays_keep_failures_out_of_the_answer_cache","category":"assertion failed"}]
+    },
     "list_framing_charged_twice": {
       "defect": "Retaining the unused slots adds two list headers.",
       "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "arguments_step::plus(bytes, 256)", "replace": "arguments_step::plus(bytes, 512)"}],

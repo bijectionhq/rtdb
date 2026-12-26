@@ -21,7 +21,7 @@
         "rust/crates/tx/src/transact/answer_replay.rs"
       ],
       "require": {
-        "the judge waits for the selected arm's ordered evidence round (SHARD-v2 X2, R43)": "or_insert_with\\(\\|\\| Read::Requested\\(replay\\(\\)\\)\\) \\{\\s*Read::Requested\\(_\\) => Err\\(super::db_writer::need_reads\\(\\)\\),\\s*Read::Compared\\(agrees\\) => Ok\\(\\*agrees\\),"
+        "the judge waits for the selected arm's ordered evidence round (SHARD-v2 X2, R43)": "let read = reads\\.entry\\(key\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\| Read::Requested\\(replay\\(\\)\\)\\);\\s*comparison::answer\\(read\\)\\.ok_or_else\\(super::db_writer::need_reads\\)\\s*\\}[\\s\\S]*?fn awaits_reads\\(&self\\) -> bool \\{\\s*self\\.reads\\(\\)\\.values\\(\\)\\.any\\(\\|read\\| comparison::answer\\(read\\)\\.is_none\\(\\)\\)"
       }
     }
   ]

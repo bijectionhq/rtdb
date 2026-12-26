@@ -29344,6 +29344,10 @@ rust/crates/tx/src/transact/adapter_resolve/witness.rs	tells	shell	asks may_hold
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	told_live	shell	wraps a verdict in the types of its reader
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	unopened	shell	projects the answer floor of an error
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	witnessed_changes	shell	judges the part of one view in unchanged mode
+rust/crates/tx/src/transact/answer_replay.rs	awaits_reads	shell	asks comparison::answer for each entry under the lock
+rust/crates/tx/src/transact/answer_replay.rs	read_pending	shell	extracts requests before awaiting the pinned comparison and inserts only a successful finish
+rust/crates/tx/src/transact/answer_replay.rs	request	shell	requires the read owner and same_round before consulting the cache and maps an absent answer to need_reads
+rust/crates/tx/src/transact/answer_replay.rs	sections	shell	makes the key table resident and requests signed sections at the pinned predecessor position
 rust/crates/tx/src/transact/answer_replay/ranked.rs	admit	shell	hands the bytes to the admission charge
 rust/crates/tx/src/transact/answer_replay/ranked.rs	compare	shell	builds the signed predecessor source and hands it to the replay of the answer
 rust/crates/tx/src/transact/answer_replay/ranked.rs	fronts	shell	reads the ordered fronts of the section snapshot at the cut of the head
