@@ -54014,6 +54014,9 @@
       }
     },
     "rust/crates/text": {
+      "in_part": [
+        "rust/crates/text/src/spec.rs"
+      ],
       "required": {
         "rtdb_text::query::expr::Expr::matches": "rust/crates/text/src/query/expr.rs",
         "rtdb_text::query::query_step::all_found": "rust/crates/text/src/query/query_step.rs",
@@ -54042,11 +54045,14 @@
         "rtdb_text::query::syntax::syntax_step::starts_operand": "rust/crates/text/src/query/syntax/syntax_step.rs",
         "rtdb_text::query::syntax::syntax_step::wildcard_fits": "rust/crates/text/src/query/syntax/syntax_step.rs",
         "rtdb_text::query::syntax::syntax_step::within": "rust/crates/text/src/query/syntax/syntax_step.rs",
+        "rtdb_text::spec::declaration": "rust/crates/text/src/spec.rs",
+        "rtdb_text::text_step::analyzer_extent": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::ascii_token": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::counted": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::folded": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::gives_none": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::has_rest": "rust/crates/text/src/text_step.rs",
+        "rtdb_text::text_step::history_flag": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::is_apostrophe": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::none_counted": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::placed": "rust/crates/text/src/text_step.rs"
@@ -54057,6 +54063,24 @@
           "file": "rust/crates/text/src/query/expr.rs",
           "find": "            Self::Not(operand) => !operand.matches(frequencies, phrases),",
           "replace": "            Self::Not(operand) => operand.matches(frequencies, phrases),"
+        },
+        "a_search_declaration_requires_another_version": {
+          "function": "rtdb_text::spec::declaration",
+          "file": "rust/crates/text/src/spec.rs",
+          "find": "if bytes.len() < 3 || bytes[0] != 1 {",
+          "replace": "if bytes.len() < 3 || bytes[0] != 2 {"
+        },
+        "a_search_declaration_tolerates_trailing_bytes": {
+          "function": "rtdb_text::text_step::analyzer_extent",
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "declared as usize == remaining",
+          "replace": "declared as usize <= remaining"
+        },
+        "a_search_history_flag_is_lost": {
+          "function": "rtdb_text::text_step::history_flag",
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "1 => Some(true),",
+          "replace": "1 => Some(false),"
         },
         "w14_c06_text_ascii_token": {
           "function": "rtdb_text::text_step::ascii_token",

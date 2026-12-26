@@ -3689,7 +3689,7 @@ rust/crates/text/src/score/epoch.rs	rust/crates/text	kernel	1	0	0	1	0	0	0	0	0	0	
 rust/crates/text/src/score/mod.rs	rust/crates/text	kernel+test	12	0	0	1	0	6	0	0	5	0	0	0	-
 rust/crates/text/src/score/stability.rs	rust/crates/text	kernel+test	14	0	0	2	0	9	0	0	3	0	0	0	-
 rust/crates/text/src/score/weights.rs	rust/crates/text	kernel+test	11	0	0	1	0	6	0	0	4	0	0	0	-
-rust/crates/text/src/spec.rs	rust/crates/text	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
+rust/crates/text/src/spec.rs	rust/crates/text	kernel+test	6	0	0	0	0	4	0	0	2	0	0	0	-
 rust/crates/text/src/text_step.rs	rust/crates/text	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w14_c06_steps
 rust/crates/trust/src/access.rs	rust/crates/trust	kernel+test	13	0	0	2	0	0	0	3	8	0	0	0	-
 rust/crates/trust/src/access/bits.rs	rust/crates/trust	kernel	16	15	0	0	0	0	0	0	0	1	15	0	leaf_rights

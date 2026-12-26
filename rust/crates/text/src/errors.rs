@@ -12,7 +12,8 @@ pub const INVALID_SEARCH_QUERY: Code = Code::new(
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 
-pub const INVALID_SPEC: Code = Code::new(
-    "rtdb.search/invalid-spec",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const INVALID_SPEC: Code = Code {
+    name: "rtdb.search/invalid-spec",
+    kind: Kind::Incorrect(IncorrectKind::Invalid),
+};
