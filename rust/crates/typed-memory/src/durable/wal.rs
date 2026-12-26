@@ -96,8 +96,13 @@ pub enum Stop<E> {
     Injected,
 }
 
-/// A group has ended and its replies may leave. Only [`Log::end_group`] makes one.
+/// A group has ended and its replies may leave.
 pub struct Ended(());
+
+pub(super) enum FinishError<E> {
+    UnfinishedClock,
+    Log(Stop<E>),
+}
 
 pub struct Log<F> {
     file: F,
@@ -226,7 +231,19 @@ impl<F: Medium> Log<F> {
         self.flush()
     }
 
-    /// Later decisions wait for [`Self::end_group`]. A stopped log starts no group.
+    /// A checkpoint or rotation must cover every clock that was folded into the live state.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.wf(),
+        ensures
+            out <==> (*clock is None && !self.has_stopped() && !self.grouped()
+                && !self.has_mirror() && self.pending().len() == 0),
+            out ==> self.answered(),
+    ))]
+    pub(super) fn between_turns(&self, clock: &Option<Vec<u8>>) -> bool {
+        self.idle() && clock.is_none()
+    }
+
+    /// Later decisions wait for the group barrier. A stopped log starts no group.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).wf(),
         ensures
@@ -240,6 +257,37 @@ impl<F: Medium> Log<F> {
     ))]
     pub fn begin_group(&mut self) {
         self.grouping = !self.failed;
+    }
+
+    /// An installed clock without a journal decision makes acknowledgement unsafe.
+    /// Stop before the barrier so neither a live group nor an earlier stop can release a reply.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).wf(),
+        ensures
+            final(self).wf(),
+            (out matches Err(FinishError::UnfinishedClock)) <==> (*clock is Some),
+            *clock is Some ==> final(self).accepted() == old(self).accepted()
+                && final(self).decisions() == old(self).decisions()
+                && final(self).has_mirror() == old(self).has_mirror()
+                && final(self).mirror_stream() == old(self).mirror_stream()
+                && final(self).grouped() == old(self).grouped(),
+            *clock is None ==> !final(self).grouped(),
+            out is Err ==> final(self).has_stopped(),
+            out is Ok ==> *clock is None && final(self).accepted() == old(self).accepted()
+                && final(self).decisions() == old(self).decisions()
+                && final(self).has_mirror() == old(self).has_mirror()
+                && final(self).mirror_stream() == old(self).mirror_stream()
+                && (final(self).answered() || old(self).has_stopped() && !old(self).grouped()),
+    ))]
+    pub(super) fn finish_turn(&mut self, clock: &Option<Vec<u8>>) -> Result<Ended, FinishError<F::Error>> {
+        if clock.is_some() {
+            self.stop();
+            return Err(FinishError::UnfinishedClock);
+        }
+        match self.end_group() {
+            Ok(ended) => Ok(ended),
+            Err(error) => Err(FinishError::Log(error)),
+        }
     }
 
     /// Ends the group. A log that had stopped before it took no decision in it,
@@ -256,7 +304,7 @@ impl<F: Medium> Log<F> {
                 && (final(self).answered() || old(self).has_stopped() && !old(self).grouped()),
             out is Err ==> final(self).has_stopped(),
     ))]
-    pub fn end_group(&mut self) -> Result<Ended, Stop<F::Error>> {
+    fn end_group(&mut self) -> Result<Ended, Stop<F::Error>> {
         if self.failed && !self.grouping {
             return Ok(Ended(()));
         }

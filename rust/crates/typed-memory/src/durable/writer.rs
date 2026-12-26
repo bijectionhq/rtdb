@@ -7,7 +7,7 @@ use rtdb_value::codec::{image, read_image};
 use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, lapse::WitnessedLower};
 
 use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
-use super::{Directory, Stamp, invalid, wal::{Ended, Log, Medium, Stop}};
+use super::{Directory, Stamp, invalid, wal::{Ended, FinishError, Log, Medium, Stop}};
 use super::stored::{DecisionKind, InvalidDecision, checked_kind};
 
 type Collection = RaisedFloor<TimedCut>;
@@ -159,16 +159,15 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     pub fn since_checkpoint(&self) -> u64 { self.sequence() - self.checkpoint }
     pub fn stopped(&self) -> bool { self.log.stopped() }
     pub fn stop(&mut self) { self.log.stop(); }
-    pub fn idle(&self) -> bool { self.log.idle() && self.pending.is_none() }
+    pub fn idle(&self) -> bool { self.log.between_turns(&self.pending) }
     pub fn copying(&self) -> bool { self.log.mirrored() }
     pub fn begin_group(&mut self) { self.log.begin_group(); }
 
     pub fn end_group(&mut self) -> io::Result<Ended> {
-        if self.pending.is_some() {
-            self.stop();
-            return Err(invalid("unfinished clock decision"));
-        }
-        self.log.end_group().map_err(stopped)
+        self.log.finish_turn(&self.pending).map_err(|error| match error {
+            FinishError::UnfinishedClock => invalid("unfinished clock decision"),
+            FinishError::Log(stop) => stopped(stop),
+        })
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -367,12 +366,24 @@ mod tests {
             fn append(&mut self, _: &[u8]) -> io::Result<()> { panic!("no record was offered") }
             fn barrier(&mut self) -> io::Result<()> { panic!("no record was offered") }
         }
-        let mut writer = SingleWriter::created(NoFile);
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        writer.begin_group();
-        assert!(writer.witness(&mut db, WitnessedLower::from_persisted_widened(Timestamp(17)))?);
-        assert!(writer.end_group().is_err());
-        assert!(writer.stopped());
+        for clock_inside_group in [true, false] {
+            let mut writer = SingleWriter::created(NoFile);
+            let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+            assert!(writer.idle());
+            writer.begin_group();
+            assert!(!writer.idle());
+            writer.end_group()?;
+            assert!(writer.idle());
+            if clock_inside_group { writer.begin_group(); }
+            assert!(writer.witness(&mut db, WitnessedLower::from_persisted_widened(Timestamp(17)))?);
+            assert!(!writer.idle());
+            if !clock_inside_group { writer.begin_group(); }
+            assert!(matches!(writer.end_group(), Err(error) if error.kind() == io::ErrorKind::InvalidData));
+            assert!(writer.stopped());
+            assert_eq!(writer.sequence(), 0);
+            assert_eq!(writer.sync_count(), 0);
+            assert!(writer.end_group().is_err());
+        }
         Ok(())
     }
 }

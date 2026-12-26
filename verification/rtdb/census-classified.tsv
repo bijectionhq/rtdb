@@ -27441,6 +27441,7 @@ rust/crates/typed-memory/src/durable/local.rs	submit_with_lease	shell	passes the
 rust/crates/typed-memory/src/durable/local.rs	sync_directory	shell	opens the directory and propagates the filesystem sync result
 rust/crates/typed-memory/src/durable/writer.rs	decode	shell	Reads the exact field tuple and maps checked_kind to a borrowed effect or its diagnostic.
 rust/crates/typed-memory/src/durable/writer.rs	encode	shell	Writes the derived decision tag and the five borrowed fields in journal order.
+rust/crates/typed-memory/src/durable/writer.rs	end_group	shell	Maps the two finish_turn refusal kinds to the existing journal diagnostics.
 rust/crates/typed-memory/src/memory.rs	admit	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	admit_group	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	admit_witness_interest	shell	thin guard or option-projection shell delegating decisions to verified rules

@@ -1,6 +1,6 @@
 {
   "summary": "A single-writer journal answers only after syncing each possible recovery file. An uncertain write stops the owner.",
-  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs"],
+  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs"],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -29,6 +29,8 @@
     "proof::wal::Log::stop": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::record": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::begin_group": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::between_turns": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::finish_turn": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::end_group": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::flush": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::write_out": "rust/crates/typed-memory/src/durable/wal.rs",
@@ -37,6 +39,21 @@
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "checkpoint_with_an_unrecorded_clock": {
+      "defect": "A settled log permits rotation while a clock has yet to reach the journal.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "self.idle() && clock.is_none()", "replace": "self.idle()"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "between_turns", "category": "postcondition not satisfied"}]
+    },
+    "a_live_group_loses_its_clock": {
+      "defect": "The clock guard runs only for a writer that was already stopped.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if clock.is_some() {", "replace": "if clock.is_some() && self.failed {"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "finish_turn", "category": "postcondition not satisfied"}]
+    },
+    "an_unfinished_turn_remains_writable": {
+      "defect": "The failed group can continue serving with an unrecorded clock.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "            self.stop();\n            return Err(FinishError::UnfinishedClock);", "replace": "            return Err(FinishError::UnfinishedClock);"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "finish_turn", "category": "postcondition not satisfied"}]
+    },
     "reject_own_database": {
       "defect": "The standalone writer refuses even a snapshot of its own database.",
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "    equal\n}", "replace": "    false\n}"}],
