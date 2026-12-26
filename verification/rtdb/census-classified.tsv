@@ -38509,16 +38509,11 @@ rust/crates/session/src/settings/known.rs	output_format	shell	names the four out
 rust/crates/session/src/settings/known.rs	refuse_unobeyed	shell	renders the refusal that set_apart or known_step::verdict names
 rust/crates/session/src/settings/known.rs	set_apart	shell	names the settings that have another way to be set, or none
 rust/crates/session/src/settings/known.rs	stands	shell	finds the row of the name in STANDING and asks agrees
-rust/crates/text/src/score/stability.rs	accumulate	shell	Adds each part to its total by raised, term by term.
-rust/crates/text/src/score/stability.rs	average	shell	Divides the length by the documents in floating point, and gives zero for an empty corpus as empty says.
-rust/crates/text/src/score/stability.rs	centered	shell	Lays the box that boxing names around the center.
-rust/crates/text/src/score/stability.rs	contains	shell	Asks exact_center or inside_box, whichever the witness holds.
-rust/crates/text/src/score/stability.rs	keeps_outside	shell	Compares the floating-point score of each outsider with the last retained one and follows keeps_order.
-rust/crates/text/src/score/stability.rs	keeps_ranks	shell	Walks the retained candidates from the last to the first and follows climb.
-rust/crates/text/src/score/stability.rs	proves_order	shell	Splits the retained prefix from the outsiders and asks for the order of each part.
-rust/crates/text/src/score/stability.rs	score	shell	Sums the floating-point term weights at the corners that average_corners, lowest_idf_counts and highest_idf_counts name.
-rust/crates/text/src/score/stability.rs	term_idf	shell	Weighs a term by idf where inhabited says that the corpus has a document.
-rust/crates/text/src/score/stability.rs	widest_proving	shell	Takes the first box in the order of divisors that proves_order holds of.
+rust/crates/text/src/score/stability.rs	centered	shell	text-scoring follows the three boxing outcomes with the same center, candidates and clipped prefix
+rust/crates/text/src/score/stability.rs	contains	shell	text-scoring binds the exact fallback and forwards the term count and rounded average comparison to inside_box
+rust/crates/text/src/score/stability.rs	term_idf	shell	text-scoring checks that idf_counts supplies both arguments or selects zero for an empty corpus
+rust/crates/text/src/score/stability.rs	unbounded	shell	text-scoring checks replication of every_count for each term and both totals
+rust/crates/text/src/score/stability.rs	widest_proving	shell	text-scoring binds the ordered divisors to the first successful proves_order call, whose decisions stay open
 rust/crates/tx/src/family/refusal.rs	bound_crossing_of	shell	reads the fields of a crossing and refuses the first that is missing
 rust/crates/tx/src/family/refusal.rs	capacity_disclosure_of	shell	asks refusal_step::indices_rise of both lists and has one arm for each answer of refusal_step::disclosure
 rust/crates/tx/src/family/refusal.rs	stage_held_of	shell	reads the fields of a held stage; refusal_step::owner_fits decides whether a lease can name the owner

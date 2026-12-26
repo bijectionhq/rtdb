@@ -6,15 +6,25 @@ from shell_tests.base import ShellCase
 class TextScoringShellTests(ShellCase):
     def test_rank_witnesses_compare_every_distinct_input_strictly(self):
         size = "the actual candidate count caps the prefix before any box is selected"
-        order = "all outsiders face the last retained lower bound and every earlier winner supplies the next upper bound"
+        split = "all outsiders face the last retained lower bound and every earlier winner supplies the next upper bound"
+        outside = "each distinct outsider is strictly below the retained lower bound"
+        order = "retained candidates climb in reverse with the previous winning upper bound"
         for law, original, mutant in (
             (size, "retained(prefix, candidates.len())", "retained(prefix, prefix)"),
-            (size, "bounds.proves_order(candidates, prefix)", "bounds.proves_order(candidates, 0)"),
-            (order, "for outsider in outsiders {", "for outsider in outsiders.iter().take(1) {"),
-            (order, "lower > outside", "lower >= outside"),
+            (size, "stability_step::boxing(candidates.len(), centers)", "stability_step::boxing(0, centers)"),
+            ("the empty ranking includes the full count range for every term", "vec![all; terms]", "vec![all; 1]"),
+            ("the first proving box keeps the selected prefix and the supplied candidates",
+             "bounds.proves_order(candidates, prefix)", "bounds.proves_order(candidates, 0)"),
+            ("a weight uses the supplied count or zero when no documents are held", "self.idf_counts(frequency)", "self.idf_counts(0)"),
+            ("an exact center or all the live box checks decide witness reuse",
+             "bounds.average().contains(&now.average())", "true"),
+            (split, "self.keeps_outside(last, lower, outsiders)", "self.keeps_outside(last, upper, outsiders)"),
+            (split, "self.keeps_ranks(last, upper, retained)", "true"),
+            (outside, "outsiders.iter().all(|outsider|", "outsiders.iter().take(1).all(|outsider|"),
+            (outside, "lower > outside", "lower >= outside"),
             (order, "low > upper, high", "low >= upper, high"),
             (order, "Climb::Unproved => return false,", "Climb::Unproved => continue,"),
-            (order, "upper = high;", "upper = lower;"),
+            (order, "upper = high;", "upper = 0.0;"),
             (order, "next = candidate;", "next = last;"),
         ):
             self.check_rejected_replacements("text-scoring", law, original, (mutant,))
@@ -33,6 +43,10 @@ class TextScoringShellTests(ShellCase):
              "visit_counted_tokens(text, visit).len()", "visit_counted_tokens(text, visit).len() + 1"),
             ("the initial exact slots use the absent weight and their own scoring flags",
              "score_step::initial_weight(query.scores_term(term),", "score_step::initial_weight(true,"),
+            ("the initial exact slots use the absent weight and their own scoring flags",
+             "score_step::scored_operand(operand), idf.to_bits()", "score_step::scored_operand(operand), absent.to_bits()"),
+            ("the initial exact slots use the absent weight and their own scoring flags",
+             "weights.into_iter().map(f64::from_bits)", "weights.into_iter().rev().map(f64::from_bits)"),
             ("patterns count each matching token then use its published weight or the absent fallback",
              "score_step::first_match(self.query().scores_token(token))", "score_step::first_match(true)"),
             ("patterns count each matching token then use its published weight or the absent fallback",
