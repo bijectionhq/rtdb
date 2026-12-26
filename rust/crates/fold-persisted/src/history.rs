@@ -1073,8 +1073,13 @@ impl IndexHead {
         cut: TimedCut,
         admitted: &AdmittedSchemas,
     ) -> Result<(GroupedExpiryCarries, CustodyEdepHistory, OwnerCounterSnapshot, GlobalGenerations)> {
-        let grouped_expiry_carries: GroupedExpiryCarries = optional_snapshot(snapshots)?;
-        grouped_expiry_carries.validate(cut)?;
+        let grouped_expiry_carries = match snapshots.decode_section::<GroupedExpiryCarries>()? {
+            Some(carries) => {
+                carries.validate(cut)?;
+                carries
+            }
+            None => GroupedExpiryCarries::default(),
+        };
         let custody_edep: CustodyEdepHistory = optional_snapshot(snapshots)?;
         if !custody_edep.is_empty() {
             require_admitted_family::<CustodyEdepHistory>(admitted)?;
@@ -2113,5 +2118,20 @@ mod tests {
         assert!(index.require_applied(Cut::new([1; 16], 10)).is_ok());
         assert_eq!(index.require_applied(Cut::new([1; 16], 11)).unwrap_err().code.name, "rtdb/unknown-basis");
         assert_eq!(index.require_applied(Cut::new([2; 16], 1)).unwrap_err().code.name, "rtdb/foreign-basis");
+    }
+
+    #[test]
+    fn absent_grouped_expiry_carries_restores_while_empty_encoded_section_is_refused() {
+        let inventory = crate::catalog::roots::base_inventory();
+        let head = initial(());
+        let snapshots = head.snapshots().unwrap();
+        let restored = Head::<()>::restore_base(&snapshots, &inventory).unwrap();
+        assert!(restored.index().grouped_expiry_carries.is_empty());
+
+        let mut sections = snapshots.sections().to_vec();
+        sections.push(Framed::encode(&GroupedExpiryCarries::default()).unwrap());
+        let with_empty = Entry::new(sections).unwrap();
+        let err = Head::<()>::restore_base(&with_empty, &inventory).unwrap_err();
+        assert_eq!(err.code, rtdb_index::errors::CORRUPT_SECTION);
     }
 }
