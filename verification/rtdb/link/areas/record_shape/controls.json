@@ -1,5 +1,26 @@
 [
   {
+    "name": "unreadable_is_empty",
+    "file": "rust/crates/tx/src/erased_units/posting.rs",
+    "find": "Some(n) => n == 0, None => false",
+    "replace": "Some(n) => n == 0, None => true",
+    "theorem": "link_no_units_spec"
+  },
+  {
+    "name": "reject_receipt_dependencies",
+    "file": "rust/crates/tx/src/erased_units/posting.rs",
+    "find": "n == 0 || posts || receipt",
+    "replace": "n == 0 || posts",
+    "theorem": "link_put_units_spec"
+  },
+  {
+    "name": "allow_unposted_delete",
+    "file": "rust/crates/tx/src/erased_units/posting.rs",
+    "find": "posts || count == 0",
+    "replace": "posts || count <= 1",
+    "theorem": "link_delete_units_spec"
+  },
+  {
     "name": "remint_replay",
     "file": "rust/crates/tx/src/transact/record_shape.rs",
     "find": "prior == 0 && !replayed && !refused",

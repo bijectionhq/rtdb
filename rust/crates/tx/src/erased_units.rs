@@ -18,6 +18,9 @@
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
 use rtdb_value::unit_digest::{UnitDigest, attached};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod posting;
+
 /// The table of erased-unit markers: one row per unit an erase by unit closed, written by that erase's decision.
 pub fn marker_table() -> TableRef { TableRef::new("xt", "erased_units") }
 
@@ -33,7 +36,9 @@ pub fn marker_id(unit: &[u8]) -> EntityId { EntityId::Binary(UnitDigest::of(unit
 pub fn row_units(units: Option<&Value>) -> Vec<Vec<u8>> { attached(units, <[u8]>::to_vec).unwrap_or_default() }
 
 /// Whether a `_units` cell says that its row carries no unit. A cell that is not a list of binaries does not say it.
-pub(crate) fn names_no_unit(units: Option<&Value>) -> bool { attached(units, |_| ()).is_some_and(|units| units.is_empty()) }
+pub(crate) fn names_no_unit(units: Option<&Value>) -> bool {
+    posting::no_units(attached(units, |_| ()).map(|listed| listed.len()))
+}
 
 #[cfg(test)]
 mod tests {

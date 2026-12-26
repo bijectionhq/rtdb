@@ -73,14 +73,16 @@ pub(super) fn evidence_not_read(basis: Basis, piece: Piece, table: &TableName, n
 /// units of a receipt are what the receipt depends on, and no index has them. In every table the cell has to list its units, since a
 /// reader refuses a stored cell of another form.
 fn units_are_posted(effects: &[Effect]) -> Result<()> {
+    use crate::erased_units::posting;
+
     let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
     let is_posted = |effect: &Effect| match effect {
-        Effect::Put { table, cells, .. } => if *table == receipts || posts_units(table) {
-            rtdb_value::unit_digest::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).is_some()
-        } else {
-            crate::erased_units::names_no_unit(cells.get(rtdb_typed::model::UNITS))
-        },
-        Effect::Delete { table, units, .. } | Effect::DeletePlaced { table, units, .. } => units.is_empty() || posts_units(table),
+        Effect::Put { table, cells, .. } => posting::put_units(
+            rtdb_value::unit_digest::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).map(|listed| listed.len()),
+            *table == receipts, posts_units(table),
+        ),
+        Effect::Delete { table, units, .. } | Effect::DeletePlaced { table, units, .. } =>
+            posting::delete_units(units.len(), posts_units(table)),
         _ => true,
     };
     if effects.iter().all(is_posted) { Ok(()) } else { Err(invalid_record()) }

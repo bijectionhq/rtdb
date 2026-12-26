@@ -1,13 +1,17 @@
 {
-  "summary": "An erase states a deadline no earlier than its origin. Refusals hold no metadata and need a frame for effects. Text sections and addresses belong to the receipt. Each first mint is for a written unit in a stamped, ordered batch sharing a fixed expiry after the commit.",
+  "summary": "An erase states a deadline no earlier than its origin. Refusals hold no metadata and need a frame for effects. Text sections and addresses belong to the receipt. Each first mint is for a written unit in a stamped, ordered batch sharing a fixed expiry after the commit. Row units must be posted, and unreadable attachments never count as empty.",
   "caller_sources": [
     "rust/crates/tx/src/transact/checked.rs",
-    "rust/crates/tx/src/transact/dated_work.rs"
+    "rust/crates/tx/src/transact/dated_work.rs",
+    "rust/crates/tx/src/erased_units.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::posting::no_units": "rust/crates/tx/src/erased_units/posting.rs",
+    "proof::posting::put_units": "rust/crates/tx/src/erased_units/posting.rs",
+    "proof::posting::delete_units": "rust/crates/tx/src/erased_units/posting.rs",
     "proof::record_shape::fresh_mint": "rust/crates/tx/src/transact/record_shape.rs",
     "proof::record_shape::mint_header": "rust/crates/tx/src/transact/record_shape.rs",
     "proof::record_shape::mint_member": "rust/crates/tx/src/transact/record_shape.rs",
@@ -20,6 +24,57 @@
     "proof::record_shape::text_section_allowed": "rust/crates/tx/src/transact/record_shape.rs"
   },
   "controls": {
+    "malformed_is_empty": {
+      "defect": "A malformed attachment grants an untyped write.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "find": "matches!(count, Some(0))",
+          "replace": "matches!(count, None | Some(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "function": "no_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_bypasses_decode": {
+      "defect": "An unreadable receipt attachment can reach the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "find": "if receipt || posts { count.is_some() }",
+          "replace": "if receipt || posts { receipt || count.is_some() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "function": "put_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unposted_singleton": {
+      "defect": "A delete with one unit escapes posting.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "find": "count == 0 || posts",
+          "replace": "count <= 1 || posts"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "function": "delete_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "mint_on_refusal": {
       "defect": "A refused attempt acquires a new mint.",
       "mutate": [

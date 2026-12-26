@@ -25960,6 +25960,7 @@ rust/crates/tx/src/adapter/frame.rs	wire_outcome	shell	gives each list of an app
 rust/crates/tx/src/adapter/frame.rs	wire_refusal	shell	maps each refusal that a frame records; any other is refused
 rust/crates/tx/src/anchors.rs	anchor_namespace	shell	Hashes the fixed anchor receipt domain with SHA-256
 rust/crates/tx/src/erased_units.rs	marker_id	shell	names the digest of the unit
+rust/crates/tx/src/erased_units.rs	names_no_unit	shell	Passes the optional decoded count unchanged to no_units, preserving malformed evidence
 rust/crates/tx/src/errors.rs	binding_replan	shell	Builds the typed binding-replan anomaly without choosing when to park
 rust/crates/tx/src/errors.rs	invalid_record	shell	Builds the typed invalid-record anomaly with a fixed message
 rust/crates/tx/src/errors.rs	staged_binding_closed	shell	Decorates the erased-unit anomaly with both supplied stage ordinals widened to u64
@@ -26875,6 +26876,7 @@ rust/crates/tx/src/transact/candidate/tally.rs	install_declared	shell	installs n
 rust/crates/tx/src/transact/candidate/tally.rs	remember	shell	saves the first standing history of a tallied row
 rust/crates/tx/src/transact/candidate/tally.rs	remember_erased	shell	saves the first tolerant history for erasure
 rust/crates/tx/src/transact/candidate/tally.rs	tallied	shell	looks up grouped constraints for tally admission
+rust/crates/tx/src/transact/checked.rs	units_are_posted	shell	Projects each put and delete to posting::put_units or delete_units and refuses the record on the first failure
 rust/crates/tx/src/transact/dated_work.rs	admit_dated_work	shell	Projects request identity and written units, delegates to fresh_mint and admit, and installs admissions only after check_unit_mints succeeds
 rust/crates/tx/src/transact/dated_work.rs	check_unit_mints	shell	For a nonempty batch passes strict digest order and receipt coordinates to mint_header, then checks every origin, expiry and written membership through mint_member
 rust/crates/tx/src/transact/dated_work.rs	unit_from_message	shell	Decodes the two fixed arrays and required timestamps using family helpers and supplies the receipt basis to from_committed

@@ -67160,6 +67160,9 @@
         "rtdb_tx::claim_step::written_after": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::ended_label_step::part": "rust/crates/tx/src/ended_label_step.rs",
         "rtdb_tx::ended_label_step::takes_unnamed": "rust/crates/tx/src/ended_label_step.rs",
+        "rtdb_tx::erased_units::posting::delete_units": "rust/crates/tx/src/erased_units/posting.rs",
+        "rtdb_tx::erased_units::posting::no_units": "rust/crates/tx/src/erased_units/posting.rs",
+        "rtdb_tx::erased_units::posting::put_units": "rust/crates/tx/src/erased_units/posting.rs",
         "rtdb_tx::family::family_step::bounds": "rust/crates/tx/src/family/family_step.rs",
         "rtdb_tx::family::family_step::date_code": "rust/crates/tx/src/family/family_step.rs",
         "rtdb_tx::family::family_step::date_said": "rust/crates/tx/src/family/family_step.rs",
@@ -68571,6 +68574,24 @@
           "file": "rust/crates/tx/src/publication/address.rs",
           "find": "let end = vec![u8::MAX; 41];",
           "replace": "let end = vec![u8::MAX; 40];"
+        },
+        "record_shape_unreadable_units": {
+          "function": "rtdb_tx::erased_units::posting::no_units",
+          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "find": "matches!(count, Some(0))",
+          "replace": "matches!(count, None | Some(0))"
+        },
+        "record_shape_unposted_put": {
+          "function": "rtdb_tx::erased_units::posting::put_units",
+          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "find": "else { no_units(count) }",
+          "replace": "else { count.is_some() }"
+        },
+        "record_shape_unposted_delete": {
+          "function": "rtdb_tx::erased_units::posting::delete_units",
+          "file": "rust/crates/tx/src/erased_units/posting.rs",
+          "find": "count == 0 || posts",
+          "replace": "count <= 1 || posts"
         },
         "record_shape_remint": {
           "function": "rtdb_tx::transact::record_shape::fresh_mint",

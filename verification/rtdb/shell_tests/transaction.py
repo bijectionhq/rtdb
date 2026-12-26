@@ -1916,9 +1916,15 @@ class TransactionShellTests(ShellCase):
              "                // Whoever may not delete the row hears nothing of its units.\n                admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;\n", ""),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked", "        units_are_posted(&tx.effects).map_err(refused)?;\n", ""),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
-             "=> units.is_empty() || posts_units(table),", "=> true,"),
+             "posting::delete_units(units.len(), posts_units(table))", "true"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
-             "rtdb_value::unit_digest::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).is_some()", "true"),
+             "rtdb_value::unit_digest::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).map(|listed| listed.len())", "Some(0)"),
+            ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
+             "*table == receipts, posts_units(table)", "true, posts_units(table)"),
+            ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
+             "effects.iter().all(is_posted)", "effects.iter().any(is_posted)"),
+            ("untyped authoring preserves unreadable attachment evidence",
+             "attached(units, |_| ()).map(|listed| listed.len())", "Some(attached(units, |_| ()).unwrap_or_default().len())"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

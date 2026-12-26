@@ -5,6 +5,18 @@ namespace RTDB.Link.record_shape
 
 open RTDB.Writer
 
+theorem link_no_units_spec (count : Option Nat) :
+    no_units_spec count ↔ RecordShape.noUnits count := by
+  cases count <;> simp [no_units_spec, RecordShape.noUnits]
+
+theorem link_put_units_spec (count : Option Nat) (receipt posts : Bool) :
+    put_units_spec count receipt posts ↔ RecordShape.putUnits count receipt posts := by
+  cases count <;> cases receipt <;> cases posts <;> simp [put_units_spec, RecordShape.putUnits, RecordShape.noUnits]
+
+theorem link_delete_units_spec (count : Nat) (posts : Bool) :
+    delete_units_spec count posts ↔ RecordShape.deleteUnits count posts := by
+  cases posts <;> simp [delete_units_spec, RecordShape.deleteUnits]
+
 theorem link_fresh_mint_spec (replayed refused : Bool) (prior : Nat) :
     fresh_mint_spec replayed refused prior ↔ RecordShape.freshMint replayed refused prior := by
   cases replayed <;> cases refused <;> simp [fresh_mint_spec, RecordShape.freshMint]
@@ -32,6 +44,9 @@ theorem link_addresses_match_spec (position version database owner : Nat) :
     addresses_match_spec position version database owner ↔ RecordShape.addresses position version database owner := by
   simp [addresses_match_spec, RecordShape.addresses, and_comm]
 
+#print axioms link_no_units_spec
+#print axioms link_put_units_spec
+#print axioms link_delete_units_spec
 #print axioms link_fresh_mint_spec
 #print axioms link_mint_header_spec
 #print axioms link_mint_member_spec
