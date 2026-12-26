@@ -6,7 +6,8 @@
     "rust/crates/tx/src/resolution.rs",
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
     "rust/crates/tx/src/transact/candidate.rs",
-    "rust/crates/tx/src/typed/routers.rs"
+    "rust/crates/tx/src/typed/routers.rs",
+    "rust/crates/value/src/scalar_list.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -455,6 +455,7 @@ pub fn signed_kind(kind: ColumnKind) -> Option<ColumnKind> {
 /// Whether a value of a client's column can be one that SQL has no place for: an unsigned integer above the signed ones of its
 /// width, or a local time outside the calendar, which only a count of seconds can reach.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    kind is Timestamp ==> out == (kind == (ColumnKind::Timestamp { unit: column_type::TimeUnit::Second, zoned: false })),
     forall|scalar: ScalarType| #[trigger] plain(kind, scalar) ==>
         out == (opened(scalar) != scalar || scalar == (ScalarType::Timestamp { unit: TimeUnit::Second, timezone: None })),
     out ==> has_type(kind),

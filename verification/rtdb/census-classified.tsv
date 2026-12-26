@@ -37021,7 +37021,11 @@ rust/crates/value/src/retry_identity.rs	receipt	shell	hands the principal to der
 rust/crates/value/src/retry_identity.rs	serialize	shell	writes the fields of each class
 rust/crates/value/src/scalar_list.rs	active_cell	shell	follows the tag of a union to its leg
 rust/crates/value/src/scalar_list.rs	binary	shell	lends_cell decides; lends the bytes
+rust/crates/value/src/scalar_list.rs	counts_local_seconds	shell	passes Arrow timestamps to the scalar column judge
+rust/crates/value/src/scalar_list.rs	has_local_leg	shell	walks::find supplies the first dense union leg with a local second
+rust/crates/value/src/scalar_list.rs	is_mixture	shell	walks::find supplies the first unreadable leg and plain_mixture checks the extension and the search result
 rust/crates/value/src/scalar_list.rs	judge_local_time	shell	judges_row decides whether refusal of coercion is asked
+rust/crates/value/src/scalar_list.rs	judge_local_times	shell	judged_rows selects the reader and walks::each propagates the first refusal from the selected Arrow offsets
 rust/crates/value/src/scalar_list.rs	leaf_type	shell	maps leaf_storage to the scalar or numeric field reader
 rust/crates/value/src/scalar_list.rs	new	shell	passes the field and array types to takes_storage and propagates the time check before keeping either
 rust/crates/value/src/scalar_list.rs	slice	shell	slices the array

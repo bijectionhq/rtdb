@@ -12,6 +12,7 @@ use crate::{
     logical::{LogicalType, ScalarType, TimeUnit},
     numeric_list::{NumericSpan, self},
     value::Value,
+    walks,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -38,7 +39,8 @@ impl ScalarList {
 
     fn is_mixture(field: &Field) -> bool {
         let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { return false };
-        plain_mixture(field.metadata().contains_key(EXTENSION_NAME_KEY), fields.iter().all(|(_, leg)| Self::leaf_type(leg).is_some()))
+        let unreadable = walks::find(fields.iter(), |(tag, leg)| Self::leaf_type(leg).is_none().then_some(tag));
+        plain_mixture(field.metadata().contains_key(EXTENSION_NAME_KEY), unreadable.is_none())
     }
 
     /// The type of a list that this storage holds. Numbers have a storage of their own, and the types without a reader here
@@ -220,21 +222,25 @@ fn clock_ticks(array: &dyn Array, index: usize) -> Option<i64> {
 /// Refuses a local time outside the calendar in an array of a list. Only a count of seconds can leave the calendar.
 fn judge_local_times(array: &dyn Array) -> Result<()> {
     match judged_rows(counts_local_seconds(array.data_type()), has_local_leg(array.data_type())) {
-        JudgedRows::Own => (0..array.len()).try_for_each(|index| judge_local_time(array, index)),
+        JudgedRows::Own => walks::each(&mut (), 0..array.len(), |_, index| judge_local_time(array, index)),
         JudgedRows::Legs => {
             let union = array.as_union();
-            (0..union.len()).try_for_each(|index| judge_local_time(union.child(union.type_id(index)).as_ref(), union.value_offset(index)))
+            walks::each(&mut (), 0..union.len(), |_, index| {
+                judge_local_time(union.child(union.type_id(index)).as_ref(), union.value_offset(index))
+            })
         }
         JudgedRows::Nothing => Ok(()),
     }
 }
 
 fn counts_local_seconds(data_type: &DataType) -> bool {
-    matches!(data_type, DataType::Timestamp(Unit::Second, None))
+    matches!(data_type, DataType::Timestamp(..))
+        && crate::column_type::ColumnKind::of(data_type).is_some_and(crate::scalar_table::is_judged)
 }
 
 fn has_local_leg(data_type: &DataType) -> bool {
-    matches!(data_type, DataType::Union(fields, UnionMode::Dense) if fields.iter().any(|(_, leg)| counts_local_seconds(leg.data_type())))
+    let DataType::Union(fields, UnionMode::Dense) = data_type else { return false };
+    walks::find(fields.iter(), |(tag, leg)| counts_local_seconds(leg.data_type()).then_some(tag)).is_some()
 }
 
 fn judge_local_time(array: &dyn Array, index: usize) -> Result<()> {
@@ -246,6 +252,34 @@ fn judge_local_time(array: &dyn Array, index: usize) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mixed_list_judges_only_referenced_local_seconds_at_their_child_offsets() {
+        use arrow_array::{TimestampSecondArray, UnionArray, UInt32Array};
+        use arrow_schema::UnionFields;
+
+        let local = DataType::Timestamp(Unit::Second, None);
+        let legs = UnionFields::try_new([3, 7], [
+            Field::new("unsigned", DataType::UInt32, false), Field::new("local", local.clone(), true),
+        ]).unwrap();
+        let list = |last: i32| {
+            let children: Vec<ArrayRef> = vec![
+                Arc::new(UInt32Array::from(vec![1])),
+                Arc::new(TimestampSecondArray::from(vec![Some(i64::MAX), None, Some(0)])),
+            ];
+            let array = UnionArray::try_new(legs.clone(), vec![7, 3, 7].into(), Some(vec![1, 0, last].into()), children).unwrap();
+            let field = Field::new("elements", array.data_type().clone(), true);
+            ScalarList::new(Arc::new(field), Arc::new(array))
+        };
+        assert!(list(2).unwrap().is_some());
+        assert!(list(0).is_err());
+        assert!(counts_local_seconds(&local));
+        assert!(!counts_local_seconds(&DataType::UInt32));
+        assert!(!counts_local_seconds(&DataType::Timestamp(Unit::Second, Some("UTC".into()))));
+        assert!(!counts_local_seconds(&DataType::Timestamp(Unit::Millisecond, None)));
+        assert!(!has_local_leg(&DataType::Union(legs, UnionMode::Sparse)));
+        assert!(judge_local_times(&TimestampSecondArray::from(vec![None, Some(i64::MIN)])).is_err());
+    }
 
     #[test]
     fn a_list_reader_depends_on_the_extension_even_when_the_storage_is_identical() {

@@ -276,6 +276,20 @@ class SystemShellTests(ShellCase):
 
     def test_scalar_list_reads(self):
         for law, original, mutant in (
+            ("only a dense union with no unreadable leg reaches plain mixture admission",
+             "Self::leaf_type(leg).is_none().then_some(tag)", "Self::leaf_type(leg).is_some().then_some(tag)"),
+            ("only a dense union with no unreadable leg reaches plain mixture admission",
+             "UnionMode::Dense) = field.data_type() else", "UnionMode::Sparse) = field.data_type() else"),
+            ("only timestamp columns ask the scalar judge about local seconds",
+             "matches!(data_type, DataType::Timestamp(..))", "true"),
+            ("the first local leg in a dense union calls for a row walk",
+             "counts_local_seconds(leg.data_type()).then_some(tag)", "counts_local_seconds(data_type).then_some(tag)"),
+            ("the ordered walk passes every selected row to the judge and propagates the first refusal",
+             "0..array.len(), |_, index| judge_local_time(array, index)", "1..array.len(), |_, index| judge_local_time(array, index)"),
+            ("the ordered walk passes every selected row to the judge and propagates the first refusal",
+             "union.child(union.type_id(index)).as_ref(), union.value_offset(index)", "union.child(union.type_id(index)).as_ref(), index"),
+            ("the ordered walk passes every selected row to the judge and propagates the first refusal",
+             "0..union.len(), |_, index|", "0..union.len().saturating_sub(1), |_, index|"),
             ("list selection passes the declared extension to the column reader before filtering",
              "column_scalar(field, extension)", "column_scalar(field, None)"),
             ("list selection passes the declared extension to the column reader before filtering",
