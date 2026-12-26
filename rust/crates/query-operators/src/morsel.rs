@@ -142,13 +142,6 @@ pub(crate) enum MorselOutcome<T> {
     Fallback,
 }
 
-fn record_earliest_error(slot: &Mutex<Option<(usize, Anomaly)>>, morsel_idx: usize, err: Anomaly) {
-    let mut guard = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if step::earlier(morsel_idx, guard.as_ref().map(|(index, _)| *index)) {
-        *guard = Some((morsel_idx, err));
-    }
-}
-
 /// Executes `process` over `morsels` using work-stealing scoped threads and
 /// returns all outputs in **exact ascending morsel index order (`0..morsels.len()`)**.
 ///
@@ -158,8 +151,8 @@ fn record_earliest_error(slot: &Mutex<Option<(usize, Anomaly)>>, morsel_idx: usi
 ///   additional OS threads are spawned inside `std::thread::scope`.
 /// - On the first error or cancellation, `aborted` is raised so all sibling
 ///   workers stop promptly, drop all in-flight reservations, and join cleanly.
-/// - If multiple morsels fail concurrently, the error from the lowest morsel
-///   index is returned deterministically.
+/// - If multiple morsels fail concurrently, the lowest failing index wins.
+///   A sibling observing the abort cannot replace its cause with cancellation.
 pub fn run_morsels_ordered<T, Out, F>(
     config: MorselConfig,
     morsels: &[T],
@@ -251,6 +244,21 @@ struct WorkerGroup {
 }
 
 impl WorkerGroup {
+    fn record_earliest_error(&self, index: Option<usize>, err: Anomaly) {
+        // Lock before signalling abort. A sibling that observes it must see the
+        // cause in the slot before it can report a cancellation of its own.
+        let mut guard = self.first_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let prior = self.aborted.swap(true, Ordering::AcqRel);
+        if step::report_error(prior, err.code == crate::errors::QUERY_CANCELLED) {
+            let idx = index.unwrap_or(0);
+            if step::earlier(idx, guard.as_ref().map(|(previous, _)| *previous)) {
+                *guard = Some((idx, err));
+            }
+        } else if let Some(idx) = index {
+            guard.get_or_insert((idx, err));
+        }
+    }
+
     fn outcome<T>(&self, result: Result<MorselOutcome<T>>, index: Option<usize>) -> Option<T> {
         match result {
             Ok(MorselOutcome::Done(value)) => Some(value),
@@ -260,13 +268,7 @@ impl WorkerGroup {
                 None
             }
             Err(err) => {
-                let prior = self.aborted.swap(true, Ordering::AcqRel);
-                if step::report_error(prior, err.code == crate::errors::QUERY_CANCELLED) {
-                    record_earliest_error(&self.first_error, index.unwrap_or(0), err);
-                } else if let Some(idx) = index {
-                    let mut guard = self.first_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                    guard.get_or_insert((idx, err));
-                }
+                self.record_earliest_error(index, err);
                 None
             }
         }
@@ -281,8 +283,7 @@ impl WorkerGroup {
             let idx = self.cursor.fetch_add(1, Ordering::Relaxed);
             let Some(morsel) = morsels.get(idx) else { break };
             if let Err(err) = check_cancelled() {
-                self.aborted.store(true, Ordering::Release);
-                record_earliest_error(&self.first_error, idx, err);
+                self.record_earliest_error(Some(idx), err);
                 return None;
             }
             self.outcome(process(&mut state, idx, morsel, &self.aborted), Some(idx))?;
@@ -375,5 +376,15 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code, crate::errors::CARDINALITY_VIOLATION);
+
+        let group = WorkerGroup::default();
+        let state = group.consume((), &[0, 1, 2], &|| {
+            assert!(group.outcome::<()>(Err(crate::broken("morsel two")), Some(2)).is_none());
+            assert!(group.outcome::<()>(Err(crate::cardinality_violation()), Some(1)).is_none());
+            Err(crate::expression_execution::cancelled())
+        }, &|_, _, _, _| panic!("cancelled before processing"));
+        assert!(state.is_none());
+        let Err(cause) = group.finish(vec![state]) else { panic!("lost the worker failure") };
+        assert_eq!(cause.code, crate::errors::CARDINALITY_VIOLATION);
     }
 }
