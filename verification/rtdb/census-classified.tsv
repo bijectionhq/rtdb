@@ -108,7 +108,6 @@ rust/crates/adapter-api/src/evidence/clock_bounds.rs	decode_cbor	shell	reads eac
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	encode_cbor	shell	writes each field of the statement in order; the count is that of the proved clock_bounds_step
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	encode_unsealed	shell	copies the bounds that the proved encodes admits
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	invalid	shell	one typed refusal under the code of this evidence
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	reason	shell	Renders the five typed clock_bounds_step refusals as static diagnostics
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	refused	shell	one typed refusal with the text of the case that clock_bounds_step names
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	seal	shell	signs the fields that pool_step lays out, of bounds that the proved seals admits
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	verify	shell	opens the signature and compares each field; pool_step and the proved binds decide
@@ -534,7 +533,6 @@ rust/crates/adapter-api/src/typed/append.rs	inline	shell	lease_fits admits the a
 rust/crates/adapter-api/src/typed/append.rs	into_append	shell	copies the fields of one form to the other
 rust/crates/adapter-api/src/typed/append.rs	measure	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	mutations	shell	charges each mutation or guard under the append budget
-rust/crates/adapter-api/src/typed/append.rs	new	shell	wraps the caller's backing allowance in MemoryBudget
 rust/crates/adapter-api/src/typed/append.rs	operation	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	operation_bytes	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	ordered_bindings	shell	refuses by name what append_step does not admit
@@ -740,7 +738,6 @@ rust/crates/adapter-api/src/typed/publication.rs	request	shell	encodes one piece
 rust/crates/adapter-api/src/typed/publication.rs	require_bound	shell	refuses a target for which publication_step::binds_target does not stand
 rust/crates/adapter-api/src/typed/publication.rs	restore	shell	puts what the caller's lookup gives in the place of each ordinal
 rust/crates/adapter-api/src/typed/publication.rs	route	shell	routes the edits in their order by order::route
-rust/crates/adapter-api/src/typed/publication.rs	slots	shell	Passes both ordinal maps directly to SubmittedSlots::staged.
 rust/crates/adapter-api/src/typed/publication.rs	stage_claim	shell	encodes and measures a remaining Home claim and delegates acceptance, append and error propagation to stage::finish_claim
 rust/crates/adapter-api/src/typed/publication.rs	stage_section	shell	hands the encoder and the envelope to Contribution::stage, which decides
 rust/crates/adapter-api/src/typed/publication.rs	terminal	shell	encodes both arms of the terminal part; publication_step::has_no_terminal decides whether there is one
