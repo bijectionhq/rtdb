@@ -71,6 +71,17 @@ def decoderBudget (tooMany : Bool) (frame memory : Nat) : Prop :=
 def committedPage (complete speculative audit : Bool) (answers : Nat) : Prop :=
   complete = true ∧ speculative = false ∧ audit = false ∧ answers = 1
 
+def sectionCredit (token maximum : Nat) (database : Option Nat) : Prop :=
+  0 < token ∧ token ≤ maximum ∧ database = some 16
+
+theorem section_budget {token maximum frame credit envelope allowance : Nat} {database : Option Nat}
+    (eligible : credit = 0 ∨ sectionCredit token maximum database)
+    (charged : frame - credit ≤ envelope) (bounded : credit ≤ allowance)
+    (extra : envelope < frame) :
+    database = some 16 ∧ 0 < token ∧ token ≤ maximum ∧ frame ≤ envelope + allowance := by
+  have valid := eligible.resolve_left (by omega)
+  exact ⟨valid.2.2, valid.1, valid.2.1, by omega⟩
+
 def addressed (received requested : List UInt8) : Prop :=
   requested.length = 16 ∧ received = requested
 

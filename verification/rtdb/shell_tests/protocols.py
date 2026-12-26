@@ -2654,7 +2654,12 @@ class ProtocolsShellTests(ShellCase):
         law = "section cursors fit alongside a full query budget and only their recognized bytes receive credit (R83)"
         for original, mutants in (
             ("let limit = READ_ENVELOPE_BYTES + resume_budget;", ("let limit = READ_ENVELOPE_BYTES;",)),
-            ("require_read_request_budget(bytes.saturating_sub(resume_bytes))", ("require_read_request_budget(0)",)),
+            ("require_read_request_budget(data_step::payload_bytes(bytes, resume_bytes))",
+             ("require_read_request_budget(0)", "require_read_request_budget(data_step::payload_bytes(self.encoded_len(), resume_bytes))")),
+            ("require_read_frame_budget(READ_ENVELOPE_BYTES + resume_bytes, Self::resume_budget())?;", ("",)),
+            ("cursor.cut.as_ref().map(|cut| cut.database_id.len())", ("Some(16)",)),
+            ("cursor.token.len(), SectionCursorToken::MAX_SEALED_BYTES,", ("1, SectionCursorToken::MAX_SEALED_BYTES,",)),
+            ("prost::length_delimiter_len(query_bytes - field_bytes)", ("prost::length_delimiter_len(query_bytes)",)),
             ("let token_bytes = SectionCursorToken::MAX_SEALED_BYTES;", ("let token_bytes = READ_ENVELOPE_BYTES;",)),
             ("valid_size.then(|| section_resume_wire_bytes(query, cursor))", ("Some(query.encoded_len())",)),
         ):

@@ -4494,6 +4494,8 @@
         "rtdb_adapter_server::protocol::decode::data_step::changes_open_needs_cut_evidence": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::clamp_read_wait_millis": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::family_cursor_len_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+        "rtdb_adapter_server::protocol::decode::data_step::section_credit": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+        "rtdb_adapter_server::protocol::decode::data_step::payload_bytes": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::held_segment_matches_signed": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::max_page_bytes_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::query_has_staged_edits": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
@@ -8738,6 +8740,18 @@
           "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
           "find": "    require_seal_evidence || has_through || has_owner_scope\n}",
           "replace": "    require_seal_evidence || has_through\n}"
+        },
+        "section_credit_truncated_database": {
+          "function": "rtdb_adapter_server::protocol::decode::data_step::section_credit",
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "matches!(database, Some(16)) && token != 0",
+          "replace": "matches!(database, Some(15) | Some(16)) && token != 0"
+        },
+        "section_double_credit": {
+          "function": "rtdb_adapter_server::protocol::decode::data_step::payload_bytes",
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    frame.saturating_sub(credit)\n",
+          "replace": "    frame.saturating_sub(credit).saturating_sub(credit)\n"
         },
         "w8_decode_family_cursor_allows_empty": {
           "function": "rtdb_adapter_server::protocol::decode::data_step::family_cursor_len_valid",

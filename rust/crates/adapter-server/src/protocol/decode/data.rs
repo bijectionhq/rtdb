@@ -135,7 +135,7 @@ pub trait ReadFrame: Name + Default {
     fn check_bytes(&self, bytes: usize) -> std::result::Result<(), Status> {
         let resume_bytes = self.resume_bytes();
         require_read_frame_budget(READ_ENVELOPE_BYTES + resume_bytes, Self::resume_budget())?;
-        require_read_request_budget(bytes.saturating_sub(resume_bytes))
+        require_read_request_budget(data_step::payload_bytes(bytes, resume_bytes))
     }
 }
 
@@ -165,8 +165,9 @@ fn section_resume_budget() -> usize {
 fn section_resume_bytes(queries: &[proto::Query]) -> usize {
     queries.iter().filter_map(|query| {
         let cursor = query.section_after.as_ref()?;
-        let valid_size = (1..=SectionCursorToken::MAX_SEALED_BYTES).contains(&cursor.token.len())
-            && cursor.cut.as_ref().is_some_and(|cut| cut.database_id.len() == 16);
+        let valid_size = data_step::section_credit(
+            cursor.token.len(), SectionCursorToken::MAX_SEALED_BYTES, cursor.cut.as_ref().map(|cut| cut.database_id.len()),
+        );
         valid_size.then(|| section_resume_wire_bytes(query, cursor))
     }).sum()
 }
@@ -1739,6 +1740,30 @@ mod tests {
 
         repeated_field(proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), database: "x".repeat(READ_ENVELOPE_BYTES / 2), ..Default::default() });
         repeated_field(proto::SealedReadRequest { database_id: Bytes::from(vec![1; READ_ENVELOPE_BYTES / 2]), ..Default::default() });
+    }
+
+    #[test]
+    fn section_credit_counts_only_the_exact_cursor_and_its_enclosing_delimiter() {
+        for token in [0, 1, 100, 127, 128, 16_384] {
+            for width in [None, Some(15), Some(16), Some(17)] {
+                let mut read = proto::ReadRequest { queries: vec![proto::Query::default()], ..Default::default() };
+                let bare = read.encoded_len();
+                read.queries[0].section_after = Some(proto::SectionCursor {
+                    cut: width.map(|n| proto::Cut { database_id: vec![1; n].into(), ..Default::default() }),
+                    token: vec![2; token].into(),
+                });
+                let encoded = read.encode_to_vec();
+                let received = proto::ReadRequest::decode(encoded.as_slice()).unwrap();
+                let credit = received.resume_bytes();
+                if width == Some(16) && token > 0 {
+                    assert_eq!(credit, encoded.len() - bare);
+                    assert!(received.check_bytes(READ_ENVELOPE_BYTES + credit).is_ok());
+                } else {
+                    assert_eq!(credit, 0);
+                }
+                assert!(received.check_bytes(READ_ENVELOPE_BYTES + credit + 1).is_err());
+            }
+        }
     }
 
     #[test]

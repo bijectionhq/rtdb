@@ -26,6 +26,25 @@ pub fn scratch_buffer_reusable(capacity: usize) -> bool {
     capacity <= 65536
 }
 
+/// Only a nonempty bounded token with a full database address receives section credit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (token > 0 && token <= maximum && database == Some(16usize)),
+))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.sectionCredit
+pub(super) fn section_credit(token: usize, maximum: usize, database: Option<usize>) -> bool {
+    matches!(database, Some(16)) && token != 0 && token <= maximum
+}
+
+/// Count bytes against the original receive length, including fields discarded by decoding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    credit <= frame ==> out + credit == frame,
+    credit > frame ==> out == 0,
+    out <= frame,
+))]
+pub(super) fn payload_bytes(frame: usize, credit: usize) -> usize {
+    frame.saturating_sub(credit)
+}
+
 /// Whether a family-subject continuation cursor length falls in `[1, max_len]`.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures

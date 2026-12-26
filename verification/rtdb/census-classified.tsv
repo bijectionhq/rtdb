@@ -2088,7 +2088,7 @@ rust/crates/adapter-server/src/protocol/decode/cell.rs	selector	shell	thin cell-
 rust/crates/adapter-server/src/protocol/decode/cell.rs	tenant_disposition	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	try_from	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/data.rs	charge_walked	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-server/src/protocol/decode/data.rs	check_bytes	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-server/src/protocol/decode/data.rs	check_bytes	shell	Checks aggregate continuation credit against the type allowance and charges payload_bytes against the request budget.
 rust/crates/adapter-server/src/protocol/decode/data.rs	check_frame_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	check_read_redemption	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	database	shell	Wraps the 16 bytes admitted by exact_bytes as DatabaseId or reports an invalid request
@@ -2117,8 +2117,8 @@ rust/crates/adapter-server/src/protocol/decode/data.rs	require_read_request_budg
 rust/crates/adapter-server/src/protocol/decode/data.rs	resume_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	resume_bytes	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	section_resume_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-server/src/protocol/decode/data.rs	section_resume_bytes	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-server/src/protocol/decode/data.rs	section_resume_wire_bytes	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-server/src/protocol/decode/data.rs	section_resume_bytes	shell	Projects token and database widths into section_credit and sums only the eligible fields.
+rust/crates/adapter-server/src/protocol/decode/data.rs	section_resume_wire_bytes	shell	Measures the Prost field and the enclosing delimiter change for one eligible section cursor.
 rust/crates/adapter-server/src/protocol/decode/data.rs	stages	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	strict_scan	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	to_wire	shell	puts each value in the field that names it

@@ -45,6 +45,9 @@
     "proof::verbs_step::watch_event_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::data_step::scratch_buffer_reusable": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::family_cursor_len_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::section_credit": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::payload_bytes": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::laws::section_frame_budget": "verification/verus/w8_acs_steps/laws.rs",
     "proof::data_step::read_uses_family_resume": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::changes_open_needs_cut_evidence": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::answer_witness_kind": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
@@ -456,6 +459,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "section_credit_truncated_database": {
+      "defect": "A truncated database identifier earns continuation credit.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","find":"matches!(database, Some(16)) && token != 0","replace":"matches!(database, Some(15) | Some(16)) && token != 0"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","function":"section_credit","category":"postcondition not satisfied"}]
+    },
+    "section_double_credit": {
+      "defect": "The received frame loses two copies of the continuation charge.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","find":"    frame.saturating_sub(credit)\n","replace":"    frame.saturating_sub(credit).saturating_sub(credit)\n"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","function":"payload_bytes","category":"postcondition not satisfied"}]
+    },
+    "section_credits_invalid_token": {
+      "defect": "A malformed continuation is deducted from the received frame.",
+      "mutate": [{"file":"verification/verus/w8_acs_steps/laws.rs","find":"let credit = if eligible { cursor } else { 0usize };","replace":"let credit = cursor;"}],
+      "expect": [{"file":"verification/verus/w8_acs_steps/laws.rs","function":"section_frame_budget","category":"assertion failed"}]
     },
     "w8_decode_family_cursor_allows_empty": {
       "defect": "Family cursor length check accepts empty cursor.",

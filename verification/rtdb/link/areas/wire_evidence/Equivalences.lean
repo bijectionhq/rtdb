@@ -102,6 +102,13 @@ theorem link_primary_rows (bytes : Nat) (resume metadata : Bool) :
     primary_rows bytes resume metadata ↔ primaryPayload bytes resume metadata := by
   cases resume <;> cases metadata <;> simp [primary_rows, primaryPayload]
 
+theorem link_section_credit (token maximum : Nat) (database : Option Nat) :
+    section_credit token maximum database ↔ sectionCredit token maximum database := by
+  simp [section_credit, sectionCredit, and_assoc]
+
+#print axioms link_section_credit
+#print axioms section_budget
+
 theorem link_answer_spec (witnessed : Bool) (bytes : Option Nat) (resume metadata : Bool) :
     answer_spec witnessed bytes resume metadata ↔ witnessedPayload witnessed bytes resume metadata := by
   cases witnessed <;> cases bytes <;> cases resume <;> cases metadata <;>

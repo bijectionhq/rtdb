@@ -42,7 +42,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/protocol/decode/data.rs"],
       "require": {
-        "section cursors fit alongside a full query budget and only their recognized bytes receive credit (R83)": "(?s)let limit = READ_ENVELOPE_BYTES \\+ resume_budget;.*?require_read_request_budget\\(bytes\\.saturating_sub\\(resume_bytes\\)\\).*?let token_bytes = SectionCursorToken::MAX_SEALED_BYTES;.*?let valid_size = \\(1\\.\\.=SectionCursorToken::MAX_SEALED_BYTES\\)\\.contains\\(&cursor\\.token\\.len\\(\\)\\).*?valid_size\\.then\\(\\|\\| section_resume_wire_bytes\\(query, cursor\\)\\)"
+        "section cursors fit alongside a full query budget and only their recognized bytes receive credit (R83)": "(?s)let limit = READ_ENVELOPE_BYTES \\+ resume_budget;.*?let resume_bytes = self\\.resume_bytes\\(\\);\\s*require_read_frame_budget\\(READ_ENVELOPE_BYTES \\+ resume_bytes, Self::resume_budget\\(\\)\\)\\?;\\s*require_read_request_budget\\(data_step::payload_bytes\\(bytes, resume_bytes\\)\\).*?fn section_resume_wire_bytes\\([^{]*\\{\\s*let field_bytes = prost::encoding::message::encoded_len\\(22, cursor\\);\\s*let query_bytes = query\\.encoded_len\\(\\);\\s*field_bytes \\+ prost::length_delimiter_len\\(query_bytes\\) - prost::length_delimiter_len\\(query_bytes - field_bytes\\)\\s*\\}.*?let token_bytes = SectionCursorToken::MAX_SEALED_BYTES;.*?let cursor = query\\.section_after\\.as_ref\\(\\)\\?;\\s*let valid_size = data_step::section_credit\\(\\s*cursor\\.token\\.len\\(\\), SectionCursorToken::MAX_SEALED_BYTES, cursor\\.cut\\.as_ref\\(\\)\\.map\\(\\|cut\\| cut\\.database_id\\.len\\(\\)\\),\\s*\\);\\s*valid_size\\.then\\(\\|\\| section_resume_wire_bytes\\(query, cursor\\)\\)"
       }
     }
   ]

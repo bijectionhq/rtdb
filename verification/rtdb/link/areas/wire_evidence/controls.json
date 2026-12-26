@@ -1,5 +1,12 @@
 [
   {
+    "name": "credit_an_unaddressed_section",
+    "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "find": "token <= maximum && database == Some(16usize)",
+    "replace": "token <= maximum",
+    "theorem": "link_section_credit"
+  },
+  {
     "name": "a_complete_page_disables_witness_checks",
     "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "find": "witnessed && (match bytes {",

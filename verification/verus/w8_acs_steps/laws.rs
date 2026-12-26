@@ -70,13 +70,34 @@ proof fn verbs_strict_scan_certificate_and_stop(
 
 /// Decode framing refuses zero `max_page_bytes`, clamps wait timeouts to `max_millis`, and rejects
 /// out-of-range family continuation cursors.
-proof fn decode_data_bounds_fail_closed(wait_millis: u32, max_millis: u64, cursor_len: usize, max_cursor: usize)
+fn decode_data_bounds_fail_closed(wait_millis: u32, max_millis: u64, cursor_len: usize, max_cursor: usize)
     requires
         cursor_len == 0 || cursor_len > max_cursor,
     ensures
         !(1 <= cursor_len && cursor_len <= max_cursor),
         (if (wait_millis as u64) <= max_millis { wait_millis as u64 } else { max_millis }) <= max_millis,
 {
+    let family = family_cursor_len_valid(cursor_len, max_cursor);
+    let section = section_credit(cursor_len, max_cursor, Some(16));
+    let wait = clamp_read_wait_millis(wait_millis, max_millis);
+    let page = max_page_bytes_valid(Some(0));
+    assert(!family && !section && !page);
+    assert(wait <= max_millis && wait <= wait_millis as u64);
+}
+
+/// A section cannot also receive family credit, and bytes outside the cursor stay charged.
+fn section_frame_budget(
+    token: usize, maximum: usize, database: Option<usize>, cursor: usize, frame: usize,
+    queries: usize, family: bool, envelope: usize, allowance: usize,
+) {
+    let eligible = section_credit(token, maximum, database);
+    let other = read_uses_family_resume(queries, true, family);
+    let credit = if eligible { cursor } else { 0usize };
+    let payload = payload_bytes(frame, credit);
+    assert(!other);
+    assert(payload < frame ==> database == Some(16usize) && 0 < token <= maximum && cursor > 0);
+    assert(payload <= envelope && credit <= allowance ==> frame <= envelope + allowance);
+    assert(frame > envelope + credit ==> payload > envelope);
 }
 
 /// A terminal seal decision's retention duration and deadline presence must agree, and a parked drop
