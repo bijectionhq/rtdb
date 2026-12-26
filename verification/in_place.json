@@ -61698,6 +61698,12 @@
           "find": "    !year_month && (has_end || !is_utf8 || start_is_second) && !consumed_early\n}",
           "replace": "    !year_month && (has_end || !is_utf8 || start_is_second)\n}"
         },
+        "types_interval_result_compound_text_as_single": {
+          "function": "rtdb_lang::types_step::interval_result_unit",
+          "file": "rust/crates/lang/src/types_step.rs",
+          "find": "let single_utf8 = utf8 && end.is_none();",
+          "replace": "let single_utf8 = utf8;"
+        },
         "types_interval_result_micro_as_nano": {
           "function": "rtdb_lang::types_step::interval_result_unit",
           "file": "rust/crates/lang/src/types_step.rs",

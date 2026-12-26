@@ -7,7 +7,6 @@ use rtdb_value::{
     cut_tick::{Cut, cut_tick},
     day_carry::carried,
     error::{Anomaly, Result},
-    logical::{IntervalUnit, LogicalType, ScalarType},
     numeric::integer,
     temporal_text::interval_parts,
     value::Value,
@@ -16,6 +15,7 @@ use rtdb_value::{
 use crate::{
     EvalContext, IntervalField as F, IntervalQualifier,
     errors::{self, overflow},
+    types_step::IntervalResultUnit,
     interval_fields::{
         Fields, IntervalParts, IntervalText, Normalization, SecondScale, compound, compound_pattern, duration_nanos,
         fraction_slot, integer_interval, interval_scratch, interval_text, measured, negative_sign, normalization,
@@ -30,9 +30,7 @@ pub(crate) fn cast(
 ) -> Result<Value> {
     let source = value.logical_type();
     qualifier.validate_source(&source)?;
-    let LogicalType::Scalar(target) = qualifier.result_type(&source) else {
-        return Err(Anomaly::from_code(errors::INVALID_CAST, "The interval qualifier does not yield an interval"));
-    };
+    let target = qualifier.result_unit(&source);
     let parts = if let Value::Utf8(text) = value {
         let scratch = context.allocation.scratch();
         scratch.reserve(interval_scratch(text.len()).ok_or_else(overflow)?)?;
@@ -45,7 +43,7 @@ pub(crate) fn cast(
     } else if let Some(value) = integer(value) {
         integer_interval(value, qualifier.start).ok_or_else(overflow)?
     } else if let Value::Duration { value, unit } = value {
-        let micros = matches!(target, ScalarType::IntervalMonthDayMicro);
+        let micros = matches!(target, IntervalResultUnit::MonthDayMicro);
         let nanos = duration_nanos(unit.nanos(*value), micros).ok_or_else(overflow)?;
         normalize(
             IntervalParts {
@@ -76,18 +74,17 @@ pub(crate) fn cast(
         nanos: nanoseconds,
     } = parts;
     Ok(match target {
-        ScalarType::Interval(IntervalUnit::YearMonth) => Value::IntervalYearMonth(months),
-        ScalarType::Interval(IntervalUnit::MonthDayNano) => Value::IntervalMonthDayNano {
+        IntervalResultUnit::YearMonth => Value::IntervalYearMonth(months),
+        IntervalResultUnit::MonthDayNano => Value::IntervalMonthDayNano {
             months,
             days,
             nanoseconds,
         },
-        ScalarType::IntervalMonthDayMicro => Value::IntervalMonthDayMicro {
+        IntervalResultUnit::MonthDayMicro => Value::IntervalMonthDayMicro {
             months,
             days,
             nanoseconds,
         },
-        _ => return Err(Anomaly::from_code(errors::INVALID_CAST, "The interval qualifier does not yield an interval")),
     })
 }
 

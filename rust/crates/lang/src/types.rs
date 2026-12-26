@@ -95,10 +95,14 @@ impl IntervalQualifier {
         types_step::interval_is_year_month(self.start)
     }
 
-    pub fn result_type(&self, source: &LogicalType) -> LogicalType {
+    pub(crate) fn result_unit(&self, source: &LogicalType) -> IntervalResultUnit {
         let is_int = matches!(source, LogicalType::Scalar(s) if is_integer_scalar(s));
-        let single_utf8 = self.end.is_none() && matches!(source, LogicalType::Scalar(ScalarType::Utf8));
-        let scalar = match types_step::interval_result_unit(self.year_month(), single_utf8, is_int, self.fractional_precision) {
+        let utf8 = matches!(source, LogicalType::Scalar(ScalarType::Utf8));
+        types_step::interval_result_unit(self.start, self.end, utf8, is_int, self.fractional_precision)
+    }
+
+    pub fn result_type(&self, source: &LogicalType) -> LogicalType {
+        let scalar = match self.result_unit(source) {
             IntervalResultUnit::YearMonth => ScalarType::Interval(IntervalUnit::YearMonth),
             IntervalResultUnit::MonthDayMicro => ScalarType::IntervalMonthDayMicro,
             IntervalResultUnit::MonthDayNano => ScalarType::Interval(IntervalUnit::MonthDayNano),

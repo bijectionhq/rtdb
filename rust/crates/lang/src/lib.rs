@@ -202,6 +202,30 @@ mod tests {
     }
 
     #[test]
+    fn interval_storage_and_cast_agree_on_months_and_subsecond_precision() {
+        use IntervalField::{Minute, Second, Year};
+        use rtdb_value::logical::TimeUnit;
+        let det = DeterministicEffects::new(Seed(42), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let duration = Value::Duration { value: -1_999, unit: TimeUnit::Nanosecond };
+        for (start, end, precision, input, expected) in [
+            (Year, None, 9, Value::I64(2), Value::IntervalYearMonth(24)),
+            (Second, None, 9, Value::I64(2), Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 2_000_000_000 }),
+            (Second, None, 6, duration.clone(), Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -1_000 }),
+            (Second, None, 9, duration, Value::IntervalMonthDayNano { months: 0, days: 0, nanoseconds: -1_999 }),
+            (Second, None, 9, Value::Utf8("2".into()), Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 2_000_000_000 }),
+            (Minute, Some(Second), 9, Value::Utf8("0:0.000000001".into()), Value::IntervalMonthDayNano { months: 0, days: 0, nanoseconds: 1 }),
+        ] {
+            let qualifier = IntervalQualifier { start, end, leading_precision: Some(2), fractional_precision: Some(precision) };
+            assert_eq!(qualifier.result_type(&input.logical_type()), expected.logical_type());
+            assert_eq!(interval_cast::cast(&input, &qualifier, &ctx), Ok(expected));
+        }
+    }
+
+    #[test]
     fn builtins_catalog_builds_without_name_clashes_and_resolves_all_kinds() {
         let catalog = FunctionCatalog::builtins();
         assert_eq!(catalog.resolve("abs"), Some(Resolved::Scalar(ScalarId::Abs)));

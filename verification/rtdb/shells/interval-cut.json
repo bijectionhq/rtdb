@@ -5,10 +5,10 @@
         "rust/crates/lang/src/interval_cast.rs"
       ],
       "require": {
-        "the text of an interval goes where the interval goes": "let read = match interval_text\\(qualifier\\.start, qualifier\\.end\\) \\{\\s*IntervalText::Qualified => multi\\(text, qualifier\\)\\?,\\s*IntervalText::Whole\\(field\\) => whole_text\\(text, field\\)\\?,\\s*IntervalText::Seconds => seconds_text\\(text\\)\\?,\\s*\\};\\s*normalize\\(read, qualifier\\)\\?",
+        "the text of an interval goes where the interval goes": "let source = value\\.logical_type\\(\\);\\s*qualifier\\.validate_source\\(&source\\)\\?;\\s*let target = qualifier\\.result_unit\\(&source\\);\\s*let parts = if let Value::Utf8\\(text\\) = value \\{\\s*let scratch = context\\.allocation\\.scratch\\(\\);\\s*scratch\\.reserve\\(interval_scratch\\(text\\.len\\(\\)\\)\\.ok_or_else\\(overflow\\)\\?\\)\\?;\\s*let read = match interval_text\\(qualifier\\.start, qualifier\\.end\\) \\{\\s*IntervalText::Qualified => multi\\(text, qualifier\\)\\?,\\s*IntervalText::Whole\\(field\\) => whole_text\\(text, field\\)\\?,\\s*IntervalText::Seconds => seconds_text\\(text\\)\\?,\\s*\\};\\s*normalize\\(read, qualifier\\)\\?[\\s\\S]*?if let Some\\(\\(months, days, nanos\\)\\) = interval_parts\\(value\\) \\{\\s*normalize\\(\\s*IntervalParts \\{\\s*months,\\s*days,\\s*nanos,\\s*\\},\\s*qualifier,\\s*\\)\\?",
         "wide integers reach the interval unit before narrowing": "if let Some\\(value\\) = integer\\(value\\) \\{\\s*integer_interval\\(value, qualifier\\.start\\)\\.ok_or_else\\(overflow\\)\\?",
         "full days are carried by the one function": "carried\\(parts\\.days,\\ parts\\.nanos,\\ tick\\)\\.ok_or_else\\(overflow\\)\\?",
-        "an interval is cut toward zero": "cut_tick\\(parts\\.nanos,\\ tick,\\ Cut::TowardZero\\)"
+        "an interval is cut toward zero": "let micros = matches!\\(target, IntervalResultUnit::MonthDayMicro\\);\\s*let nanos = duration_nanos\\(unit\\.nanos\\(\\*value\\), micros\\)\\.ok_or_else\\(overflow\\)\\?;\\s*normalize\\(\\s*IntervalParts \\{\\s*months: 0,\\s*days: 0,\\s*nanos,\\s*\\},\\s*qualifier,\\s*\\)\\?[\\s\\S]*?cut_tick\\(parts\\.nanos,\\ tick,\\ Cut::TowardZero\\)"
       }
     }
   ]

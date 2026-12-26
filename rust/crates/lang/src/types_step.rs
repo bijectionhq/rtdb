@@ -200,19 +200,23 @@ pub(crate) fn interval_units_verdict(
 
 /// Selects the Arrow interval storage unit for an `IntervalQualifier` cast.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is YearMonth <==> year_month,
-    out is MonthDayMicro <==> (!year_month && (single_utf8 || is_int || match fractional_precision { Some(p) => p <= 6, None => true })),
-    out is MonthDayNano <==> (!year_month && !single_utf8 && !is_int && (fractional_precision matches Some(p) && p > 6)),
+    out is YearMonth <==> (start is Year || start is Month),
+    out is MonthDayMicro <==> (!(start is Year || start is Month)
+        && ((utf8 && end is None) || is_int || match fractional_precision { Some(p) => p <= 6, None => true })),
+    out is MonthDayNano <==> (!(start is Year || start is Month)
+        && (!utf8 || end is Some) && !is_int && (fractional_precision matches Some(p) && p > 6)),
 ))]
 pub(crate) fn interval_result_unit(
-    year_month: bool,
-    single_utf8: bool,
+    start: IntervalField,
+    end: Option<IntervalField>,
+    utf8: bool,
     is_int: bool,
     fractional_precision: Option<i64>,
 ) -> IntervalResultUnit {
-    if year_month {
+    if interval_is_year_month(start) {
         return IntervalResultUnit::YearMonth;
     }
+    let single_utf8 = utf8 && end.is_none();
     let frac_le_6 = match fractional_precision {
         Some(p) => p <= 6,
         None => true,

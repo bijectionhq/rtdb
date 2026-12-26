@@ -20108,6 +20108,7 @@ rust/crates/lang/src/functions/temporal.rs	unpack_interval	shell	thin temporal s
 rust/crates/lang/src/functions/volatile_effects.rs	defs	shell	Registers the two volatile kernels and the fixed numeric, duration and interval sleep signatures.
 rust/crates/lang/src/functions/volatile_effects.rs	eval_gen_random_uuid	shell	Fills bytes from the entropy port and installs the version and variant from bits::uuid_v4_octets
 rust/crates/lang/src/functions/volatile_effects.rs	eval_random	shell	Reads one entropy draw and converts the numerator and power-of-two denominator from random_fraction to binary64.
+rust/crates/lang/src/interval_cast.rs	cast	shell	Validates the source, uses the same result_unit as type inference and projects the source into the field parser, integer_interval, duration_nanos or normalize before constructing that exact storage variant.
 rust/crates/lang/src/interval_cast.rs	invalid	shell	Attaches the bound start and end field names to INVALID_INTERVAL_STRING.
 rust/crates/lang/src/interval_cast.rs	multi	shell	Runs compound_pattern, reads the whole_slot and fraction_slot captures with zero for omitted fields and sends the fields and negative_sign to measured. Regex execution and capture extraction remain here.
 rust/crates/lang/src/interval_cast.rs	normalize	shell	Dispatches normalization to cut_tick, carried or with_days, resolves SECOND through fractional_precision and fraction_unit and translates refusals.
@@ -20220,6 +20221,7 @@ rust/crates/lang/src/types.rs	resolve_leading_precision	shell	thin type interval
 rust/crates/lang/src/types.rs	resolve_precisions	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	result_leg_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	result_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	result_unit	shell	Projects integer and UTF-8 source kinds and passes both qualifier fields and precision to interval_result_unit for type inference and execution.
 rust/crates/lang/src/types.rs	retained_bytes	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	scalar_compare_class	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	scalar_compare_interval_class	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step

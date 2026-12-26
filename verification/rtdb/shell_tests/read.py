@@ -1688,6 +1688,11 @@ class ReadShellTests(ShellCase):
     def test_an_interval_and_its_text_are_cut_by_one_function(self):
         for law, original, mutant in (
             ("the text of an interval goes where the interval goes", "normalize(read, qualifier)?", "read"),
+            ("the text of an interval goes where the interval goes", "qualifier.validate_source(&source)?;", ""),
+            ("the text of an interval goes where the interval goes", "qualifier.result_unit(&source)", "IntervalResultUnit::MonthDayNano"),
+            ("the text of an interval goes where the interval goes", "interval_parts(value)", "Some((0, 0, 0))"),
+            ("an interval is cut toward zero", "duration_nanos(unit.nanos(*value), micros)", "duration_nanos(unit.nanos(*value), false)"),
+            ("an interval is cut toward zero", "matches!(target, IntervalResultUnit::MonthDayMicro)", "false"),
             ("the text of an interval goes where the interval goes", "interval_text(qualifier.start, qualifier.end)",
              "interval_text(qualifier.start, None)"),
             ("the text of an interval goes where the interval goes", "IntervalText::Whole(field) => whole_text(text, field)?",

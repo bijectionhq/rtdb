@@ -769,6 +769,19 @@
         }
       ]
     },
+    "types_interval_result_compound_text_as_single": {
+      "defect": "A compound text cast loses fractional seconds beyond six digits.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/types_step.rs",
+        "find": "let single_utf8 = utf8 && end.is_none();",
+        "replace": "let single_utf8 = utf8;"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/types_step.rs",
+        "function": "interval_result_unit",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "types_interval_result_micro_as_nano": {
       "defect": "Single-UTF8 or precision <= 6 interval returns MonthDayNano instead of MonthDayMicro.",
       "mutate": [
