@@ -671,18 +671,35 @@ async fn collection_keeps_an_outstanding_erase_upload_across_another_pass_and_wr
 }
 
 #[tokio::test]
-async fn an_erase_passs_replacements_survive_a_failover_and_collection() {
+async fn family_erasure_survives_failover_collection_and_reopening_both_roots() {
     let (cell, parent, child) = erased_in_a_family().await;
+    let before_rewrite = child.applied_head().await.unwrap().cut();
+    cell.advance_by(1_000);
+    child.transact(put(5, 1, "new subject version")).await.unwrap();
+    child.retained_root(None).await.unwrap();
     drop(child);
     drop(parent);
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
-    let _later = cell.writer(DATABASE, 2).await;
+
+    let outcomes = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    let outcome = outcomes.values().next().expect("the family erase");
+    assert!(outcome.reached.contains(&DATABASE) && outcome.reached.contains(&CHILD));
+    assert_eq!(outcome.audit, Some(EraseAudit::default()));
+
+    let parent = cell.writer(DATABASE, 2).await;
+    let child = cell.writer(CHILD, 2).await;
+    assert_eq!(visible_docs_at(&child, before_rewrite).await, 1);
+    assert_eq!(visible_docs(&child).await, 2);
     for step in 1..4 {
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
     }
-    let parent = cell.reader(DATABASE).await;
-    assert_eq!(visible_docs(&parent).await, 1, "the kept row is still read through its successor's replacement");
+    drop(parent);
+    drop(child);
+    let reopened_parent = cell.reader(DATABASE).await;
+    let reopened_child = cell.reader(CHILD).await;
+    assert_eq!(visible_docs(&reopened_parent).await, 1);
+    assert_eq!(visible_docs(&reopened_child).await, 2);
+    assert_eq!(visible_docs_at(&reopened_child, before_rewrite).await, 1);
 }
 
 #[tokio::test]
