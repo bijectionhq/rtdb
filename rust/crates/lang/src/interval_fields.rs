@@ -81,7 +81,7 @@ pub(crate) fn compound_pattern(shape: Compound) -> &'static str {
         Compound::HourMinute => r"^([-+]?)([0-9]+):([0-9]+)$",
         Compound::HourSecond => r"^([-+]?)([0-9]+):([0-9]+):([0-9]+)(?:\.([0-9]+))?$",
         Compound::MinuteSecond => r"^([-+]?)([0-9]+):([0-9]+)(?:\.([0-9]+))?$",
-    },
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
