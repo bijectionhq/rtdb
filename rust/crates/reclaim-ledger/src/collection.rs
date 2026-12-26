@@ -4835,6 +4835,10 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
             unimplemented!("clock-only witness test harness")
         }
+        fn open_votes<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: usize)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<(logkeeper_contract::Lsn, logkeeper_contract::HeldVotes)>>> {
+            unimplemented!("clock-only witness test harness")
+        }
         fn quorum_fence<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
             unimplemented!("clock-only witness test harness")

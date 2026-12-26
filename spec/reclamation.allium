@@ -297,7 +297,9 @@ entity KeeperRelease {
     -- A keeper signs its answer for its own store, and only once none of that store's files holds a record of the segment. Until its next checkpoint it answers that it is still erasing, and it is asked again.
     -- A store that never held the segment counts only once no genesis of it can still arrive, so the row holds a time by which the genesis was issued.
     -- A genesis member settles only on that signed answer of the exact store its genesis named, or on an operator's permanent record that this exact store is destroyed.
-    -- A member whose store is recorded as destroyed is asked once more in the same pass, and any answer of that store outranks the record.
+    -- The admitted release supplies the evidence for every member in this pass.
+    -- A reply from the original store or a reply of uncertain origin at any step blocks settlement by destruction record for the whole attempt.
+    -- A final signed release from that store still settles the debt.
     -- A settled member never owes again, and the row goes only when the key is tombstoned in both regions and no member owes (RTDB reclaim_kernel::release).
     -- Every node of the pool asks again every KEEPER_RELEASE_RETRY.
     -- physical_destruction_bound states by when the bytes of a backlog are gone, counted from the tombstones, while every member answers and a node of the pool runs.

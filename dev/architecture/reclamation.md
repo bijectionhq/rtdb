@@ -166,7 +166,10 @@ Root collection grants keys through the ranking of the [root retention model](..
 * **Dispatch.** No production code trims a segment: a keeper gives up records only with their whole segment (Logkeeper `src/log/maintenance.rs`, `Log::drop_segment`).
   The Lean model keeps the per-member trim step, so it allows more runs than production has, and the trim results below are results about that model.
   A drop from another pool deletes only the segment key; the keepers release the bytes only to the segment's own pool, whose nodes repeat the drop from the durable keeper-release row (`cell/src/keeper_releases.rs`).
-  A keeper releases them only after it reads in both key buckets that the segment's key is retired. It then signs that no file of its store holds them (Logkeeper `SignedDrop`), and only that settles the member. An ended database leaves the same rows and is not forgotten before they are gone.
+  A keeper releases them only after it reads in both key buckets that the segment's key is retired.
+  Logkeeper reports whether that store signed a final release, answered without settling, or stayed silent throughout the attempt.
+  RTDB accepts an operator's destruction record only for that exact store and only in the silent case.
+  An ended database leaves the same rows and is not forgotten before they are gone.
   The members come from the segment's genesis, or from the `installed-keepers` object that the head register writes before each head swap that installs a segment (`log/src/scoped_head/installed_keepers.rs`).
   The second source covers a segment that is found only by listing its key, because no keeper described a newer one.
   It costs one conditional write for each wake and roll, sent beside the head read.

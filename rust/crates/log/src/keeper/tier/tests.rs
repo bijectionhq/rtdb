@@ -2123,6 +2123,11 @@ impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
     fn stamp<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
         self.inner.stamp(segment)
     }
+    fn open_votes<'a>(
+        &'a self, segment: &'a logkeeper_contract::SegmentRef, max_links: usize,
+    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<(logkeeper_contract::Lsn, logkeeper_contract::HeldVotes)>>> {
+        self.inner.open_votes(segment, max_links)
+    }
     fn quorum_fence<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
         self.inner.quorum_fence(segment)
     }
@@ -2202,6 +2207,11 @@ impl logkeeper_contract::SegmentReads for ScriptedFenceRound {
     }
     fn stamp<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
         self.inner.stamp(segment)
+    }
+    fn open_votes<'a>(
+        &'a self, segment: &'a logkeeper_contract::SegmentRef, max_links: usize,
+    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<(logkeeper_contract::Lsn, logkeeper_contract::HeldVotes)>>> {
+        self.inner.open_votes(segment, max_links)
     }
     fn quorum_fence<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
         let scripted = self.round.lock().take();

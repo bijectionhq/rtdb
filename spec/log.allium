@@ -419,7 +419,9 @@
 -- The register may refuse a proposal but always stores the exact head that Logkeeper uses for readback and returns.
 -- Saving signed open votes is optional. Before fencing RTDB waits at most 250 ms and retains at most 16 segment entries.
 -- On takeover Logkeeper selects the highest position held by a quorum of distinct open keepers and the lowest votes that show it.
--- Only selected votes beyond that position require seals. A missing link or a path beyond RTDB's 64-link budget leaves the retained set unchanged.
+-- Logkeeper reads the links to the highest selected vote from the keeper that signed it, even when only that keeper accepted the suffix.
+-- The links prove the selected quorum position and never raise the committed read bound.
+-- A missing link or a path beyond RTDB's 64-link budget leaves the retained set unchanged.
 -- A verified keeper quorum or certified writer commit establishes commitment. A signature alone cannot settle a new decision.
 -- The verified reply preserves KeeperQuorum, CertifiedWriter or SignedOnly so a caller can require keeper votes.
 -- A required quorum is sought in the current segment's latest acknowledgement and then in its retained vote entry.
@@ -718,7 +720,9 @@ entity LogTier {
 -- Logkeeper inspects member absence under fresh trust and identifies a replacement store only from an authenticated reply.
 -- RTDB supplies the deadline. Logkeeper counts a response begun before that deadline as an answer even if the body stalls.
 -- Only a final signed answer from the original store releases a duty by itself.
--- RTDB can apply an operator's destruction record when that store is silent, including when a verified replacement answered.
+-- Logkeeper reports the outcome for each requested member across the entire drop and any intervening fence.
+-- RTDB can apply an operator's destruction record only when the original store stayed silent throughout, including when only a verified replacement answered.
+-- A later timeout cannot undo a refusal, an incomplete reply or a signed absence that is still too early to settle.
 -- A held terminal Drop requires a matching quorum at the precise batch chain and position in the current Hot genesis.
 -- The terminal head, recovery request and selected control must agree on the complete held batch, including absence.
 -- Its selected annex commits the predecessor and the immutable incident in the same End that retains the fenced checkpoint and last genesis.

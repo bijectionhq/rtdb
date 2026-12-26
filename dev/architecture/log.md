@@ -516,7 +516,10 @@ The register can reject the bytes and cannot substitute another annex.
 A quorum acknowledgement establishes append durability independently of the optional evidence cache.
 Before fencing, RTDB spends at most 250 ms trying to save the last open votes and keeps at most 16 segment entries.
 On takeover, Logkeeper selects the highest end accepted by a quorum of distinct open keepers and the lowest votes covering that end.
-Its `Stamps::open_votes` asks for seals only up to the highest selected vote, so a higher unselected or fenced vote adds no read.
+Through `SegmentReads::open_votes`, Logkeeper reads any missing links from the member that signed the highest selected vote.
+For example, with open votes at 9, 10 and 12 and a quorum of two, that member can show the chain from 10 through 12 even if only 10 is committed.
+Logkeeper checks the seals against ciphertext and the signed positions.
+The result proves a quorum at 10 and leaves the ordinary read limit unchanged.
 RTDB supplies the 64-link budget and stores only a complete path within its byte limit.
 An absent, late or evicted set leaves only the evidence the writer can supply.
 `CommitProof::verify` distinguishes `KeeperQuorum`, `CertifiedWriter` and `SignedOnly`.
@@ -768,6 +771,10 @@ An authenticated replacement can identify its own store only.
 RTDB supplies the deadline and decides whether an operator's destruction record covers an original store that did not answer.
 Logkeeper distinguishes silence from a reply that began before the deadline and stalled.
 Both the hot fence and the last predecessor probe count that incomplete reply as an answer.
+For post-erasure release, Logkeeper reports each member's outcome over the drop, any required fence and the retried drop.
+A final signed release clears the debt.
+Otherwise, an answer anywhere in that exchange blocks an operator override unless Logkeeper can attribute every reply to a replacement store.
+RTDB uses the exchange itself, so a second probe cannot overwrite an answer with silence.
 
 ## Whole packet observations
 

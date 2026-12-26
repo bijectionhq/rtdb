@@ -505,6 +505,16 @@ impl SegmentReads for Hooked {
             SegmentReads::stamp(&*self.inner, segment).await
         })
     }
+    fn open_votes<'a>(
+        &'a self, segment: &'a SegmentRef, max_links: usize,
+    ) -> BoxFuture<'a, ReadResult<Option<(Lsn, logkeeper_contract::HeldVotes)>>> {
+        Box::pin(async move {
+            if let Some(refusal) = self.hooks.refusal(LogCall::Witness) {
+                return Err(refusal);
+            }
+            SegmentReads::open_votes(&*self.inner, segment, max_links).await
+        })
+    }
     fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Query>> {
         SegmentReads::query(&*self.inner, segment)
     }

@@ -24,8 +24,9 @@ The places where a segment could be missed, and what closes each:
 - *The end.* `take_over_installed` empties the record after it read the `End`, and `finish_disposal` lists the rows after
   that. The two reads happen at different moments. `forgotten_segment_is_released` allows any steps in between.
 
-What stays a premise: a store that signs a drop holds no record of the segment (Logkeeper `SignedDrop`, which
-`KeeperInspection::absence` checks for the exact store of the genesis before returning `MemberAbsence::Empty`), and an operator records a store as destroyed only when it is.
+The proof assumes a store that signs a final drop holds no record of the segment and an operator records a store as destroyed only when it is.
+Logkeeper checks the exact genesis store in `ReleaseReply::absence` before returning `MemberAbsence::Empty`.
+RTDB admits a destruction record only if the release attempt saw no answer attributable to that store.
 A node's own served log has no record and is outside this law. It never ends.
 -/
 

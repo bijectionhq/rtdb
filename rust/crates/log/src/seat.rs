@@ -2249,6 +2249,11 @@ mod tests {
                     Ok(stamps)
                 })
             }
+            fn open_votes<'a>(
+                &'a self, segment: &'a SegmentRef, max_links: usize,
+            ) -> BoxFuture<'a, ReadResult<Option<(Lsn, logkeeper_contract::HeldVotes)>>> {
+                self.inner.open_votes(segment, max_links)
+            }
             fn quorum_fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<QuorumFenceOutcome>> {
                 self.inner.quorum_fence(segment)
             }

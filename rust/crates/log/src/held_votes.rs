@@ -97,11 +97,7 @@ impl DatabaseLog {
 
     async fn collect_votes(&self, segment: &SegmentRef) -> ReadResult<()> {
         if self.scoped_heads.is_none() { return Ok(()); }
-        let stamps = self.segments.stamp(segment).await?;
-        let policy = self.verifier.now().replication();
-        let Some((last, votes)) = stamps.open_votes(segment, policy, MAX_LINKS, |after, limit| {
-            self.segments.seals_after(segment, after, limit)
-        }).await? else { return Ok(()) };
+        let Some((last, votes)) = self.segments.open_votes(segment, MAX_LINKS).await? else { return Ok(()) };
         self.store_votes(segment, &KeptVotes { last, votes }).await
     }
 

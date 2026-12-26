@@ -14,10 +14,10 @@ use std::{future::Future, sync::Arc, time::Duration};
 
 use futures::future::join_all;
 use bijection_effects::Monotonic;
-use logkeeper::{KeeperInspection, KeeperPort, MemberAbsence};
+use logkeeper::{KeeperInspection, KeeperPort};
 use logkeeper_contract::{
-    DbRef, EndCause, Head, EvidenceVerifier, Member, Predecessor, ReadResult, Refusal, ReleaseAnswer,
-    RootBasis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
+    DbRef, EndCause, Head, EvidenceVerifier, IdentityVerifier, Member, MemberAbsence, Predecessor, ReadResult, Refusal,
+    ReleaseAnswer, ReleaseReply, RootBasis, SegmentHeader, SegmentId, SegmentRef,
 };
 
 use super::{DatabaseLog, PoolLog, RegionalSegmentDrop, keeper_release_step as step, release_step};
@@ -26,9 +26,8 @@ use super::{DatabaseLog, PoolLog, RegionalSegmentDrop, keeper_release_step as st
 /// `LogConfig::call_timeout` does not limit it.
 pub const RELEASE_CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Requests one member can be sent in one release pass, one after the other: Logkeeper's release fences a member that
-/// has not seen the segment fenced, then drops it again. One whose store is recorded as destroyed is then asked once more.
-pub const RELEASE_CALLS_PER_MEMBER: u32 = 4;
+/// At most one drop, a fence if the member needs it, and a final drop.
+pub const RELEASE_CALLS_PER_MEMBER: u32 = 3;
 
 /// A segment and the keepers that its genesis chose, which is all that asking them to drop it takes. A checked successor
 /// names both, so a segment whose genesis no keeper describes any more can still be asked for.
@@ -70,7 +69,8 @@ pub struct MemberReleased {
 impl MemberReleased {
     pub fn member(&self) -> &Member { &self.member }
 
-    /// The member was silent, and the operator's record that its store is destroyed stands for its answer.
+    /// The original store was silent or only an authenticated replacement answered.
+    /// The operator's record stands for the original store's answer.
     pub fn store_destroyed(&self) -> bool { self.stated }
 }
 
@@ -107,18 +107,27 @@ impl OwnKeepers {
     }
 }
 
-/// A signed drop from the exact store is fresh evidence, even for an old segment.
-fn released_by(dropped: &[SignedDrop], member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn EvidenceVerifier) -> bool {
-    dropped.iter().any(|signed| signed.settles(member, segment, issued_by_ms, verifier.now()))
+/// A duplicated request could let one silent reply mask an answer by the same keeper.
+fn valid_requests(members: &[Member], owed: &[Member]) -> bool {
+    owed.iter().enumerate().all(|(index, member)| {
+        members.contains(member) && !owed.iter().take(index).any(|prior| prior.keeper == member.keeper)
+    })
 }
 
-/// Judges the members of `recorded`, whose stores an operator recorded as destroyed, once each was asked. `owing` holds those
-/// that did not sign that they store nothing. A member that gave any other answer has a store, whatever the record says.
-fn released_on_record(recorded: Vec<Member>, owing: &[Owing]) -> Vec<MemberReleased> {
-    recorded.into_iter().filter_map(|member| {
-        let outstanding = owing.iter().find(|owing| owing.member == member).map(|owing| owing.answered);
+/// Silence must be explicit. A missing, extra or misidentified reply cannot settle any duty.
+fn released_members(
+    replies: Vec<(Member, ReleaseReply)>, owed: &[Member], recorded: &[Member],
+    segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier,
+) -> ReadResult<Vec<MemberReleased>> {
+    if !replies.iter().map(|(member, _)| member).eq(owed.iter()) {
+        return Err(Refusal::Corrupted);
+    }
+    Ok(replies.into_iter().filter_map(|(member, reply)| {
+        let answer = reply.absence(&member, segment, issued_by_ms, verifier);
+        let outstanding = owing(&member, answer).map(|duty| duty.answered);
+        if outstanding.is_some() && !recorded.contains(&member) { return None; }
         step::recorded_release(outstanding).map(|stated| MemberReleased { member, stated })
-    }).collect()
+    }).collect())
 }
 
 /// An authenticated replacement cannot speak for the original store.
@@ -260,45 +269,34 @@ impl DatabaseLog {
         }
     }
 
-    /// Asks each member of `kept` in `owed` once, through Logkeeper's `Maintenance::release`, to drop the segment, and
-    /// answers those whose own store signed that it holds nothing of it. `recorded` holds the members whose stores an operator
-    /// recorded as destroyed. A release does not say whether a member that signed nothing answered at all, so each of them is
-    /// asked again, and its record counts only if it is silent. `erased` shows that the segment's key is
-    /// tombstoned in both regions, so nothing readable is lost. `NotInScope` when the segment belongs to another pool,
-    /// whose nodes ask instead. A release Logkeeper does not admit (its own read of the key is not yet retired in both
-    /// buckets) sent nothing and releases nobody.
+    /// A release is admitted only by the owning pool once the segment key is retired in both regions.
+    /// Logkeeper reports the complete attempt for each member. An original-store answer or an
+    /// unauthenticated response defeats an operator record even if a later request timed out.
+    /// Only a final signed answer from the original store can then settle the duty.
     pub async fn release_members(
         &self, erased: &RegionalSegmentDrop, kept: &SegmentKeepers, owed: &[Member], recorded: &[Member],
     ) -> ReadResult<Vec<MemberReleased>> {
         let same_segment = step::in_scope(
             kept.db.same_database(&self.db), erased.db.same_database(&self.db), kept.segment.0, erased.segment.0,
         );
-        let members = owed.iter().all(|member| kept.members.contains(member));
+        let members = valid_requests(&kept.members, owed);
         match release_step::may_ask(same_segment, members, self.owns_keepers_of(kept)) {
             release_step::Ask::Asks => {}
             release_step::Ask::Mismatch => return Err(Refusal::InvalidBasis),
             release_step::Ask::OtherPool => return Err(Refusal::NotInScope),
         }
-        let dropped = match self.maintenance.release(&kept.db, kept.segment, owed).await? {
+        let replies = match self.maintenance.release(&kept.db, kept.segment, owed).await? {
             ReleaseAnswer::NotAdmitted => return Ok(Vec::new()),
-            ReleaseAnswer::Asked { dropped } => dropped,
+            ReleaseAnswer::Asked { replies } => replies,
         };
-        let verifier = self.verifier.as_ref();
-        let (signed, rest): (Vec<_>, Vec<_>) = owed.iter().cloned()
-            .partition(|member| released_by(&dropped, member, kept.segment, kept.issued_by_ms, verifier));
-        let mut released: Vec<_> = signed.into_iter().map(|member| MemberReleased { member, stated: false }).collect();
-        let recorded: Vec<_> = rest.into_iter().filter(|member| recorded.contains(member)).collect();
-        if !recorded.is_empty() {
-            let owing = self.members_not_empty(&kept.db, kept.segment, &recorded, kept.issued_by_ms).await?;
-            released.extend(released_on_record(recorded, &owing));
-        }
-        Ok(released)
+        released_members(replies, owed, recorded, kept.segment, kept.issued_by_ms, self.verifier.now())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{KeeperId, StoreIncarnation, Zone};
+    use logkeeper_contract::{ClockBounds, DropState, KeeperId, SignedDrop, StoreIncarnation, Zone};
+    use logkeeper_testkit::TestIdentities;
 
     use super::*;
 
@@ -312,12 +310,38 @@ mod tests {
     }
 
     #[test]
-    fn a_record_of_a_destroyed_store_stands_only_for_a_silent_member() {
-        let member = |id| Member { keeper: KeeperId(id), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(id) };
-        let owing = [Owing { member: member(1), answered: true }, Owing { member: member(2), answered: false }];
-        let released = released_on_record(vec![member(1), member(2), member(3)], &owing);
-        let shown: Vec<_> = released.iter().map(|gone| (gone.member().clone(), gone.store_destroyed())).collect();
-        assert_eq!(shown, [(member(2), true), (member(3), false)], "the first has a store, and the last one signed");
+    fn destruction_requires_explicit_silence_or_only_an_authenticated_replacement() {
+        let identities = TestIdentities::new();
+        let member = Member { keeper: KeeperId(1), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(1) };
+        let other = Member { store: StoreIncarnation(2), ..member.clone() };
+        let segment = SegmentId(9);
+        let requested = std::slice::from_ref(&member);
+        let judge = |replies, recorded: &[Member]| released_members(replies, requested, recorded, segment, 1, &identities);
+        let release = |reply, recorded: &[Member]| {
+            judge(vec![(member.clone(), reply)], recorded).unwrap().into_iter()
+                .map(|gone| gone.store_destroyed()).collect::<Vec<_>>()
+        };
+        let signer = identities.issue(member.keeper, member.zone.clone());
+        let signed = |store, state, answered_before| ReleaseReply::Signed {
+            signed: SignedDrop::sign(&signer, store, segment, state, 1_000, ClockBounds::DEFAULT).unwrap(),
+            answered_before,
+        };
+        assert_eq!(release(ReleaseReply::Silent, requested), [true]);
+        assert!(release(ReleaseReply::Silent, &[]).is_empty());
+        assert!(release(ReleaseReply::Silent, std::slice::from_ref(&other)).is_empty());
+        assert!(release(ReleaseReply::Answered, requested).is_empty());
+        assert!(release(signed(member.store, DropState::Absent, false), requested).is_empty());
+        assert_eq!(release(signed(other.store, DropState::Dropped, false), requested), [true]);
+        assert!(release(signed(other.store, DropState::Dropped, true), requested).is_empty());
+        assert_eq!(release(signed(member.store, DropState::Dropped, true), requested), [false]);
+        assert_eq!(release(signed(member.store, DropState::Dropped, false), &[]), [false]);
+        assert!(valid_requests(requested, requested));
+        assert!(!valid_requests(requested, &[member.clone(), member.clone()]));
+        assert!(!valid_requests(requested, std::slice::from_ref(&other)));
+        let duplicate = vec![(member.clone(), ReleaseReply::Answered), (member.clone(), ReleaseReply::Silent)];
+        assert!(matches!(judge(duplicate, requested), Err(Refusal::Corrupted)));
+        assert!(matches!(judge(Vec::new(), requested), Err(Refusal::Corrupted)));
+        assert!(matches!(judge(vec![(other, ReleaseReply::Silent)], requested), Err(Refusal::Corrupted)));
     }
 
     #[test]
