@@ -55,7 +55,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Head | `rtdb/head-current/v3`, `rtdb/head-pending/v2` | `log` `scoped_head/evidence.rs`, `scoped_head/restore.rs` |
 | Head annex | `rtdb/head-annex/v4` to `v7` inline, `v10` bounded; `v8` and `v9` refused; no bytes is the empty annex | `log` `head_annex.rs` |
 | Standing, held votes | `rtdb/standing/v4`, `rtdb/held-votes/v1` | `log` `standing.rs`, `held_votes.rs` |
-| Recovery segment | `rtdb/recovery-segment/v1` | `log` `recovery_history/segments.rs` |
+| Recovery segment | `rtdb/recovery-segment/v2` | `log` `recovery_history/segments.rs` |
 | Terminal register, memo | 6, 1 | `log` `terminal_register.rs`, `terminal_memo.rs` |
 | Log record | `RTDB-RECORD`, frame header 10, entry schema 18 | `log` `segment_log`, `history` `frame_header.rs`, `entry/wire.rs` |
 | Seal pack, seal index | `RTDB-SEALS` 5, `RTDB-SEAL-INDEX` 3, whose other versions are `rtdb/seal-index-format` | `log` `seal_pack/header.rs`, `reclaim-ledger` `seal_archive.rs` |

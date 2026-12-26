@@ -39,8 +39,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/parked_root/closing.rs",
-          "find": "!fence.rooted && fence.own_segment && fence.through == place.at && is_the_packet",
-          "replace": "!fence.rooted && fence.through == place.at && is_the_packet"
+          "find": "fence.own_segment && fence.through == place.at && is_the_packet",
+          "replace": "fence.through == place.at && is_the_packet"
         }
       ],
       "expect": [

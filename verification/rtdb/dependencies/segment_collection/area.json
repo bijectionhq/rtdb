@@ -135,7 +135,7 @@
     "proof::control::valid_order": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::complete": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::admitted": "rust/crates/log/src/head_annex/control.rs",
-    "proof::control::next_version": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control::has_room": "rust/crates/log/src/head_annex/control.rs",
     "proof::ordered_annex_requires_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control_roundtrip": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control_octet": "verification/rtdb/dependencies/segment_collection/proof.rs",

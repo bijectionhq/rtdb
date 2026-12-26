@@ -42,18 +42,16 @@ pub(super) fn is_the_packet(packet: Packet, place: Place) -> bool {
 /// A fence as a restore's receipt keeps it.
 #[derive(Clone, Copy)]
 pub(super) struct Fence {
-    /// It names a root, so it is a checkpoint and no bare fence.
-    pub rooted: bool,
     pub own_segment: bool,
     pub through: u64,
 }
 
-/// Whether the fence closes the restore's segment at its record. The replies in it are judged after this.
+/// Whether the fence closes the restore's segment at its record. Logkeeper has admitted the fence for parking.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!fence.rooted && fence.own_segment && fence.through == place.at && holds(packet, place)),
+    ensures out == (fence.own_segment && fence.through == place.at && holds(packet, place)),
 ))]
 pub(super) fn closes(fence: Fence, packet: Packet, place: Place) -> bool {
-    !fence.rooted && fence.own_segment && fence.through == place.at && is_the_packet(packet, place)
+    fence.own_segment && fence.through == place.at && is_the_packet(packet, place)
 }
 
 /// Whether a root that is exact at `cut` may be parked at the compared `end`.

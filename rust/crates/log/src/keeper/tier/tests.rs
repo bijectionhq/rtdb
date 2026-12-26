@@ -744,12 +744,30 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         assert!(log.kept_end(&segment, at, at, &stored).is_none(), "it follows another position");
         assert!(log.kept_end(&segment, previous, Lsn(at.0 + 1), &stored).is_none(), "it ends at another position");
         assert!(log.kept_end(&segment, previous, at, &stored[..stored.len() - 1]).is_none());
-        let mut altered = kept.checkpoint().clone();
+        let mut altered = logkeeper_contract::Checkpoint::decode(&stored).unwrap();
         altered.chain[0] ^= 1;
         assert!(log.kept_end(&segment, previous, at, &altered.bytes()).is_none(), "the receipt binds the chain");
         let mut certificate = fence.certificate().clone();
+        certificate.replies.retain(|reply| reply.accepted == at);
         certificate.replies.truncate(1);
-        assert!(private.keep_end(&segment, end, seal, certificate).is_none(), "one reply is no quorum");
+        assert!(private.keep_end(&segment, end, seal, certificate.clone()).is_none(), "one reply is no quorum");
+
+        // Two signatures select the restore packet, but the second member
+        // still needs repair. Such a receipt could not finish offline.
+        let holder = certificate.replies[0].keeper;
+        let lagging = segment.members().iter().find(|member| member.keeper != holder).unwrap();
+        let identities = keepers.identities();
+        certificate.replies.push(logkeeper_contract::SignedPosition::sign(
+            &identities.issue(lagging.keeper, lagging.zone.clone()), lagging.store, segment.id,
+            logkeeper_contract::PositionState::Fenced, previous, logkeeper_contract::chain_base(segment.id),
+            1_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
+        ).unwrap());
+        let selected = logkeeper_contract::Checkpoint::sealed(
+            &segment, at, end.chain(), logkeeper_contract::NO_ROOT, segment.genesis.masking_base, certificate.clone(), Some(seal),
+        );
+        assert!(selected.verify_evidence(identities.as_ref()).is_ok());
+        assert!(private.keep_end(&segment, end, seal, certificate).is_none());
+        assert!(log.kept_end(&segment, previous, at, &selected.bytes()).is_none());
 
         let (_, _, standing) = registers.restore_state(&log.db, [9; 32], epoch).await.unwrap().unwrap();
         let finisher = log.for_restore(&standing).unwrap();

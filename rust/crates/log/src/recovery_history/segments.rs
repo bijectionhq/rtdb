@@ -10,7 +10,9 @@ use rtdb_value::stretch::Stretch;
 use super::{RecoveryHistory, ship_step::{continues, may_ship}};
 
 const CHUNK_RECORDS: u64 = 16;
-const SEGMENT_TAG: &[u8] = b"rtdb/recovery-segment/v1\0";
+// Only this publication certifies that Logkeeper also checked every plain
+// commitment. Keep the same object names so retirement fences every writer.
+const SEGMENT_TAG: &[u8] = b"rtdb/recovery-segment/v2\0";
 
 /// A passive shipper over verified ciphertext and the cell's recovery history bucket.
 #[derive(Clone)]
@@ -24,8 +26,9 @@ impl SegmentShipper {
         Self { keepers: KeeperInspection::new(port), history }
     }
 
-    /// The installed successor supplies the fence of this predecessor. Only the exact chain
-    /// that fence authenticates is published, in the encoded ciphertext returned by keepers.
+    /// The installed successor supplies the fence of this predecessor.
+    /// Logkeeper checks the fenced ciphertext chain and the signed commitments
+    /// before RTDB encodes their original bytes into recovery objects.
     pub async fn ship_predecessor(
         &self, segment: &SegmentRef, successor: &SegmentRef, verifier: &dyn EvidenceVerifier,
     ) -> Result<()> {

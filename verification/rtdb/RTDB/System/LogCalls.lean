@@ -57,7 +57,7 @@ calls.
 | `Performed.events` | Logkeeper | Each operation makes only events that `Act` describes. `OperationEvents.Called.performed` derives it from a record of each event: what the code had checked when the write left, and what it wrote. `OperationEvents` has the map of the operations. |
 | The commit in a recovered packet (`PacketTaken`) | Logkeeper | It is one that the writer had counted (`KeeperSlots.signed_noted`). |
 | `Backed` | As `NativeMoves` says: Logkeeper, the register and key home, cryptography, and `OneRun.InOrder.backed` for `images`, by induction over the run | |
-| `Counted` | RTDB and Logkeeper | A seal and a direct annex write carry the next version (`annex_step::{successor,accepts}`, asked by `put_head`), and so does a control write (`control::next_version`). Evidence carries the stored head unchanged (`write_head`). Each has a Verus contract. That these are the only writes is `Performed.hands`. |
+| `Counted` | RTDB and Logkeeper | A seal and a direct annex write carry the next version (`annex_step::{successor,accepts}`, asked by `put_head`), and so does a control write (`control::has_room` and Logkeeper `prepare_annex`). Evidence carries the stored head unchanged (`write_head`). Each has a Verus contract. That these are the only writes is `Performed.hands`. |
 | `ControlWritten` | RTDB, `commit_exact_control` | It writes over the tag of the object that it judged (`commit_head`), and `annex_step::selects` refuses an ended head. |
 | `Rested` | RTDB | `PrivateRestore` lists what supplies each part. |
 | `recovered` of `contract_of_calls` | Logkeeper | Verus `held_recovery`: each row of the certificate stands at the held batch. |

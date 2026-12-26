@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    BatchSeal, Birth, Checkpoint, DbRef, Head, HeadVersion, Heads, Next, Refusal, RetireUnborn, RetireUnbornOutcome, SealEnvelope, Sealed,
+    BatchSeal, Birth, DbRef, Head, HeadVersion, Heads, Next, ParkCheckpoint, Refusal, RetireUnborn, RetireUnbornOutcome, SealEnvelope, Sealed,
     SegmentId, Versioned, WriteResult,
 };
 
@@ -30,7 +30,7 @@ pub(super) enum Route {
     Move,
     Park,
     /// The private segment was fenced before the restore receipt became durable.
-    ParkFromFence(Box<Checkpoint>),
+    ParkFromFence(Box<ParkCheckpoint>),
     End,
     /// The End of a quarantined database. The seal ends at the batch that the incident recorded.
     EndHeld(BatchSeal),

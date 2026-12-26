@@ -477,6 +477,8 @@
 -- For erasure, an untouched claim stays at its parked position. A parked edit advances exactly once.
 -- A hot private edit is settled by a verified fence for the immediate successor segment, empty or containing one position.
 -- Each settled form returns only the original parked base. A second position is corruption.
+-- Recording or reopening a committed private end requires Logkeeper's ParkCheckpoint for that segment and writer tip.
+-- A quorum must attest to the exact end and chain before that receipt can authorize a Park without contacting keepers.
 -- A cancelled private rewind either installed no segment or has a quorum fence ending exactly one position below the working base.
 -- A fence can release only its own working segment under the same database, retry and predecessor epoch.
 -- The pending bytes are the same before and after the append, so only a fence of the segment they name decides for a stopped writer.
@@ -698,6 +700,9 @@ entity LogTier {
 -- A seated writer can ship a fenced predecessor's original ciphertext.
 -- RTDB ties the installed successor to the exact predecessor and requests Logkeeper's ciphertext export under its retained fence.
 -- Logkeeper authenticates the bound end and full ciphertext chain before releasing any bytes, then checks each chunk again before delivery.
+-- Both passes check signed writer batches, including masking and positioned plaintext commitments across chunk boundaries.
+-- Each chunk must match both the chain and the commitments authenticated in the first pass.
+-- A v2 manifest can only acknowledge this authenticated export.
 -- RTDB chooses the 16-record object layout, checks the extents used by retirement and preserves the exact ciphertext.
 -- Recovery shipping publishes the manifest only after every chain-checked chunk is durable.
 -- Both geneses must fit the verifier's replication policy. Logkeeper classifies keeper read refusals (PlainRootMismatch as Corrupted, Busy, quorum NotInScope, minimum advancing Trimmed base, quorum NotFound) without masking them as Unreachable.
@@ -1050,7 +1055,9 @@ rule UnknownSealSettledByTheHead {
     -- This adjacent distinction separates the direct annex result from a wake or move with the very same version and annex bytes.
     -- It makes no claim that a later seal cannot repeat an older nonce.
     -- An annex edit preserves the predecessor nonce. Logkeeper set_annex compares that nonce before projecting the observed record to a public version.
-    -- The scoped control path checks the last seal revision before settling the public bytes. Only the exact open successor with the proposed bytes and unchanged seal can confirm the result.
+    -- RTDB checks selection and completion reserves and writes under the original object tag.
+    -- Logkeeper prepares the control annex on the matched record and judges the full readback before projection.
+    -- Only the exact open successor with the proposed bytes and unchanged nonce can confirm the result.
     -- An annex change that its sender prepares again over each head (mark_lineage_stamp, raise_version_ceiling, install_restorable_floor, all through log/src/database_scope.rs resend_annex) keeps one SealSends. It stops when the head holds the change. Once a send was unknown, every other end answers unknown (SealSends::conclude), an ended head included.
     -- A register Lost is proof only because the store client sends a conditional write once. A client that resends by itself reads its own landed write as a lost condition (Logkeeper net S3Objects; s3/src/blob_store.rs single_send for control registers).
     -- Cert and NextOk are not premises of the settlement: it reads only register versions and what the head records. No linearizable head read is assumed.

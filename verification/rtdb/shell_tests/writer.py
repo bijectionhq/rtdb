@@ -212,7 +212,7 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'a receipt names the erases that were read before the restore was folded',
              'let erased = self.database.erasure_reader.require_reading()?.mark().clone();', ('let erased = LedgerMark::empty();',)),
             ('hold-private-rewind', "a kept end is a checked fence of the restore's own segment over its one packet",
-             '(closes && evident(&fence))', ('closes',)),
+             'closing::closes(closing, packet, Place { previous: previous.0, at: at.0 })', ('true',)),
             ('hold-private-rewind', "a park on a receipt replaces only the working head it was judged on, by Logkeeper's own plan",
              'db == envelope.db() && envelope.register_input() == Some(input)',
              ('db == envelope.db()', 'envelope.register_input() == Some(input)')),

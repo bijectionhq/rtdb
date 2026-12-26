@@ -489,6 +489,8 @@ The keepers are the cheap question whether the writer still answers: they refuse
 A mark without a segment carries no name, so a running restore that has not reserved its segment yet cannot be asked and loses its work.
 It is refused at its next step, and its retry starts again.
 The receipt keeps a rootless sealed checkpoint for the private segment.
+Recording or reopening it requires Logkeeper's `ParkCheckpoint` under fresh or retained trust respectively.
+A quorum selecting the maximum cannot issue this receipt until a quorum attests to holding that exact end and chain.
 RTDB checks the restore packet against the receipt and passes that checkpoint with the Park envelope to Logkeeper's `Heads::park_from_fence`.
 Logkeeper checks the bound register input, the retained writer tip and a quorum of signed replies at the exact end and chain.
 It plans and posts the ordinary Park without contacting the keepers again.
@@ -537,7 +539,10 @@ A cold wake can retain the placement and a cold move can retain the image.
 Both can carry exactly the bytes proposed by the annex writer at the same next version.
 The [successor proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) shows how a repeated nonce would cause a false win in either case.
 For a reader given the previous nonce and the observed open status, version and annex bytes, a projection of the observed nonce alone must distinguish any two possible values.
-This lower bound is specific to those inputs. The scoped control path can observe the last seal revision directly.
+This lower bound is specific to those inputs.
+For a control edit, RTDB admits the selection, checks room for its conclusion and carries the scoped evidence under the original register tag.
+Logkeeper's `HeadRecord::prepare_annex` changes the version and annex.
+An ambiguous result goes to `settle_annex_outcome` with both full records, including the seal nonces.
 The [joint proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) runs the pinned Logkeeper record mutation, the scoped receive checks and the record's ambiguous readback on one proposal.
 The caller's expected version, the sender's source read, the receiver's current head and the eventual readback are independent inputs.
 The proof derives the new version and preserved fields, including the nonce, from the mutation.
@@ -740,7 +745,10 @@ Record authentication, floor evidence and async reads are outside both proofs.
 The passive [segment shipper](../../rust/crates/log/src/recovery_history/segments.rs) uses Logkeeper's `KeeperInspection` on the pool port.
 It binds the installed successor to its predecessor and compares the certified end and digest before considering an existing manifest.
 Logkeeper checks the retained fence, reads the ciphertext through the full chain and checks each returned chunk against that chain.
-RTDB writes the archive's 16-record objects and publishes their manifest last.
+Both passes check signed writer batches with their masking bits and positioned plaintext commitments, including batches spanning archive objects.
+The second pass must reproduce both the chain and the commitments at each boundary.
+RTDB writes the archive's 16-record objects and publishes their v2 manifest last.
+A previous manifest cannot acknowledge an export under this rule.
 The same extent partition selects the objects to tombstone on retirement.
 
 [Keeper release](../../rust/crates/log/src/database_scope/keeper_release.rs) uses the same read-only API to ask whether a store holds a segment.

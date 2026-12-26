@@ -80,7 +80,10 @@ Test verifiers in `log/src/memory.rs`, `history/src/certificate.rs`, `reclaim-le
 
 1. **Idle rounds.** One function derives the time when a beacon is sealed and when its frame is read years later. `derive_idle_witness` takes a `RoundJudge`, which is `Fresh` or `Kept`. `frame_idle_beacon` and `seal_plain` pass the fresh one, and `checked_idle_witness` the kept one. With the fresh form everywhere, a frame with an idle witness of a retired CA does not open, and replay refuses it as `Corrupted`.
 2. **`fenced_end`.** It has two functions. `fenced_end` judges the fence by `check` under `now()`, and `kept_fenced_end` by `check_kept`. The binding of an open segment is kept even in the fresh one, because the segment can be older than the retirement.
-3. **`keep_end`.** It wraps a fence of this moment in a checkpoint. It and `kept_end` share `KeptEnd::of`, which takes the judgement of its caller: `verify_evidence_now` in `keep_end`, and `verify_evidence` in `kept_end`.
+3. **`keep_end`.** It admits the fresh fence with `ParkCheckpoint::verify_now`.
+   `kept_end` reopens a saved fence with `ParkCheckpoint::verify_kept`.
+   Both require the signed writer tip and a quorum holding the exact cut before `KeptEnd::of` compares the restore packet.
+   Logkeeper checks the evidence again when the private head is parked.
 4. **Declared loss.** `LossCertificate::verify` is fresh and `verify_kept` is kept. `certified_loss` reads a head, which looks kept, but the round was made by this call. `checked_segment` calls `verify_kept`.
 5. **Signed drops.** A drop settles a duty to a keeper and deletes evidence of it. It is always asked for, even if the segment is years old.
 6. **Tenures.** A tenure names the key whose signature certifies a recovery family. `record` must call `TenureEvidence::verify_now`, or a retired CA makes a signer of today. `tenure`, and `keeps` in `record`, call `verify`. The writer binding can be older than the retirement: then `record` refuses until the segment rolls, so roll the open segments before the CA leaves the bundle. See "What tenure evidence does not show".

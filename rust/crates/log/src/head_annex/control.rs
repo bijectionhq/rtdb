@@ -104,7 +104,8 @@ pub open spec fn kept(kind: ControlKind, selected: bool, cold: bool) -> int {
 }
 }
 
-/// The version a control edit writes, if the database can still end after it.
+/// Whether a control edit leaves enough versions to finish the operation.
+/// Logkeeper prepares the actual successor on the matched record.
 /// Logkeeper keeps two versions after a hot head (Park, End) and one after a
 /// cold head (End). No End is admitted while a Move or a Resume is selected,
 /// so selecting one also keeps the edits that conclude it:
@@ -115,19 +116,15 @@ pub open spec fn kept(kind: ControlKind, selected: bool, cold: bool) -> int {
 ///
 /// `cold` is the shape of the head the edit leaves.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> version + 1 + kept(kind, selected, cold) <= u64::MAX,
-        out matches Some(next) ==> next == version + 1,
+    ensures out == (version + 1 + kept(kind, selected, cold) <= u64::MAX),
 ))]
-pub(crate) fn next_version(version: u64, kind: ControlKind, selected: bool, cold: bool) -> Option<u64> {
+pub(crate) fn has_room(version: u64, kind: ControlKind, selected: bool, cold: bool) -> bool {
     let kept = match kind {
         ControlKind::Move => if selected { 2 } else { 3 },
         ControlKind::Resume => if cold { 4 } else { 3 },
         ControlKind::Standing | ControlKind::Terminal => if cold { 1 } else { 2 },
     };
-    let next = version.checked_add(1)?;
-    if next > u64::MAX - kept { return None; }
-    Some(next)
+    version < u64::MAX - kept
 }
 
 #[cfg(test)]
@@ -139,8 +136,8 @@ fn a_control_edit_keeps_the_versions_that_conclude_it_and_end_the_database() {
         (ControlKind::Standing, false, true, 1), (ControlKind::Standing, false, false, 2),
     ] {
         let last = u64::MAX - kept - 1;
-        assert_eq!(next_version(last, kind, selected, cold), Some(last + 1), "{kind:?}");
-        assert_eq!(next_version(last + 1, kind, selected, cold), None, "{kind:?}");
-        assert_eq!(next_version(u64::MAX, kind, selected, cold), None, "{kind:?}");
+        assert!(has_room(last, kind, selected, cold), "{kind:?}");
+        assert!(!has_room(last + 1, kind, selected, cold), "{kind:?}");
+        assert!(!has_room(u64::MAX, kind, selected, cold), "{kind:?}");
     }
 }

@@ -660,7 +660,7 @@ impl Heads for ScopedHeads {
     }
 
     fn park_from_fence(
-        &self, envelope: SealEnvelope, fence: Box<logkeeper_contract::Checkpoint>,
+        &self, envelope: SealEnvelope, fence: Box<logkeeper_contract::ParkCheckpoint>,
     ) -> BoxFuture<'_, WriteResult<Versioned<Head>>> {
         match &self.register_input {
             Some((db, input)) if db == envelope.db() && envelope.register_input() == Some(input) =>
@@ -977,12 +977,15 @@ impl ScopedHeadRegisters {
         }
         annex.control = Bytes::new();
         annex.control_digest = Some(next);
-        record.version = HeadVersion(control::next_version(
+        if !control::has_room(
             record.version.0, next.kind, matches!(actual, ControlBasis::Moving(_)), matches!(&record.head, Head::Cold(_)),
-        ).ok_or(Refusal::Exhausted)?);
+        ) {
+            return Err(Refusal::Exhausted.into());
+        }
         let encoded = self.encode_annex(db, &mut annex).await.map_err(read_error)?;
         Self::carried_annex(Some(&record.annex), &encoded).map_err(read_error)?;
-        record.annex = encoded;
+        record.prepare_annex(observed.head.version, encoded)
+            .map_err(|reason| Refusal::from_law(reason, &observed.head, logkeeper_contract::EMPTY_CHAIN))?;
         let birth = register.evidence()?;
         let bytes = encode_with_birth(observed.writer_epoch.0, observed.cut, &record.bytes(), birth, observed.last_seal)
             .map_err(read_error)?;
@@ -995,10 +998,8 @@ impl ScopedHeadRegisters {
             Err(RegisterError::Ambiguous) => {
                 let unknown = || WriteError::unknown(UnknownCause::Register);
                 let current = self.read(db, None).await.map_err(|_| unknown())?;
-                if current.last_seal != observed.last_seal && current.head.version == record.version {
-                    return Err(annex_conflict(current.head).into());
-                }
-                settle_annex_outcome(observed.head.version, current.head, &record.annex)
+                let (_, readback) = current.public_record().map_err(|_| unknown())?;
+                settle_annex_outcome(&record, readback)
             }
             Err(error) => Err(read_error(error).into()),
         }
@@ -3212,6 +3213,21 @@ mod tests {
         let before = registers.read(&db, None).await.unwrap();
         let answer = registers.commit_exact_control(&db, &before, ControlBasis::Unfenced, ours).await;
         assert_eq!(answer, Err(Refusal::HeadMoved { current: Box::new(open_seal.into()) }.into()));
+
+        // A projected view cannot distinguish these bytes from a successful edit.
+        // Keep the full record even when the wrapper carries the prior seal revision.
+        let changed_nonce = HeadRecord {
+            version: HeadVersion(2), nonce: 3, annex: expected_annex.clone(), ..cold.clone()
+        };
+        let rival = encode_with_birth(
+            1, RecordedCut::default(), &changed_nonce.bytes(), BirthEvidence::default(), HeadVersion(1),
+        ).unwrap();
+        let store = Arc::new(RivalHead { inner: MemoryRegisters::new(), rival: Mutex::new(Some(rival)) });
+        let registers = ScopedHeadRegisters::new(store);
+        logkeeper::HeadRegister::put_if(&registers, &key, cold.bytes().into(), Condition::Absent).await.unwrap();
+        let before = registers.read(&db, None).await.unwrap();
+        let answer = registers.commit_exact_control(&db, &before, ControlBasis::Unfenced, ours).await;
+        assert_eq!(answer, Err(Refusal::HeadMoved { current: Box::new(changed_nonce.into()) }.into()));
 
         // Case 3: an A -> B -> A return at version 3 carries the exact same annex bytes -> Unknown(Register).
         let aba_return = HeadRecord {

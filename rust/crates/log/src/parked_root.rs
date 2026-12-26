@@ -8,7 +8,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, Digest32, FenceCertificate, EvidenceVerifier, Lsn, NO_ROOT, Next, ReadResult,
+    BatchSeal, Checkpoint, CheckpointEvidence, Digest32, FenceCertificate, EvidenceVerifier, Lsn, NO_ROOT, Next, ParkCheckpoint, ReadResult,
     SegmentId, SegmentRef,
 };
 use rtdb_value::error::Result;
@@ -77,40 +77,35 @@ impl DatabaseLog {
     }
 }
 
-/// The end of a restore's private segment as the restore's receipt keeps it: the restore's packet with the writer's signature,
-/// and the fence that closed the segment over it with a quorum's. With it the restore is parked without asking those keepers
-/// again. It is a sealed checkpoint that names no root, so Logkeeper's own rule checks it.
+/// The one packet of a restore, bound to Logkeeper's proof that the private
+/// segment can be parked without asking its keepers again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptEnd {
     end: ComparedEnd,
     seal: BatchSeal,
-    fence: Checkpoint,
+    park: ParkCheckpoint,
 }
 
 impl KeptEnd {
-    /// `None` when `fence` is not a quorum's fence of `segment` over the one packet that follows `previous` and ends at `at`.
-    /// `evident` judges the replies of the fence, as fresh or as kept evidence.
-    fn of(
-        segment: &SegmentRef, previous: Lsn, at: Lsn, fence: Checkpoint, evident: impl FnOnce(&Checkpoint) -> bool,
-    ) -> Option<Self> {
+    /// Match the authenticated cut to this restore's segment and packet.
+    fn of(segment: &SegmentRef, previous: Lsn, at: Lsn, park: ParkCheckpoint) -> Option<Self> {
+        let fence = park.checkpoint();
         let CheckpointEvidence::Sealed { genesis, tip: Some(seal), .. } = &fence.evidence else { return None };
         let seal = *seal;
-        let closing = Fence {
-            rooted: fence.has_root(), own_segment: *genesis == segment.genesis.header(), through: fence.through.0,
-        };
+        let closing = Fence { own_segment: *genesis == segment.genesis.header(), through: fence.through.0 };
         let packet = Packet { previous_last: seal.previous_last.0, last: seal.last.0, fenced_chain: seal.chain == fence.chain };
-        let closes = closing::closes(closing, packet, Place { previous: previous.0, at: at.0 });
-        (closes && evident(&fence)).then_some(Self { end: ComparedEnd { through: at, chain: seal.chain }, seal, fence })
+        closing::closes(closing, packet, Place { previous: previous.0, at: at.0 })
+            .then_some(Self { end: ComparedEnd { through: at, chain: seal.chain }, seal, park })
     }
 
     pub fn end(&self) -> ComparedEnd { self.end }
 
     pub fn seal(&self) -> BatchSeal { self.seal }
 
-    pub fn bytes(&self) -> Vec<u8> { self.fence.bytes() }
+    pub fn bytes(&self) -> Vec<u8> { self.park.checkpoint().bytes() }
 
-    /// The original checkpoint, including the signatures Logkeeper will check again before parking.
-    pub(crate) fn checkpoint(&self) -> &Checkpoint { &self.fence }
+    /// The proof Logkeeper will check again against its own working head.
+    pub(crate) fn checkpoint(&self) -> &ParkCheckpoint { &self.park }
 }
 
 impl DatabaseLog {
@@ -122,17 +117,14 @@ impl DatabaseLog {
         let fence = Checkpoint::sealed(
             segment, end.through, end.chain, NO_ROOT, segment.genesis.masking_base, certificate, Some(seal),
         );
-        KeptEnd::of(segment, seal.previous_last, end.through, fence, |fence| {
-            fence.verify_evidence_now(self.verifier.now()).is_ok()
-        })
+        let park = ParkCheckpoint::verify_now(segment, fence, self.verifier.now()).ok()?;
+        KeptEnd::of(segment, seal.previous_last, end.through, park)
     }
 
-    /// The end that a restore's receipt keeps, checked again for `segment` as if the fence had just answered.
-    /// Kept evidence.
+    /// Reopen the stored end under the trust anchors for retained evidence.
     pub fn kept_end(&self, segment: &SegmentRef, previous: Lsn, at: Lsn, kept: &[u8]) -> Option<KeptEnd> {
-        KeptEnd::of(segment, previous, at, Checkpoint::decode(kept)?, |fence| {
-            fence.verify_evidence(self.verifier.as_ref()).is_ok()
-        })
+        let park = ParkCheckpoint::verify_kept(segment, Checkpoint::decode(kept)?, self.verifier.as_ref()).ok()?;
+        KeptEnd::of(segment, previous, at, park)
     }
 }
 

@@ -1872,7 +1872,8 @@ class LogShellTests(ShellCase):
              "header.checked_idle_witness(&genesis.header(), lsn, seat.log.verifier.as_ref())"),
             ("log/src/database_scope.rs", "certified_end(verifier, segment, |segment| certificate.check(segment, verifier.now()))",
              "certified_end(verifier, segment, |segment| certificate.check_kept(segment, verifier))"),
-            ("log/src/parked_root.rs", "fence.verify_evidence_now(self.verifier.now()).is_ok()", "fence.verify_evidence(self.verifier.as_ref()).is_ok()"),
+            ("log/src/parked_root.rs", "ParkCheckpoint::verify_now(segment, fence, self.verifier.now())",
+             "ParkCheckpoint::verify_kept(segment, fence, self.verifier.as_ref())"),
             ("keys/src/family_head/recovery/witness/tenure.rs", "evidence.verify_now(self.verifier.now())", "evidence.verify(self.verifier.as_ref())"),
         ):
             self.check_forbidden_replacements(

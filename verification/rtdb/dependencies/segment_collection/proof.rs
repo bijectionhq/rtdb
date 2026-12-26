@@ -2061,8 +2061,9 @@ fn control_basis(
     shape: head::HeadShape, current: annex_step::ControlBasis, expected: annex_step::ControlBasis,
     stored: (u64, u64, u64), observed: (u64, u64, u64),
     same_pool: bool, same_head: bool, same_annex: bool, same_cut: bool,
-    old: History, new: History,
+    old: History, new: History, encoded_len: usize,
 ) -> (result: Option<u64>)
+    requires encoded_len <= MAX_HEAD_ANNEX,
     ensures
         result is Some <==> (
             stored == observed && same_pool && same_head && same_annex && same_cut
@@ -2087,13 +2088,21 @@ fn control_basis(
     if !authorized {
         return None;
     }
-    let next = control::next_version(
+    if !control::has_room(
         stored.0, kind, matches!(current, annex_step::ControlBasis::Moving(_)), matches!(shape, head::HeadShape::Cold { .. }),
-    )?;
-    if !annex_step::sealed(Some(old), new) {
+    ) || !annex_step::sealed(Some(old), new) {
         return None;
     }
-    Some(next)
+    // Control space covers the open head's reserve. The encoded annex
+    // fits the byte limit independently of the selection.
+    proof {
+        assert(head::reserved(head::kept_state(shape))
+            <= control::kept(kind, current is Moving, shape is Cold));
+    }
+    match prepare_annex(shape, stored.0, observed.0, encoded_len) {
+        Ok(next) => Some(next),
+        Err(_) => None,
+    }
 }
 
 spec fn reflects_shape<H, S: Fn(&H) -> HeadShape>(shape: S, view: spec_fn(H) -> HeadShape) -> bool {

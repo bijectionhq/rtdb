@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use logkeeper::{MemoryRegisters, Objects, PortError};
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, DbId, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
@@ -55,8 +57,15 @@ impl SegmentKeyReconciliation for AcknowledgedKey {
 struct SealedKeeperRecords {
     segment: SegmentId,
     records: Vec<Record>,
-    /// One member serves this first record in place of its own.
-    faulty: Option<(KeeperId, Record)>,
+    seal: BatchSeal,
+    fault: Fault,
+}
+
+enum Fault {
+    None,
+    ReplaceFirst(KeeperId, Record),
+    OmitSeal,
+    ChangeLastCommit { seen: AtomicBool, resign: bool },
 }
 
 impl KeeperPort for SealedKeeperRecords {
@@ -75,20 +84,40 @@ impl KeeperPort for SealedKeeperRecords {
             assert_eq!(segment, self.segment);
             let accepted = Lsn(self.records.len() as u64);
             let offset = (from.0 - 1) as usize;
-            let records = self.records.iter().skip(offset).take(max as usize).enumerate()
+            let mut records = self.records.iter().skip(offset).take(max as usize).enumerate()
                 .map(|(index, record)| (Lsn(from.0 + index as u64), record.clone())).collect::<Vec<_>>();
-            let records = match &self.faulty {
-                Some((faulty, wrong)) if *faulty == keeper && from == Lsn(1) =>
-                    records.into_iter().map(|(at, record)| (at, if at == Lsn(1) { wrong.clone() } else { record })).collect(),
-                _ => records,
-            };
+            let mut seals = Vec::new();
+            if records.last().is_some_and(|(at, _)| *at == accepted) {
+                seals.push(self.seal);
+            }
+            match &self.fault {
+                Fault::None => {}
+                Fault::ReplaceFirst(faulty, wrong) => {
+                    if *faulty == keeper && from == Lsn(1) { records[0].1 = wrong.clone(); }
+                }
+                Fault::OmitSeal => seals.clear(),
+                Fault::ChangeLastCommit { seen, resign } => {
+                    if seen.swap(true, Ordering::SeqCst) {
+                        let (at, record) = records.last_mut().unwrap();
+                        assert_eq!(*at, accepted);
+                        record.plain_commit[0] ^= 1;
+                        if *resign {
+                            let plain = plain_root(from, records.iter().map(|(_, record)| record.plain_commit)).unwrap();
+                            seals[0] = BatchSeal::sign_batch(
+                                &Signer::from_seed(&[1; 32]), segment, accepted, Lsn(0), chain_base(segment),
+                                self.seal.chain, plain, accepted,
+                            );
+                        }
+                    }
+                }
+            }
             Ok(SegReply::Records {
                 state: SegState {
                     fencing: PositionState::Fenced, accepted, commit: accepted, last_masking: Lsn(0),
                     base: Lsn(1), tip: None, signed: None, stamp: None,
                 },
                 chain: chain_fold(chain_base(segment), &self.records[..offset]),
-                records, seals: Vec::new(), plain_prefix: Vec::new(),
+                records, seals, plain_prefix: self.records[..offset].iter().map(|r| r.plain_commit).collect(),
             })
         })
     }
@@ -142,7 +171,12 @@ impl ClosedFixture {
     }
 
     fn shipper(&self, archive: Arc<Archive>, records: Vec<Record>) -> SegmentShipper {
-        let port = Arc::new(SealedKeeperRecords { segment: self.segment.id, records, faulty: None });
+        self.shipper_with(archive, records, Fault::None)
+    }
+
+    fn shipper_with(&self, archive: Arc<Archive>, records: Vec<Record>, fault: Fault) -> SegmentShipper {
+        let Predecessor::Segment { seal: Some(seal), .. } = &self.successor.genesis.predecessor else { unreachable!() };
+        let port = Arc::new(SealedKeeperRecords { segment: self.segment.id, records, seal: *seal, fault });
         SegmentShipper::new(port, RecoveryHistory::new(archive))
     }
 }
@@ -178,18 +212,60 @@ async fn segment_shipping_checks_the_fence_and_preserves_exact_ciphertext() {
 #[tokio::test]
 async fn one_member_with_a_wrong_record_does_not_block_shipping() {
     let fixture = ClosedFixture::new();
-    for faulty in 1..=3 {
-        let archive = Arc::new(Archive(MemoryRegisters::new()));
-        let port = Arc::new(SealedKeeperRecords {
-            segment: fixture.segment.id, records: fixture.records.clone(),
-            faulty: Some((KeeperId(faulty), logkeeper_testkit::sealed_fixture(false, b"wrong"))),
-        });
-        let shipper = SegmentShipper::new(port, RecoveryHistory::new(archive.clone()));
-        shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
-        let keys = SegmentKeys::new(fixture.segment.db(), fixture.segment.id);
-        let (chunk, _) = archive.get(keys.chunk(Lsn(1)).unwrap().as_str()).await.unwrap().unwrap();
-        assert_eq!(&chunk[4..36], &fixture.records[0].plain_commit);
+    let mut wrong_commit = fixture.records[0].clone();
+    wrong_commit.plain_commit[0] ^= 1;
+    for wrong in [wrong_commit, logkeeper_testkit::sealed_fixture(false, b"wrong")] {
+        for faulty in 1..=3 {
+            let archive = Arc::new(Archive(MemoryRegisters::new()));
+            let shipper = fixture.shipper_with(
+                archive.clone(), fixture.records.clone(), Fault::ReplaceFirst(KeeperId(faulty), wrong.clone()),
+            );
+            shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
+            let keys = SegmentKeys::new(fixture.segment.db(), fixture.segment.id);
+            let (chunk, _) = archive.get(keys.chunk(Lsn(1)).unwrap().as_str()).await.unwrap().unwrap();
+            assert_eq!(&chunk[4..36], &fixture.records[0].plain_commit);
+        }
     }
+}
+
+#[tokio::test]
+async fn one_batch_across_two_chunks_needs_signed_commitments_on_both_passes() {
+    let fixture = ClosedFixture::new();
+    let keys = SegmentKeys::new(fixture.segment.db(), fixture.segment.id);
+    let tail = keys.chunk(Lsn(CHUNK_RECORDS + 1)).unwrap();
+    let manifest = keys.manifest().unwrap();
+    for fault in [
+        Fault::OmitSeal,
+        Fault::ChangeLastCommit { seen: AtomicBool::new(false), resign: false },
+        Fault::ChangeLastCommit { seen: AtomicBool::new(false), resign: true },
+    ] {
+        let archive = Arc::new(Archive(MemoryRegisters::new()));
+        let shipper = fixture.shipper_with(archive.clone(), fixture.records.clone(), fault);
+        assert!(shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.is_err());
+        assert!(archive.get(tail.as_str()).await.unwrap().is_none());
+        assert!(archive.get(manifest.as_str()).await.unwrap().is_none());
+
+        let retry = fixture.shipper(archive.clone(), fixture.records.clone());
+        retry.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
+        let (bytes, _) = archive.get(tail.as_str()).await.unwrap().unwrap();
+        assert_eq!(&bytes[4..36], &fixture.records.last().unwrap().plain_commit);
+    }
+}
+
+#[tokio::test]
+async fn a_ciphertext_only_manifest_cannot_acknowledge_authenticated_shipping() {
+    let fixture = ClosedFixture::new();
+    let archive = Arc::new(Archive(MemoryRegisters::new()));
+    let shipper = fixture.shipper(archive.clone(), fixture.records.clone());
+    shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
+    let manifest = SegmentKeys::new(fixture.segment.db(), fixture.segment.id).manifest().unwrap();
+    let (bytes, _) = archive.get(manifest.as_str()).await.unwrap().unwrap();
+    let mut old = Vec::from(b"rtdb/recovery-segment/v1\0".as_slice());
+    old.extend_from_slice(bytes.strip_prefix(b"rtdb/recovery-segment/v2\0").unwrap());
+    let prior = Arc::new(Archive(MemoryRegisters::new()));
+    prior.put_if(manifest.as_str(), Bytes::from(old), Condition::Absent).await.unwrap();
+    let shipper = fixture.shipper(prior, fixture.records.clone());
+    assert!(shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.is_err());
 }
 
 #[tokio::test]
