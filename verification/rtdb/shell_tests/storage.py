@@ -45,6 +45,8 @@ class StorageShellTests(ShellCase):
         law = "reject duplicate locators and partner conflicts before family projection"
         for original, mutant in (
             ("for region in [&family.serving, &family.recovery]", "for region in [&family.serving]"),
+            ("Self::merge_region(attempts, region.registered_shipments().await?)?",
+             "Self::merge_region(BTreeMap::new(), region.registered_shipments().await?)?"),
             ("seen.insert(locator.clone())", "true"),
             ("attempts.get(&locator).map(|held| held == &body)", "None"),
             ('Registration::Conflict => return Err(fault("Regional shipment registrations disagree on the certificate")),',

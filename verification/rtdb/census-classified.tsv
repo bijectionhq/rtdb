@@ -19472,6 +19472,7 @@ rust/crates/keys/src/family_head/recovery.rs	fault	shell	Async regional recovery
 rust/crates/keys/src/family_head/recovery.rs	from	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	from_frozen_shipments	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	invalid_bucket	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/keys/src/family_head/recovery.rs	merge_region	shell	tracks locators within one region and applies the registration verdict to the full certificate map under recovery-certificate
 rust/crates/keys/src/family_head/recovery.rs	newest	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	open_bucket_record	shell	one Record::open call under the binding of the bucket
 rust/crates/keys/src/family_head/recovery.rs	open_certificate	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
@@ -19484,7 +19485,7 @@ rust/crates/keys/src/family_head/recovery.rs	read_fenced_certificate	shell	Async
 rust/crates/keys/src/family_head/recovery.rs	recovery_chain	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	region	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	register_and_ship_shipment	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	registrations	shell	Enumerates both media, applies registration to each locator and its full prior body, then filters with bucket_family_matches
+rust/crates/keys/src/family_head/recovery.rs	registrations	shell	passes each complete regional listing and the prior map to merge_region before projecting the family with bucket_family_matches
 rust/crates/keys/src/family_head/recovery.rs	require	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	require_bucket_family	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	seal_object	shell	one Record::seal call under the binding of the bucket

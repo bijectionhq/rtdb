@@ -129,6 +129,19 @@ mod tests {
     }
 
     #[test]
+    fn only_a_partner_can_confirm_a_locator_and_only_with_the_same_certificate() {
+        use crate::family_head::recovery::ReplicaSettlement;
+
+        let entry = |through| (String::from("p/c/1/certificate"), body(through));
+        let first = ReplicaSettlement::merge_region(Default::default(), vec![entry(7)]).unwrap();
+        let confirmed = ReplicaSettlement::merge_region(first.clone(), vec![entry(7)]).unwrap();
+        assert_eq!(confirmed, first);
+        assert!(ReplicaSettlement::merge_region(first.clone(), vec![entry(8)]).is_err());
+        assert!(ReplicaSettlement::merge_region(first, vec![entry(7), entry(7)]).is_err());
+        assert!(ReplicaSettlement::merge_region(Default::default(), vec![entry(7), entry(7)]).is_err());
+    }
+
+    #[test]
     fn custody_joins_the_signed_and_local_pairs_by_region() {
         let custody = custody();
         let mut bucket = body(7).bucket;
