@@ -20,6 +20,16 @@ pub open spec fn closed_overlap(a0: i64, a1: i64, b0: i64, b1: i64) -> bool {
     a0 <= b1 && b0 <= a1
 }
 
+// lean-link: encounter_pairs = RTDB.Read.EncounterPairs.commonSpan
+pub open spec fn intersection_spec(a0: i64, a1: i64, b0: i64, b1: i64) -> (i64, i64) {
+    (if a0 >= b0 { a0 } else { b0 }, if a1 <= b1 { a1 } else { b1 })
+}
+
+// lean-link: encounter_pairs = RTDB.Read.EncounterPairs.relativeTime
+pub open spec fn offsets_spec(start: i64, end: i64, instant: i64) -> (int, int) {
+    (instant - start, end - start)
+}
+
 // lean-link: encounter_pairs = RTDB.Read.EncounterPairs.fresh
 pub open spec fn fresh_visit(index: usize, other: usize, seen: usize, group: usize, other_group: usize) -> bool {
     index < other && seen != index && group != other_group
@@ -35,6 +45,7 @@ pub open spec fn eligible(left: Visit, right: Visit, seen: usize) -> bool {
 /// Relative offsets span at most 2^64 - 1, even across the entire signed epoch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        (out.0 as int, out.1 as int) == offsets_spec(from, to, time),
         out.0 == time - from,
         out.1 == to - from,
         from <= time <= to ==> 0 <= out.0 <= out.1 <= u64::MAX,
@@ -46,8 +57,11 @@ pub(super) fn offsets(from: i64, to: i64, time: i64) -> (i128, i128) {
 /// Reversed endpoints represent an empty intersection.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == intersection_spec(a@[0], a@[1], b@[0], b@[1]),
         out.0 == if a@[0] >= b@[0] { a@[0] } else { b@[0] },
         out.1 == if a@[1] <= b@[1] { a@[1] } else { b@[1] },
+        a@[0] <= a@[1] && b@[0] <= b@[1] ==>
+            (out.0 <= out.1) == closed_overlap(a@[0], a@[1], b@[0], b@[1]),
 ))]
 pub(super) fn intersection(a: [i64; 2], b: [i64; 2]) -> (i64, i64) {
     let start = if a[0] > b[0] { a[0] } else { b[0] };

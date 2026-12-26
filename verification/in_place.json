@@ -44560,11 +44560,23 @@
           "find": "time as i128 - from as i128",
           "replace": "time as i128 - to as i128"
         },
+        "encounter_late_end": {
+          "function": "rtdb_geometry::encounters::time_step::intersection",
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "if a[1] < b[1]",
+          "replace": "if a[1] > b[1]"
+        },
         "encounter_refuses_the_last_paid_pair": {
           "function": "rtdb_geometry::encounters::time_step::record_pair",
           "file": "rust/crates/geometry/src/encounters/time_step.rs",
           "find": "selected.len() > maximum",
           "replace": "selected.len() >= maximum"
+        },
+        "encounter_remaining_duration": {
+          "function": "rtdb_geometry::encounters::time_step::offsets",
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "to as i128 - from as i128",
+          "replace": "to as i128 - time as i128"
         },
         "encounter_seam_duplicate": {
           "function": "rtdb_geometry::encounters::time_step::fresh_pair",

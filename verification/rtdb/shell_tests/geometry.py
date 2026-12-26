@@ -19,6 +19,30 @@ class GeometryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
 
+    def test_encounter_clips_and_leaf_visits_keep_the_same_motion_and_time_anchors(self):
+        clip = "refinement validates both motions before pruning and clips both paths to the common span"
+        offsets = "each motion takes exact offsets before converting the elapsed and total times"
+        build = "every indexed box keeps the owner and both time anchors of the validated motion"
+        visit = "candidate visits use the leaf owner and its own marker with the supplied pair limit"
+        for law, original, mutant in (
+            (clip, "right.validate()?;", ""),
+            (clip, "time_step::intersection(a, b)", "time_step::intersection(a, a)"),
+            (clip, "!time_step::overlaps(a, b)", "from >= to"),
+            (clip, "[right.at(from), right.at(to)]", "[right.at(from), right.at(from)]"),
+            (clip, "metric.intervals(left, right, work)?", "metric.intervals(left, left, work)?"),
+            (offsets, "time_step::offsets(self.from, self.to, time)", "time_step::offsets(0, self.to, time)"),
+            (offsets, "elapsed as f64 / duration as f64", "duration as f64 / elapsed as f64"),
+            (build, "times.push([motion.from, motion.to])", "times.push([motion.from, motion.from])"),
+            (build, "owners.push(index)", "owners.push(0)"),
+            (visit, "padded_boxes(bounds, longitude_padding, latitude_padding)", "padded_boxes(bounds, 0.0, 0.0)"),
+            (visit, "time_step::overlaps(hulls[node], left.span)", "false"),
+            (visit, "let other = owners[leaf];", "let other = leaf;"),
+            (visit, "&mut seen_from[other]", "&mut seen_from[index]"),
+            (visit, "&mut selected, maximum)", "&mut selected, usize::MAX)"),
+            (visit, "if exceeded {", "if false {"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_both_metrics_admit_the_actual_parameters_before_refining(self):
         for law, original, mutant in (
             ("metric validation dispatches the supplied latitude and radius to the declared model",

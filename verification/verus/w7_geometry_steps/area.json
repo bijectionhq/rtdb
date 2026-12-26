@@ -246,6 +246,16 @@
         }
       ]
     },
+    "encounter_remaining_duration": {
+      "defect": "The interpolation denominator shrinks with the observation time.",
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/time_step.rs", "find": "to as i128 - from as i128", "replace": "to as i128 - time as i128"}],
+      "expect": [{"file": "rust/crates/geometry/src/encounters/time_step.rs", "function": "offsets", "category": "postcondition not satisfied"}]
+    },
+    "encounter_late_end": {
+      "defect": "The clipped interval runs past the earlier endpoint.",
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/time_step.rs", "find": "if a[1] < b[1]", "replace": "if a[1] > b[1]"}],
+      "expect": [{"file": "rust/crates/geometry/src/encounters/time_step.rs", "function": "intersection", "category": "postcondition not satisfied"}]
+    },
     "encounter_early_start": {
       "defect": "Refinement starts before the second motion begins.",
       "mutate": [

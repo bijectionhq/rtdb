@@ -190,8 +190,10 @@ pub fn refine(
     left.validate()?;
     right.validate()?;
     metric.validate()?;
-    let (from, to) = time_step::intersection([left.from, left.to], [right.from, right.to]);
-    if from > to {
+    let a = [left.from, left.to];
+    let b = [right.from, right.to];
+    let (from, to) = time_step::intersection(a, b);
+    if !time_step::overlaps(a, b) {
         return Ok(AlignedEncounters {
             from,
             to: from,
@@ -213,14 +215,6 @@ pub fn refine(
 }
 
 /// Conservative wrapped spatial covers for this exact trajectory profile.
-fn path_boxes(points: [Pos; 2], longitude_padding: f64, latitude_padding: f64) -> Vec<[f64; 4]> {
-    padded_boxes(
-        crate::arcs::arc_bounds(points[0], points[1]),
-        longitude_padding,
-        latitude_padding,
-    )
-}
-
 pub fn padded_boxes(
     bounds: [f64; 4],
     longitude_padding: f64,
@@ -276,7 +270,8 @@ pub fn candidates(
     for index in order {
         let motion = &motions[index];
         motion.validate()?;
-        for bbox in path_boxes(motion.points, 0.0, 0.0) {
+        let bounds = crate::arcs::arc_bounds(motion.points[0], motion.points[1]);
+        for bbox in padded_boxes(bounds, 0.0, 0.0) {
             boxes.push(bbox);
             owners.push(index);
             times.push([motion.from, motion.to]);
@@ -294,7 +289,7 @@ pub fn candidates(
         let bounds = crate::arcs::arc_bounds(motion.points[0], motion.points[1]);
         let (longitude_padding, latitude_padding) =
             metric.padding([0.0, bounds[1], 0.0, bounds[3]])?;
-        for bbox in path_boxes(motion.points, longitude_padding, latitude_padding) {
+        for bbox in padded_boxes(bounds, longitude_padding, latitude_padding) {
             let exceeded = tree.search_filtered(
                 &bbox,
                 &mut |node| time_step::overlaps(hulls[node], left.span),
@@ -422,6 +417,20 @@ mod tests {
             assert!(metric.validate().is_err());
             assert!(metric_scales(reference_latitude, 0.0).is_err());
         }
+    }
+
+    #[test]
+    fn a_gap_has_no_contacts_and_anchors_the_empty_result_at_the_later_start() -> anyhow::Result<()> {
+        let early = Motion { from: i64::MIN, to: -1, group: 0, points: [[0.0, 1.0]; 2] };
+        let late = Motion { from: 0, to: i64::MAX, group: 1, points: [[1.0, 2.0]; 2] };
+        let metric = Metric::LinearGeodesic { within_m: 100_000_000.0 };
+        for (left, right) in [(&early, &late), (&late, &early)] {
+            let answer = refine(left, right, &metric, &mut GeometryWork::default())?;
+            assert_eq!((answer.from, answer.to), (late.from, late.from));
+            assert_eq!((answer.left, answer.right), (left.points, right.points));
+            assert!(answer.intervals.is_empty());
+        }
+        Ok(())
     }
 
     #[test]

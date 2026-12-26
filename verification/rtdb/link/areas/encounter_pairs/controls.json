@@ -1,5 +1,19 @@
 [
   {
+    "name": "clip_at_the_later_end",
+    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "find": "if a1 <= b1 { a1 } else { b1 }",
+    "replace": "if a1 >= b1 { a1 } else { b1 }",
+    "theorem": "link_intersection_spec"
+  },
+  {
+    "name": "interpolate_against_the_remaining_duration",
+    "file": "rust/crates/geometry/src/encounters/time_step.rs",
+    "find": "(instant - start, end - start)",
+    "replace": "(instant - start, end - instant)",
+    "theorem": "link_offsets_spec"
+  },
+  {
     "name": "shared_endpoint_pruned",
     "file": "rust/crates/geometry/src/encounters/time_step.rs",
     "find": "a0 <= b1 && b0 <= a1",
