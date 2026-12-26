@@ -657,8 +657,11 @@ impl SplitChildRefusal {
             Self::WrongCut(_) => crate::errors::SPLIT_CHILD_WRONG_CUT,
             Self::WrongFilter(_) => crate::errors::SPLIT_CHILD_WRONG_FILTER,
         };
-        Anomaly::from_code(code, format!("Split child refused: {self:?}"))
-            .with_context(Self::KEY, serde_json::to_value(self).expect("fixed split child fields"))
+        let error = Anomaly::from_code(code, format!("Split child refused: {self:?}"));
+        match serde_json::to_value(self) {
+            Ok(reason) => error.with_context(Self::KEY, reason),
+            Err(_) => error,
+        }
     }
 
     pub fn from_anomaly(error: &Anomaly) -> Option<Self> {
