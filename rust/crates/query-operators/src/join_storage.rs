@@ -2,15 +2,17 @@ use crate::invalid;
 use std::{mem::size_of, sync::Arc};
 
 use crate::flat_keys::{HashedPlace, Place};
+use crate::hash_split::{JoinParts, join_parts};
 use crate::row_chains::{Chains, Row, Runs};
 use crate::slot_table::{SlotTable, size_for, slot_hash, word_hash};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
-pub(crate) fn partition_count(blocks: usize,minimum: usize) -> Result<usize> {
-    if minimum == 0 || minimum > i32::MAX as usize || !minimum.is_power_of_two() { return Err(invalid(crate::errors::JOIN_PARTITIONS,"Minimum join partitions must be a positive signed power of two")); }
-    let blocks = i32::try_from(blocks).map_err(|_|size_error())?;
-    let count = if blocks == 0 { 0 } else { (1u32 << (31 - blocks.leading_zeros())).wrapping_shl(1) as i32 };
-    Ok(count.max(minimum as i32) as usize)
+pub(crate) fn partition_count(blocks: usize, minimum: usize) -> Result<usize> {
+    match join_parts(blocks, minimum) {
+        JoinParts::InvalidMinimum => Err(invalid(crate::errors::JOIN_PARTITIONS, "Minimum join partitions must be a positive signed power of two")),
+        JoinParts::Oversized => Err(size_error()),
+        JoinParts::Count(count) => Ok(count),
+    }
 }
 
 /// The rows of a join side by the hash of their keys.
@@ -68,6 +70,17 @@ mod tests {
             assert_eq!(partition_count(blocks,minimum).unwrap(),expected);
         }
         assert!(partition_count(1,3).is_err());assert!(partition_count(1,0).is_err());
+    }
+
+    #[test]
+    fn signed_partition_overflow_returns_the_minimum_and_preserves_refusal_precedence() {
+        let last = 1usize << 30;
+        assert_eq!(partition_count(last - 1, 8).unwrap(), last);
+        assert_eq!(partition_count(last, 8).unwrap(), 8);
+        assert_eq!(partition_count(i32::MAX as usize, 8).unwrap(), 8);
+        assert_eq!(partition_count(last * 2, 8).unwrap_err().code, rtdb_columnar::errors::JOIN_SIZE);
+        assert_eq!(partition_count(last * 2, 3).unwrap_err().code, crate::errors::JOIN_PARTITIONS);
+        assert_eq!(partition_count(0, last * 2).unwrap_err().code, crate::errors::JOIN_PARTITIONS);
     }
 
     #[test]

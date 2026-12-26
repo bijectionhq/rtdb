@@ -15,6 +15,59 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum JoinParts { InvalidMinimum, Oversized, Count(usize) }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(crate) open spec fn signed_power(parts: usize) -> bool {
+    0 < parts <= i32::MAX && ((parts as u32) & sub(parts as u32, 1)) == 0
+}
+
+proof fn double_one_bit(n: u32) by (bit_vector)
+    requires n & sub(n, 1) == 0u32,
+    ensures add(n, n) & sub(add(n, n), 1) == 0u32,
+{}
+
+}
+
+/// Take the first power above the block count, subject to the probe minimum.
+/// A doubling into the sign bit would produce a negative signed count, so the minimum wins.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is InvalidMinimum <==> !signed_power(minimum),
+    out is Oversized <==> (signed_power(minimum) && blocks > i32::MAX),
+    out is Count <==> (signed_power(minimum) && blocks <= i32::MAX),
+    out matches JoinParts::Count(n) ==> {
+        &&& signed_power(n)
+        &&& n >= minimum
+        &&& if blocks >= 0x4000_0000 { n == minimum }
+            else { n > blocks && (n == minimum || n <= 2 * blocks) }
+    },
+))]
+pub(crate) fn join_parts(blocks: usize, minimum: usize) -> JoinParts {
+    if minimum == 0 || minimum > i32::MAX as usize { return JoinParts::InvalidMinimum; }
+    let mut count = minimum as u32;
+    if count & (count - 1) != 0 { return JoinParts::InvalidMinimum; }
+    if blocks > i32::MAX as usize { return JoinParts::Oversized; }
+    if blocks >= 0x4000_0000 { return JoinParts::Count(minimum); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            signed_power(minimum), blocks < 0x4000_0000,
+            minimum <= count <= i32::MAX,
+            count & sub(count, 1) == 0,
+            count == minimum || count <= 2 * blocks,
+        decreases i32::MAX - count,
+    ))]
+    while (count as usize) <= blocks {
+        #[cfg(verus_keep_ghost)]
+        proof! { double_one_bit(count); }
+        count = count + count;
+    }
+    JoinParts::Count(count as usize)
+}
+
 /// The bits that name a part: `bits` of them, above the lowest `shift`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

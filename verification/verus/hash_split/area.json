@@ -4,12 +4,15 @@
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/hash_spill.rs",
     "rust/crates/query-operators/src/join_spill.rs",
+    "rust/crates/query-operators/src/join_storage.rs",
     "rust/crates/query-operators/src/mark.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::hash_split::double_one_bit": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::join_parts": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::a_part_is_below": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::a_part_splits": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::a_pair_is_a_part": "rust/crates/query-operators/src/hash_split.rs",
@@ -43,6 +46,21 @@
     "proof::laws::a_row_is_in_the_part_of_its_hash": "verification/verus/hash_split/laws.rs"
   },
   "controls": {
+    "join_parts_exact_power": {
+      "defect": "A block count that is a power of two does not get the next larger split.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "while (count as usize) <= blocks", "replace": "while (count as usize) < blocks"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "join_parts", "category": "postcondition not satisfied"}]
+    },
+    "join_parts_signed_overflow": {
+      "defect": "A doubling into the sign bit loses the probe minimum.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "return JoinParts::Count(minimum);", "replace": "return JoinParts::Count(1);"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "join_parts", "category": "postcondition not satisfied"}]
+    },
+    "join_parts_wrong_refusal": {
+      "defect": "A non-power minimum is reported as a block count overflow.",
+      "mutate": [{"file": "rust/crates/query-operators/src/hash_split.rs", "find": "if count & (count - 1) != 0 { return JoinParts::InvalidMinimum; }", "replace": "if count & (count - 1) != 0 { return JoinParts::Oversized; }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/hash_split.rs", "function": "join_parts", "category": "postcondition not satisfied"}]
+    },
     "three_parts_are_admitted": {
       "defect": "A count that is no power of two is admitted.",
       "mutate": [

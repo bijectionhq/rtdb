@@ -64465,6 +64465,8 @@
         "rtdb_query_operators::hash_split::a_pair_names_its_part": "rust/crates/query-operators/src/hash_split.rs",
         "rtdb_query_operators::hash_split::a_part_is_below": "rust/crates/query-operators/src/hash_split.rs",
         "rtdb_query_operators::hash_split::a_part_splits": "rust/crates/query-operators/src/hash_split.rs",
+        "rtdb_query_operators::hash_split::double_one_bit": "rust/crates/query-operators/src/hash_split.rs",
+        "rtdb_query_operators::hash_split::join_parts": "rust/crates/query-operators/src/hash_split.rs",
         "rtdb_query_operators::hash_split::several_parts_read_a_bit": "rust/crates/query-operators/src/hash_split.rs",
         "rtdb_query_operators::join_filters::join_filters_step::candidate_capacity": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_filters::join_filters_step::candidate_full": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
@@ -65692,8 +65694,26 @@
           "find": "scalar_order::floats(float_bits::numeric(left), float_bits::numeric(right))",
           "replace": "scalar_order::floats(left, right)"
         },
+        "join_parts_exact_power": {
+          "function": "rtdb_query_operators::hash_split::join_parts",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "while (count as usize) <= blocks",
+          "replace": "while (count as usize) < blocks"
+        },
+        "join_parts_signed_overflow": {
+          "function": "rtdb_query_operators::hash_split::join_parts",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "return JoinParts::Count(minimum);",
+          "replace": "return JoinParts::Count(1);"
+        },
+        "join_parts_wrong_refusal": {
+          "function": "rtdb_query_operators::hash_split::join_parts",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "if count & (count - 1) != 0 { return JoinParts::InvalidMinimum; }",
+          "replace": "if count & (count - 1) != 0 { return JoinParts::Oversized; }"
+        },
         "three_parts_are_admitted": {
-          "function": "rtdb_query_operators::hash_split::Nesting::of",
+          "function": "rtdb_query_operators::hash_split::Split::of",
           "file": "rust/crates/query-operators/src/hash_split.rs",
           "find": "        if (1u32 << bits) as usize != parts { return None; }\n",
           "replace": ""
