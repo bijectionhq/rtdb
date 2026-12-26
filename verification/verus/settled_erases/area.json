@@ -24,6 +24,7 @@
     "proof::family::all_answered": "rust/crates/erase-ledger/src/settled/family.rs",
     "proof::family::second_reading": "rust/crates/erase-ledger/src/settled/family.rs",
     "proof::family::deadline_passes": "rust/crates/erase-ledger/src/settled/family.rs",
+    "proof::laws::removal_requires_a_complete_deadline_read": "verification/verus/settled_erases/laws.rs",
     "proof::laws::an_entry_waits_for_a_database_without_a_head": "verification/verus/settled_erases/laws.rs",
     "proof::laws::a_member_that_never_gets_a_head_ends": "verification/verus/settled_erases/laws.rs",
     "proof::laws::the_record_rises_once_each_fork_that_joined_was_read_or_ended": "verification/verus/settled_erases/laws.rs",
@@ -53,6 +54,23 @@
     "proof::laws::a_word_about_one_root_does_not_serve_another": "verification/verus/settled_erases/laws.rs"
   },
   "controls": {
+    "record_evidence_is_used_for_retirement": {
+      "defect": "A settled marker permits removing the last source of a member's deadline history.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "let retirement = deadline_passes(said, true) && second_reading(late, true);",
+          "replace": "let retirement = deadline_passes(said, false) && second_reading(late, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "removal_requires_a_complete_deadline_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_family_is_read_before_the_images": {
       "defect": "The family is read before the images, so a fork born in between is found by neither.",
       "mutate": [

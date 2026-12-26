@@ -1366,7 +1366,7 @@ rust/crates/erase-ledger/src/retirement/head_step.rs	rust/crates/erase-ledger	ke
 rust/crates/erase-ledger/src/retirement/record.rs	rust/crates/erase-ledger	kernel	2	2	0	0	0	0	0	0	0	0	2	0	erase_relatives;ledger_marks
 rust/crates/erase-ledger/src/retirement/window.rs	rust/crates/erase-ledger	kernel	4	4	0	0	0	0	0	0	0	0	4	0	erase_relatives;retirement_window;settled_erases
 rust/crates/erase-ledger/src/settled.rs	rust/crates/erase-ledger	kernel+test	22	0	0	3	0	0	0	8	11	0	0	0	-
-rust/crates/erase-ledger/src/settled/family.rs	rust/crates/erase-ledger	kernel	4	3	0	0	0	0	0	0	0	1	3	0	settled_erases
+rust/crates/erase-ledger/src/settled/family.rs	rust/crates/erase-ledger	kernel+test	5	0	3	0	0	0	0	0	1	1	3	0	-
 rust/crates/erase-ledger/src/settled/opening.rs	rust/crates/erase-ledger	kernel	4	1	3	0	0	0	0	0	0	0	4	0	settled_erases
 rust/crates/erase-ledger/src/settled/order.rs	rust/crates/erase-ledger	kernel	4	3	0	0	0	0	0	0	0	1	3	0	settled_erases
 rust/crates/erase-ledger/src/settled/page.rs	rust/crates/erase-ledger	kernel	3	1	0	0	0	0	0	0	0	2	1	0	settled_erases

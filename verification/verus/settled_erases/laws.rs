@@ -119,6 +119,14 @@ fn an_entry_waits_for_a_database_without_a_head(review: Review)
     assert(next is Some);
 }
 
+/// A named entry that can leave would also pass both family gates if it stayed.
+fn removal_requires_a_complete_deadline_read(late: &[Joined], said: Option<NamedDeadlines>) {
+    let retirement = deadline_passes(said, true) && second_reading(late, true);
+    let record = deadline_passes(said, false) && second_reading(late, false);
+    assert(retirement ==> record);
+    assert(retirement ==> late@.len() == 0 && (said is None || said == Some(NamedDeadlines::Free)));
+}
+
 /// A birth that failed never gets a head. Once its disposal is settled it holds no entry, so none waits for it for ever.
 fn a_member_that_never_gets_a_head_ends(review: Review, forgets_times: bool)
     requires review.done() == 2,

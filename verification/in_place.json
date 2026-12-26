@@ -28660,6 +28660,18 @@
           "find": "if expected[i].1 != sealed[i].1 { return false; }",
           "replace": "if false { return false; }"
         },
+        "family_unproved_birth_is_skipped": {
+          "function": "rtdb_erase_ledger::settled::family::all_answered",
+          "file": "rust/crates/erase-ledger/src/settled/family.rs",
+          "find": "if !fork.ended && !fork.proven { return false; }",
+          "replace": "if !fork.ended && !fork.proven { return true; }"
+        },
+        "family_second_reading_accepts_unchecked_deadlines": {
+          "function": "rtdb_erase_ledger::settled::family::second_reading",
+          "file": "rust/crates/erase-ledger/src/settled/family.rs",
+          "find": "if forgets_times { joined.len() == 0 } else { all_answered(joined) }",
+          "replace": "all_answered(joined)"
+        },
         "family_deadline_passes_held": {
           "function": "rtdb_erase_ledger::settled::family::deadline_passes",
           "file": "rust/crates/erase-ledger/src/settled/family.rs",

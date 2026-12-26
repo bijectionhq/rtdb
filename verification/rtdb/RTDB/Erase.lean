@@ -56,6 +56,7 @@ import RTDB.Erase.Scope
 import RTDB.Erase.Views
 import RTDB.Erase.Reclamation
 import RTDB.Erase.SeriesInstant
+import RTDB.Erase.SettledFamily
 import RTDB.Erase.SettledMasks
 import RTDB.Erase.TextErase
 import RTDB.Erase.Temporal

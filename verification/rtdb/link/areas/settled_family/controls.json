@@ -1,0 +1,23 @@
+[
+  {
+    "name": "the_first_unproved_fork_is_skipped",
+    "file": "rust/crates/erase-ledger/src/settled/family.rs",
+    "find": "0 <= i < forks.len()",
+    "replace": "0 < i < forks.len()",
+    "theorem": "link_all_answered_spec"
+  },
+  {
+    "name": "a_clean_root_can_replace_a_deadline_visit",
+    "file": "rust/crates/erase-ledger/src/settled/family.rs",
+    "find": "if forgets_times { forks.len() == 0 }",
+    "replace": "if forgets_times { all_answered_spec(forks) }",
+    "theorem": "link_second_reading_spec"
+  },
+  {
+    "name": "unknown_deadlines_permit_physical_retirement",
+    "file": "rust/crates/erase-ledger/src/settled/family.rs",
+    "find": "(!forgets_times && answer is NotKnown)",
+    "replace": "(answer is NotKnown)",
+    "theorem": "link_deadline_passes_spec"
+  }
+]
