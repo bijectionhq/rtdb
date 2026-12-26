@@ -6,6 +6,19 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// One root of the inventory, relative to the selected root that already passed review.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: erase_review
+pub(crate) enum RetainedCopy {
+    Selected,
+    Empty,
+    Birth,
+    Unconfirmed,
+    Pruned { archive_below: bool },
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn bound(raised: u64, active: u64) -> u64 {
@@ -15,6 +28,41 @@ pub open spec fn bound(raised: u64, active: u64) -> u64 {
 pub open spec fn owes(required: u64, collected: u64) -> bool { collected < required }
 
 pub open spec fn complete(missing: usize, damaged: usize) -> bool { missing == 0 && damaged == 0 }
+
+// lean-link: erase_review = RTDB.Erase.Review.CanReviewHistory
+pub(crate) open spec fn can_review_history_spec(pending: usize, fork_edge: bool) -> bool {
+    pending == 0 && !fork_edge
+}
+
+// lean-link: erase_review = RTDB.Erase.Review.HistoryBlocked
+pub(crate) open spec fn retained_blocks_spec(copy: RetainedCopy) -> bool {
+    match copy {
+        RetainedCopy::Selected => false,
+        RetainedCopy::Empty => false,
+        RetainedCopy::Birth => true,
+        RetainedCopy::Unconfirmed => true,
+        RetainedCopy::Pruned { archive_below } => archive_below,
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == can_review_history_spec(pending, fork_edge),
+))]
+pub(crate) fn can_review_history(pending: usize, fork_edge: bool) -> bool {
+    !fork_edge && pending == 0
+}
+
+/// A separate birth catalog always holds history below a floor of the member's own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == retained_blocks_spec(copy),
+))]
+pub(crate) fn retained_blocks(copy: RetainedCopy) -> bool {
+    match copy {
+        RetainedCopy::Selected | RetainedCopy::Empty => false,
+        RetainedCopy::Unconfirmed | RetainedCopy::Birth => true,
+        RetainedCopy::Pruned { archive_below: held } => held,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

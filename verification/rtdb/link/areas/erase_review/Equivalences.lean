@@ -122,6 +122,23 @@ theorem link_all_shown (remaining : Option Nat) :
     all_shown remaining ↔ Review.AllShown remaining := by
   cases remaining <;> simp [all_shown, Review.AllShown]
 
+def modelCopy : RetainedCopy → Review.HistoryCopy
+  | .Selected => .selected
+  | .Empty => .empty
+  | .Birth => .birth
+  | .Unconfirmed => .unconfirmed
+  | .Pruned below => .pruned below
+
+theorem link_can_review_history_spec (pending : Nat) (forkEdge : Bool) :
+    can_review_history_spec pending forkEdge ↔ Review.CanReviewHistory pending forkEdge := by
+  cases forkEdge <;> simp [can_review_history_spec, Review.CanReviewHistory]
+
+theorem link_retained_blocks_spec (copy : RetainedCopy) :
+    retained_blocks_spec copy ↔ Review.HistoryBlocked (modelCopy copy) := by
+  cases copy with
+  | Pruned below => cases below <;> simp [retained_blocks_spec, modelCopy, Review.HistoryBlocked]
+  | _ => simp [retained_blocks_spec, modelCopy, Review.HistoryBlocked]
+
 theorem link_recheck_postings (leaves : Bool) (edits : Nat) :
     recheck_postings leaves edits ↔ Review.RecheckPostings leaves edits := by
   cases leaves <;> simp [recheck_postings, Review.RecheckPostings]
@@ -229,6 +246,8 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_needs_evidence
 #print axioms link_resolution_shown
 #print axioms link_all_shown
+#print axioms link_can_review_history_spec
+#print axioms link_retained_blocks_spec
 #print axioms link_recheck_postings
 #print axioms link_clear_to_write
 #print axioms link_is_asked

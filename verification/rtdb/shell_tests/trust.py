@@ -1496,7 +1496,19 @@ class TrustShellTests(ShellCase):
             ('an archived run holds the collection certificate back',
              'if archives_below(&meta, raised.time) { return Ok(true); }', ''),
             ('an archived run holds the collection certificate back',
-             '\n                        || self.storage.open_head(&copy)?.is_some_and(|meta| archives_below(&meta, raised.time))', ''),
+             'self.storage.open_head(&copy)?.is_some_and(|meta| archives_below(&meta, raised.time))', 'false'),
+            ('an archived run holds the collection certificate back',
+             'AnomalyCategory::NotFound => return Ok(RetainedCopy::Unconfirmed)', 'AnomalyCategory::NotFound => return Ok(RetainedCopy::Empty)'),
+            ('an archived run holds the collection certificate back',
+             'older_copy_blocks(root.root_publish.writer_history_floor, required)', 'older_copy_blocks(root.root_publish.writer_history_floor, 0)'),
+            ('each retained root can veto a collection certificate',
+             'can_review_history(retirements_pending, meta.fork_edge().is_some())', 'can_review_history(0, false)'),
+            ('each retained root can veto a collection certificate',
+             'ColdRoot::Fork(_) | ColdRoot::Imported(_) => RetainedCopy::Birth', 'ColdRoot::Fork(_) | ColdRoot::Imported(_) => RetainedCopy::Empty'),
+            ('each retained root can veto a collection certificate',
+             'if history_floor_step::retained_blocks(copy) { return Ok(true); }', ''),
+            ('each retained root can veto a collection certificate',
+             'if self.other_roots_block(db, inventory, newest, required, raised).await? { return Ok(true); }', ''),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
 

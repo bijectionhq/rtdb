@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_single_retirement_allows_history_review",
+    "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "find": "pending == 0 && !fork_edge",
+    "replace": "pending <= 1 && !fork_edge",
+    "theorem": "link_can_review_history_spec"
+  },
+  {
+    "name": "missing_catalog_is_pruned",
+    "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "find": "RetainedCopy::Unconfirmed => true,",
+    "replace": "RetainedCopy::Unconfirmed => false,",
+    "theorem": "link_retained_blocks_spec"
+  },
+  {
     "name": "an_unresolved_entry_counts_as_shown",
     "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "find": "ResolutionReading::Current(shown) => shown,",

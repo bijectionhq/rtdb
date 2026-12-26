@@ -27,7 +27,7 @@ rust/crates/deploy	kernel+out-of-scope	465	55	0	21	0	73	3	147	134	32	25.42	55	18
 rust/crates/domain	kernel	250	62	9	42	0	21	0	72	26	18	54.85	71	34.47	0
 rust/crates/effects	kernel	485	50	12	73	0	16	6	184	120	24	39.59	60	17.60	0
 rust/crates/erase-ledger	kernel	777	117	31	47	0	0	1	327	226	28	37.28	148	28.30	0
-rust/crates/erasure	kernel	2090	422	60	82	0	112	0	817	486	111	37.78	478	32.02	0
+rust/crates/erasure	kernel	2094	422	62	82	0	110	0	819	487	112	37.86	480	32.11	0
 rust/crates/eval	kernel	526	80	0	11	0	54	0	297	53	31	20.59	80	18.10	0
 rust/crates/ffi	out-of-scope	265	0	0	0	0	0	0	0	265	0	-	0	-	0
 rust/crates/flight-sql	kernel	403	45	0	31	0	46	5	214	43	19	22.29	45	13.20	0

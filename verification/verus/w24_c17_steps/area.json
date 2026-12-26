@@ -33,6 +33,10 @@
     "proof::ending_step::after_domain": "rust/crates/unit-store/src/publication/ending_step.rs",
     "proof::ending_step::owner_end": "rust/crates/unit-store/src/publication/ending_step.rs",
     "proof::history_floor_step::caught_up": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::history_floor_step::can_review_history": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::history_floor_step::retained_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::laws::review_leaves_no_retirement_or_unpruned_catalog": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::laws::a_clean_copy_does_not_cover_an_archived_run": "verification/verus/w24_c17_steps/laws.rs",
     "proof::history_floor_step::required_position": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
     "proof::history_floor_step::collection_target": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
     "proof::laws::certification_consumes_exactly_the_owed_prefix": "verification/verus/w24_c17_steps/laws.rs",
@@ -350,6 +354,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "fork_edge_allows_history_review": {
+      "defect": "A member still serving a fork can certify its own floor.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs", "find": "!fork_edge && pending == 0", "replace": "pending == 0"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs", "function": "can_review_history", "category": "postcondition not satisfied"}]
+    },
+    "an_archived_copy_allows_collection": {
+      "defect": "A pruned live catalog clears a retained archive containing older history.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs", "find": "RetainedCopy::Pruned { archive_below: held } => held,", "replace": "RetainedCopy::Pruned { archive_below: _ } => false,"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs", "function": "retained_blocks", "category": "postcondition not satisfied"}]
     },
     "w24_c17_history_floor_caught_up": {
       "defect": "Skips a collection when the two positions differ.",

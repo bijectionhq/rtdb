@@ -9,6 +9,7 @@ use super::*;
 #[path = "history_floor_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_floor_step;
+use history_floor_step::RetainedCopy;
 
 fn certified_collection_version(
     candidate: Version, already_collected: Version, settled: logkeeper_contract::Lsn, bound: logkeeper_contract::Lsn,
@@ -206,8 +207,7 @@ impl Reclamation<'_> {
         let db = log.database();
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let owed = records.segments_owed_a_drop(log, &head.value).await?;
-        if retirements_pending != 0
-            || meta.fork_edge().is_some()
+        if !history_floor_step::can_review_history(retirements_pending, meta.fork_edge().is_some())
             || self.fork_uploads_in_flight(db).await?
             || !archive.retired(archive.evidence_bound(archive_bound, self.witnessed_lower(db).await, &owed).await?.before).await?.is_empty()
             || !root_serves_pruned_floor(newest, &catalog, required, raised.time).await?
@@ -222,34 +222,31 @@ impl Reclamation<'_> {
         &self, db: Uuid, inventory: &RootInventory, newest: &RootRef, required: u64, raised: RaisedFloor,
     ) -> Result<bool> {
         for (_, root) in &inventory.objects {
-            match root {
-                ColdRoot::Root(root) if root == newest => {}
-                ColdRoot::Root(root) => {
-                    if self.copy_blocks(db, root, required, raised).await? { return Ok(true); }
-                }
-                ColdRoot::Empty { .. } => {}
-                // A birth root that names a catalog holds history below any floor a root of its own could serve.
-                ColdRoot::Fork(_) | ColdRoot::Imported(_) => return Ok(true),
-            }
+            let copy = match root {
+                ColdRoot::Root(root) if root == newest => RetainedCopy::Selected,
+                ColdRoot::Root(root) => self.read_copy(db, root, required, raised).await?,
+                ColdRoot::Empty { .. } => RetainedCopy::Empty,
+                ColdRoot::Fork(_) | ColdRoot::Imported(_) => RetainedCopy::Birth,
+            };
+            if history_floor_step::retained_blocks(copy) { return Ok(true); }
         }
         Ok(false)
     }
 
-    async fn copy_blocks(&self, db: Uuid, root: &RootRef, required: u64, raised: RaisedFloor) -> Result<bool> {
+    async fn read_copy(&self, db: Uuid, root: &RootRef, required: u64, raised: RaisedFloor) -> Result<RetainedCopy> {
         if history_floor_step::older_copy_blocks(root.root_publish.writer_history_floor, required) {
-            return Ok(true);
+            return Ok(RetainedCopy::Unconfirmed);
         }
         let copy = match self.collection_catalog(db, root).await {
             Ok(copy) => copy,
-            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound => return Ok(true),
+            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound => return Ok(RetainedCopy::Unconfirmed),
             Err(error) => return Err(error),
         };
-        if !root_serves_pruned_floor(root, &copy, required, raised.time).await?
-                        || self.storage.open_head(&copy)?.is_some_and(|meta| archives_below(&meta, raised.time))
-        {
-            return Ok(true);
+        if !root_serves_pruned_floor(root, &copy, required, raised.time).await? {
+            return Ok(RetainedCopy::Unconfirmed);
         }
-        Ok(false)
+        let archive_below = self.storage.open_head(&copy)?.is_some_and(|meta| archives_below(&meta, raised.time));
+        Ok(RetainedCopy::Pruned { archive_below })
     }
 
     async fn record_history(&self, pass: HistoryPass<'_>, required: u64, archive_bound: Lsn) -> Result<bool> {
@@ -284,6 +281,19 @@ impl Reclamation<'_> {
 mod tests {
     use super::*;
     use logkeeper_contract::Lsn as LogLsn;
+
+    #[test]
+    fn no_other_copy_can_stand_in_for_an_unconfirmed_or_archived_one() {
+        use history_floor_step::{can_review_history, retained_blocks};
+        assert!(can_review_history(0, false));
+        assert!(!can_review_history(0, true));
+        assert!(!can_review_history(1, false));
+        let clean = RetainedCopy::Pruned { archive_below: false };
+        assert!(![RetainedCopy::Selected, RetainedCopy::Empty, clean].into_iter().any(retained_blocks));
+        for held in [RetainedCopy::Birth, RetainedCopy::Unconfirmed, RetainedCopy::Pruned { archive_below: true }] {
+            assert!([clean, held, clean].into_iter().any(retained_blocks));
+        }
+    }
 
     #[test]
     fn collection_stops_at_the_first_of_the_catalog_and_active_floors() {

@@ -54,6 +54,19 @@ proof fn a_settled_floor_covers_every_earlier_copy_requirement(raised: u64, acti
     ensures !history::owes(history::bound(raised, active), settled),
 {}
 
+fn review_leaves_no_retirement_or_unpruned_catalog(pending: usize, fork: bool, copy: history::RetainedCopy) {
+    let ready = history::can_review_history(pending, fork);
+    let blocked = history::retained_blocks(copy);
+    assert(ready && !blocked ==> pending == 0 && !fork
+        && (copy is Selected || copy is Empty || copy == (history::RetainedCopy::Pruned { archive_below: false })));
+}
+
+fn a_clean_copy_does_not_cover_an_archived_run(preserved: bool) {
+    let below = history::archive_blocks(preserved);
+    let blocked = history::retained_blocks(history::RetainedCopy::Pruned { archive_below: below });
+    assert(blocked <==> !preserved);
+}
+
 proof fn the_encoded_ledger_flag_passes_the_decoder(stamp: Option<bool>)
     ensures fences::permitted(fences::mark(stamp), stamp is Some),
 {}

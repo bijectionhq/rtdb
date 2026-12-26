@@ -166,6 +166,32 @@ theorem a_completed_posting_review_accounts_for_every_entry {count left : Nat} {
     obtain ⟨length, covered⟩ := ih complete
     exact ⟨by simp [length], List.forall_mem_cons.mpr ⟨seen, covered⟩⟩
 
+def CanReviewHistory (pending : Nat) (forkEdge : Bool) : Prop :=
+  pending = 0 ∧ forkEdge = false
+
+inductive HistoryCopy where
+  | selected
+  | empty
+  | birth
+  | unconfirmed
+  | pruned (archiveBelow : Bool)
+
+/-- The selected root already passed its own floor and archive checks. -/
+def HistoryBlocked (copy : HistoryCopy) : Prop :=
+  copy ≠ .selected ∧ copy ≠ .empty ∧ copy ≠ .pruned false
+
+theorem a_history_review_requires_every_other_catalog_pruned
+    {pending : Nat} {forkEdge : Bool} {copies : List HistoryCopy}
+    (ready : CanReviewHistory pending forkEdge)
+    (clear : ∀ copy ∈ copies, ¬ HistoryBlocked copy) :
+    pending = 0 ∧ forkEdge = false ∧
+      ∀ copy ∈ copies, copy ≠ .selected → copy ≠ .empty → copy = .pruned false := by
+  refine ⟨ready.1, ready.2, ?_⟩
+  intro copy retained other catalog
+  by_cases pruned : copy = .pruned false
+  · exact pruned
+  · exact False.elim (clear copy retained ⟨other, catalog, pruned⟩)
+
 def RecheckPostings (leaves : Bool) (edits : Nat) : Prop := leaves = false ∧ 0 < edits
 
 def ClearToWrite (waiting : Nat) : Prop := waiting = 0
