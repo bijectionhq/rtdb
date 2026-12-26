@@ -1263,7 +1263,7 @@ rust/crates/deploy/src/providers/tests.rs	rust/crates/deploy	test	7	0	0	0	0	0	0	
 rust/crates/deploy/src/secret.rs	rust/crates/deploy	kernel+test	14	0	0	2	0	8	0	2	1	1	0	0	-
 rust/crates/deploy/src/storage_rights.rs	rust/crates/deploy	kernel	2	0	0	0	0	0	0	0	0	2	0	0	-
 rust/crates/deploy/tests/probe.rs	rust/crates/deploy	test	5	0	0	0	0	0	0	0	5	0	0	0	-
-rust/crates/domain/src/admission.rs	rust/crates/domain	kernel+test	14	0	0	5	0	3	0	3	2	1	0	0	-
+rust/crates/domain/src/admission.rs	rust/crates/domain	kernel+test	14	0	0	5	0	1	0	5	2	1	0	0	-
 rust/crates/domain/src/audience_step.rs	rust/crates/domain	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
 rust/crates/domain/src/cell.rs	rust/crates/domain	kernel+test	11	0	0	1	0	2	0	3	5	0	0	0	-
 rust/crates/domain/src/cell/hash_range.rs	rust/crates/domain	kernel	5	5	0	0	0	0	0	0	0	0	5	0	placement_intervals

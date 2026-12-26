@@ -844,6 +844,11 @@ class SystemShellTests(ShellCase):
 
     def test_write_admission_evidence_mutants(self):
         for law, original, mutant in (
+            ("the authority epoch reads the original nonzero field",
+             "self.epoch.get()", "self.version"),
+            ("malformed provenance always yields the typed invalid admission refusal",
+             'Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The recorded write admission is invalid")',
+             'Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "The recorded write admission is invalid")'),
             ("every actor reopens in the requested realm and a mismatch refuses the provenance",
              "origin_realm == realm", "true"),
             ("every actor reopens in the requested realm and a mismatch refuses the provenance",
