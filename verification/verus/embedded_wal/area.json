@@ -4,9 +4,14 @@
   "flags": [
     "--no-external-by-default",
     "--verify-module",
-    "wal"
+    "wal",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
+    "proof::laws::replay_advances_once": "verification/verus/embedded_wal/laws.rs",
+    "proof::laws::live_suffix_never_reenters_prefix": "verification/verus/embedded_wal/laws.rs",
+    "proof::laws::sequence_read_stays_in_frame": "verification/verus/embedded_wal/laws.rs",
     "proof::wal::read_width": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::frame_end": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::covered": "rust/crates/typed-memory/src/durable/wal.rs",

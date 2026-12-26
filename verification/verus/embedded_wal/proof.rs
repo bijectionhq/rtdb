@@ -5,4 +5,6 @@
 #[path = "../../../rust/crates/typed-memory/src/durable/wal.rs"]
 mod wal;
 
+mod laws;
+
 fn main() {}
