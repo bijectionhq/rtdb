@@ -1,12 +1,17 @@
 {
   "summary": "What a feed page tells of a requested range. `requested` gives the keys of the range to the proved bounds, so a range that the page passes over holds no key. `RowErase` lets each erase be told once: by the history of its row, or by the range where no version shows the key any more. `tells_series` names the series of an edit only where no erase took its sample or its key. Premise by reading: `collect_touches` takes `named` from the histories that `project_row_touches` reads, and calls these functions for each range, erase and edit.",
   "caller_sources": [
+    "rust/crates/log/src/feed_key.rs",
     "rust/crates/database/src/feeds/adapter_changes.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::selection::birth": "rust/crates/log/src/feed_key/selection.rs",
+    "proof::selection::valid": "rust/crates/log/src/feed_key/selection.rs",
+    "proof::laws::birth_is_stable": "verification/verus/range_change/laws.rs",
+    "proof::laws::overlap_is_exact": "verification/verus/range_change/laws.rs",
     "proof::range_change::requested": "rust/crates/database/src/feeds/range_change.rs",
     "proof::range_change::RowErase::ends_range": "rust/crates/database/src/feeds/range_change.rs",
     "proof::range_change::puts_range_again": "rust/crates/database/src/feeds/range_change.rs",
@@ -17,6 +22,16 @@
     "proof::laws::a_series_is_named_beside_an_erase_for_a_standing_sample": "verification/verus/range_change/laws.rs"
   },
   "controls": {
+    "replace_one_byte_birth_key": {
+      "defect": "A one-byte explicit key is replaced by the database identity.",
+      "mutate": [{"file": "rust/crates/log/src/feed_key/selection.rs", "find": "if provided.is_empty()", "replace": "if provided.len() <= 1"}],
+      "expect": [{"file": "rust/crates/log/src/feed_key/selection.rs", "function": "birth", "category": "postcondition not satisfied"}]
+    },
+    "drop_a_maximal_upper_bound": {
+      "defect": "An upper endpoint at exactly the byte limit is refused.",
+      "mutate": [{"file": "rust/crates/log/src/feed_key/selection.rs", "find": "if high.len() > MAX_FEED_KEY", "replace": "if high.len() >= MAX_FEED_KEY"}],
+      "expect": [{"file": "rust/crates/log/src/feed_key/selection.rs", "function": "valid", "category": "postcondition not satisfied"}]
+    },
     "an_empty_end_closes_a_range": {
       "defect": "A range with an empty end counts as one that holds nothing.",
       "mutate": [

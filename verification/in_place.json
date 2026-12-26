@@ -48779,6 +48779,8 @@
         "rtdb_log::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
         "rtdb_log::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
         "rtdb_log::ends::SettledEnd::settled": "rust/crates/log/src/ends.rs",
+        "rtdb_log::feed_key::selection::birth": "rust/crates/log/src/feed_key/selection.rs",
+        "rtdb_log::feed_key::selection::valid": "rust/crates/log/src/feed_key/selection.rs",
         "rtdb_log::fresh::joining::join": "rust/crates/log/src/fresh/joining.rs",
         "rtdb_log::head_annex::collection::append": "rust/crates/log/src/head_annex/collection.rs",
         "rtdb_log::head_annex::collection::inline": "rust/crates/log/src/head_annex/collection.rs",
@@ -49495,6 +49497,18 @@
           "file": "rust/crates/log/src/held_votes/ledger.rs",
           "find": "if quorum_step::reaches_past(Some(held.last.0), next.last.0) { next } else { held }",
           "replace": "held"
+        },
+        "feed_birth_key_forgets_a_default": {
+          "function": "rtdb_log::feed_key::selection::birth",
+          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "find": "if provided.is_empty() { database.as_slice() } else { provided }",
+          "replace": "provided"
+        },
+        "feed_accepts_reversed_intervals": {
+          "function": "rtdb_log::feed_key::selection::valid",
+          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "find": "    bounds.is_proper()",
+          "replace": "    true"
         },
         "keeper_release_accepts_another_end": {
           "function": "rtdb_log::database_scope::release_step::newest",

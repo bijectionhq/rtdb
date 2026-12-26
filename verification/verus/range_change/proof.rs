@@ -12,6 +12,8 @@ pub mod comparison;
 pub mod lookup;
 #[path = "../../../rust/crates/value/src/key_bounds.rs"]
 pub mod key_bounds;
+#[path = "../../../rust/crates/log/src/feed_key/selection.rs"]
+mod selection;
 #[path = "../../../rust/crates/typed/src/changes/told.rs"]
 mod told;
 

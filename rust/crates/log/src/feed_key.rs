@@ -4,11 +4,14 @@ use rtdb_value::key_bounds::KeyBounds;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const MAX_FEED_KEY: usize = 64;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selection;
+
+pub use selection::MAX_FEED_KEY;
 pub const MAX_FEED_INTERVALS: usize = 16;
 
 pub fn at_birth(provided: &[u8], database: Uuid) -> Vec<u8> {
-    if provided.is_empty() { database.as_bytes().to_vec() } else { provided.to_vec() }
+    selection::birth(provided, database.as_bytes()).to_vec()
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -33,8 +36,7 @@ impl FeedInterval {
     fn bounds(&self) -> KeyBounds<'_> { KeyBounds { low: &self.start, high: self.end.as_deref() } }
 
     pub fn valid(&self) -> bool {
-        self.start.len() <= MAX_FEED_KEY
-            && self.end.as_ref().is_none_or(|end| end.len() <= MAX_FEED_KEY) && self.bounds().is_proper()
+        selection::valid(self.bounds())
     }
 
     pub fn contains(&self, key: &[u8]) -> bool {
@@ -51,13 +53,31 @@ impl FeedInterval {
 
     pub fn intersect(&self, other: &Self) -> Option<Self> {
         let shared = self.bounds().shared(other.bounds())?;
-        Some(Self { start: shared.low.to_vec(), end: shared.high.map(<[u8]>::to_vec) })
+        Some(Self { start: shared.low.to_vec(), end: shared.high.map(|high| high.to_vec()) })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_birth_key_defaults_only_once_and_intervals_bound_both_endpoints() {
+        let db = Uuid::from_bytes([7; 16]);
+        let default = at_birth(&[], db);
+        assert_eq!(default, vec![7; 16]);
+        assert_eq!(at_birth(&default, Uuid::nil()), default);
+        assert_eq!(at_birth(&[0], db), vec![0]);
+        let mut interval = FeedInterval { start: vec![1; MAX_FEED_KEY], end: Some(vec![2; MAX_FEED_KEY]) };
+        assert!(interval.valid());
+        interval.end = Some(vec![2; MAX_FEED_KEY + 1]);
+        assert!(!interval.valid());
+        interval.end = None;
+        assert!(interval.valid());
+        interval.start.push(0);
+        assert!(!interval.valid());
+        assert!(!FeedInterval { start: vec![], end: Some(vec![]) }.valid());
+    }
 
     #[test]
     fn feed_intervals_intersect_and_are_ordered() {
