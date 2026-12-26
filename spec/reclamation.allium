@@ -814,6 +814,7 @@ rule EraseImageRetirement {
     -- A drop, an unborn child and an unsealed fork close the claims before the final retirement is recorded. A declared loss closes them only once the decision about its legal holds is recorded. Until then a writer that stood still can hold the only copy of acknowledged commits, so it still stores its file, which stays and is told.
     -- A loss of which a pass found nothing left closes them without a decision, right before the first sweep that has nothing else to wait for. If that sweep has to keep something, later sweeps follow with the claims closed.
     -- A custodian reading an empty loss can stop asking only after both marks and permanent disposal settlement covering the end.
+    -- The sealed_empty read projection accepts only its state tag and is never a stored loss state.
     -- Settlement accounts for writes admitted before the marks even when their bytes arrive later.
     -- Accepted limit: a writer that sleeps until that sweep is refused, and the commits that it held only in memory are lost although nobody decided about legal holds. The other choice is a decision by an operator for every loss that has nothing left.
     -- A cut-off writer can store an upload or a staged payload that it claimed before the mark after the last sweep. Once its leases and then its last request have ended, both are listed again and each key found is destroyed in both regions.

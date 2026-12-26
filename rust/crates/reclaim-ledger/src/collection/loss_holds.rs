@@ -82,6 +82,7 @@ pub enum LossHoldState {
     NothingLeft { since_micros: i64 },
     /// Read projection only. Both admission marks stand and the empty disposal settled.
     /// No custodian decision is due. This grants no release and says nothing of physical bytes.
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     SealedEmpty,
 }
 
@@ -466,7 +467,11 @@ mod tests {
     }
 
     #[test]
-    fn a_decision_or_a_lease_with_a_field_that_its_kind_does_not_have_is_refused() {
+    fn a_loss_state_decision_or_lease_refuses_fields_outside_its_variant() {
+        let state = |text: &str| serde_json::from_str::<LossHoldState>(text);
+        assert_eq!(state(r#"{"state":"sealed_empty"}"#).unwrap(), LossHoldState::SealedEmpty);
+        assert!(state(r#"{"state":"sealed_empty","since_micros":7}"#).is_err());
+        assert!(state(r#"{"decision":{"kind":"standalone"},"state":"sealed_empty"}"#).is_err());
         let decision = |text: &str| serde_json::from_str::<LossHoldDecision>(text);
         assert_eq!(decision(r#"{"kind":"standalone"}"#).unwrap(), LossHoldDecision::Standalone);
         assert!(decision(r#"{"kind":"standalone","statement":[1]}"#).is_err());
