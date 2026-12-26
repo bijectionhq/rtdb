@@ -5,12 +5,15 @@
     "rust/crates/typed/src/maintained/ranked_state.rs",
     "rust/crates/typed/src/read.rs",
     "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/typed-memory/src/memory/reads.rs",
     "rust/crates/typed-memory/src/memory/state.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::memory_step::subject_access": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::memory_step::publication_check": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::placement_admitted": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::visibility_admission": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::laws::drop_preserves_declarations": "verification/verus/typed_engine_steps/laws.rs",
@@ -103,6 +106,16 @@
     "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed/src/submit/submit_step.rs"
   },
   "controls": {
+    "skip_missing_requested_table": {
+      "defect": "A missing requested table bypasses the route check.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if !present && !requested {", "replace": "if !present || !requested {"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "subject_access", "category": "postcondition not satisfied"}]
+    },
+    "unrecorded_absence_skips_mask": {
+      "defect": "An empty-range read without a staged body can escape a concurrent erase.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if empty_range {", "replace": "if empty_range && pending {"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "publication_check", "category": "postcondition not satisfied"}]
+    },
     "forget_batch_placement": {
       "defect": "A later definition can undo placement just established in this batch.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if placed_in_batch { return requested; }", "replace": "if placed_in_batch { return true; }"}],

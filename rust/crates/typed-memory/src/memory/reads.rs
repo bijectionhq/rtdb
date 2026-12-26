@@ -1,6 +1,7 @@
 //! Captures typed reads and issues observations at the admitted memory cut.
 
 use super::*;
+use super::memory_step::{PublicationCheck, SubjectAccess};
 use rtdb_typed::{
     erase::binding::{self, SubjectHit, SubjectPage, SubjectRows, SubjectScan, require_subject_routes},
     filter::Keyset,
@@ -108,13 +109,15 @@ impl MemoryDatabase {
         for name in [binding::table(), binding::attachment_table()] {
             for state in [self.state.as_ref(), held] {
                 let table = state.tables.get(&name);
-                if name != routes.table && table.is_none() { continue; }
                 let label_column = table.and_then(|table| table.visibility.as_ref())
                     .map(|visibility| visibility.column.as_str());
-                if table.is_some() && label_column != Some(rtdb_typed::model::PLACE) {
-                    return Err(rtdb_value::labels::ProtectedRowUnreadable.into());
+                match memory_step::subject_access(
+                    name == routes.table, table.is_some(), label_column == Some(rtdb_typed::model::PLACE),
+                ) {
+                    SubjectAccess::Skip => continue,
+                    SubjectAccess::Refuse => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
+                    SubjectAccess::CheckRoutes => require_subject_routes(scope, label_column, &routes.places, &routes.families)?,
                 }
-                require_subject_routes(scope, label_column, &routes.places, &routes.families)?;
             }
             if !held.tables.contains_key(&name) { continue; }
             let scan = SubjectScan::for_table(
@@ -288,14 +291,15 @@ impl MemoryDatabase {
         ).await?;
         let recorded_answers = records.answers;
         let fuse_records = records.components;
-        let check_mask = queries.iter().any(|query| matches!(query.shape, Shape::EmptyRange { .. }));
-        if check_mask || !pending.is_empty() {
+        let empty_range = queries.iter().any(|query| matches!(query.shape, Shape::EmptyRange { .. }));
+        let check = memory_step::publication_check(empty_range, !pending.is_empty());
+        if !matches!(check, PublicationCheck::NoCheck) {
             // Another family member may have erased inputs across an await. Validate the entire
             // batch under the ledger lock before publishing any observations.
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             let closed = family.closed_units(id);
-            if check_mask && closed != erased {
+            if matches!(check, PublicationCheck::MaskAndRecords) && closed != erased {
                 report.observe_cover(family.mask_cover(id)?)?;
                 return Err(DerivedReadToken::invalid());
             }

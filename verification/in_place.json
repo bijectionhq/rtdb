@@ -58240,6 +58240,8 @@
         "rtdb_typed_memory::memory::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
         "rtdb_typed_memory::memory::memory_step::admits_feed_transition": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::before_drop_first_version": "rust/crates/typed-memory/src/memory/memory_step.rs",
+        "rtdb_typed_memory::memory::memory_step::publication_check": "rust/crates/typed-memory/src/memory/memory_step.rs",
+        "rtdb_typed_memory::memory::memory_step::subject_access": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::placement_admitted": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::visibility_admission": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::check_series_feed": "rust/crates/typed-memory/src/memory/memory_step.rs",

@@ -527,3 +527,55 @@ pub fn visibility_admission(same: Option<bool>, put: bool, dropped: bool) -> Vis
         None => VisibilityAdmission::RequireEmpty,
     }
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SubjectAccess {
+    Skip,
+    Refuse,
+    CheckRoutes,
+}
+
+/// Check routes even for a missing requested table. Every present table must
+/// use the place label, including an attachment table the caller did not name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Skip <==> (!requested && !present),
+    out is Refuse <==> (present && !place_label),
+    out is CheckRoutes <==> ((present && place_label) || (!present && requested)),
+))]
+pub fn subject_access(requested: bool, present: bool, place_label: bool) -> SubjectAccess {
+    if !present && !requested {
+        SubjectAccess::Skip
+    } else if present && !place_label {
+        SubjectAccess::Refuse
+    } else {
+        SubjectAccess::CheckRoutes
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum PublicationCheck {
+    NoCheck,
+    Records,
+    MaskAndRecords,
+}
+
+/// An empty-range observation depends on the entire erase mask even when
+/// there are no recorded bodies. Other observations check only staged bodies.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is MaskAndRecords <==> empty_range,
+    out is Records <==> (!empty_range && pending),
+    out is NoCheck <==> (!empty_range && !pending),
+))]
+pub fn publication_check(empty_range: bool, pending: bool) -> PublicationCheck {
+    if empty_range {
+        PublicationCheck::MaskAndRecords
+    } else if pending {
+        PublicationCheck::Records
+    } else {
+        PublicationCheck::NoCheck
+    }
+}

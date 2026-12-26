@@ -25327,6 +25327,12 @@ rust/crates/typed-memory/src/memory/purge.rs	unit_events	shell	thin memory purge
 rust/crates/typed-memory/src/memory/purge.rs	validate_probe_target	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	verify_snapshot_lineage	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	versions	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/reads.rs	family_subject_member_page	shell	attaches a fresh report to read_family_subject_member and maps its refusal
+rust/crates/typed-memory/src/memory/reads.rs	plan_join_order	shell	returns the plan_with_report result with custody evidence or a reported refusal
+rust/crates/typed-memory/src/memory/reads.rs	read	shell	forwards to read_bounded without an output page bound
+rust/crates/typed-memory/src/memory/reads.rs	read_at	shell	delegates to evaluate_at and adapts errors through end_of_read
+rust/crates/typed-memory/src/memory/reads.rs	read_bounded	shell	packages the output page bound in ReadOptions and forwards to read_with_options
+rust/crates/typed-memory/src/memory/reads.rs	read_with_options	shell	passes the read report to read_at and maps refusal evidence
 rust/crates/typed-memory/src/memory/retention.rs	advance_cursor_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	arm_fence	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	capture	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
