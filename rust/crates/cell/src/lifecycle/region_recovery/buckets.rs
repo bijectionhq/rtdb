@@ -40,6 +40,7 @@ use uuid::Uuid;
 use super::{
     barrier::CellDatabaseLogs,
     bucket_run::{self, Act, End, Told, Unfinished},
+    buckets_step::first_failure,
     pass_step::{Needs, OVERDUE_AFTER, bucket_needs, cadence_covers, overdue, raise_floor},
 };
 use crate::databases::WriterDatabases;
@@ -124,7 +125,7 @@ impl RecoveryBuckets {
         let now = self.clock.round().await?;
         let live = self.ledger.witness.live_buckets(self.ledger.cell.as_str()).await?;
         let (settled, ended) = futures::join!(self.settle(&live, now), self.ledger.end_expired(&live, now));
-        settled.and(ended)
+        first_failure(settled, ended)
     }
 
     /// Gives every database of the Cell its buckets.
@@ -137,7 +138,7 @@ impl RecoveryBuckets {
         })).buffer_unordered(HEADS_AT_ONCE);
         let mut outcome = Ok(());
         while let Some((db, observed)) = heads.next().await {
-            outcome = outcome.and(self.settle_observed(db, observed, live, now).await);
+            outcome = first_failure(outcome, self.settle_observed(db, observed, live, now).await);
         }
         outcome
     }
@@ -297,6 +298,14 @@ mod tests {
             window: schedule.window(),
             restorable_floor: Version(floor),
         }
+    }
+
+    #[test]
+    fn a_later_settlement_never_replaces_the_first_failure() {
+        assert_eq!(first_failure(Err(1), Err(2)), Err(1));
+        assert_eq!(first_failure(Err(1), Ok(())), Err(1));
+        assert_eq!(first_failure(Ok(()), Err(2)), Err(2));
+        assert_eq!(first_failure::<u8>(Ok(()), Ok(())), Ok(()));
     }
 
     #[test]

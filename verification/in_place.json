@@ -7574,6 +7574,7 @@
         "rtdb_cell::lifecycle::region_recovery::buckets::bucket_ledger_step::next_epoch": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
         "rtdb_cell::lifecycle::region_recovery::buckets::bucket_ledger_step::older": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
         "rtdb_cell::lifecycle::region_recovery::buckets::bucket_ledger_step::with_overdue": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::buckets_step::first_failure": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
         "rtdb_cell::lifecycle::region_recovery::history::born_step::after_look": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
         "rtdb_cell::lifecycle::region_recovery::history::born_step::bound_micros": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
         "rtdb_cell::lifecycle::region_recovery::history::born_step::first_look": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
@@ -7610,10 +7611,12 @@
         "rtdb_cell::lifecycle::region_recovery::pass_step::bucket_needs": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
         "rtdb_cell::lifecycle::region_recovery::pass_step::cadence_covers": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
         "rtdb_cell::lifecycle::region_recovery::pass_step::image_outlives": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::pass_step::lifecycle_tick": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
         "rtdb_cell::lifecycle::region_recovery::pass_step::overdue": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
         "rtdb_cell::lifecycle::region_recovery::pass_step::park_first": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
         "rtdb_cell::lifecycle::region_recovery::pass_step::park_refreshed": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
         "rtdb_cell::lifecycle::region_recovery::pass_step::period_micros": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::pass_step::periods_set": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
         "rtdb_cell::lifecycle::region_recovery::pass_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
         "rtdb_cell::lifecycle::region_recovery::pass_step::successor_in_time": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
         "rtdb_cell::lifecycle::region_recovery::pass_step::tell": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
@@ -8296,8 +8299,8 @@
         "cell_recovery_shipper_stops": {
           "function": "rtdb_cell::lifecycle::region_recovery::pass_step::cadence_covers",
           "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
-          "find": "if lifecycle_ns == 0 || shipper_ns == 0 {",
-          "replace": "if lifecycle_ns == 0 {"
+          "find": "if !periods_set(lifecycle_ns, shipper_ns) {",
+          "replace": "if !periods_set(lifecycle_ns, 1) {"
         },
         "cell_refuses_the_exact_predecessor": {
           "function": "rtdb_cell::lifecycle::quarantine_bound::reaches_acknowledged",
@@ -10644,6 +10647,24 @@
           "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
           "find": "    root && empty\n}\n",
           "replace": "    root\n}\n"
+        },
+        "w19_c18_buckets_first_failure": {
+          "function": "rtdb_cell::lifecycle::region_recovery::buckets_step::first_failure",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+          "find": "Err(reason) => Err(reason),",
+          "replace": "Err(_) => found,"
+        },
+        "w19_c18_buckets_lifecycle_tick": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::lifecycle_tick",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "if period == 0 { 1 } else { period }",
+          "replace": "period"
+        },
+        "w19_c18_buckets_periods_set": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::periods_set",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "lifecycle_ns != 0 && shipper_ns != 0",
+          "replace": "shipper_ns != 0"
         },
         "w19_c19_handoff_claim": {
           "function": "rtdb_cell::handoff::handoff_step::claim",

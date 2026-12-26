@@ -674,6 +674,8 @@ class StorageShellTests(ShellCase):
              "if settlement.bucket != bucket {",
              "if settlement.bucket.database != bucket.database {"),
             ("the expired recovery buckets end beside the look at the databases",
+             "first_failure(settled, ended)", "first_failure(ended, settled)"),
+            ("the expired recovery buckets end beside the look at the databases",
              "let (settled, ended) = futures::join!(self.settle(&live, now), self.ledger.end_expired(&live, now));",
              "let settled = self.settle(&live, now).await;\n        let ended = self.ledger.end_expired(&live, now).await;"),
         ):

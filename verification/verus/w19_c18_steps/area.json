@@ -69,18 +69,141 @@
     "proof::watch_step::oldest": "rust/crates/cell-due/src/due_runner/watch_step.rs",
     "proof::watch_step::record": "rust/crates/cell-due/src/due_runner/watch_step.rs",
     "proof::watch_step::minutes": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::buckets_step::whole_micros": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
-    "proof::buckets_step::lifecycle_tick": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
-    "proof::buckets_step::periods_set": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
-    "proof::buckets_step::covered": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
-    "proof::buckets_step::next_epoch": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
-    "proof::buckets_step::usable": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
-    "proof::buckets_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+    "proof::pass_step::period_micros": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::lifecycle_tick": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::periods_set": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::cadence_covers": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::bucket_ledger_step::next_epoch": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+    "proof::bucket_ledger_step::is_settled_with": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+    "proof::pass_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
     "proof::buckets_step::first_failure": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
-    "proof::buckets_step::earliest": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
-    "proof::buckets_step::count_late": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs"
+    "proof::bucket_ledger_step::older": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+    "proof::bucket_ledger_step::counted": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+    "proof::laws::grouping_preserves_the_failure": "verification/verus/w19_c18_steps/laws.rs",
+    "proof::laws::a_floor_advance_excludes_expiry": "verification/verus/w19_c18_steps/laws.rs",
+    "proof::laws::short_ticks_still_need_room": "verification/verus/w19_c18_steps/laws.rs"
   },
   "controls": {
+    "w19_c18_buckets_whole_micros": {
+      "defect": "A period too large to represent is mistaken for a short one.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "find": "{ whole as u64 } else { u64::MAX }",
+        "replace": "{ whole as u64 } else { 1 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "function": "period_micros", "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c18_buckets_lifecycle_tick": {
+      "defect": "A lifecycle tick below one microsecond consumes no width.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "find": "if period == 0 { 1 } else { period }",
+        "replace": "period"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "function": "lifecycle_tick", "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c18_buckets_periods_set": {
+      "defect": "The lifecycle job can be stopped while shipping continues.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "find": "lifecycle_ns != 0 && shipper_ns != 0",
+        "replace": "shipper_ns != 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "function": "periods_set", "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c18_buckets_covered": {
+      "defect": "A stopped shipper is treated as ticking every nanosecond.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "find": "if !periods_set(lifecycle_ns, shipper_ns) {",
+        "replace": "if !periods_set(lifecycle_ns, 1) {"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "function": "cadence_covers", "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c18_buckets_next_epoch": {
+      "defect": "The last epoch restarts at the first one.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+        "find": "Some(epoch + 1) } else { None }",
+        "replace": "Some(epoch + 1) } else { Some(1) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+        "function": "next_epoch", "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c18_buckets_usable": {
+      "defect": "Settlement selects an expired bucket.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+        "find": "    same_database && !expired",
+        "replace": "    same_database"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+        "function": "is_settled_with", "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c18_buckets_raise_floor": {
+      "defect": "A repeated pass advances a floor that already matches.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "find": "owner == database && registered < retained",
+        "replace": "owner == database && registered <= retained"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "function": "raise_floor", "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c18_buckets_first_failure": {
+      "defect": "Later success or failure erases the first failure.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+        "find": "Err(reason) => Err(reason),",
+        "replace": "Err(_) => found,"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+        "function": "first_failure", "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c18_buckets_earliest": {
+      "defect": "A later expiry hides the oldest overdue bucket.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+        "find": "if found < held { found } else { held }",
+        "replace": "if found > held { found } else { held }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+        "function": "older", "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c18_buckets_count_late": {
+      "defect": "The overdue count resets when the counter is full.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+        "find": "if held < u64::MAX { held + 1 } else { held }",
+        "replace": "if held < u64::MAX { held + 1 } else { 0 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+        "function": "counted", "category": "postcondition not satisfied"
+      }]
+    },
     "w19_c18_leases_evict_due": {
       "defect": "Evicts from an empty deadline set.",
       "mutate": [

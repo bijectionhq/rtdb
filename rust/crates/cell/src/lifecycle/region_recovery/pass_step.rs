@@ -170,8 +170,22 @@ pub fn period_micros(nanos: u128) -> u64 {
     if whole <= u64::MAX as u128 { whole as u64 } else { u64::MAX }
 }
 
-/// Both jobs must tick. A nonzero lifecycle period shorter than one microsecond
-/// still consumes one microsecond of the successor's width.
+/// A lifecycle period shorter than one microsecond still consumes one microsecond of the successor's width.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >= 1, out >= period, out == 1 || out == period,
+))]
+fn lifecycle_tick(period: u64) -> u64 {
+    if period == 0 { 1 } else { period }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (lifecycle_ns > 0 && shipper_ns > 0),
+))]
+fn periods_set(lifecycle_ns: u128, shipper_ns: u128) -> bool {
+    lifecycle_ns != 0 && shipper_ns != 0
+}
+
+/// Both jobs must tick and the successor must be ready before the next width begins.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (
         lifecycle_ns > 0 && shipper_ns > 0 && width > 1
@@ -179,11 +193,11 @@ pub fn period_micros(nanos: u128) -> u64 {
     ),
 ))]
 pub fn cadence_covers(lifecycle_ns: u128, shipper_ns: u128, width: u64, window: u64) -> bool {
-    if lifecycle_ns == 0 || shipper_ns == 0 {
+    if !periods_set(lifecycle_ns, shipper_ns) {
         return false;
     }
     let period = period_micros(lifecycle_ns);
-    successor_in_time(if period == 0 { 1 } else { period }, width)
+    successor_in_time(lifecycle_tick(period), width)
         && image_outlives(period_micros(shipper_ns), width, window)
 }
 

@@ -758,7 +758,9 @@ rust/crates/cell/src/lifecycle/region_recovery/assembly.rs	rust/crates/cell	kern
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	rust/crates/cell	kernel+test	26	0	0	1	0	0	0	22	2	1	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs	rust/crates/cell	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w17_c03_steps
 rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs	rust/crates/cell	kernel	8	3	0	0	0	0	0	0	0	5	3	0	bucket_run
-rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	rust/crates/cell	kernel+test	26	0	0	0	0	11	2	1	12	0	0	0	-
+rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	rust/crates/cell	kernel+test	27	0	0	0	0	11	2	1	13	0	0	0	-
+rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs	rust/crates/cell	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w19_c18_steps;w20_c01_steps
+rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w19_c18_steps
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	rust/crates/cell	kernel	15	0	0	0	0	9	2	4	0	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/enrollment/tests.rs	rust/crates/cell	test	20	0	0	0	0	0	0	0	20	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/history.rs	rust/crates/cell	kernel	28	0	0	1	0	0	0	27	0	0	0	0	-
@@ -771,7 +773,7 @@ rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs	rust/
 rust/crates/cell/src/lifecycle/region_recovery/installer/tests.rs	rust/crates/cell	test	27	0	0	0	0	0	0	0	27	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	rust/crates/cell	kernel	25	0	0	4	0	2	0	16	0	3	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs	rust/crates/cell	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c17_steps
-rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs	rust/crates/cell	kernel+test	18	10	0	0	0	0	0	0	3	5	10	0	region_pass
+rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs	rust/crates/cell	kernel+test	20	12	0	0	0	0	0	0	3	5	12	0	region_pass;w19_c18_steps
 rust/crates/cell/src/lifecycle/region_recovery/release_run.rs	rust/crates/cell	kernel	9	3	0	0	0	0	0	0	0	6	2	0	release_run
 rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs	rust/crates/cell	kernel	7	3	0	0	0	0	0	0	0	4	2	0	replacement_run
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	rust/crates/cell	kernel+test	23	0	0	1	0	8	1	2	11	0	0	0	-

@@ -265,7 +265,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/buckets.rs"
       ],
       "require": {
-        "the expired recovery buckets end beside the look at the databases": "let \\(settled, ended\\) = futures::join!\\(self\\.settle\\(&live, now\\), self\\.ledger\\.end_expired\\(&live, now\\)\\);\\s*settled\\.and\\(ended\\)"
+        "the expired recovery buckets end beside the look at the databases": "let \\(settled, ended\\) = futures::join!\\(self\\.settle\\(&live, now\\), self\\.ledger\\.end_expired\\(&live, now\\)\\);\\s*first_failure\\(settled, ended\\)"
       }
     }
   ]

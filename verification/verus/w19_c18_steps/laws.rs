@@ -1,5 +1,8 @@
 //! Composition and boundary laws for the six production callers.
 
+use crate::{
+    addresses_step, bucket_ledger_step, buckets_step, dispatch_step, leases_step, pass_step, second_key_bucket_step, watch_step,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -61,6 +64,29 @@ proof fn oldest_deadline_dominates(confirmed: i64, early: i64, late: i64)
 {
 }
 
+/// Grouping the head results before the expiry results preserves which failure the caller sees.
+fn grouping_preserves_the_failure(a: Result<(), u64>, b: Result<(), u64>, c: Result<(), u64>) {
+    let heads = buckets_step::first_failure(a, b);
+    let tail = buckets_step::first_failure(b, c);
+    let left = buckets_step::first_failure(heads, c);
+    let right = buckets_step::first_failure(a, tail);
+    assert(left == right);
+    assert(left is Ok <==> (a is Ok && b is Ok && c is Ok));
+}
 
+/// The expiry pass and the floor pass never act on the same bucket.
+fn a_floor_advance_excludes_expiry(owner: u128, database: u128, expired: bool, registered: u64, retained: u64) {
+    let settled = bucket_ledger_step::is_settled_with(owner == database, expired);
+    let raise = pass_step::raise_floor(owner, database, registered, retained);
+    assert((settled && raise) <==> (!expired && owner == database && registered < retained));
+}
+
+/// A nonzero lifecycle below one microsecond cannot fit in a one-microsecond width.
+fn short_ticks_still_need_room(lifecycle: u128, shipper: u128, width: u64, window: u64)
+    requires 0 < lifecycle < 1_000, 0 < shipper < 1_000,
+{
+    let covered = pass_step::cadence_covers(lifecycle, shipper, width, window);
+    assert(covered <==> (1 < width && width < window));
+}
 
 }

@@ -334,8 +334,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
-          "find": "if lifecycle_ns == 0 || shipper_ns == 0 {",
-          "replace": "if lifecycle_ns == 0 {"
+          "find": "if !periods_set(lifecycle_ns, shipper_ns) {",
+          "replace": "if !periods_set(lifecycle_ns, 1) {"
         }
       ],
       "expect": [

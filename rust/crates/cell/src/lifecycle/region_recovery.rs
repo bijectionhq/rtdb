@@ -27,6 +27,8 @@ use uuid::Uuid;
 pub mod assembly;
 pub mod barrier;
 pub mod buckets;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod buckets_step;
 pub mod enrollment;
 pub mod history;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
