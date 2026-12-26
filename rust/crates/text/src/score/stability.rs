@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::counts::{CountBand, valid_counts};
+use super::counts::{CountBand, valid_counts, within_bands};
 use super::weights::{contribution, idf};
 
 /// By how much, relative to itself, a computed logarithm is widened. `libm::log` errs by less than one unit in the last
@@ -97,7 +97,7 @@ impl TextStability {
             None => self.center == *now,
             Some(bounds) => bounds.documents.contains(now.documents)
                 && bounds.average().contains(&now.average())
-                && now.frequencies.iter().zip(&bounds.frequencies).all(|(&value, band)| band.contains(value)),
+                && within_bands(&now.frequencies, &bounds.frequencies),
         }
     }
 }
@@ -168,6 +168,12 @@ mod tests {
         let band = CountBand::around(128, 64);
         assert!(band.contains(126) && band.contains(130));
         assert!(!band.contains(125) && !band.contains(131));
+        let bands = [band, CountBand::around(0, 64)];
+        assert!(within_bands(&[130, 1], &bands));
+        assert!(within_bands(&[130], &bands));
+        assert!(within_bands(&[130, 1, 200], &bands));
+        assert!(!within_bands(&[126, 2], &bands));
+        assert!(!within_bands(&[1, 130], &bands));
         assert!(CountBand::around(i128::MAX, 64).contains(i128::MAX));
         assert!(!CountBand::around(i128::MIN, 64).contains(0));
         assert_eq!(CountBand::around(0, 64), CountBand { min: 0, max: 1 });

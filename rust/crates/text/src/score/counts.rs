@@ -79,3 +79,23 @@ pub(super) fn valid_counts(documents: i128, length: i128, frequencies: &[i128]) 
     }
     true
 }
+
+/// Compare corresponding axes in term order, stopping at the end of the shorter slice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (forall|i: int| 0 <= i < frequencies@.len() && i < bands@.len() ==>
+        bands@[i].min <= #[trigger] frequencies@[i] <= bands@[i].max),
+))]
+pub(super) fn within_bands(frequencies: &[i128], bands: &[CountBand]) -> bool {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= frequencies@.len(), at <= bands@.len(),
+            forall|i: int| 0 <= i < at ==> bands@[i].min <= #[trigger] frequencies@[i] <= bands@[i].max,
+        decreases frequencies@.len() - at,
+    ))]
+    while at < frequencies.len() && at < bands.len() {
+        if !bands[at].contains(frequencies[at]) { return false; }
+        at += 1;
+    }
+    true
+}

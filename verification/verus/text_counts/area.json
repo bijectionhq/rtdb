@@ -12,7 +12,8 @@
   "required_functions": {
     "proof::counts::CountBand::around": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::contains": "rust/crates/text/src/score/counts.rs",
-    "proof::counts::valid_counts": "rust/crates/text/src/score/counts.rs"
+    "proof::counts::valid_counts": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
     "wrong_around": {
@@ -62,6 +63,23 @@
         {
           "file": "rust/crates/text/src/score/counts.rs",
           "function": "valid_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_within_bands": {
+      "defect": "An out-of-band term is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "!bands[at].contains(frequencies[at]) { return false;",
+          "replace": "!bands[at].contains(frequencies[at]) { return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "function": "within_bands",
           "category": "postcondition not satisfied"
         }
       ]
