@@ -38,6 +38,26 @@ open RTDB.Log.Logkeeper (Prefix Timeline)
 
 /-! ## The production decisions (link area `seat_ownership`) -/
 
+inductive SealCheck where
+  | consumes | resolves | asks | refused
+  deriving DecidableEq
+
+/-- A claimed Move or Resume must be selected even when the seal would resolve a quarantine. -/
+def sealCheck (controlled selects ending recovers : Bool) : SealCheck :=
+  if controlled then
+    if selects then .consumes else .refused
+  else if ending || recovers then .resolves else .asks
+
+theorem sealCheck_refused (controlled selects ending recovers : Bool) :
+    sealCheck controlled selects ending recovers = .refused ↔ controlled = true ∧ selects = false := by
+  cases controlled <;> cases selects <;> cases ending <;> cases recovers <;> decide
+
+/-- If the control slot can carry a mark, every ordinary seal has to ask for it. -/
+theorem sealCheck_asks (controlled selects ending recovers : Bool) :
+    sealCheck controlled selects ending recovers = .asks ↔
+      controlled = false ∧ ending = false ∧ recovers = false := by
+  cases controlled <;> cases selects <;> cases ending <;> cases recovers <;> decide
+
 /-- The epoch that a seal records. `rolls` is `none` for a seal that opens a tenure, and otherwise says whether the head it
 replaces is the Hot head of the same writer on the segment that the roll names. -/
 def sealedEpoch (rolls : Option Bool) (held opened : Nat) : Option Nat :=
@@ -325,6 +345,8 @@ theorem owner_of_genesis (x : Prefix H d0 key a) {S i : Nat} {g : Genesis Nat W}
   have same : x.tenure.writerKey = key := run.tenureExtends.sameWriterKey
   rw [x.tenure.ownerMatchesGenesis S i g installed gen, same]
 
+#print axioms sealCheck_refused
+#print axioms sealCheck_asks
 #print axioms unsealed_keeps_tenure
 #print axioms Recorded.backs
 #print axioms Recorded.below

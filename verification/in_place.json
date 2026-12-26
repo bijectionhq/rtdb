@@ -61715,6 +61715,12 @@
           "find": "    members > 0\n",
           "replace": "    true\n"
         },
+        "seal_skips_control_check_for_end": {
+          "function": "rtdb_log::scoped_head::ownership::leave",
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    if controlled {\n        return if selects",
+          "replace": "    if controlled && !ending {\n        return if selects"
+        },
         "w22_c03_rewind_ends_rewind": {
           "function": "rtdb_log::parked_root::rewind_step::ends_rewind",
           "file": "rust/crates/log/src/parked_root/rewind_step.rs",

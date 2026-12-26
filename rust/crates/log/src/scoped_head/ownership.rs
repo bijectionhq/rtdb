@@ -22,6 +22,7 @@ pub(super) fn held_back(marked: bool, ending: bool, recovers: bool) -> bool {
 }
 
 /// What a seal still has to pass before it may replace a head.
+// lean-link: seat_ownership
 pub(super) enum Leave {
     /// It consumes the Move or the Resume that this head selects. The head has one control slot, so it carries no mark.
     Consumes,
@@ -33,12 +34,25 @@ pub(super) enum Leave {
     Refused,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: seat_ownership = RTDB.Log.RecordedEpochs.sealCheck
+pub(super) open spec fn leave_spec(controlled: bool, selects: bool, ending: bool, recovers: bool) -> Leave {
+    if controlled && !selects { Leave::Refused }
+    else if controlled { Leave::Consumes }
+    else if !ending && !recovers { Leave::Asks }
+    else { Leave::Resolves }
+}
+}
+
 /// `controlled` says that the seal consumes a control, and `selects` that the head selects a Move or a Resume.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == leave_spec(controlled, selects, ending, recovers),
         out is Consumes <==> controlled && selects,
         out is Refused <==> controlled && !selects,
         out is Resolves <==> !controlled && (ending || recovers),
+        out is Asks <==> !controlled && !ending && !recovers,
 ))]
 pub(super) fn leave(controlled: bool, selects: bool, ending: bool, recovers: bool) -> Leave {
     if controlled {
@@ -346,6 +360,14 @@ mod tests {
     fn a_marked_head_passes_only_its_resolution() {
         assert!(held_back(true, false, false));
         assert!(!held_back(true, true, false) && !held_back(true, false, true) && !held_back(false, false, false));
+    }
+
+    #[test]
+    fn a_resolution_cannot_spend_an_unselected_control() {
+        assert!(matches!(leave(true, false, true, true), Leave::Refused));
+        assert!(matches!(leave(true, true, true, false), Leave::Consumes));
+        assert!(matches!(leave(false, true, false, false), Leave::Asks));
+        assert!(matches!(leave(false, false, false, true), Leave::Resolves));
     }
 
     #[test]

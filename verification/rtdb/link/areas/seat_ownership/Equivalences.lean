@@ -45,6 +45,18 @@ theorem link_succeeds (predecessor : Nat) (named : Option Nat) :
 
 /-! `log/src/scoped_head/ownership.rs`. -/
 
+def leaveOf : RTDB.Log.RecordedEpochs.SealCheck → Leave
+  | .consumes => .Consumes
+  | .resolves => .Resolves
+  | .asks => .Asks
+  | .refused => .Refused
+
+theorem link_leave_spec (controlled selects ending recovers : Bool) :
+    leave_spec controlled selects ending recovers =
+      leaveOf (RTDB.Log.RecordedEpochs.sealCheck controlled selects ending recovers) := by
+  cases controlled <;> cases selects <;> cases ending <;> cases recovers <;>
+    simp [leave_spec, leaveOf, RTDB.Log.RecordedEpochs.sealCheck]
+
 theorem link_held_back (marked ending recovers : Bool) :
     held_back marked ending recovers <-> Succession.refusedByQuarantine marked ending recovers = true := by
   cases marked <;> cases ending <;> cases recovers <;> simp [held_back, Succession.refusedByQuarantine]
@@ -287,6 +299,7 @@ theorem link_move_refusal (ended retired quarantined : Bool) (selected : Option 
 #print axioms link_continues
 #print axioms link_authorizes
 #print axioms link_succeeds
+#print axioms link_leave_spec
 #print axioms link_held_back
 #print axioms link_sealed_epoch
 #print axioms link_unsealed

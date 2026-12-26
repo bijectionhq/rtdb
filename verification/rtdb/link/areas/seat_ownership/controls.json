@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_resolution_hides_a_missing_control",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "if controlled && !selects { Leave::Refused }",
+    "replace": "if controlled && !selects && !ending { Leave::Refused }",
+    "theorem": "link_leave_spec"
+  },
+  {
     "name": "a_due_retry_is_delayed",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
     "find": "(if since < wait_us { KeyAct::Keep } else { KeyAct::Ask })",

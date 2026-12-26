@@ -1,6 +1,7 @@
 {
   "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, an applied adoption is never answered as lost, and a move is refused only over an End or its own mark, never over a quarantine alone; a fenced head is taken back only by the write that marks the move, and an adopted one never; no seal but a resolution passes a quarantined head, serving or parked; a write that judged no mark changes no public tenure; a seal keeps the recorded epoch only for a roll of the serving writer; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks; an End shows exactly the order in the record it selects, and no second order changes it.",
   "caller_sources": [
+    "rust/crates/log/src/scoped_head/replaced.rs",
     "rust/crates/cell/src/decide/quiet_window.rs"
   ],
   "flags": [
@@ -104,6 +105,7 @@
     "proof::laws::a_later_epoch_names_no_earlier_tenure": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_segment_the_seat_never_opened_names_it_nowhere": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::leave": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::laws::a_seal_checks_its_control_before_resolving_a_mark": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::goes_on": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::may_end": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::selects_held": "rust/crates/log/src/scoped_head/ownership.rs",
@@ -114,6 +116,41 @@
     "proof::ownership::wakes": "rust/crates/log/src/scoped_head/ownership.rs"
   },
   "controls": {
+    "a_selected_control_is_spent_without_authority": {
+      "defect": "The route and contract let an ordinary seal consume any selected control and skip the mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "else if controlled { Leave::Consumes }",
+          "replace": "else if selects { Leave::Consumes }"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "out is Consumes <==> controlled && selects,",
+          "replace": "out is Consumes <==> selects,"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "out is Resolves <==> !controlled && (ending || recovers),",
+          "replace": "out is Resolves <==> !controlled && !selects && (ending || recovers),"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "out is Asks <==> !controlled && !ending && !recovers,",
+          "replace": "out is Asks <==> !controlled && !selects && !ending && !recovers,"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    if controlled {\n        return if selects",
+          "replace": "    if controlled || selects {\n        return if selects"
+        }
+      ],
+      "expect": [{
+        "file": "verification/verus/seat_ownership/laws.rs",
+        "function": "a_seal_checks_its_control_before_resolving_a_mark",
+        "category": "assertion failed"
+      }]
+    },
     "due_retry_waits_an_extra_tick": {
       "defect": "The contract and implementation delay a repeated question at the exact wait.",
       "mutate": [
@@ -2096,6 +2133,11 @@
         {
           "file": "verification/verus/seat_ownership/laws.rs",
           "function": "a_quarantined_head_admits_only_its_resolution",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_seal_checks_its_control_before_resolving_a_mark",
           "category": "assertion failed"
         }
       ]
