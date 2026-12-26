@@ -22,8 +22,8 @@ proof fn cow_tree_budget_and_walk_sound(root_length: usize, acc: usize, is_close
         root_length <= 1_000_000usize,
         acc <= 1_000_000usize,
     ensures
-        sat_add_usize(sat_mul_usize(root_length, 4usize), 4096usize) >= 4096usize,
-        sat_mul_usize(acc, 2usize) >= acc,
+        crate::cow_tree_step::sat_add_usize(crate::cow_tree_step::sat_mul_usize(root_length, 4usize), 4096usize) >= 4096usize,
+        crate::cow_tree_step::sat_mul_usize(acc, 2usize) >= acc,
         !(!is_closed && is_new && (0u8 > 0u8)),
 {
 }
@@ -98,7 +98,7 @@ proof fn history_pin_eviction_and_window_sound(
         most >= 0i64,
         a_until < b_until,
     ensures
-        sat_add_i64(time, most) >= time,
+        crate::history_pin_step::sat_add_i64(time, most) >= time,
         !(a_until > b_until),
 {
 }

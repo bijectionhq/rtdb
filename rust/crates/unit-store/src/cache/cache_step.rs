@@ -15,20 +15,28 @@
 use vstd::prelude::*;
 
 /// Byte-length threshold below which a scan sample updates latency instead of throughput (64 KiB).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const SMALL_SCAN_BYTES: usize = 64 * 1024;
 /// Minimum clamped latency estimate in microseconds.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MIN_LATENCY_MICROS: u64 = 50;
 /// Maximum clamped latency estimate in microseconds.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_LATENCY_MICROS: u64 = 200_000;
 /// Minimum denominator in microseconds when estimating transfer rate.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MIN_RATE_DENOM_MICROS: u64 = 100;
 /// Minimum clamped throughput estimate in bytes per millisecond.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MIN_BYTES_PER_MS: u64 = 1024;
 /// Maximum clamped throughput estimate in bytes per millisecond.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_BYTES_PER_MS: u64 = 512 * 1024;
 /// Minimum clamped scan merge gap in bytes.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MIN_MERGE_GAP_BYTES: u64 = 8192;
 /// Maximum clamped scan merge gap in bytes.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_MERGE_GAP_BYTES: u64 = 256 * 1024;
 
 /// Whether a cache lease covers strictly less than its retained allocation.
@@ -192,6 +200,14 @@ pub fn ewma_step(old: u64, sample: u64) -> u64 {
         out >= MIN_MERGE_GAP_BYTES && out <= MAX_MERGE_GAP_BYTES,
 ))]
 pub fn merge_gap_bytes(latency_micros: u64, bytes_per_ms: u64) -> u64 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((latency_micros as int) * (bytes_per_ms as int) <= (u64::MAX as int) * (u64::MAX as int))
+            by (nonlinear_arith)
+            requires
+                0 <= latency_micros as int <= u64::MAX as int,
+                0 <= bytes_per_ms as int <= u64::MAX as int;
+    }
     let raw: u128 = ((latency_micros as u128) * (bytes_per_ms as u128)) / 2000u128;
     if raw < MIN_MERGE_GAP_BYTES as u128 {
         MIN_MERGE_GAP_BYTES

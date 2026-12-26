@@ -147,7 +147,7 @@ pub fn staged_complete_action(
     ensures
         action is Revoke <==> (exists && !aborted && !completed),
         action is CheckCompleted <==> (exists && completed),
-        action is AlreadyEnded <==> (!exists || (aborted && !completed)),
+        action is AlreadyEnded <==> ((!exists) || (aborted && !completed)),
 ))]
 pub fn staged_abort_action(exists: bool, aborted: bool, completed: bool) -> AbortAction {
     if exists && !aborted && !completed {

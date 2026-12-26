@@ -636,6 +636,11 @@
         {
           "file": "rust/crates/unit-store/src/cache/cache_step.rs",
           "function": "subslice_bounds",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/unit-store/src/cache/cache_step.rs",
+          "function": "subslice_bounds",
           "category": "postcondition not satisfied"
         }
       ]

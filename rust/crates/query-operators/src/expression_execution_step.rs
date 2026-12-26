@@ -151,7 +151,7 @@ pub(crate) fn correlated_depth_in_bounds(depth: usize, outer_len: usize) -> bool
 #[cfg_attr(verus_keep_ghost, verus_spec(step =>
     ensures
         (!has_frame || position is None) ==> (step is Missing),
-        (has_frame && position matches Some(pos)) ==> (step == CorrelatedLookupStep::ReadColumn(pos)),
+        has_frame ==> (position matches Some(pos) ==> (step == CorrelatedLookupStep::ReadColumn(pos))),
 ))]
 pub(crate) fn correlated_lookup_step(
     has_frame: bool,

@@ -297,10 +297,10 @@ pub(crate) fn recall_bound_index(required: usize, held_len: usize) -> Option<usi
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (max_page_bytes is None) ==> (out is None),
-        (max_page_bytes matches Some(cap) && footprint_bytes is None) ==> (out == Some(0u64)),
-        (max_page_bytes matches Some(cap) && footprint_bytes matches Some(fp)) ==> (
+        max_page_bytes matches Some(_) && footprint_bytes is None ==> (out == Some(0u64)),
+        max_page_bytes matches Some(cap) ==> (footprint_bytes matches Some(fp) ==> (
             out == Some(if cap >= fp { (cap - fp) as u64 } else { 0u64 })
-        ),
+        )),
 ))]
 pub(crate) fn page_byte_capacity(
     max_page_bytes: Option<u64>,

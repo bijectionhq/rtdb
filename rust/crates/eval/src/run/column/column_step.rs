@@ -212,10 +212,10 @@ pub(crate) fn bitmap_scratch_bytes(len: usize) -> Option<usize> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some(total) ==> (
-            total as int == len as int * (if is_float { 18 } else { 9 }) + 512
+            total as int == len as int * (if is_float { 18int } else { 9int }) + 512
         ),
         out is None ==> (
-            len as int * (if is_float { 18 } else { 9 }) + 512 > usize::MAX as int
+            len as int * (if is_float { 18int } else { 9int }) + 512 > usize::MAX as int
         ),
 ))]
 pub(crate) fn numeric_binary_scratch_bytes(len: usize, is_float: bool) -> Option<usize> {

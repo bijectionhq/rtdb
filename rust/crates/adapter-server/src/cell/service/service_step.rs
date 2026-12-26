@@ -9,6 +9,7 @@
 use vstd::prelude::*;
 
 /// Overhead bytes added to every watch-session reply reservation.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const WATCH_REPLY_RESERVE_OVERHEAD: usize = 512;
 
 /// Dispatch group partitioning the 35 `CellCall` RPCs into bounded routing tables.

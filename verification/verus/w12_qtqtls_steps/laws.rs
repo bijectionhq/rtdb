@@ -64,7 +64,8 @@ fn deadlines_step_invariants_hold(index: usize, after: u64, at: u64, head: u64, 
         let back = deadlines_step::ordinal_to_feed_index(ord);
         assert(back == Some(index));
     }
-    assert(deadlines_step::ordinal_to_feed_index(0u64) is None);
+    let zero_ord = deadlines_step::ordinal_to_feed_index(0u64);
+    assert(zero_ord is None);
     if let Some(through) = deadlines_step::idle_lane_advance_target(after, at, head, false, false) {
         assert(at >= 1 && through > after && through <= head && through <= at - 1);
     }
@@ -208,7 +209,8 @@ fn bind_step_invariants_hold(current: usize, param_index: usize, number: usize) 
     if let Some(zero) = bind_step::ordinal_one_based_to_zero_based(number) {
         assert(number >= 1 && zero + 1 == number);
     }
-    assert(bind_step::ordinal_one_based_to_zero_based(0usize) is None);
+    let zero_idx = bind_step::ordinal_one_based_to_zero_based(0usize);
+    assert(zero_idx is None);
 }
 
 /// Expression-execution steps trigger cancellation on either token, route row errors

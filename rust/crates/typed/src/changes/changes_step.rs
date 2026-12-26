@@ -121,7 +121,7 @@ pub(crate) fn erase_reader_tag(access: RowAccessTag, labels_empty: bool) -> Eras
 #[cfg_attr(verus_keep_ghost, verus_spec(rem =>
     ensures
         by_place ==> (rem == RemainsTag::Place(place_admitted)),
-        (!by_place && recorded matches Some(names)) ==> (rem == RemainsTag::Recorded(names)),
+        !by_place ==> (recorded matches Some(names) ==> (rem == RemainsTag::Recorded(names))),
         (!by_place && recorded is None) ==> (rem is Unknown),
 ))]
 pub(crate) fn erased_row_remains_tag(
@@ -240,7 +240,7 @@ pub(crate) fn projected_cell_valid(
 /// Normalizes an optional valid-time end bound, mapping open-ended `None` to `i64::MAX`.
 #[cfg_attr(verus_keep_ghost, verus_spec(end =>
     ensures
-        (to matches Some(t)) ==> (end == t),
+        to matches Some(t) ==> (end == t),
         (to is None) ==> (end == i64::MAX),
 ))]
 pub(crate) fn valid_end_bound(to: Option<i64>) -> i64 {

@@ -12,9 +12,9 @@ use vstd::prelude::*;
 verus! {
 
 pub open spec fn sat_add_i64(a: i64, b: i64) -> i64 {
-    if a as int + b as int > i64::MAX as int {
+    if (a as int + b as int) > (i64::MAX as int) {
         i64::MAX
-    } else if a as int + b as int < i64::MIN as int {
+    } else if (a as int + b as int) < (i64::MIN as int) {
         i64::MIN
     } else {
         (a as int + b as int) as i64
@@ -66,7 +66,17 @@ pub const fn settles_on_from_number_valid(has_on: bool) -> bool {
         most >= 0i64 ==> out >= time,
 ))]
 pub const fn window_latest_until(time: i64, most: i64) -> i64 {
-    time.saturating_add(most)
+    if most >= 0 {
+        if time <= i64::MAX - most {
+            time + most
+        } else {
+            i64::MAX
+        }
+    } else if time >= i64::MIN - most {
+        time + most
+    } else {
+        i64::MIN
+    }
 }
 
 /// Whether an out-of-window refusal attaches a `PinEndTooEarly` remedy.

@@ -205,6 +205,14 @@ pub(crate) fn arrow_float_list_reservation_bytes(
             if range_len == 0 {
                 return Some(8192);
             }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(range_len as int * (4096 + 64 * (value_size as int + width as int)) + 8192 > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires
+                        range_len >= 1usize,
+                        value_size as int + width as int > usize::MAX as int;
+            }
             return None;
         }
     };
@@ -214,6 +222,14 @@ pub(crate) fn arrow_float_list_reservation_bytes(
             if range_len == 0 {
                 return Some(8192);
             }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(range_len as int * (4096 + 64 * (value_size as int + width as int)) + 8192 > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires
+                        range_len >= 1usize,
+                        64 * (value_size as int + width as int) > usize::MAX as int;
+            }
             return None;
         }
     };
@@ -222,6 +238,14 @@ pub(crate) fn arrow_float_list_reservation_bytes(
         None => {
             if range_len == 0 {
                 return Some(8192);
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(range_len as int * (4096 + 64 * (value_size as int + width as int)) + 8192 > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires
+                        range_len >= 1usize,
+                        4096 + 64 * (value_size as int + width as int) > usize::MAX as int;
             }
             return None;
         }

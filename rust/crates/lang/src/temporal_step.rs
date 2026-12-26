@@ -91,12 +91,12 @@ pub(crate) fn clock_time_bit_width(is_sec_or_milli: bool) -> u8 {
         out matches Some(v) ==> (v as int == (seconds as int) * (per_second as int)
             + (((nanos as int) / (1_000_000_000i64 as int / per_second as int)) / quantum as int) * quantum as int),
         out is None ==> (
-            (seconds as int) * (per_second as int) < i64::MIN as int
-            || (seconds as int) * (per_second as int) > i64::MAX as int
-            || (seconds as int) * (per_second as int)
-                + (((nanos as int) / (1_000_000_000i64 as int / per_second as int)) / quantum as int) * quantum as int > i64::MAX as int
-            || (seconds as int) * (per_second as int)
-                + (((nanos as int) / (1_000_000_000i64 as int / per_second as int)) / quantum as int) * quantum as int < i64::MIN as int
+            ((seconds as int) * (per_second as int)) < (i64::MIN as int)
+            || ((seconds as int) * (per_second as int)) > (i64::MAX as int)
+            || ((seconds as int) * (per_second as int)
+                + (((nanos as int) / (1_000_000_000i64 as int / (per_second as int))) / (quantum as int)) * (quantum as int)) > (i64::MAX as int)
+            || ((seconds as int) * (per_second as int)
+                + (((nanos as int) / (1_000_000_000i64 as int / (per_second as int))) / (quantum as int)) * (quantum as int)) < (i64::MIN as int)
         ),
 ))]
 pub(crate) fn clock_tick_value(
@@ -106,8 +106,27 @@ pub(crate) fn clock_tick_value(
     quantum: i64,
 ) -> Option<i64> {
     let step = 1_000_000_000i64 / per_second;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(1 <= step && step <= 1_000_000_000i64)
+            by (nonlinear_arith)
+            requires
+                step == 1_000_000_000i64 / per_second,
+                1 <= per_second && per_second <= 1_000_000_000i64;
+    }
     let ticks = (nanos as i64) / step;
     let buckets = ticks / quantum;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0 <= (buckets as int) * (quantum as int) && (buckets as int) * (quantum as int) <= (ticks as int) && ticks < 1_000_000_000i64)
+            by (nonlinear_arith)
+            requires
+                0 <= nanos && nanos < 1_000_000_000u32,
+                1 <= step,
+                ticks == (nanos as i64) / step,
+                1 <= quantum,
+                buckets == ticks / quantum;
+    }
     let subsecond = buckets * quantum;
     let base = match seconds.checked_mul(per_second) {
         Some(v) => v,
@@ -188,7 +207,7 @@ pub(crate) fn interval_month_quantum(field: IntervalMonthField) -> i64 {
         1 <= ticks_per_ms && ticks_per_ms <= 1_000_000,
     ensures
         q >= 1i64,
-        (millis == 0) ==> (q == if ticks_per_ms / 1_000 >= 1 { ticks_per_ms / 1_000 } else { 1i64 }),
+        (millis == 0) ==> (q as int == if ticks_per_ms / 1_000 >= 1 { ticks_per_ms / 1_000 } else { 1int }),
         (millis > 0) ==> (q as int == (millis as int) * (ticks_per_ms as int)),
 ))]
 pub(crate) fn interval_clock_quantum(millis: i64, ticks_per_ms: i64) -> i64 {
@@ -196,6 +215,14 @@ pub(crate) fn interval_clock_quantum(millis: i64, ticks_per_ms: i64) -> i64 {
         let micro = ticks_per_ms / 1_000;
         if micro >= 1 { micro } else { 1 }
     } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(1 <= (millis as int) * (ticks_per_ms as int) && (millis as int) * (ticks_per_ms as int) <= 3_600_000_000_000int)
+                by (nonlinear_arith)
+                requires
+                    1 <= millis && millis <= 3_600_000i64,
+                    1 <= ticks_per_ms && ticks_per_ms <= 1_000_000i64;
+        }
         millis * ticks_per_ms
     }
 }
@@ -265,8 +292,8 @@ pub(crate) fn range_bins_stride_micros(nanos: i128) -> Option<i64> {
         out matches Some(us) ==> ((us as i128) * 1_000 == origin_nanos),
         out is None ==> (
             origin_nanos % 1_000 != 0
-            || origin_nanos / 1_000 < i64::MIN as i128
-            || origin_nanos / 1_000 > i64::MAX as i128
+            || origin_nanos / 1_000 < (i64::MIN as i128)
+            || origin_nanos / 1_000 > (i64::MAX as i128)
         ),
 ))]
 pub(crate) fn range_bins_origin_micros(origin_nanos: i128) -> Option<i64> {
@@ -307,12 +334,24 @@ pub(crate) fn age_prev_month(year: i32, month: u8) -> (i32, u8) {
     ensures
         out matches Some(ns) ==> (ns as int == (value as int) * (1_000_000_000i128 as int / units_per_second as int)),
         out is None ==> (
-            (value as int) * (1_000_000_000i128 as int / units_per_second as int) < i64::MIN as int
-            || (value as int) * (1_000_000_000i128 as int / units_per_second as int) > i64::MAX as int
+            (value as int) * (1_000_000_000i128 as int / units_per_second as int) < (i64::MIN as int)
+            || (value as int) * (1_000_000_000i128 as int / units_per_second as int) > (i64::MAX as int)
         ),
 ))]
 pub(crate) fn epoch_nanos_checked(value: i64, units_per_second: i64) -> Option<i64> {
     let scale = 1_000_000_000i128 / (units_per_second as i128);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(
+            1 <= scale && scale <= 1_000_000_000i128
+            && i128::MIN as int <= (value as int) * (scale as int)
+            && (value as int) * (scale as int) <= i128::MAX as int
+        ) by (nonlinear_arith)
+            requires
+                1 <= units_per_second && units_per_second <= 1_000_000_000i64,
+                scale == 1_000_000_000i128 / (units_per_second as i128),
+                i64::MIN <= value && value <= i64::MAX;
+    }
     let nanos = (value as i128) * scale;
     if nanos >= i64::MIN as i128 && nanos <= i64::MAX as i128 {
         Some(nanos as i64)

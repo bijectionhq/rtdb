@@ -15,12 +15,15 @@
 use vstd::prelude::*;
 
 /// Maximum PEM bundle byte length accepted by `caCertificate` (64 KiB).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_CA_CERT_BYTES: usize = 64 * 1024;
 
 /// Minimum OTLP metrics publication interval in nanoseconds (1 ms).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MIN_OTLP_INTERVAL_NANOS: u128 = 1_000_000;
 
 /// Maximum OTLP metrics publication interval in nanoseconds (`i64::MAX`).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_OTLP_INTERVAL_NANOS: u128 = i64::MAX as u128;
 
 /// Pure tag mirroring `AnalyticalReaderMode`.

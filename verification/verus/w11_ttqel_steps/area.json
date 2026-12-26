@@ -2127,7 +2127,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    time.saturating_add(1)\n}",
+          "find": "    if time < i64::MAX {\n        time + 1\n    } else {\n        i64::MAX\n    }\n}",
           "replace": "    time\n}"
         }
       ],

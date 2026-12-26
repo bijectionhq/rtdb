@@ -191,8 +191,8 @@ pub fn read_past_erase_retries(is_err: bool, is_erased_since: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (retired is None) ==> !out,
-        (retired matches Some(_) && read_through is None) ==> out,
-        (retired matches Some(r) && read_through matches Some(t)) ==> (out <==> r > t),
+        retired matches Some(_) && read_through is None ==> out,
+        retired matches Some(r) ==> (read_through matches Some(t) ==> (out <==> r > t)),
 ))]
 pub fn ancestor_retired_past_read(retired: Option<u64>, read_through: Option<u64>) -> bool {
     match (retired, read_through) {

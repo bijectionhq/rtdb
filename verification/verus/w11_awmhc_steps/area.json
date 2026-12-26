@@ -1227,7 +1227,7 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/history_pin_step.rs",
-          "find": "pub const fn window_latest_until(time: i64, most: i64) -> i64 {\n    time.saturating_add(most)\n}",
+          "find": "pub const fn window_latest_until(time: i64, most: i64) -> i64 {\n    if most >= 0 {\n        if time <= i64::MAX - most {\n            time + most\n        } else {\n            i64::MAX\n        }\n    } else if time >= i64::MIN - most {\n        time + most\n    } else {\n        i64::MIN\n    }\n}",
           "replace": "pub const fn window_latest_until(time: i64, most: i64) -> i64 {\n    time\n}"
         }
       ],

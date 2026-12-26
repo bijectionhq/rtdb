@@ -162,6 +162,14 @@ pub fn point_set_allocation_bytes(position_count: usize) -> usize {
         out >= count,
 ))]
 pub fn point_set_work_steps(count: usize, log2_count: usize) -> usize {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((count as int) * (sat_add_usize(log2_count, 1usize) as int) >= count as int)
+            by (nonlinear_arith)
+            requires
+                count >= 0,
+                sat_add_usize(log2_count, 1usize) >= 1;
+    }
     count.saturating_mul(log2_count.saturating_add(1))
 }
 

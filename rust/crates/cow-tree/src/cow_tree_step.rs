@@ -131,7 +131,7 @@ pub fn edit_workspace_total(acc: usize) -> usize {
 /// Level of an edge run as seen by `split_step::Shape`: `first_height + 1`, or `1` when empty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == if has_first { (first_height as usize) + 1 } else { 1usize },
+        out as int == if has_first { (first_height as int) + 1 } else { 1int },
         out >= 1usize,
 ))]
 pub fn edge_run_level(has_first: bool, first_height: u8) -> usize {

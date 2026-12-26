@@ -135,6 +135,14 @@ pub(crate) fn probe_queue_reservation_bytes(frame_count: usize, batch_size: usiz
             if frame_count == 0 {
                 return Some(256);
             }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(frame_count as int * (2 * batch_size as int) + 256 > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires
+                        frame_count >= 1usize,
+                        2 * batch_size as int > usize::MAX as int;
+            }
             return None;
         }
     };

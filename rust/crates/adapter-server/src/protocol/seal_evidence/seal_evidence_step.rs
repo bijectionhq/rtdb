@@ -8,8 +8,10 @@
 use vstd::prelude::*;
 
 /// Expected byte width of a frame digest (`SHA-256`).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FRAME_DIGEST_BYTES: usize = 32;
 /// Expected byte width of a segment identifier (`u128`).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const SEGMENT_ID_BYTES: usize = 16;
 
 /// Where `decode` obtains the `SegmentGenesis` for a `SealEvidence` payload.

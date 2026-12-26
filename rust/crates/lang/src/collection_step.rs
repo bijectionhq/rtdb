@@ -149,10 +149,14 @@ pub(crate) fn nth_type_decision(source: NthSourceTag, index: NthIndexTag) -> Nth
         (length is None || !dim_present) ==> (out is Null),
         (length is Some && dim_present && dimension != 1i64) ==> (out is InvalidDimension),
         (length is Some && dim_present && dimension == 1i64 && lower) ==> (out is LowerOne),
-        (length matches Some(n) && dim_present && dimension == 1i64 && !lower && n <= i32::MAX as usize)
-            ==> (out == ArrayBoundAction::UpperLength(n as i32)),
-        (length matches Some(n) && dim_present && dimension == 1i64 && !lower && n > i32::MAX as usize)
-            ==> (out is Overflow),
+        length matches Some(n) ==> (
+            dim_present && dimension == 1i64 && !lower && n <= i32::MAX as usize
+                ==> (out == ArrayBoundAction::UpperLength(n as i32))
+        ),
+        length matches Some(n) ==> (
+            dim_present && dimension == 1i64 && !lower && n > i32::MAX as usize
+                ==> (out is Overflow)
+        ),
 ))]
 pub(crate) fn array_bound_action(
     length: Option<usize>,

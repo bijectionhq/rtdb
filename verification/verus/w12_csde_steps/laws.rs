@@ -191,7 +191,7 @@ fn read_progress_step_invariants_hold(meta_floor: u64, series_floor: u64, retire
     let anc_some = read_progress_step::ancestor_retired_past_read(Some(retired), Some(read_through));
     assert(!ch_same && ch_end && r_adv && !r_end && !cp_fix && cp_att && !wait_no);
     assert(obs_yes && !obs_no && !ctrl_z && !rtr_no && tw_wit && !tw_pl);
-    assert(fl >= meta_floor && fl >= series_floor && pl_er matches Some(read_progress_step::PageLossTag::Erased) && pl_none is None);
+    assert(fl >= meta_floor && fl >= series_floor && (pl_er matches Some(read_progress_step::PageLossTag::Erased)) && pl_none is None);
     assert(!rpe_no && !anc_none && (anc_some <==> retired > read_through));
 }
 

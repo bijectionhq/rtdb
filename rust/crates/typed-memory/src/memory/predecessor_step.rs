@@ -128,7 +128,11 @@ pub(crate) fn expiry_lookup_time_clamped(time: i64) -> i64 {
         (time == i64::MAX) ==> (out == i64::MAX),
 ))]
 pub(crate) fn unique_slice_upper_bound(time: i64) -> i64 {
-    time.saturating_add(1)
+    if time < i64::MAX {
+        time + 1
+    } else {
+        i64::MAX
+    }
 }
 
 /// Whether an overlapping row qualifies as a live scoped holder at the queried instant.

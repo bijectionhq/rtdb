@@ -14,6 +14,7 @@
 use vstd::prelude::*;
 
 /// Exact hex length of a 32-byte `FenceNamespace`.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const NAMESPACE_HEX_LEN: usize = 64;
 
 /// Pure tag mirroring `EnrollmentCutover`.
@@ -215,7 +216,7 @@ pub fn successor_sealed_below_action(
     ensures
         (outcome is WrittenOrKept) ==> (out is Done),
         (outcome is Unsettled) ==> (out is RetryMarkedWrote),
-        (outcome is RefusedOrContended) ==> out == EnsureStep::StopFail { wrote },
+        (outcome is RefusedOrContended) ==> out == (EnsureStep::StopFail { wrote }),
 ))]
 pub fn ensure_exchange_step(outcome: ExchangeKind, wrote: bool) -> EnsureStep {
     match outcome {

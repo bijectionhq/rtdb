@@ -135,8 +135,8 @@ pub(crate) fn split_part_index_valid(n: i128) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (found is None) ==> (out == Some(0usize)),
-        (found matches Some(idx) && idx < usize::MAX) ==> (out == Some((idx + 1) as usize)),
-        (found matches Some(idx) && idx == usize::MAX) ==> (out is None),
+        found matches Some(idx) ==> (idx < usize::MAX ==> (out == Some((idx + 1) as usize))),
+        found matches Some(idx) ==> (idx == usize::MAX ==> (out is None)),
 ))]
 pub(crate) fn position_one_based(found: Option<usize>) -> Option<usize> {
     match found {

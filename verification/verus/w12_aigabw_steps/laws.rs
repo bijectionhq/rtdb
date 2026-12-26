@@ -88,7 +88,7 @@ proof fn relation_budget_and_coverage_sound(
         !geographic,
     ensures
         sat_sub_usize(peak, bytes) <= peak,
-        sat_mul_usize(positions, 80usize) >= positions,
+        crate::relation_step::sat_mul_usize(positions, 80usize) >= positions,
         !(geographic && polygon_count >= 2usize),
 {
 }
@@ -109,7 +109,7 @@ proof fn planar_ring_and_space_sound(
     ensures
         !(short_ring_len >= 4usize && closed),
         !(negative_area != is_hole),
-        sat_mul_usize(edge_count, 64usize) >= edge_count,
+        crate::planar_step::sat_mul_usize(edge_count, 64usize) >= edge_count,
 {
 }
 

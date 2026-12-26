@@ -77,9 +77,9 @@ pub(crate) fn all_names_capacity(alias_count: usize) -> Option<usize> {
 /// Checks whether argument count `len` satisfies a `ParamsArity` shape.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
-        (arity matches ParamsArity::Fixed(n)) ==> (ok <==> (len == n)),
-        (arity matches ParamsArity::Variadic { min }) ==> (ok <==> (len >= min)),
-        (arity matches ParamsArity::Optional { min, max }) ==> (ok <==> (min <= len && len <= max)),
+        arity matches ParamsArity::Fixed(n) ==> (ok <==> (len == n)),
+        arity matches ParamsArity::Variadic { min } ==> (ok <==> (len >= min)),
+        arity matches ParamsArity::Optional { min, max } ==> (ok <==> (min <= len && len <= max)),
 ))]
 pub(crate) fn params_arity_matches(arity: ParamsArity, len: usize) -> bool {
     match arity {

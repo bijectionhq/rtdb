@@ -241,6 +241,14 @@ pub(crate) fn block_append_scratch_bytes(
             if batch_len == 0 {
                 return Some(256);
             }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(batch_len as int * (pos_size as int + usize_size as int) + 256 > usize::MAX as int)
+                    by (nonlinear_arith)
+                    requires
+                        batch_len >= 1usize,
+                        pos_size as int + usize_size as int > usize::MAX as int;
+            }
             return None;
         }
     };

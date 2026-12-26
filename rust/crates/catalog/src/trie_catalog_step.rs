@@ -25,9 +25,9 @@ pub enum UnitSetVerdict {
 /// Validates that a published descriptor either omits both unit-set fields or gives an object with positive count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Present <==> (has_object && count matches Some(c) && c > 0u64),
+        out is Present <==> (has_object && (count matches Some(c) && c > 0u64)),
         out is Absent <==> (!has_object && count is None),
-        out is Invalid <==> (!(has_object && count matches Some(c) && c > 0u64) && !(!has_object && count is None)),
+        out is Invalid <==> (!(has_object && (count matches Some(c) && c > 0u64)) && !(!has_object && count is None)),
 ))]
 pub fn unit_set_fields_valid(has_object: bool, count: Option<u64>) -> UnitSetVerdict {
     match count {

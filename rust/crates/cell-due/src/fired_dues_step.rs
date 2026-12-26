@@ -41,7 +41,7 @@ pub fn row_page_effective_limit(limit: usize, max_page: usize) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         collected >= limit ==> out == 0usize,
-        collected < limit ==> out == if limit - collected < max_page { limit - collected } else { max_page },
+        collected < limit ==> out as int == if limit - collected < max_page { limit - collected } else { max_page as int },
         out <= max_page,
 ))]
 pub fn of_database_page_limit(limit: usize, collected: usize, max_page: usize) -> usize {

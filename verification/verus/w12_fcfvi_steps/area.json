@@ -827,8 +827,8 @@
       "mutate": [
         {
           "file": "rust/crates/index/src/projection_step.rs",
-          "find": "    if len <= u8::MAX as usize {\n        len as u8",
-          "replace": "    if len < u8::MAX as usize {\n        len as u8"
+          "find": "    if len <= u8::MAX as usize {\n        len as u8\n    } else {\n        u8::MAX\n    }",
+          "replace": "    if len < u8::MAX as usize {\n        len as u8\n    } else {\n        u8::MAX - 1\n    }"
         }
       ],
       "expect": [

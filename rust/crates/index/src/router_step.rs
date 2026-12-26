@@ -67,13 +67,30 @@ pub fn calibration_sample_status(sample_len: usize, max_sample: usize) -> Sample
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires max_probes > 0usize,
     ensures
-        out as int * max_probes as int >= sample_len as int,
-        (out as int - 1) * max_probes as int < sample_len as int,
+        ((out as int) * (max_probes as int)) >= (sample_len as int),
+        (((out as int) - 1) * (max_probes as int)) < (sample_len as int),
         sample_len > 0usize ==> out >= 1usize,
 ))]
 pub fn calibration_probe_stride(sample_len: usize, max_probes: usize) -> usize {
     let q = sample_len / max_probes;
     let r = sample_len % max_probes;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(
+            (q as int) * (max_probes as int) + (r as int) == (sample_len as int)
+            && 0 <= r as int && (r as int) < (max_probes as int)
+            && (r != 0usize ==> (q as int) + 1 <= (usize::MAX as int))
+            && (r != 0usize ==> ((q as int) + 1) * (max_probes as int) >= (sample_len as int))
+            && (r != 0usize ==> (q as int) * (max_probes as int) < (sample_len as int))
+            && (r == 0usize ==> ((q as int) - 1) * (max_probes as int) < (sample_len as int))
+            && (r == 0usize && sample_len > 0usize ==> q >= 1usize)
+        ) by (nonlinear_arith)
+            requires
+                q == sample_len / max_probes,
+                r == sample_len % max_probes,
+                max_probes > 0usize,
+                sample_len <= usize::MAX;
+    }
     if r == 0 {
         q
     } else {

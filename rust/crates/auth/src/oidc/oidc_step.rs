@@ -10,15 +10,19 @@
 use vstd::prelude::*;
 
 /// Minimum configured OIDC proof age in seconds.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MIN_PROOF_AGE_SECS: u64 = 1;
 
 /// Maximum configured OIDC proof age in seconds (24 hours).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_PROOF_AGE_SECS: u64 = 86_400;
 
 /// Default device authorization wait interval in seconds (RFC 8628 §3.2).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const DEFAULT_DEVICE_INTERVAL_SECS: u64 = 5;
 
 /// Additive backoff step in seconds when the issuer replies `slow_down` (RFC 8628 §3.5).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const SLOW_DOWN_STEP_SECS: u64 = 5;
 
 /// Next step of the device authorization loop after one token-endpoint response.

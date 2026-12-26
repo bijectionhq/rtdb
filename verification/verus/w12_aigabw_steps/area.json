@@ -946,8 +946,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/topology/relation_step.rs",
-          "find": "pub fn point_set_work_steps(count: usize, log2_count: usize) -> usize {\n    count.saturating_mul(log2_count.saturating_add(1))\n}",
-          "replace": "pub fn point_set_work_steps(count: usize, log2_count: usize) -> usize {\n    count.saturating_mul(log2_count)\n}"
+          "find": "    count.saturating_mul(log2_count.saturating_add(1))\n}",
+          "replace": "    count.saturating_mul(log2_count)\n}"
         }
       ],
       "expect": [

@@ -44,9 +44,9 @@ pub fn window_micros_i64(micros: u128) -> i64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires window >= 0i64,
     ensures
-        t_through as int - window as int >= i64::MIN as int
+        (t_through as int - window as int) >= (i64::MIN as int)
             ==> out as int == t_through as int - window as int,
-        t_through as int - window as int < i64::MIN as int
+        (t_through as int - window as int) < (i64::MIN as int)
             ==> out == i64::MIN,
 ))]
 pub fn saturating_sub_nonneg_i64(t_through: i64, window: i64) -> i64 {
