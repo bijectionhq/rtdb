@@ -23726,7 +23726,9 @@ rust/crates/sql/src/expression.rs	trunc_field	shell	thin SQL planner/AST shell d
 rust/crates/sql/src/expression.rs	uri_component	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	validate_in_list_item	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	window_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/json_access.rs	lower	shell	Builds field and zero-based subscript expressions in path order and applies the text cast selected by JsonAccess::returns_text
 rust/crates/sql/src/json_access.rs	nonliteral	shell	Constructs the fixed NON_LITERAL_FIELD_ACCESS refusal
+rust/crates/sql/src/json_access.rs	steps	shell	Adapts the literal or array selected by JsonAccess::takes_path to step calls and reports a non-array path
 rust/crates/sql/src/lib.rs	default	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/lib.rs	prepare_in	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/lib.rs	written_schema	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -23884,16 +23886,13 @@ rust/crates/sql/src/subquery.rs	scope	shell	selects among cases and passes refus
 rust/crates/sql/src/subquery.rs	single_column	shell	takes its decision from the verified `is_single`, and moves values around it
 rust/crates/sql/src/subquery.rs	unnested_array	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/sql/src/subquery.rs	written_out	shell	selects among cases and passes refusals on; nothing here is proved
-rust/crates/sql/src/syntax_walk.rs	literal	shell	Default SyntaxReader callback acknowledges the event without changing state
 rust/crates/sql/src/syntax_walk.rs	literal	shell	Default reader callback leaves the walk running
 rust/crates/sql/src/syntax_walk.rs	read_arguments	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
 rust/crates/sql/src/syntax_walk.rs	read_axes	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
 rust/crates/sql/src/syntax_walk.rs	read_clauses	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
 rust/crates/sql/src/syntax_walk.rs	read_compound	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
-rust/crates/sql/src/syntax_walk.rs	read_expr	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
 rust/crates/sql/src/syntax_walk.rs	read_expr	shell	Runs read_expr_parts under the stack growth guard
 rust/crates/sql/src/syntax_walk.rs	read_expr_parts	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
-rust/crates/sql/src/syntax_walk.rs	read_exprs	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
 rust/crates/sql/src/syntax_walk.rs	read_exprs	shell	Forwards each expression in iterator order and propagates the first reader error
 rust/crates/sql/src/syntax_walk.rs	read_function	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
 rust/crates/sql/src/syntax_walk.rs	read_over	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
@@ -23912,9 +23911,7 @@ rust/crates/sql/src/syntax_walk.rs	read_temporal	shell	Visit clause children in 
 rust/crates/sql/src/syntax_walk.rs	read_temporal_change	shell	Dispatch statement and query nodes to child readers and propagate the first stop
 rust/crates/sql/src/syntax_walk.rs	read_update	shell	Dispatch statement and query nodes to child readers and propagate the first stop
 rust/crates/sql/src/syntax_walk.rs	read_window	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
-rust/crates/sql/src/syntax_walk.rs	table	shell	Default SyntaxReader callback acknowledges the event without changing state
 rust/crates/sql/src/syntax_walk.rs	table	shell	Default reader callback leaves the walk running
-rust/crates/sql/src/syntax_walk.rs	xtql	shell	Default SyntaxReader callback acknowledges the event without changing state
 rust/crates/sql/src/syntax_walk.rs	xtql	shell	Default reader callback leaves the walk running
 rust/crates/sql/src/types.rs	decimal_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/types.rs	fraction_digits	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

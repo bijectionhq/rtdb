@@ -3558,7 +3558,7 @@ rust/crates/sql/src/control.rs	rust/crates/sql	kernel	42	0	0	4	0	2	0	36	0	0	0	0	
 rust/crates/sql/src/control_step.rs	rust/crates/sql	kernel	18	13	0	0	0	0	0	0	0	5	13	0	w16_c09_steps
 rust/crates/sql/src/expression.rs	rust/crates/sql	kernel	73	0	0	2	0	16	0	51	0	4	0	0	-
 rust/crates/sql/src/infix_step.rs	rust/crates/sql	kernel	5	3	0	0	0	0	0	0	0	2	3	0	sql_infix
-rust/crates/sql/src/json_access.rs	rust/crates/sql	kernel	7	0	0	0	0	5	0	1	0	1	0	0	-
+rust/crates/sql/src/json_access.rs	rust/crates/sql	kernel	7	0	0	0	0	3	0	3	0	1	0	0	-
 rust/crates/sql/src/lib.rs	rust/crates/sql	kernel+test	12	0	0	0	0	0	0	3	9	0	0	0	-
 rust/crates/sql/src/literal_admission.rs	rust/crates/sql	kernel	10	0	0	1	0	0	0	8	0	1	0	0	-
 rust/crates/sql/src/parse.rs	rust/crates/sql	kernel	108	0	0	12	0	0	0	95	0	1	0	0	-
@@ -3571,7 +3571,8 @@ rust/crates/sql/src/scoping.rs	rust/crates/sql	kernel	3	0	1	0	0	0	0	0	0	2	1	0	-
 rust/crates/sql/src/sql_step.rs	rust/crates/sql	kernel+test	31	23	0	0	0	0	0	0	1	7	23	0	protocol_parser_steps
 rust/crates/sql/src/subquery.rs	rust/crates/sql	kernel	44	0	0	1	0	0	0	39	0	4	0	0	-
 rust/crates/sql/src/subquery/subquery_step.rs	rust/crates/sql	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w17_c06_steps
-rust/crates/sql/src/syntax_walk.rs	rust/crates/sql	kernel	15	0	0	0	0	10	0	5	0	0	0	0	-
+rust/crates/sql/src/syntax_walk.rs	rust/crates/sql	kernel	27	0	0	0	0	0	0	27	0	0	0	0	-
+rust/crates/sql/src/syntax_walk_step.rs	rust/crates/sql	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w19_c13_steps
 rust/crates/sql/src/types.rs	rust/crates/sql	kernel	9	0	0	0	0	4	0	5	0	0	0	0	-
 rust/crates/sql/src/window.rs	rust/crates/sql	kernel	13	0	0	0	0	1	0	12	0	0	0	0	-
 rust/crates/sql/tests/aggregate_forms.rs	rust/crates/sql	test	19	0	0	0	0	0	0	0	19	0	0	0	-
