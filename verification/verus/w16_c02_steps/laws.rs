@@ -5,6 +5,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Clipping two count reads to one basis gives the same answer in either order.
+fn count_windows(history: bool, cut: i64, first: i64, second: i64) {
+    let start = read_set_step::default_from(history, cut);
+    let one = read_set_step::earliest(read_set_step::earliest(start, first), second);
+    let two = read_set_step::earliest(read_set_step::earliest(start, second), first);
+    assert(one == two);
+    assert(one <= first && one <= second && one <= cut);
+    assert(history ==> one == i64::MIN);
+    assert(!history ==> one == first || one == second || one == cut);
+}
+
 /// Versions that take the place of those held answer every question that these answered.
 proof fn a_replaced_standing_loses_no_answer(held: Option<i64>, read: i64, asked: i64)
     requires !read_set_step::answers(held, read), read_set_step::answers(held, asked),

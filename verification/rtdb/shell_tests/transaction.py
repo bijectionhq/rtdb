@@ -2339,6 +2339,26 @@ class TransactionShellTests(ShellCase):
             "stage.owner.as_slice() == selected.lease_owner.as_ref()",
             ("(selected.lease_owner.is_empty() || stage.owner.as_slice() == selected.lease_owner.as_ref())",))
 
+    def test_prefetch_bounds_charge_and_batch_basis(self):
+        horizon = "every history key prevents a cut-only prefetch"
+        count = "the earliest count horizon reaches both the reader and its reuse account"
+        coverage = "coverage charges both names and the typed entry before accessing the catalog"
+        batch = "a batch probe uses one cut and returns the coordinate of the charged batch"
+        for law, original, mutant in (
+            (horizon, " | ReadKey::Carriers(_)", ""),
+            (horizon, "read_set_step::default_from(history, set.cut.system_time.0)", "read_set_step::default_from(false, set.cut.system_time.0)"),
+            (count, "read_set_step::earliest(held.0, asked.0)", "held.0"),
+            (count, ".from_valid(valid_from).showing_from(", ".showing_from("),
+            (count, "Account::fetched(has_keys, valid_from,", "Account::fetched(has_keys, Timestamp::MIN,"),
+            (coverage, "coverage_charge(entry, table.schema.len(),", "coverage_charge(entry, 0,"),
+            (coverage, "charge.hold(bytes)?;", ""),
+            (batch, "read_set_step::probe_at(pos, cut.basis.position())", "pos"),
+            (batch, "reader.batch(head, target,", "reader.batch(head, pos,"),
+            (batch, "Ok((position, time))", "Ok((target, time))"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("index-prefetch", law, original, (mutant,))
+
     def test_seek_duplicate_history_order_and_charge(self):
         law = "a projected seek restores the exact charged histories in reverse probe order"
         for original, mutant in (

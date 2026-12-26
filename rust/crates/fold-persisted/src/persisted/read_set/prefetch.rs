@@ -12,12 +12,12 @@ pub async fn prefetch(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, basis: impl Into<ReadSet>, admission: &mut Admission,
 ) -> Result<ReadSet> {
     let set: ReadSet = basis.into();
-    let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Since { .. } | ReadKey::Carriers(_)
-        | ReadKey::Shown(_) | ReadKey::Keys { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. })) {
-        Timestamp::MIN
-    } else {
-        set.cut.system_time
-    };
+    let history = keys.iter().any(|key| match key {
+        ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Since { .. } | ReadKey::Carriers(_)
+        | ReadKey::Shown(_) | ReadKey::Keys { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } => true,
+        ReadKey::Count { .. } | ReadKey::Receipt { .. } | ReadKey::BatchTime { .. } | ReadKey::Coverage { .. } => false,
+    });
+    let valid_from = Timestamp(read_set_step::default_from(history, set.cut.system_time.0));
     prefetch_from(head, storage, keys, set, valid_from, admission).await
 }
 
@@ -45,7 +45,7 @@ pub async fn prefetch_from(
     let valid_from = keys.iter().filter_map(|key| match key {
         ReadKey::Count { range, .. } => range.valid_at(),
         _ => None,
-    }).fold(valid_from, Timestamp::min);
+    }).fold(valid_from, |held, asked| Timestamp(read_set_step::earliest(held.0, asked.0)));
     // This reader hides no row of an earlier table of a name, so it takes no `showing_from`. An erase by unit finds its rows
     // through `Keys` and `Carriers`: the postings and the versions from before a drop stay stored, and an earlier instant
     // still shows them. If either read began at the table's generation, the erase would leave them and still commit.
@@ -171,8 +171,8 @@ pub async fn prefetch_from(
             ReadKey::Coverage { table, identity, generation } => {
                 // Read from the signed sections alone, files and live segments, at the cut: no row is read.
                 let section = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
-                let bytes = (std::mem::size_of::<((TableRef, [u8; 32], u64), crate::index::SectionCoverage)>() * 2)
-                    .saturating_add(table.schema.len()).saturating_add(table.table.len());
+                let entry = std::mem::size_of::<((TableRef, [u8; 32], u64), crate::index::SectionCoverage)>();
+                let bytes = read_set_step::coverage_charge(entry, table.schema.len(), table.table.len());
                 charge.hold(bytes)?;
                 if !head.unresident([table]).is_empty() {
                     return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
@@ -191,9 +191,11 @@ pub(in crate::persisted) async fn batch_coordinate(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, pos: u64, admission: &mut Admission,
 ) -> Result<Option<(u64, Timestamp)>> {
     let memory = Arc::clone(admission.reservation_mut().budget());
-    let reader = Reader::new(head, storage, head.cut(), memory)?;
+    let cut = head.cut();
+    let reader = Reader::new(head, storage, cut, memory)?;
     let mut charge = Charge { admission, bytes: 0 };
-    reader.batch(head, pos.min(head.cut().basis.position()), &mut |event| charge.event(event)).await?
+    let target = read_set_step::probe_at(pos, cut.basis.position());
+    reader.batch(head, target, &mut |event| charge.event(event)).await?
         .map(|(iid, time)| {
             let position = batch_pos(iid).ok_or_else(|| Anomaly::from_code(
                 crate::errors::QUERY_BASIS, "The retained batch row lacks a version coordinate",
@@ -204,9 +206,22 @@ pub(in crate::persisted) async fn batch_coordinate(
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, BufferPool, Cut, MemoryBudget, Reader, Timestamp};
+    use super::{Arc, BufferPool, Cut, MemoryBudget, Reader, Timestamp, read_set_step};
     use crate::{HeadState, catalog::PageCache, history::DbHead, persisted::ColdReadWindow};
     use rtdb_value::coord::{Cut as Basis, SpaceId};
+
+    #[test]
+    fn a_count_can_only_widen_the_prefetch_window_and_never_advance_the_probe() {
+        let from = |history| [71, -9, 15].into_iter().fold(read_set_step::default_from(history, 50), read_set_step::earliest);
+        assert_eq!(from(false), -9);
+        assert_eq!(from(true), i64::MIN);
+        assert_eq!(read_set_step::earliest(5, 6), 5);
+        assert_eq!(read_set_step::probe_at(8, 9), 8);
+        assert_eq!(read_set_step::probe_at(u64::MAX, 9), 9);
+        assert_eq!(read_set_step::coverage_charge(10, 4, 5), 29);
+        assert_eq!(read_set_step::coverage_charge(usize::MAX, 0, 0), usize::MAX);
+        assert_eq!(read_set_step::coverage_charge(10, usize::MAX - 21, 2), usize::MAX);
+    }
 
     #[test]
     fn feed_reads_include_closed_files_and_cold_predecessors_at_head() {

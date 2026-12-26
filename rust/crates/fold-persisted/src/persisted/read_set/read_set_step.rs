@@ -17,6 +17,42 @@ pub(super) open spec fn answers(held: Option<i64>, from: i64) -> bool {
 }
 }
 
+/// A read of any history cannot use the cut time to discard older runs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if history { i64::MIN } else { cut },
+))]
+pub(super) fn default_from(history: bool, cut: i64) -> i64 {
+    if history { i64::MIN } else { cut }
+}
+
+/// Each count can extend the requested history, never shorten it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= held && out <= asked,
+        out == held || out == asked,
+))]
+pub(super) fn earliest(held: i64, asked: i64) -> i64 {
+    if asked < held { asked } else { held }
+}
+
+/// Ask for no batch later than the request or beyond the read basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if requested < through { requested } else { through },
+))]
+pub(super) fn probe_at(requested: u64, through: u64) -> u64 {
+    requested.min(through)
+}
+
+/// The section identity and coverage are held twice, plus both parts of the table name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if 2 * entry + schema + table <= usize::MAX {
+        2 * entry + schema + table
+    } else { usize::MAX as int },
+))]
+pub(super) fn coverage_charge(entry: usize, schema: usize, table: usize) -> usize {
+    entry.saturating_mul(2).saturating_add(schema).saturating_add(table)
+}
+
 /// What the rows of a table say. A table is of one role only, the first of these that fits it.
 #[derive(Clone, Copy)]
 pub(super) enum Role {
