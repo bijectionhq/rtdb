@@ -26,10 +26,13 @@ mod erased {
     impl<T, S> Contained<T> for S {}
     pub trait Ordered {}
     impl<K> Ordered for K {}
-    pub trait Stored<S> {}
-    impl<T> Stored<T> for T {}
-    impl<T> Stored<T> for &T {}
-    impl<A, T> Stored<(A, T)> for (A, &T) {}
+    // Keep the erased marker closed over exactly the forms that prove coverage and injectivity.
+    pub trait StoredForm<S> {}
+    impl<T> StoredForm<T> for T {}
+    impl<T> StoredForm<T> for &T {}
+    impl<A, T> StoredForm<(A, T)> for (A, &T) {}
+    pub trait Stored<S>: StoredForm<S> {}
+    impl<S, T: StoredForm<S>> Stored<S> for T {}
 }
 #[cfg(not(verus_keep_ghost))]
 pub use erased::{Contained, Ordered, Shown, Stored};
@@ -223,7 +226,7 @@ verus! {
 /// How a lookup or membership key maps to a stored key in a map or set of [`believed`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-pub trait KeyOf<S>: Stored<S> {
+trait KeyOf<S>: Stored<S> {
     fn with_ref<R>(&self, f: impl FnOnce(&S) -> R) -> R;
     fn into_stored(self) -> S;
 }

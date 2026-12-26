@@ -3,6 +3,8 @@
     {
       "paths": ["rust/crates/value/src/keyed.rs"],
       "require": {
+        "only the three proved key forms receive the erased marker": "^mod erased \\{[\\s\\S]*?pub trait StoredForm<S> \\{\\}\\s*impl<T> StoredForm<T> for T \\{\\}\\s*impl<T> StoredForm<T> for &T \\{\\}\\s*impl<A, T> StoredForm<\\(A, T\\)> for \\(A, &T\\) \\{\\}\\s*pub trait Stored<S>: StoredForm<S> \\{\\}\\s*impl<S, T: StoredForm<S>> Stored<S> for T \\{\\}\\s*\\}\\s*#\\[cfg\\(not\\(verus_keep_ghost\\)\\)\\]\\s*pub use erased::\\{Contained, Ordered, Shown, Stored\\};",
+        "key conversion stays private and requires a stored form": "^trait KeyOf<S>: Stored<S> \\{",
         "an owned key is lent and stored unchanged": "impl<T> KeyOf<T> for T \\{\\s*fn with_ref<R>\\([^{}]+\\{ f\\(self\\) \\}\\s*fn into_stored\\(self\\) -> T \\{ self \\}\\s*\\}",
         "a borrowed key is lent directly and cloned only for storage": "impl<T: Clone> KeyOf<T> for &T \\{\\s*fn with_ref<R>\\([^{}]+\\{ f\\(\\*self\\) \\}\\s*fn into_stored\\(self\\) -> T \\{ T::clone\\(self\\) \\}\\s*\\}",
         "both pair conversions preserve the prefix and clone the same suffix": "impl<A: Copy, T: Clone> KeyOf<\\(A, T\\)> for \\(A, &T\\) \\{\\s*fn with_ref<R>\\([^{}]+\\{ f\\(&\\(self\\.0, T::clone\\(self\\.1\\)\\)\\) \\}\\s*fn into_stored\\(self\\) -> \\(A, T\\) \\{ \\(self\\.0, T::clone\\(self\\.1\\)\\) \\}\\s*\\}",

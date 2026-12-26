@@ -251,6 +251,14 @@ class SystemShellTests(ShellCase):
 
     def test_keyed_adapter_forwarding(self):
         for law, original, mutant in (
+            ("only the three proved key forms receive the erased marker",
+             "pub trait Stored<S>: StoredForm<S> {}", "pub trait Stored<S> {}"),
+            ("only the three proved key forms receive the erased marker",
+             "pub use erased::{Contained, Ordered, Shown, Stored};", "pub use erased::{Contained, Ordered, Shown, Stored, StoredForm};"),
+            ("key conversion stays private and requires a stored form",
+             "trait KeyOf<S>: Stored<S> {", "pub trait KeyOf<S>: Stored<S> {"),
+            ("key conversion stays private and requires a stored form",
+             "trait KeyOf<S>: Stored<S> {", "trait KeyOf<S> {"),
             ("an owned key is lent and stored unchanged", "fn into_stored(self) -> T { self }", "fn into_stored(self) -> T { other }"),
             ("a borrowed key is lent directly and cloned only for storage", "{ f(*self) }", "{ f(&T::clone(*self)) }"),
             ("a borrowed key is lent directly and cloned only for storage", "{ T::clone(self) }", "{ T::clone(other) }"),
