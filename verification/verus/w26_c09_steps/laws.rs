@@ -1,9 +1,34 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{counts, plaintext_hold_step, sources_step};
 use std::cmp::Ordering;
 use vstd::prelude::*;
 
 verus! {
+
+/// A positive average is usable and nonzero. A negative weight may still contribute.
+/// Both signs of zero are excluded by both decisions.
+fn averaging_and_weight_use_the_same_bits(bits: u64) {
+    let average = counts::normalizer(Some(bits));
+    let weight = counts::nonzero_weight(bits);
+    let positive = counts::positive_average(bits);
+    assert((average is Some) == positive);
+    assert(positive ==> average == weight && weight == Some(bits));
+    assert((weight is None) == (bits == 0 || bits == 0x8000_0000_0000_0000u64));
+    assert((weight is None) ==> average is None);
+    assert((average is Some) == (0 < bits <= 0x7ff0_0000_0000_0000u64));
+}
+
+/// Lag between independently published totals cannot make the numerator count negative.
+fn missing_documents_are_clamped(documents: i128, frequency: i128)
+    requires frequency >= 0,
+{
+    let adjusted = counts::idf_documents(documents, frequency);
+    let absent = adjusted - frequency;
+    assert(absent >= 0);
+    assert((absent == 0) == (documents <= frequency));
+    assert(documents > frequency ==> absent == documents - frequency);
+}
 
 /// Reading back the two halves of a kept binding gives the salt and the request that were joined.
 proof fn a_binding_is_read_back(salt: Seq<u8>, request: Seq<u8>)

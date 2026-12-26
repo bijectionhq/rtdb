@@ -6880,6 +6880,7 @@ rust/crates/text/src/score/counts.rs	w24_c06_steps	verus	keep	r-w1-core	BM25 mea
 rust/crates/text/src/score/counts.rs	w24_c15_steps	verus	keep	r-w1-core	BM25 length rounding, term position and signed zero weight exclusion [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w25_c02_steps	verus	keep	r-w1-core	Each signed corpus contribution adds to the prior total at the same term position [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w25_c14_steps	verus	keep	r-w1-core	Term selection, signed zero weights and positive BM25 normalization [spec/search.allium]	design	active
+rust/crates/text/src/score/counts.rs	w26_c09_steps	verus	keep	r-w1-core	BM25 uses the production bit predicates for normalization and term weights and bounds the absent count with independent totals [spec/search.allium]	design	active
 rust/crates/text/src/score/epoch.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
 rust/crates/text/src/score/mod.rs	w24_c14_steps	verus	keep	r-w1-core	Exact operands and expanded terms carry the same absent weight and exclude negative matches (w24_c14_steps)	inferred	active
 rust/crates/text/src/score/mod.rs	w25_c04_steps	verus	keep	r-w1-core	W25-C04: Pure decisions for BM25 term weights, birth-root protection, row placement, stored refusals, first-expiry searches and pool key orders. (w25_c04_steps)	inferred	active
@@ -6900,7 +6901,6 @@ rust/crates/text/src/score/weights.rs	text_counts	verus	keep	r-w1-core	Every tok
 rust/crates/text/src/score/weights.rs	w24_c15_steps	verus	keep	r-w1-core	W24-C15: Pure decisions for BM25 lengths, key heads, actor reachability, pending writes, staging authority and place families. (w24_c15_steps)	inferred	active
 rust/crates/text/src/score/weights.rs	w25_c14_steps	verus	keep	r-w1-core	W25-C14: Pure decisions for BM25 terms, retry keys, member account pages, prepared settings, mirror reads and unary requests. (w25_c14_steps)	inferred	active
 rust/crates/text/src/score/weights.rs	w26_c09_steps	verus	keep	r-w1-core	W26-C09: Pure decisions for BM25 corpus numbers, held plaintext, stored damage, sealed rows, source versions and recorded refusals. (w26_c09_steps)	inferred	active
-rust/crates/text/src/score/weights_step.rs	w26_c09_steps	verus	keep	r-w1-core	W26-C09: Pure decisions for BM25 corpus numbers, held plaintext, stored damage, sealed rows, source versions and recorded refusals. (w26_c09_steps)	design	active
 rust/crates/text/src/spec.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens. (w14_c06_steps)	inferred	active
 rust/crates/text/src/text_step.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens. (w14_c06_steps)	design	active
 rust/crates/trust/src/access.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active

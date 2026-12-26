@@ -23,13 +23,14 @@
     "proof::errors_step::failed_read": "rust/crates/format/src/errors_step.rs",
     "proof::sealed_step::one": "rust/crates/log/src/segment_log/sealed_step.rs",
     "proof::sealed_step::push": "rust/crates/log/src/segment_log/sealed_step.rs",
-    "proof::weights_step::sign_clear": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::magnitude": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::is_number": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::is_zero": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::is_above_zero": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::norm_average": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::absent_documents": "rust/crates/text/src/score/weights_step.rs",
+    "proof::counts::positive_average": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::nonzero_weight": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::normalizer": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::term_index": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::floor_length": "rust/crates/text/src/score/counts.rs",
+    "proof::laws::averaging_and_weight_use_the_same_bits": "verification/verus/w26_c09_steps/laws.rs",
+    "proof::laws::missing_documents_are_clamped": "verification/verus/w26_c09_steps/laws.rs",
     "proof::sources_step::sign": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::counts_one_document": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::length_agrees": "rust/crates/text-epochs/src/epochs/sources_step.rs",
@@ -46,6 +47,45 @@
     "proof::decision_step::request_of": "rust/crates/typed/src/submit/decision_step.rs"
   },
   "controls": {
+    "bm25_drops_positive_infinity": {
+      "defect": "The greatest positive non-NaN bit pattern falls back to unit normalization.",
+      "mutate": [{
+        "file": "rust/crates/text/src/score/counts.rs",
+        "find": "0 < bits && bits <= 9218868437227405312",
+        "replace": "0 < bits && bits < 9218868437227405312"
+      }],
+      "expect": [{
+        "file": "rust/crates/text/src/score/counts.rs",
+        "function": "positive_average",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "bm25_silences_a_negative_weight": {
+      "defect": "A negative nonzero weight is confused with a nonpositive corpus average.",
+      "mutate": [{
+        "file": "verification/verus/w26_c09_steps/laws.rs",
+        "find": "let weight = counts::nonzero_weight(bits);",
+        "replace": "let weight = counts::normalizer(Some(bits));"
+      }],
+      "expect": [{
+        "file": "verification/verus/w26_c09_steps/laws.rs",
+        "function": "averaging_and_weight_use_the_same_bits",
+        "category": "assertion failed"
+      }]
+    },
+    "bm25_ignores_the_document_total": {
+      "defect": "Every term appears in every document even when the frequency is lower.",
+      "mutate": [{
+        "file": "verification/verus/w26_c09_steps/laws.rs",
+        "find": "let adjusted = counts::idf_documents(documents, frequency);",
+        "replace": "let adjusted = counts::idf_documents(frequency, frequency);"
+      }],
+      "expect": [{
+        "file": "verification/verus/w26_c09_steps/laws.rs",
+        "function": "missing_documents_are_clamped",
+        "category": "assertion failed"
+      }]
+    },
     "w26_c09_hold_counted_after": {
       "defect": "Lets a read without a later count date the rows again.",
       "mutate": [

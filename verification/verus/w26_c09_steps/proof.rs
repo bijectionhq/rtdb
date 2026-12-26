@@ -6,6 +6,8 @@ mod decision_step;
 mod errors_step;
 #[path = "../../../rust/crates/effects/src/plaintext_hold_step.rs"]
 mod plaintext_hold_step;
+#[path = "../../../rust/crates/text/src/score/counts.rs"]
+mod counts;
 #[path = "../../../rust/crates/log/src/segment_log/sealed_step.rs"]
 mod sealed_step;
 #[path = "../../../rust/crates/text-epochs/src/epochs/sources_step.rs"]
