@@ -1,5 +1,33 @@
 [
   {
+    "name": "short_reservation",
+    "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "find": "out == (attached <= reserved)",
+    "replace": "out == (reserved <= attached)",
+    "theorem": "link_lease_fits"
+  },
+  {
+    "name": "refuse_exact_fill",
+    "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "find": "out == (bytes <= limit)",
+    "replace": "out == (bytes < limit)",
+    "theorem": "link_operation_fits"
+  },
+  {
+    "name": "invent_held_position",
+    "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "find": "match held { Some(position) => position, None => 0 }",
+    "replace": "match held { Some(position) => position, None => 1 }",
+    "theorem": "link_held_through"
+  },
+  {
+    "name": "prepared_scope_without_a_cut",
+    "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "find": "width == 32 && through > 0 && tuples > 0",
+    "replace": "width == 32 && tuples > 0",
+    "theorem": "link_scope_admitted"
+  },
+  {
     "name": "binding_waits_without_an_alternative",
     "file": "rust/crates/typed/src/judge/arm.rs",
     "find": "out == (primary && alternative && conditional && binds)",

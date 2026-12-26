@@ -80,6 +80,7 @@
     "proof::append_step::counted_within": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::units_fit": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::operation_fits": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::scope_admitted": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::laws::a_chart_that_leads_there_leads_back": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::a_rounded_buffer_holds_the_side_it_was_built_for": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::the_antimeridian_alone_is_no_band": "verification/verus/w14_c04_steps/laws.rs",
@@ -93,6 +94,19 @@
     "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
   },
   "controls": {
+    "w14_c04_append_scope_admitted": {
+      "defect": "Admits prepared tuples without a held cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "        width == 32 && through != 0",
+          "replace": "        width == 32"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "scope_admitted", "category": "postcondition not satisfied"}
+      ]
+    },
     "w14_c04_append_charge_row": {
       "defect": "Forgets the frame and earlier rows on each put.",
       "mutate": [

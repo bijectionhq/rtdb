@@ -59,8 +59,9 @@ pub(super) fn stage_bytes(encoded: usize, leased: bool, replaces: bool) -> usize
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> attached <= reserved,
+    ensures out == (attached <= reserved),
 ))]
+// lean-link: submit_order = RTDB.Transaction.Submission.leaseCovers
 pub(super) fn lease_fits(attached: usize, reserved: usize) -> bool {
     attached <= reserved
 }
@@ -164,8 +165,25 @@ pub(super) fn units_fit(units: usize, limit: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> bytes <= limit,
+    ensures out == (bytes <= limit),
 ))]
+// lean-link: submit_order = RTDB.Transaction.Submission.withinLimit
 pub(super) fn operation_fits(bytes: usize, limit: usize) -> bool {
     bytes <= limit
+}
+
+/// A request for preparation carries no evidence. A prepared scope names its log, cut and tuples together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        (width == 0 && through == 0 && tuples == 0)
+        || (width == 32 && through > 0 && tuples > 0)
+    ),
+))]
+// lean-link: submit_order = RTDB.Transaction.Submission.scopeFrame
+pub(super) fn scope_admitted(width: usize, through: u64, tuples: usize) -> bool {
+    if tuples == 0 {
+        width == 0 && through == 0
+    } else {
+        width == 32 && through != 0
+    }
 }

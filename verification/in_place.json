@@ -219,6 +219,7 @@
         "rtdb_adapter_api::typed::append::append_step::operation_fits": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::permit_digest": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::publication_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+        "rtdb_adapter_api::typed::append::append_step::scope_admitted": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::stage_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::submission_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::units_fit": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -1264,6 +1265,12 @@
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
           "find": "encoded.saturating_add(lease).saturating_add(8)",
           "replace": "encoded.saturating_add(lease)"
+        },
+        "w14_c04_append_scope_admitted": {
+          "function": "rtdb_adapter_api::typed::append::append_step::scope_admitted",
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "        width == 32 && through != 0",
+          "replace": "        width == 32"
         },
         "w14_c04_append_stage_bytes": {
           "function": "rtdb_adapter_api::typed::append::append_step::stage_bytes",
