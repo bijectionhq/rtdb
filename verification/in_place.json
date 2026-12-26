@@ -42639,6 +42639,18 @@
           "find": "if reserved(host[at]) {\n            return false;",
           "replace": "if reserved(host[at]) {\n            return at > 0;"
         },
+        "pending_wait_restarted": {
+          "function": "rtdb_net::listen::listen_step::alarm",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "Alarm::Arm(elapsed(start, now))",
+          "replace": "Alarm::Arm(0)"
+        },
+        "finished_wait_expires": {
+          "function": "rtdb_net::listen::listen_step::alarm",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "None => Alarm::Cancel,",
+          "replace": "None => Alarm::Expire,"
+        },
         "w16_c03_net_names_memory": {
           "function": "rtdb_net::net_step::names_memory",
           "file": "rust/crates/net/src/net_step.rs",
