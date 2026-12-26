@@ -52,6 +52,9 @@
     "proof::net_step::reserved": "rust/crates/net/src/net_step.rs",
     "proof::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
     "proof::net_step::names_memory": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::memory_offset": "rust/crates/net/src/net_step.rs",
+    "proof::laws::memory_name_round_trip": "verification/verus/w16_c03_steps/laws.rs",
+    "proof::laws::memory_name_reencodes": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::ephemeral": "rust/crates/net/src/net_step.rs",
     "proof::net_step::pem_width": "rust/crates/net/src/net_step.rs",
     "proof::net_step::has_leaf": "rust/crates/net/src/net_step.rs",
@@ -74,6 +77,16 @@
     "proof::laws::io_requires_a_live_sample_and_pending_timer": "verification/verus/w16_c03_steps/laws.rs"
   },
   "controls": {
+    "memory_non_scheme": {
+      "defect": "A nonempty suffix turns a different scheme into a memory endpoint.",
+      "mutate": [{"file":"rust/crates/net/src/net_step.rs","find":"if prefix[i] != scheme[i] { return None; }","replace":"if prefix[i] != scheme[i] { return Some(scheme.len()); }"}],
+      "expect": [{"file":"rust/crates/net/src/net_step.rs","function":"memory_offset","category":"postcondition not satisfied"}]
+    },
+    "memory_keeps_scheme": {
+      "defect": "Reopening an advertisement includes the transport scheme in the listener name.",
+      "mutate": [{"file":"verification/verus/w16_c03_steps/laws.rs","find":"let reopened = address.split_at(start).1;","replace":"let reopened = address.split_at(start).0;"}],
+      "expect": [{"file":"verification/verus/w16_c03_steps/laws.rs","function":"memory_name_round_trip","category":"assertion failed"}]
+    },
     "retry_refunds_previous_dial": {
       "defect": "The next address receives the amount left at resolution instead of the current balance.",
       "mutate": [{"file":"verification/verus/w16_c03_steps/laws.rs","find":"let remaining = deadline.saturating_sub(retry);","replace":"let remaining = deadline.saturating_sub(resolved);"}],

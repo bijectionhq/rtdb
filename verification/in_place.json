@@ -73137,6 +73137,7 @@
         "rtdb_net::net_step::io_after_poll": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::live_peer": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::may_dial": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::memory_offset": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::names_memory": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::nonempty_store": "rust/crates/net/src/net_step.rs",
@@ -73305,6 +73306,12 @@
           "file": "rust/crates/net/src/net_step.rs",
           "find": "if port == 0 || host.is_empty() || blank_or_control {",
           "replace": "if port == 0 { return true; }\n    if host.is_empty() || blank_or_control {"
+        },
+        "memory_non_scheme": {
+          "function": "rtdb_net::net_step::memory_offset",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "if prefix[i] != scheme[i] { return None; }",
+          "replace": "if prefix[i] != scheme[i] { return Some(scheme.len()); }"
         },
         "w16_c03_net_names_memory": {
           "function": "rtdb_net::net_step::names_memory",

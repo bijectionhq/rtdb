@@ -1828,6 +1828,12 @@ class TrustShellTests(ShellCase):
 
     def test_peer_io_lifetime_is_terminal(self):
         for law, original, mutant in (
+            ("memory display and parsing share one scheme and preserve the complete name",
+             'write!(f, "{MEMORY_SCHEME}{name}")', 'write!(f, "{name}")'),
+            ("memory display and parsing share one scheme and preserve the complete name",
+             "address.get(start..)", "address.get(..start)"),
+            ("memory display and parsing share one scheme and preserve the complete name",
+             "return Ok(Self::memory(name));", "return Ok(Self::memory(address));"),
             ("every address passes the member family check before the first dial",
              "for addr in &addrs {", "for addr in addrs.first() {"),
             ("every address passes the member family check before the first dial",

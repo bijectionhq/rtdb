@@ -133,11 +133,13 @@ impl From<SocketAddr> for NetAddress {
     }
 }
 
+const MEMORY_SCHEME: &str = "mem://";
+
 impl fmt::Display for NetAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Tcp(addr) => write!(f, "{addr}"),
-            Self::Memory(name) => write!(f, "mem://{name}"),
+            Self::Memory(name) => write!(f, "{MEMORY_SCHEME}{name}"),
         }
     }
 }
@@ -146,7 +148,9 @@ impl FromStr for NetAddress {
     type Err = Anomaly;
 
     fn from_str(address: &str) -> Result<Self> {
-        if let Some(name) = address.strip_prefix("mem://").filter(|name| step::names_memory(name.len())) {
+        if let Some(name) = step::memory_offset(address.as_bytes(), MEMORY_SCHEME.as_bytes())
+            .and_then(|start| address.get(start..))
+        {
             return Ok(Self::memory(name));
         }
         address.parse::<SocketAddr>().map(Self::Tcp).map_err(|error| {

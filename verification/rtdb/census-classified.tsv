@@ -22861,7 +22861,7 @@ rust/crates/net/src/lib.rs	dial	shell	hands the call on
 rust/crates/net/src/lib.rs	dial_name	shell	resolves and tries member addresses with one clock budget, delegating family checks to require_member_family and retry admission to may_dial
 rust/crates/net/src/lib.rs	ephemeral_memory	shell	gives the empty name
 rust/crates/net/src/lib.rs	fmt	shell	writes the address of each variant
-rust/crates/net/src/lib.rs	from_str	shell	reads an in-memory name that names_memory allows, or a socket address
+rust/crates/net/src/lib.rs	from_str	shell	slices the advertised name at memory_offset or hands the address to the socket parser
 rust/crates/net/src/lib.rs	member_address_refusal	shell	gives each error of logkeeper_proto::member_address its code
 rust/crates/net/src/lib.rs	monotonic	shell	hands on the clock
 rust/crates/net/src/lib.rs	named_member_endpoint	shell	splits at the last colon and reports Unicode blanks or controls to names_endpoint for admission

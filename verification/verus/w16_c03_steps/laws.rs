@@ -5,6 +5,33 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59. Reopening an advertisement preserves the listener name and its allocation policy.
+fn memory_name_round_trip(scheme: &[u8], name: &[u8], address: &[u8])
+    requires address@ == scheme@ + name@,
+{
+    assert(address@.subrange(0, scheme@.len() as int) =~= scheme@);
+    match net_step::memory_offset(address, scheme) {
+        Some(start) => {
+            let reopened = address.split_at(start).1;
+            assert(reopened@ =~= name@);
+            assert(name@.len() > 0);
+            let original = net_step::ephemeral(name);
+            let recovered = net_step::ephemeral(reopened);
+            assert(original == recovered);
+        },
+        None => assert(name@.len() == 0),
+    }
+}
+
+/// M59. Every accepted name re-encodes to the complete address.
+fn memory_name_reencodes(address: &[u8], scheme: &[u8]) {
+    if let Some(start) = net_step::memory_offset(address, scheme) {
+        let suffix = address.split_at(start).1;
+        assert(suffix@.len() > 0);
+        assert(scheme@ + suffix@ =~= address@);
+    }
+}
+
 /// Resolving the name and failing an earlier address both spend the same deadline.
 fn retries_cannot_renew_a_dial(start: u128, budget: u128, resolved: u128, retry: u128)
     requires start <= resolved <= retry,

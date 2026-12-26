@@ -158,6 +158,36 @@ pub(crate) fn names_memory(len: usize) -> bool {
     len > 0
 }
 
+/// Consume the scheme exactly once, leaving a nonempty name even when it starts with the scheme.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (address@.len() > scheme@.len()
+            && address@.subrange(0, scheme@.len() as int) == scheme@),
+        out matches Some(start) ==> start == scheme@.len() && start < address@.len(),
+))]
+#[allow(clippy::indexing_slicing, reason = "The prefix has the scheme length and the index stays below it.")]
+pub(crate) fn memory_offset(address: &[u8], scheme: &[u8]) -> Option<usize> {
+    if address.len() < scheme.len() {
+        return None;
+    }
+    let (prefix, name) = address.split_at(scheme.len());
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= scheme@.len(),
+            prefix@.len() == scheme@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] prefix@[j] == scheme@[j],
+        decreases scheme@.len() - i,
+    ))]
+    while i < scheme.len() {
+        if prefix[i] != scheme[i] { return None; }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(prefix@ =~= scheme@); }
+    if names_memory(name.len()) { Some(scheme.len()) } else { None }
+}
+
 /// Whether the budget of a dial allows another address.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (left_nanos > 0),

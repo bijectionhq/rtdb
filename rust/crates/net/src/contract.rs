@@ -800,6 +800,19 @@ fn peer_poll_requires_all_three_clocks_to_stay_in_bounds() {
 }
 
 #[test]
+fn memory_addresses_consume_one_scheme_and_preserve_the_entire_listener_name() {
+    for name in ["π:0", "0", ":", "mem://other", "/a:b", "name:00"] {
+        let address = NetAddress::memory(name);
+        let encoded = address.to_string();
+        assert_eq!(encoded, format!("mem://{name}"));
+        assert_eq!(encoded.parse::<NetAddress>().unwrap(), address);
+    }
+    for invalid in ["mem://", "MEM://node", "mem:/node", "mem:μ/node", "xmem://node"] {
+        assert!(invalid.parse::<NetAddress>().is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn memory_allocation_requires_an_empty_name_or_exact_zero_port_suffix() {
     for name in ["", ":0", "db:0", "[::1]:0", "π:0"] {
         assert!(crate::net_step::ephemeral(name.as_bytes()));
