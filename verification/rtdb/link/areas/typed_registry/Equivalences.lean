@@ -11,6 +11,7 @@ theorem link_registry_key_spec (schema table : List UInt8) :
 
 theorem link_payload_spec (front bytes body : List UInt8) :
     payload_spec front bytes body ↔ registryPayload front bytes body := by
+  exact (registry_payload_iff front bytes body).symm
 
 theorem lookup_preserves_name_and_payload (schema written lookup front body read : List UInt8) :
     registry_key_spec schema written = registry_key_spec schema lookup ∧
