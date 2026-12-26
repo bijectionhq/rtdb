@@ -6,6 +6,18 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Evidence about the issuer and any lost regions precedes the checks of its relatives.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !gone || lost_region))]
+pub(super) fn issuer_destroyed(gone: bool, lost_region: bool) -> bool {
+    gone && !lost_region
+}
+
+/// A later settlement can never discharge a doubt about a different database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !prior || !settled))]
+pub(super) fn include_relative(prior: bool, settled: bool) -> bool {
+    prior && settled
+}
+
 /// What a disposal pass read of one erase of the ended issuer.
 #[derive(Clone, Copy)]
 pub(super) struct Asked {

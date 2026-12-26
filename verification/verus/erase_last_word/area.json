@@ -14,6 +14,9 @@
     "laws"
   ],
   "required_functions": {
+    "proof::word::issuer_destroyed": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::word::include_relative": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::laws::doubt_survives_settlement": "verification/verus/erase_last_word/laws.rs",
     "proof::word::word": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
     "proof::word::waits": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
     "proof::laws::a_hold_keeps_the_ledger": "verification/verus/erase_last_word/laws.rs",
@@ -34,6 +37,40 @@
     "proof::laws::no_proposal_passes_over_a_debt": "verification/verus/erase_last_word/laws.rs"
   },
   "controls": {
+    "issuer_destroyed": {
+      "defect": "A lost region is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "gone && !lost_region",
+          "replace": "gone"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "issuer_destroyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "include_relative": {
+      "defect": "The last settlement clears earlier doubt.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "prior && settled",
+          "replace": "settled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "include_relative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_receipt_clears_the_debts": {
       "defect": "A receipt is written over the count of the debts.",
       "mutate": [

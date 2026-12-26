@@ -15756,6 +15756,8 @@
         "rtdb_erasure::passes::collection::end_run::begin": "rust/crates/erasure/src/passes/collection/end_run.rs",
         "rtdb_erasure::passes::collection::erase_retirement::members::closing": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
         "rtdb_erasure::passes::collection::erase_retirement::members::shared": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+        "rtdb_erasure::passes::collection::last_word::word::issuer_destroyed": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+        "rtdb_erasure::passes::collection::last_word::word::include_relative": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::waits": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::word": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::pass_step::audited": "rust/crates/erasure/src/passes/collection/pass_step.rs",
@@ -16015,6 +16017,18 @@
           "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
           "find": "        self.reaches(1, through, through)\n",
           "replace": "        self.reaches(if self.root.is_none() && !self.packs.is_empty() { self.packs[0].0 } else { 1 }, through, through)\n"
+        },
+        "erase_last_word_issuer_destroyed": {
+          "function": "rtdb_erasure::passes::collection::last_word::word::issuer_destroyed",
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "gone && !lost_region",
+          "replace": "gone"
+        },
+        "erase_last_word_include_relative": {
+          "function": "rtdb_erasure::passes::collection::last_word::word::include_relative",
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "prior && settled",
+          "replace": "settled"
         },
         "a_hold_is_ended_by_the_deadline": {
           "function": "rtdb_erasure::passes::collection::last_word::word::word",

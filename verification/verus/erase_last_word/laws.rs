@@ -4,6 +4,14 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A missing destruction statement or an unsettled relative survives every subsequent settlement.
+fn doubt_survives_settlement(gone: bool, lost_region: bool, first: bool, next: bool) {
+    let own = crate::word::issuer_destroyed(gone, lost_region);
+    let family = crate::word::include_relative(own, first);
+    let destroyed = crate::word::include_relative(family, next);
+    assert(destroyed <==> gone && !lost_region && first && next);
+}
+
 /// LAST-WORD-1: a legal hold is never ended by time. While one applies, nobody is told that the content is destroyed, and the
 /// ledger stays.
 fn a_hold_keeps_the_ledger(asked: Asked)

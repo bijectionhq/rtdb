@@ -144,8 +144,10 @@ impl Reclamation<'_> {
         let others: BTreeSet<_> = missing.iter().filter_map(named).filter(|database| *database != issuer).collect();
         // A lost region that the family was imported from keeps its own copies until an operator states that its storage is
         // destroyed. The recovery line is no such doubt: it is about copies of keys, and what they opened is gone.
-        let mut destroyed = gone && !missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. }));
-        for database in others { destroyed &= ledger.disposal_settled(database).await?.is_some(); }
+        let mut destroyed = word::issuer_destroyed(gone, missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. })));
+        for database in others {
+            destroyed = word::include_relative(destroyed, ledger.disposal_settled(database).await?.is_some());
+        }
         let open = |of: Needs| missing.iter().any(|line| needs(line, DatabaseId::from_uuid(issuer)) == of);
         let erase_by = committed.entry().erase_by;
         let said = word(Asked {
@@ -211,6 +213,15 @@ mod tests {
         proved: false, held: false, destroyed: true, read: false, needs_issuer: false, needs_pass: false, open_elsewhere: false, late: false,
         given_up: false,
     };
+
+    #[test]
+    fn settling_the_last_relative_cannot_clear_an_earlier_doubt() {
+        for (gone, lost, settled) in [(false, false, true), (true, true, true), (true, false, false)] {
+            let first = word::include_relative(word::issuer_destroyed(gone, lost), settled);
+            let destroyed = word::include_relative(first, true);
+            assert_eq!(word(Asked { destroyed, late: true, given_up: true, ..GONE }), Word::Wait);
+        }
+    }
 
     #[test]
     fn a_line_that_can_never_come_is_named_at_once() {
