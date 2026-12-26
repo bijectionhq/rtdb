@@ -32589,9 +32589,12 @@ rust/crates/typed/src/query/spatial.rs	sought_cell	shell	thin spatial query wrap
 rust/crates/typed/src/query/spatial.rs	span	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	split	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	widen	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial_join.rs	admits_progress	shell	Projects skip counts, cursor equality and RankedPageOrder::advances into spatial_join_step::admits.
 rust/crates/typed/src/query/spatial_join.rs	check	shell	Propagates check_cut and reports a stale page on a failed binding::same_digest.
 rust/crates/typed/src/query/spatial_join.rs	check_cut	shell	Passes the outer and embedded cursor cuts to check_ranked_cut in order and propagates the first refusal.
 rust/crates/typed/src/query/spatial_join.rs	join_predicates	shell	Borrows the left and right predicates from either join shape.
+rust/crates/typed/src/query/spatial_join.rs	join_scope	shell	Projects section cursor presence and both predicates' has_membership results into Scope.
+rust/crates/typed/src/query/spatial_join.rs	nearest_right	shell	Projects the column value into origin_point, maps its refusal and wraps returned coordinates in the requested right read.
 rust/crates/typed/src/query/staged.rs	additions	shell	Iterates replacement rows and delegates visibility to Row::live_at.
 rust/crates/typed/src/query/staged.rs	changes	shell	Zips keys with the same map's values and borrows each replacement.
 rust/crates/typed/src/query/staged.rs	edits	shell	Looks up the supplied row key in the overlay map.

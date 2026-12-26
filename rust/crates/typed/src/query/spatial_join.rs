@@ -36,7 +36,7 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_join_step;
 
-use spatial_join_step::{JoinFault, LeftFault, LeftPage, NearestFault, Scope};
+use spatial_join_step::{Continuation, JoinFault, LeftFault, LeftPage, NearestFault, Origin, Scope, Start};
 
 /// The left facts one join page reads. A page that pairs none of them
 /// still advances past them.
@@ -82,23 +82,16 @@ impl JoinCursor {
         pending: Option<&super::RankedCursor>, right_len: usize, pairs: usize, limit: u32,
     ) -> bool {
         let prior_left = start.and_then(|cursor| cursor.left.as_ref());
-        let prior_right = start.and_then(|cursor| cursor.right.as_ref());
-        let decision = admission::decide_spatial_progress(
-            start.map_or(0, |cursor| cursor.skip), right_len, JOIN_LEFT_ROWS, prior_right.is_some(),
-            pending.is_some(), next.is_some(), next.is_some_and(|n| n.right.as_ref() == pending),
-            next.map_or(0, |n| n.skip), pairs, limit,
-        );
-        match decision {
-            admission::SpatialProgressDecision::Reject => false,
-            admission::SpatialProgressDecision::Done => true,
-            // The right page has already been checked against its own ranked request.
-            admission::SpatialProgressDecision::ResumeRight | admission::SpatialProgressDecision::ResumeSkip =>
-                next.is_some_and(|n| n.left.as_ref() == prior_left),
-            admission::SpatialProgressDecision::ResumeLeft =>
-                next.and_then(|n| n.left.as_ref()).is_some_and(|left| {
-                    super::RankedPageOrder::spatial(area).advances(prior_left, left)
-                }),
-        }
+        let start = start.map(|cursor| Start { skip: cursor.skip, has_right: cursor.right.is_some() });
+        let next = next.map(|cursor| Continuation {
+            skip: cursor.skip,
+            right_matches: cursor.right.as_ref() == pending,
+            same_left: cursor.left.as_ref() == prior_left,
+            later_left: cursor.left.as_ref().is_some_and(|left| {
+                super::RankedPageOrder::spatial(area).advances(prior_left, left)
+            }),
+        });
+        spatial_join_step::admits(start, pending.is_some(), next, right_len, pairs, limit, JOIN_LEFT_ROWS)
     }
 
     /// Check the cut of the complete continuation, including both embedded rankings.
@@ -190,15 +183,19 @@ impl Query {
     /// polygon there and no one fact can refuse the page.
     pub fn nearest_right(&self, origin: Option<&Value>) -> Result<Option<Query>, String> {
         let Shape::NearestJoin { right, radius_m, per, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        let [lon, lat] = match origin {
-            None | Some(Value::Null) => return Ok(None),
-            Some(Value::Point { lon, lat }) => [lon.0, lat.0],
-            Some(_) => return Err("A correlated nearest origin is a point column".into()),
+        let origin = origin.map(|value| match value {
+            Value::Null => Origin::Null,
+            Value::Point { lon, lat } => Origin::Point(*lon, *lat),
+            _ => Origin::Other,
+        });
+        let Some((lon, lat)) = spatial_join_step::origin_point(origin)
+            .map_err(|()| "A correlated nearest origin is a point column".to_owned())? else {
+            return Ok(None);
         };
         Ok(Some(Query {
             predicate: right.predicate.clone(),
             shape: Shape::Spatial {
-                index: right.index.clone(), area: SpatialArea::Near { lon: F64(lon), lat: F64(lat), radius_m: *radius_m },
+                index: right.index.clone(), area: SpatialArea::Near { lon, lat, radius_m: *radius_m },
                 project: right.project.clone(), limit: *per, after: None,
             },
             staged: right.staged.clone(),

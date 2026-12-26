@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 
 use crate::{asked::{self, Evidence}, encoding_step, entity_history_step, rank_step, token_keys_step};
+use crate::spatial_join_step::{Continuation, Start, admitted, skipped};
 use vstd::prelude::*;
 
 verus! {
@@ -26,6 +27,33 @@ fn only_absence_reaches_an_older_file(requested: i64) {
     let malformed = asked::after_segments(Evidence::Row(None), requested);
     let absent = asked::after_files(Evidence::Missing, requested);
     assert(missed is None && malformed == Some(false) && !absent);
+}
+
+/// An unfinished probe cannot disappear, change ranking or skip past its left fact.
+proof fn a_page_with_a_pending_fact_keeps_its_left_page(
+    start: Option<Start>, next: Option<Continuation>, right_len: usize, pairs: usize, limit: u32, rows: u32,
+)
+    requires admitted(start, true, next, right_len, pairs, limit, rows),
+    ensures
+        right_len > 0,
+        next is Some,
+        next matches Some(n) ==> n.same_left && n.right_matches && n.skip < rows
+            && n.skip + 1 == (skipped(start) as int) + (right_len as int),
+{
+}
+
+/// Between probes, a nonzero skip accounts for every visited row and a full page of pairs.
+proof fn a_nonzero_skip_without_a_probe_accounts_for_the_page(
+    start: Option<Start>, next: Continuation, right_len: usize, pairs: usize, limit: u32, rows: u32,
+)
+    requires
+        admitted(start, false, Some(next), right_len, pairs, limit, rows),
+        next.skip > 0,
+    ensures
+        next.same_left && next.right_matches && next.skip < rows,
+        next.skip == (skipped(start) as int) + (right_len as int),
+        (pairs as int) == (limit as int),
+{
 }
 
 /// A walk that met an absent key reads nothing more and keeps the key that it stood at.

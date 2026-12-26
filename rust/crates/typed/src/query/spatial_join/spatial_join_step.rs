@@ -1,13 +1,37 @@
-//! Request admission before checking the schema and the two underlying ranked reads.
+//! Request bounds, correlated origins and progress between two spatial join pages.
 //! Nearest probes finish per left row. Spatial joins may resume inside that row.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use super::admission;
+use super::admission::{self, SpatialProgressDecision as Decision};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Start {
+    pub skip: u32,
+    pub has_right: bool,
+}
+
+/// Comparisons against the pending probe and the prior left ranking, after checking each ranking.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Continuation {
+    pub skip: u32,
+    pub right_matches: bool,
+    pub same_left: bool,
+    pub later_left: bool,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Origin<T> {
+    Null,
+    Point(T, T),
+    Other,
+}
 
 /// Only an exact, single ranking can supply the left page of a nearest join.
 #[derive(Clone, Copy)]
@@ -58,6 +82,28 @@ pub(super) enum JoinFault {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub(super) open spec fn skipped(start: Option<Start>) -> u32 {
+    match start { None => 0u32, Some(s) => s.skip }
+}
+
+/// A pending right probe owns the last visited row. Resuming after all
+/// visited rows in the same ranking requires a full page of pairs.
+pub(super) open spec fn admitted(
+    start: Option<Start>, pending: bool, next: Option<Continuation>,
+    right_len: usize, pairs: usize, limit: u32, rows: u32,
+) -> bool {
+    let visited = (skipped(start) as int) + (right_len as int);
+    let fresh = match start { None => true, Some(s) => s.skip == 0 && !s.has_right };
+    visited <= rows && (right_len > 0 || fresh) && match next {
+        None => !pending,
+        Some(n) => n.right_matches && n.skip < rows && (
+            if pending { n.same_left && n.skip + 1 == visited }
+            else if n.skip == 0 { n.later_left }
+            else { n.same_left && n.skip == visited && (pairs as int) == (limit as int) }
+        ),
+    }
+}
+
 // lean-link: spatial_join = RTDB.Read.JoinPages.cursorRoom
 pub(super) open spec fn cursor_room(skip: Option<u32>, rows: u32) -> bool {
     match skip {
@@ -88,6 +134,72 @@ pub(super) open spec fn sound_distance(distance: Option<u64>) -> bool {
     }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == skipped(start)))]
+fn rows_skipped(start: Option<Start>) -> u32 {
+    match start {
+        Some(cursor) => cursor.skip,
+        None => 0,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match next {
+        None => decision == Decision::Done,
+        Some(n) => (decision == Decision::ResumeLeft && n.later_left)
+            || ((decision == Decision::ResumeRight || decision == Decision::ResumeSkip) && n.same_left),
+    },
+))]
+fn is_confirmed(decision: Decision, next: Option<Continuation>) -> bool {
+    match decision {
+        Decision::Reject => false,
+        Decision::Done => next.is_none(),
+        Decision::ResumeRight | Decision::ResumeSkip => match next {
+            Some(n) => n.same_left,
+            None => false,
+        },
+        Decision::ResumeLeft => match next {
+            Some(n) => n.later_left,
+            None => false,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == admitted(start, pending, next, right_len, pairs, limit, rows),
+))]
+pub(super) fn admits(
+    start: Option<Start>, pending: bool, next: Option<Continuation>,
+    right_len: usize, pairs: usize, limit: u32, rows: u32,
+) -> bool {
+    let prior_right = match start { Some(s) => s.has_right, None => false };
+    let (next_skip, right_matches) = match next {
+        Some(n) => (n.skip, n.right_matches),
+        None => (0, false),
+    };
+    let decision = admission::decide_spatial_progress(
+        rows_skipped(start), right_len, rows, prior_right, pending,
+        next.is_some(), right_matches, next_skip, pairs, limit,
+    );
+    is_confirmed(decision, next)
+}
+
+/// A missing or null origin issues no probe. A non-point is a schema refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match origin {
+        None => Ok(None),
+        Some(Origin::Null) => Ok(None),
+        Some(Origin::Point(x, y)) => Ok(Some((x, y))),
+        Some(Origin::Other) => Err(()),
+    },
+))]
+pub(super) fn origin_point<T>(origin: Option<Origin<T>>) -> Result<Option<(T, T)>, ()> {
+    match origin {
+        None | Some(Origin::Null) => Ok(None),
+        Some(Origin::Point(lon, lat)) => Ok(Some((lon, lat))),
+        Some(Origin::Other) => Err(()),
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -189,6 +301,39 @@ mod tests {
     use super::*;
 
     const NAMED: Scope = Scope { section_cursor: false, left_membership: false, right_membership: false };
+
+    #[test]
+    fn a_pending_probe_holds_its_left_ranking_on_the_last_visited_row() {
+        let start = Some(Start { skip: 3, has_right: true });
+        let next = Continuation { skip: 4, right_matches: true, same_left: true, later_left: false };
+        let ask = |next| admits(start, true, next, 2, 1, 8, 32);
+        assert!(ask(Some(next)));
+        assert!(!ask(Some(Continuation { skip: 5, ..next })));
+        assert!(!ask(Some(Continuation { same_left: false, later_left: true, ..next })));
+        assert!(!ask(Some(Continuation { right_matches: false, ..next })));
+        assert!(!ask(None));
+        assert!(!admits(start, true, Some(next), usize::MAX, 1, 8, 32));
+    }
+
+    #[test]
+    fn resuming_between_rows_needs_a_full_page_or_a_strictly_later_ranking() {
+        let next = Continuation { skip: 2, right_matches: true, same_left: true, later_left: false };
+        assert!(admits(None, false, Some(next), 2, 8, 8, 32));
+        assert!(!admits(None, false, Some(next), 2, 7, 8, 32));
+        let first = Continuation { skip: 0, ..next };
+        assert!(!admits(None, false, Some(first), 2, 8, 8, 32));
+        let later = Continuation { same_left: false, later_left: true, ..first };
+        assert!(admits(None, false, Some(later), 2, 0, 8, 32));
+        assert!(admits(None, false, None, 0, 0, 8, 32));
+    }
+
+    #[test]
+    fn nearest_origins_preserve_coordinate_order_and_distinguish_null_from_nonpoint() {
+        assert_eq!(origin_point::<i32>(None), Ok(None));
+        assert_eq!(origin_point::<i32>(Some(Origin::Null)), Ok(None));
+        assert_eq!(origin_point(Some(Origin::Point(-71, 42))), Ok(Some((-71, 42))));
+        assert_eq!(origin_point::<i32>(Some(Origin::Other)), Err(()));
+    }
 
     #[test]
     fn a_nearest_join_requires_a_whole_left_ranking_and_completes_every_probe() {

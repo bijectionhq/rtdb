@@ -82524,14 +82524,18 @@
         "rtdb_typed::query::spatial::spatial_step::resolve_meet_outcome": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::resumes_at_order": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::split_entry_id_valid": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::admits": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::cursor_is_on_page": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::distance_is_sound": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::is_confirmed": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::is_inside": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::join_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::left_page_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::names_places": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::nearest_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::origin_point": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::page_fits": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::rows_skipped": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::staged::admission::accepts_edit": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::empty": "rust/crates/typed/src/query/staged/admission.rs",
@@ -88989,6 +88993,30 @@
           "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
           "find": "    at\n}",
           "replace": "    next\n}"
+        },
+        "w23_c10_join_admits": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::admits",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "rows_skipped(start), right_len, rows, prior_right, pending,",
+          "replace": "rows_skipped(start), right_len, rows, prior_right, false,"
+        },
+        "w23_c10_join_is_confirmed": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::is_confirmed",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "Some(n) => n.same_left,",
+          "replace": "Some(n) => true,"
+        },
+        "w23_c10_join_origin_point": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::origin_point",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "Some(Origin::Point(lon, lat)) => Ok(Some((lon, lat))),",
+          "replace": "Some(Origin::Point(lon, lat)) => Ok(Some((lat, lon))),"
+        },
+        "w23_c10_join_rows_skipped": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::rows_skipped",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "Some(cursor) => cursor.skip,",
+          "replace": "Some(cursor) => 0,"
         },
         "w23_c13_aggregate_account": {
           "function": "rtdb_typed::query::aggregate::aggregate_step::account",
