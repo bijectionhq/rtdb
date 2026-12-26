@@ -22,6 +22,55 @@ pub(super) fn replacement<T, F: FnOnce() -> Option<T>>(exact: Option<T>, populat
     }
 }
 
+/// A recognized name stops lookup even if binding it returns a refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        bare is None ==> call_requires(catalog, ()),
+        bare is None && call_ensures(catalog, (), None::<T>) ==> call_requires(column, ()),
+    ensures
+        bare matches Some(answer) ==> out == answer,
+        bare is None ==> call_ensures(catalog, (), Some(out))
+            || (call_ensures(catalog, (), None::<T>) && call_ensures(column, (), out)),
+))]
+pub(super) fn name_binding<T, C: FnOnce() -> Option<T>, F: FnOnce() -> T>(bare: Option<T>, catalog: C, column: F) -> T {
+    if let Some(answer) = bare { return answer; }
+    match catalog() {
+        Some(constant) => constant,
+        None => column(),
+    }
+}
+
+/// ALL is the negation of the mark for the complementary relation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == if all { inverse } else { direct },
+    out.1 == all,
+))]
+pub(super) fn quantified_test<T>(direct: T, inverse: T, all: bool) -> (T, bool) {
+    if all { (inverse, true) } else { (direct, false) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires negated ==> call_requires(negate, (predicate,)),
+    ensures
+        negated ==> call_ensures(negate, (predicate,), out),
+        !negated ==> out == predicate,
+))]
+pub(super) fn predicate<T, F: FnOnce(T) -> T>(predicate: T, negated: bool, negate: F) -> T {
+    if negated { negate(predicate) } else { predicate }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn name_refusals_stop_resolution_and_all_negates_both_the_relation_and_mark() {
+    assert_eq!(name_binding(Some(7), || panic!(), || panic!()), 7);
+    assert_eq!(name_binding(None, || Some(Err::<u8, _>(8)), || panic!()), Err(8));
+    assert_eq!(name_binding(None, || None, || 9), 9);
+    assert_eq!(quantified_test(1, 2, false), (1, false));
+    assert_eq!(quantified_test(1, 2, true), (2, true));
+    assert!(predicate(true, false, |_| panic!()));
+    assert!(!predicate(true, true, |value| !value));
+}
+
 /// Tokens are separated only at their boundaries.
 /// A bound parameter uses its assigned slot.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

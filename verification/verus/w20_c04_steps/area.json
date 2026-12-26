@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::expression_step::name_binding": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::quantified_test": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::predicate": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::replacement": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::case_arm": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::argument_suffix": "rust/crates/sql/src/expression/expression_step.rs",
@@ -85,6 +88,21 @@
     "proof::laws::a_keyed_enrollment_takes_no_bare_consume": "verification/verus/w20_c04_steps/laws.rs"
   },
   "controls": {
+    "sql_lookup_past_catalog": {
+      "defect": "A catalog hit still resolves a column and can allocate identities or report a missing name.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"Some(constant) => constant,","replace":"Some(constant) => column(),"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"name_binding","category":"precondition not satisfied"}]
+    },
+    "sql_all_keeps_direct_test": {
+      "defect": "ALL negates the mark for the original relation.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if all { (inverse, true) } else { (direct, false) }","replace":"if all { (direct, true) } else { (direct, false) }"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"quantified_test","category":"postcondition not satisfied"}]
+    },
+    "sql_drops_written_negation": {
+      "defect": "A negated predicate is returned unchanged.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if negated { negate(predicate) } else { predicate }","replace":"predicate"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"predicate","category":"postcondition not satisfied"}]
+    },
     "sql_drops_occurrence": {
       "defect": "A call bound by source span loses its field.",
       "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"Some(field) => Some(field),","replace":"Some(field) => None,"}],

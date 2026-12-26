@@ -200,6 +200,21 @@ impl ExpressionBinder<'_, '_> {
         })
     }
 
+    fn identifier_value(
+        &mut self, names: &[rtdb_plan::Identifier], input: &ExpressionInput<'_>, user_fallback: bool,
+    ) -> Result<Expr> {
+        let bare = names.last().and_then(|name| bare_scalar_name(name, names.len()));
+        step::name_binding(
+            bare.map(|function| call(function, Vec::new())),
+            || catalog_constant(names, None).transpose(),
+            || match input.scope().resolve(&mut self.state.columns, &mut self.state.ids, names)? {
+                Some(column) => Ok(column),
+                None if user_fallback => call(B::CurrentUser, Vec::new()),
+                None => self.state.report.missing_column(names),
+            },
+        )
+    }
+
     fn expr_inner(
         &mut self,
         expression: &ast::Expr,
@@ -222,6 +237,7 @@ impl ExpressionBinder<'_, '_> {
         }) {
             return Ok(field.expression());
         }
+        let with_negation = |expr, negated| step::predicate(expr, negated, |value| Expr::unary(UnaryOp::Not, value));
         let bound = match &expression.kind {
             ast::ExprKind::Subquery(query) => self.query_value(query, input, SubqueryValue::Scalar)?,
             ast::ExprKind::ArraySubquery(query) => self.query_value(query, input, SubqueryValue::Array)?,
@@ -229,25 +245,18 @@ impl ExpressionBinder<'_, '_> {
             ast::ExprKind::NestMany(query) => self.query_value(query, input, SubqueryValue::NestMany)?,
             ast::ExprKind::Exists { subquery, negated } => {
                 let expression = self.query_value(subquery, input, SubqueryValue::Exists)?;
-                if *negated { Expr::unary(UnaryOp::Not, expression) } else { expression }
+                with_negation(expression, *negated)
             }
             ast::ExprKind::InSubquery { expr, subquery, negated } => {
                 self.quantified_subquery(expr, subquery, BinaryOp::Eq, *negated, input, replacements)?
             }
             ast::ExprKind::Quantified { left, op, all, right } => {
                 let op = binary_operator(*op)?;
-                negated_operator(op)?;
+                let test = step::quantified_test(op, negated_operator(op)?, *all);
                 if let ast::ExprKind::Subquery(query) = &right.kind {
-                    self.quantified_subquery(
-                        left,
-                        query,
-                        if *all { negated_operator(op)? } else { op },
-                        *all,
-                        input,
-                        replacements,
-                    )?
+                    self.quantified_subquery(left, query, test.0, test.1, input, replacements)?
                 } else {
-                    self.quantified_array(left, right, op, *all, input, replacements)?
+                    self.quantified_array(left, right, test, input, replacements)?
                 }
             }
             ast::ExprKind::Niladic(niladic) => {
@@ -263,30 +272,11 @@ impl ExpressionBinder<'_, '_> {
             }
             ast::ExprKind::Ident(name) => {
                 let name = identifier(name);
-                if let Some(function) = bare_scalar_name(&name, 1) {
-                    call(function, Vec::new())?
-                } else if let Some(constant) = catalog_constant(std::slice::from_ref(&name), None)? {
-                    constant
-                } else {
-                    match input.scope().resolve(&mut self.state.columns, &mut self.state.ids, std::slice::from_ref(&name))? {
-                        Some(column) => column,
-                        None if name.normalized() == "user" => call(B::CurrentUser, Vec::new())?,
-                        None => self.state.report.missing_column(std::slice::from_ref(&name))?,
-                    }
-                }
+                self.identifier_value(std::slice::from_ref(&name), input, name.normalized() == "user")?
             }
             ast::ExprKind::CompoundIdent(names) => {
                 let names: Vec<_> = names.iter().map(identifier).collect();
-                if let Some(function) = names.last().and_then(|name| bare_scalar_name(name, names.len())) {
-                    call(function, Vec::new())?
-                } else if let Some(constant) = catalog_constant(&names, None)? {
-                    constant
-                } else {
-                    match input.scope().resolve(&mut self.state.columns, &mut self.state.ids, &names)? {
-                        Some(column) => column,
-                        None => self.state.report.missing_column(&names)?,
-                    }
-                }
+                self.identifier_value(&names, input, false)?
             }
             ast::ExprKind::Parameter { index } => {
                 let idx = sql_step::parameter_one_based_to_zero_based(*index)
@@ -403,7 +393,7 @@ impl ExpressionBinder<'_, '_> {
                     Lowering::Regex { insensitive, negated } => {
                         let flags = Expr::Literal(Value::Utf8(if insensitive { "i".into() } else { String::new() }));
                         let matched = call(B::LikeRegex, vec![left, rhs, flags])?;
-                        if negated { Expr::unary(UnaryOp::Not, matched) } else { matched }
+                        with_negation(matched, negated)
                     }
                     Lowering::Comparison => comparison(binary_operator(*op)?, left, rhs)?,
                     Lowering::Arithmetic => {
@@ -447,12 +437,12 @@ impl ExpressionBinder<'_, '_> {
                     cast_comparison_literal(high, target.as_ref()),
                     *symmetric,
                 );
-                if *negated { Expr::unary(UnaryOp::Not, predicate) } else { predicate }
+                with_negation(predicate, *negated)
             }
             ast::ExprKind::InList { expr, list, negated } => {
                 let needle = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
                 let predicate = self.in_list(needle, list, input)?;
-                if *negated { Expr::unary(UnaryOp::Not, predicate) } else { predicate }
+                with_negation(predicate, *negated)
             }
             ast::ExprKind::Like { expr, pattern, case_insensitive, negated, .. } => {
                 Expr::Like {
@@ -471,7 +461,7 @@ impl ExpressionBinder<'_, '_> {
                     None => Expr::Literal(Value::Utf8(String::new())),
                 };
                 let matched = call(B::LikeRegex, vec![left, pat, flags])?;
-                if *negated { Expr::unary(UnaryOp::Not, matched) } else { matched }
+                with_negation(matched, *negated)
             }
             ast::ExprKind::PeriodPredicate { left, kind, right } => {
                 let left = self.expr_bound(left, input, replacements)?;

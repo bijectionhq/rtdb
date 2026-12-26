@@ -485,14 +485,13 @@ impl ExpressionBinder<'_, '_> {
         &mut self,
         needle: &ast::Expr,
         array: &ast::Expr,
-        op: BinaryOp,
-        all: bool,
+        (comparison, all): (BinaryOp, bool),
         input: &mut ExpressionInput<'_>,
         replacements: &Replacements,
     ) -> Result<Expr> {
         let needle = self.expr_bound(needle, input, replacements)?;
         let lookup = Lookup {
-            all, equality: op == BinaryOp::Eq, parameter: matches!(array.kind, ast::ExprKind::Parameter { .. }),
+            all, equality: comparison == BinaryOp::Eq, parameter: matches!(array.kind, ast::ExprKind::Parameter { .. }),
             key: is_key(&needle, input), indexed: is_indexed(&needle),
         };
         if step::looks_up(lookup) {
@@ -514,7 +513,7 @@ impl ExpressionBinder<'_, '_> {
                 outer: false,
             },
         )?);
-        self.quantified(needle.expression(), dependent, arguments, if all { negated_operator(op)? } else { op }, all, input)
+        self.quantified(needle.expression(), dependent, arguments, comparison, all, input)
     }
 
     /// An array that is the same for every row is unnested once. Another one is unnested for each row, as an argument.

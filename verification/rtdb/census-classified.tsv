@@ -28445,6 +28445,7 @@ rust/crates/sql/src/expression.rs	expr_with_demand	shell	thin SQL planner/AST sh
 rust/crates/sql/src/expression.rs	field_access	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	fraction_candidate	shell	Projects the syntax of a sole percentile operand and its unary child for fraction_fits
 rust/crates/sql/src/expression.rs	has_no_offset	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	identifier_value	shell	Feeds a bare scalar, a lazy catalog result and the scope resolver to name_binding. A missing unqualified USER calls CurrentUser and every other miss goes to the planning report.
 rust/crates/sql/src/expression.rs	internal_field	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	mixes_byte_kinds	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	negated	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

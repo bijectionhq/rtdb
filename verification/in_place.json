@@ -86361,6 +86361,9 @@
         "rtdb_sql::expression::call_step::sql_rule": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::uri_component": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::visibility": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::expression_step::name_binding": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::quantified_test": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::predicate": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::replacement": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::case_arm": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::argument_suffix": "rust/crates/sql/src/expression/expression_step.rs",
@@ -86624,6 +86627,24 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "    (left_real && right_int) || (left_int && right_real)\n}",
           "replace": "    left_real && right_int\n}"
+        },
+        "sql_lookup_past_catalog": {
+          "function": "rtdb_sql::expression::expression_step::name_binding",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(constant) => constant,",
+          "replace": "Some(constant) => column(),"
+        },
+        "sql_all_keeps_direct_test": {
+          "function": "rtdb_sql::expression::expression_step::quantified_test",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if all { (inverse, true) } else { (direct, false) }",
+          "replace": "if all { (direct, true) } else { (direct, false) }"
+        },
+        "sql_drops_written_negation": {
+          "function": "rtdb_sql::expression::expression_step::predicate",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if negated { negate(predicate) } else { predicate }",
+          "replace": "predicate"
         },
         "sql_drops_occurrence": {
           "function": "rtdb_sql::expression::expression_step::replacement",
