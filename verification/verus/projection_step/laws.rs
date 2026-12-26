@@ -1,10 +1,26 @@
 // What a reader of a projected page relies on: the columns that it asked for, in the order in which it asked, and nothing of
 // a field that it did not name.
 
-use crate::projection_step::*;
+use crate::{event_columns::column_named, projection_step::*};
 use vstd::prelude::*;
 
 verus! {
+
+/// Projection uses the same names as schema admission. An id probe cannot retain a lookalike.
+fn named_roots(name: &str, union: bool) {
+    let column = column_named(name);
+    let probe = root_step(true, column, union);
+    let full = root_step(false, column, union);
+    let event = event_step(column);
+    proof {
+        reveal_strlit("_iid");
+        reveal_strlit("op");
+    }
+    assert(probe is Keep <==> name@ == "_iid"@);
+    assert(full is Operations <==> name@ == "op"@ && union);
+    assert(event is Operations <==> name@ == "op"@);
+    assert(probe is Keep ==> event is Keep);
+}
 
 /// PROJECTION-STEP-1: the page holds each column that is read once, in the order of the file, and no other.
 pub proof fn a_page_holds_what_is_read(steps: Seq<Step>, count: int)

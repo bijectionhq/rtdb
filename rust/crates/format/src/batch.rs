@@ -48,7 +48,7 @@ use rtdb_value::{
 
 use batch_step::{PositionLayoutAction, PositionLayoutTag, PutEncodeMode};
 use layout::EventLayout;
-pub(crate) use layout::column_named;
+pub(crate) use event_columns::column_named;
 use legs::{Leg, Legs, Unplaced};
 
 use crate::ipc::funded::sole_grant;

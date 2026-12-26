@@ -2049,8 +2049,8 @@ rust/crates/format/src/batch/batch_step.rs	rust/crates/format	kernel+test	26	22	
 rust/crates/format/src/batch/cell_rules.rs	rust/crates/format	kernel+test	10	6	0	0	0	0	0	0	2	2	6	0	cell_rules
 rust/crates/format/src/batch/columns.rs	rust/crates/format	kernel	5	0	0	0	0	3	0	2	0	0	0	0	-
 rust/crates/format/src/batch/damaged_cell.rs	rust/crates/format	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	damaged_cell
-rust/crates/format/src/batch/event_columns.rs	rust/crates/format	kernel+test	13	7	0	0	0	0	0	0	4	2	7	0	event_columns;projection_step
-rust/crates/format/src/batch/layout.rs	rust/crates/format	kernel	5	0	0	1	0	1	0	3	0	0	0	0	-
+rust/crates/format/src/batch/event_columns.rs	rust/crates/format	kernel+test	15	8	0	0	0	0	0	0	5	2	8	0	event_columns;projection_step
+rust/crates/format/src/batch/layout.rs	rust/crates/format	kernel	4	0	0	1	0	0	0	3	0	0	0	0	-
 rust/crates/format/src/batch/legs.rs	rust/crates/format	kernel+test	7	4	0	0	0	0	0	0	1	2	4	0	event_page;event_page_rules
 rust/crates/format/src/batch/page_rules.rs	rust/crates/format	kernel+test	17	5	4	0	0	0	0	1	4	3	9	0	event_page_rules
 rust/crates/format/src/batch/selected.rs	rust/crates/format	kernel+test	73	0	0	0	0	2	6	31	32	2	0	0	-

@@ -44802,6 +44802,7 @@
         "rtdb_format::batch::event_columns::EventColumn::eq": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::EventColumn::tag": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::admits": "rust/crates/format/src/batch/event_columns.rs",
+        "rtdb_format::batch::event_columns::column_named": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::one_place": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::optional": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::place": "rust/crates/format/src/batch/event_columns.rs",
@@ -46693,6 +46694,18 @@
           "file": "rust/crates/format/src/page_limit/footprint.rs",
           "find": "if start <= end { Some((start, end)) }",
           "replace": "if start < end { Some((start, end)) }"
+        },
+        "event_admission_named_as_delete_units": {
+          "function": "rtdb_format::batch::event_columns::column_named",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "if name == WRITE_ADMISSION_FIELD { return EventColumn::Admission; }",
+          "replace": "if name == WRITE_ADMISSION_FIELD { return EventColumn::Units; }"
+        },
+        "event_ordinal_treated_as_unknown": {
+          "function": "rtdb_format::batch::event_columns::column_named",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "if name == \"_event_ordinal\" { return EventColumn::EventOrdinal; }",
+          "replace": "if name == \"_event_ordinal\" { return EventColumn::Other; }"
         },
         "event_admission_accepts_empty": {
           "function": "rtdb_format::batch::page_rules::may_keep_admission",

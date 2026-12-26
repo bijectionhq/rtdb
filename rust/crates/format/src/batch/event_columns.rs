@@ -10,6 +10,14 @@ use rtdb_value::column_type::{ColumnKind, TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub const ENTITY_KEY_FIELD: &str = "_entity_key";
+pub(crate) const COMMIT_POSITION_FIELD: &str = "_commit_position";
+pub const EVENT_ORIGIN_FIELD: &str = "_event_origin";
+pub const EVENT_POSITION_FIELD: &str = "_event_position";
+pub const WRITE_ADMISSION_FIELD: &str = "_write_admission";
+pub const DELETE_UNITS_FIELD: &str = "_delete_units";
+pub const RETRY_HORIZON_FIELD: &str = "_retry_horizon";
+
 /// A column of an event page by its name.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
@@ -32,6 +40,44 @@ pub enum EventColumn {
     KeyCheck,
     EventOrdinal,
     Other,
+}
+
+/// Schema admission and projected readers use the same exact column names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out ==
+    if name@ == "_iid"@ { EventColumn::Iid }
+    else if name@ == "op"@ { EventColumn::Op }
+    else if name@ == "_system_from"@ { EventColumn::SystemFrom }
+    else if name@ == "_valid_from"@ { EventColumn::ValidFrom }
+    else if name@ == "_valid_to"@ { EventColumn::ValidTo }
+    else if name@ == "_recency"@ { EventColumn::Recency }
+    else if name@ == "_entity_key"@ { EventColumn::EntityKey }
+    else if name@ == "_commit_position"@ { EventColumn::CommitPosition }
+    else if name@ == "_event_origin"@ { EventColumn::Origin }
+    else if name@ == "_event_position"@ { EventColumn::EventPosition }
+    else if name@ == "_write_admission"@ { EventColumn::Admission }
+    else if name@ == "_delete_units"@ { EventColumn::Units }
+    else if name@ == "_retry_horizon"@ { EventColumn::RetryHorizon }
+    else if name@ == "key_check"@ { EventColumn::KeyCheck }
+    else if name@ == "_event_ordinal"@ { EventColumn::EventOrdinal }
+    else { EventColumn::Other },
+))]
+pub(crate) fn column_named(name: &str) -> EventColumn {
+    if name == "_iid" { return EventColumn::Iid; }
+    if name == "op" { return EventColumn::Op; }
+    if name == "_system_from" { return EventColumn::SystemFrom; }
+    if name == "_valid_from" { return EventColumn::ValidFrom; }
+    if name == "_valid_to" { return EventColumn::ValidTo; }
+    if name == "_recency" { return EventColumn::Recency; }
+    if name == ENTITY_KEY_FIELD { return EventColumn::EntityKey; }
+    if name == COMMIT_POSITION_FIELD { return EventColumn::CommitPosition; }
+    if name == EVENT_ORIGIN_FIELD { return EventColumn::Origin; }
+    if name == EVENT_POSITION_FIELD { return EventColumn::EventPosition; }
+    if name == WRITE_ADMISSION_FIELD { return EventColumn::Admission; }
+    if name == DELETE_UNITS_FIELD { return EventColumn::Units; }
+    if name == RETRY_HORIZON_FIELD { return EventColumn::RetryHorizon; }
+    if name == "key_check" { return EventColumn::KeyCheck; }
+    if name == "_event_ordinal" { return EventColumn::EventOrdinal; }
+    EventColumn::Other
 }
 
 #[cfg(verus_keep_ghost)]
@@ -378,6 +424,23 @@ mod tests {
             head(EventColumn::ValidFrom, instant, false), head(EventColumn::ValidTo, instant, false),
             head(EventColumn::Op, ColumnKind::Union { dense: true }, false),
         ]
+    }
+
+    #[test]
+    fn event_names_distinguish_positions_evidence_and_unrecognized_columns() {
+        for (name, column) in [
+            ("_iid", EventColumn::Iid), ("op", EventColumn::Op), ("_system_from", EventColumn::SystemFrom),
+            ("_valid_from", EventColumn::ValidFrom), ("_valid_to", EventColumn::ValidTo),
+            ("_recency", EventColumn::Recency), ("_entity_key", EventColumn::EntityKey),
+            ("_commit_position", EventColumn::CommitPosition), ("_event_origin", EventColumn::Origin),
+            ("_event_position", EventColumn::EventPosition), ("_write_admission", EventColumn::Admission),
+            ("_delete_units", EventColumn::Units), ("_retry_horizon", EventColumn::RetryHorizon),
+            ("key_check", EventColumn::KeyCheck), ("_event_ordinal", EventColumn::EventOrdinal),
+        ] {
+            assert_eq!(column_named(name), column);
+            assert_eq!(column_named(&format!("{name}\0")), EventColumn::Other);
+            assert_eq!(column_named(&name.to_ascii_uppercase()), EventColumn::Other);
+        }
     }
 
     #[test]

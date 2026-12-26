@@ -10,10 +10,7 @@ use rtdb_value::column_type::ColumnKind;
 use rtdb_value::{error::{Anomaly, Result}, time::{EventOrigin, EventPosition}};
 
 use super::{event_columns::{self, EventColumn, Head, LayoutFault, Places, Widths}, page_rules::{self, LegFault}};
-use crate::event::{
-    COMMIT_POSITION_FIELD, DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD,
-    WRITE_ADMISSION_FIELD, invalid,
-};
+use crate::event::invalid;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct EventLayout {
@@ -31,35 +28,13 @@ impl Deref for EventLayout {
 impl EventLayout {
     pub(super) fn of(schema: &Schema) -> Result<Self> {
         let heads: Vec<_> = schema.fields().iter().map(|field| Head {
-            column: column_named(field.name()), kind: ColumnKind::of(field.data_type()), nullable: field.is_nullable(),
+            column: event_columns::column_named(field.name()), kind: ColumnKind::of(field.data_type()), nullable: field.is_nullable(),
         }).collect();
         let widths = Widths {
             origin: u32::try_from(EventOrigin::WIDTH).map_err(invalid)?, position: u32::try_from(EventPosition::WIDTH).map_err(invalid)?,
         };
         let places = event_columns::places(&heads, widths).map_err(refusal)?;
         Ok(Self { places, has_put: has_put_leg(schema.field(places.op))? })
-    }
-}
-
-/// The names of the columns.
-pub(crate) fn column_named(name: &str) -> EventColumn {
-    match name {
-        "_iid" => EventColumn::Iid,
-        "_system_from" => EventColumn::SystemFrom,
-        "_valid_from" => EventColumn::ValidFrom,
-        "_valid_to" => EventColumn::ValidTo,
-        "op" => EventColumn::Op,
-        "_recency" => EventColumn::Recency,
-        ENTITY_KEY_FIELD => EventColumn::EntityKey,
-        COMMIT_POSITION_FIELD => EventColumn::CommitPosition,
-        EVENT_ORIGIN_FIELD => EventColumn::Origin,
-        EVENT_POSITION_FIELD => EventColumn::EventPosition,
-        WRITE_ADMISSION_FIELD => EventColumn::Admission,
-        DELETE_UNITS_FIELD => EventColumn::Units,
-        RETRY_HORIZON_FIELD => EventColumn::RetryHorizon,
-        "key_check" => EventColumn::KeyCheck,
-        "_event_ordinal" => EventColumn::EventOrdinal,
-        _ => EventColumn::Other,
     }
 }
 

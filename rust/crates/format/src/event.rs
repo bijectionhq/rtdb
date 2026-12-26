@@ -18,13 +18,12 @@ use rtdb_value::{
     value::Value,
 };
 
-pub const ENTITY_KEY_FIELD: &str = "_entity_key";
-pub(crate) const COMMIT_POSITION_FIELD: &str = "_commit_position";
-pub const EVENT_ORIGIN_FIELD: &str = "_event_origin";
-pub const EVENT_POSITION_FIELD: &str = "_event_position";
-pub const WRITE_ADMISSION_FIELD: &str = "_write_admission";
-pub const DELETE_UNITS_FIELD: &str = "_delete_units";
-pub const RETRY_HORIZON_FIELD: &str = "_retry_horizon";
+pub use crate::batch::event_columns::{
+    DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD,
+    WRITE_ADMISSION_FIELD,
+};
+pub(crate) use crate::batch::event_columns::COMMIT_POSITION_FIELD;
+
 /// The columns that an erase empties in the rows that it leaves. A page keeps room for the nulls that they gain.
 pub const EVIDENCE_FIELDS: [&str; 2] = [WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD];
 

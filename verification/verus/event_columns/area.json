@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::event_columns::column_named": "rust/crates/format/src/batch/event_columns.rs",
     "proof::event_columns::place": "rust/crates/format/src/batch/event_columns.rs",
     "proof::event_columns::admits": "rust/crates/format/src/batch/event_columns.rs",
     "proof::event_columns::optional": "rust/crates/format/src/batch/event_columns.rs",
@@ -16,6 +17,11 @@
     "proof::laws::a_page_that_passes_can_be_read": "verification/verus/event_columns/laws.rs"
   },
   "controls": {
+    "event_position_counts_as_a_commit": {
+      "defect": "The event position is mistaken for a commit position.",
+      "mutate": [{"file":"rust/crates/format/src/batch/event_columns.rs","find":"if name == EVENT_POSITION_FIELD { return EventColumn::EventPosition; }","replace":"if name == EVENT_POSITION_FIELD { return EventColumn::CommitPosition; }"}],
+      "expect": [{"file":"rust/crates/format/src/batch/event_columns.rs","function":"column_named","category":"postcondition not satisfied"}]
+    },
     "a_column_that_is_there_is_not_found": {
       "defect": "A column of the name that is asked for counts as missing.",
       "mutate": [
