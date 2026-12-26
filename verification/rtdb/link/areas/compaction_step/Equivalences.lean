@@ -11,9 +11,9 @@ theorem link_receipts_covered (required witnessed : Option Int) :
     receipts_covered required witnessed ↔ RTDB.Read.MaintenanceStep.receiptsCovered required witnessed := by
   cases required <;> cases witnessed <;> simp [receipts_covered, RTDB.Read.MaintenanceStep.receiptsCovered]
 
-theorem link_drop_covered (below : Nat) (dead : Option Nat) :
-    drop_covered below dead ↔ RTDB.Read.MaintenanceStep.dropCovered below dead := by
-  cases dead <;> simp [drop_covered, RTDB.Read.MaintenanceStep.dropCovered]
+theorem link_drop_covered (claim dead : Option Nat) :
+    drop_covered claim dead ↔ RTDB.Read.MaintenanceStep.dropCovered claim dead := by
+  cases claim <;> cases dead <;> simp [drop_covered, RTDB.Read.MaintenanceStep.dropCovered]
 
 #print axioms link_receipts_covered
 #print axioms link_drop_covered

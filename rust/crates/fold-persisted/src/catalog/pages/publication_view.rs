@@ -53,9 +53,9 @@ pub fn reclaims_below(record: &PublishRecord, retry_floor: Option<Timestamp>) ->
 /// Whether every row that `record` leaves out as hidden by a drop is below what the definitions of `meta` hide from each
 /// read at or after `horizon`. A bound that no head gives any more only refuses the record. Replay asks this again.
 pub fn drops_only_dead(catalog: &BoundedCatalog, meta: &DbHead, record: &PublishRecord, horizon: Timestamp) -> bool {
-    let Some(below) = record.dropped_below() else { return true };
-    let dead = catalog.published_table(record).ok().and_then(|table| meta.dead_below(table, horizon));
-    permits_drop((below.0).0, dead.map(|at| at.0))
+    let claim = record.dropped_below().map(|below| (below.0).0);
+    let dead = claim.and_then(|_| catalog.published_table(record).ok()).and_then(|table| meta.dead_below(table, horizon));
+    permits_drop(claim, dead.map(|at| at.0))
 }
 
 fn check_bounds(
@@ -115,9 +115,11 @@ mod tests {
         assert!(!permits_reclaim(Some(i64::MIN), None));
         assert!(permits_reclaim(Some(-1), Some(-1)));
         assert!(!permits_reclaim(Some(0), Some(-1)));
-        assert!(!permits_drop(0, None));
-        assert!(!permits_drop(u64::MAX, Some(u64::MAX - 1)));
-        assert!(permits_drop(u64::MAX, Some(u64::MAX)));
+        assert!(permits_drop(None, None));
+        assert!(!permits_drop(Some(0), None));
+        assert!(permits_drop(Some(0), Some(0)));
+        assert!(!permits_drop(Some(u64::MAX), Some(u64::MAX - 1)));
+        assert!(permits_drop(Some(u64::MAX), Some(u64::MAX)));
     }
 
     #[test]

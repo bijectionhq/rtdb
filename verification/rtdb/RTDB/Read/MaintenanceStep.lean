@@ -37,8 +37,8 @@ open RTDB.Read.VisibleWindow
 def receiptsCovered (required witnessed : Option Int) : Prop :=
   ∀ floor, required = some floor → ∃ time, witnessed = some time ∧ floor ≤ time
 
-def dropCovered (below : Nat) (dead : Option Nat) : Prop :=
-  ∃ stop, dead = some stop ∧ below ≤ stop
+def dropCovered (claim dead : Option Nat) : Prop :=
+  ∀ below, claim = some below → ∃ stop, dead = some stop ∧ below ≤ stop
 
 theorem reclaimed_before_witness (floor retry : Int) (witnessed : Option Int)
     (covered : receiptsCovered (some floor) witnessed) (reclaimed : retry < floor) :
@@ -47,11 +47,16 @@ theorem reclaimed_before_witness (floor retry : Int) (witnessed : Option Int)
   exact ⟨time, seen, Int.lt_of_lt_of_le reclaimed bound⟩
 
 theorem omitted_before_drop (below position : Nat) (dead : Option Nat)
-    (covered : dropCovered below dead) (omitted : position < below) :
+    (covered : dropCovered (some below) dead) (omitted : position < below) :
     ∃ stop, dead = some stop ∧ position < stop := by
-  obtain ⟨stop, seen, bound⟩ := covered
+  obtain ⟨stop, seen, bound⟩ := covered below rfl
   exact ⟨stop, seen, Nat.lt_of_lt_of_le omitted bound⟩
 
+theorem no_witness_iff_no_claim (required : Option Int) (claim : Option Nat) :
+    (receiptsCovered required none ∧ dropCovered claim none) ↔ required = none ∧ claim = none := by
+  cases required <;> cases claim <;> simp [receiptsCovered, dropCovered]
+
+#print axioms no_witness_iff_no_claim
 #print axioms reclaimed_before_witness
 #print axioms omitted_before_drop
 

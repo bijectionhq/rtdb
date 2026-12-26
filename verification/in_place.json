@@ -34353,6 +34353,18 @@
           "replace": "    erase >= at\n}",
           "defect": "Rejects source erase at exact rebuilt catalog position."
         },
+        "publication_reclaims_without_a_witness": {
+          "function": "rtdb_fold_persisted::catalog::pages::publication_step::permits_reclaim",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "find": "Some(seen) => seen >= floor, None => false",
+          "replace": "Some(seen) => seen >= floor, None => true"
+        },
+        "publication_rejects_an_exact_drop_bound": {
+          "function": "rtdb_fold_persisted::catalog::pages::publication_step::permits_drop",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "find": "Some(limit) => limit >= below",
+          "replace": "Some(limit) => limit > below"
+        },
         "a_top_loses_its_physical_scope": {
           "function": "rtdb_fold_persisted::catalog::readback::top_in_space",
           "file": "rust/crates/fold-persisted/src/catalog/readback.rs",

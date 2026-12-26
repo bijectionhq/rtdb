@@ -125,6 +125,7 @@
     "proof::publication_step::bounds": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
     "proof::publication_step::permits_reclaim": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
     "proof::publication_step::permits_drop": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+    "proof::laws::publication_omissions": "verification/verus/compaction_step/laws.rs",
     "proof::laws::an_admitted_publication_drops_nothing_readable": "verification/verus/compaction_step/laws.rs",
     "proof::rebuild_account::count_up": "rust/crates/catalog/src/rebuild_account.rs",
     "proof::rebuild_account::RebuildTally::keeping": "rust/crates/catalog/src/rebuild_account.rs",
@@ -151,6 +152,11 @@
       "defect": "The record reclaims receipts past the witnessed floor.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","find":"Some(seen) => seen >= floor","replace":"Some(seen) => seen <= floor"}],
       "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","function":"permits_reclaim","category":"postcondition not satisfied"}]
+    },
+    "a_missing_claim_demands_a_drop": {
+      "defect": "A publication leaving all generations in place needs evidence of a drop.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","find":"let Some(below) = claim else { return true };","replace":"let Some(below) = claim else { return false };"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","function":"permits_drop","category":"postcondition not satisfied"}]
     },
     "drop_without_evidence": {
       "defect": "Failure to open the table suffices to discard all of its generations.",

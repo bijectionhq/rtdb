@@ -37,8 +37,11 @@ pub open spec fn receipts_covered(required: Option<i64>, witnessed: Option<i64>)
 }
 
 // lean-link: compaction_step = RTDB.Read.MaintenanceStep.dropCovered
-pub open spec fn drop_covered(below: u64, dead: Option<u64>) -> bool {
-    match dead { Some(stop) => below <= stop, None => false }
+pub open spec fn drop_covered(claim: Option<u64>, dead: Option<u64>) -> bool {
+    match claim {
+        None => true,
+        Some(below) => match dead { Some(stop) => below <= stop, None => false },
+    }
 }
 
 }
@@ -51,8 +54,9 @@ pub(crate) fn permits_reclaim(required: Option<i64>, witnessed: Option<i64>) -> 
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == drop_covered(below, dead)))]
-pub(crate) fn permits_drop(below: u64, dead: Option<u64>) -> bool {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == drop_covered(claim, dead)))]
+pub(crate) fn permits_drop(claim: Option<u64>, dead: Option<u64>) -> bool {
+    let Some(below) = claim else { return true };
     match dead { Some(limit) => limit >= below, None => false }
 }
 

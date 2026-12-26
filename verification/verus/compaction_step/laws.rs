@@ -9,11 +9,31 @@ use crate::page_statement::{defined_by, keeps_newest, newest};
 use crate::rebuild_account::{RebuildAccount, RebuildScope, RebuildTally, excused, left_out};
 use crate::row_fate::{Fate, Found, added, excuses, judge, keeps};
 use crate::same_time_step::{PartsSeen, some_part_stays};
-use crate::publication_step::{Bounds, bounds};
+use crate::publication_step::{Bounds, bounds, permits_drop, permits_reclaim};
 use crate::time::EventOp;
 use vstd::prelude::*;
 
 verus! {
+
+/// Missing evidence permits exactly an absent claim, including at the minimum representable bounds.
+/// With evidence, every omitted retry and generation is strictly below the corresponding witnessed cut.
+fn publication_omissions(
+    required: Option<i64>, witnessed: Option<i64>, claim: Option<u64>, dead: Option<u64>,
+    retry: i64, position: u64,
+) {
+    let unobserved = permits_reclaim(required, None);
+    let unknown = permits_drop(claim, None);
+    assert(unobserved == (required is None));
+    assert(unknown == (claim is None));
+    let receipts = permits_reclaim(required, witnessed);
+    let generations = permits_drop(claim, dead);
+    if let Some(floor) = required {
+        assert(receipts && retry < floor ==> (witnessed matches Some(time) && retry < time));
+    }
+    if let Some(below) = claim {
+        assert(generations && position < below ==> (dead matches Some(stop) && position < stop));
+    }
+}
 
 pub proof fn strict_key_is_total(left: Key, right: Key)
     ensures
