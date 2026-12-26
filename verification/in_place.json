@@ -38455,6 +38455,12 @@
           "find": "DecimalOp::Product => one + other,",
           "replace": "DecimalOp::Product => if one >= other { one } else { other },"
         },
+        "a_quotient_truncates_the_scale_adjustment": {
+          "function": "rtdb_lang::decimal_row::quotient_parts",
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "let by = scale as i64 - left.scale as i64 + right.scale as i64;",
+          "replace": "let by = (scale as i64 - left.scale as i64 + right.scale as i64) as i32 as i64;"
+        },
         "a_reader_may_insert": {
           "function": "rtdb_lang::privilege_words::gives",
           "file": "rust/crates/lang/src/privilege_words.rs",

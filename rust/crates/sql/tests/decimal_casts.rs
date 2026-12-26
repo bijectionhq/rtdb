@@ -54,10 +54,13 @@ async fn decimal_casting_preserves_original_values_precision_scale_and_width_ass
 
 #[tokio::test]
 async fn explicit_decimal_cast_rounds_a_half_away_from_zero_and_preserves_nulls() {
-    for (text, coefficient) in [("1.245", 125), ("1.255", 126), ("1.2449", 124), ("-1.245", -125), ("-1.255", -126), ("-1.2449", -124), ("-0.005", -1), ("0.004", 0), ("0.0049999999999999999999999999999999", 0)] {
+    for (text, coefficient) in [("1.245", 125), ("1.255", 126), ("1.2449", 124), ("-1.245", -125), ("-1.255", -126), ("-1.2449", -124), ("-0.005", -1), ("0.004", 0)] {
         assert_eq!(query(&format!("SELECT '{text}'::DECIMAL(5, 2)")).await.unwrap().1, decimal(coefficient, 5, 2, 128));
         assert_eq!(query(&format!("SELECT '{text}'::DECIMAL(9, 4)::DECIMAL(5, 2)")).await.unwrap().1, decimal(coefficient, 5, 2, 128));
     }
+    let below_half = "0.0049999999999999999999999999999999";
+    assert_eq!(query(&format!("SELECT '{below_half}'::DECIMAL(5, 2)")).await.unwrap().1, decimal(0, 5, 2, 128));
+    assert_eq!(query(&format!("SELECT '{below_half}'::DECIMAL(9, 4)::DECIMAL(5, 2)")).await.unwrap().1, decimal(1, 5, 2, 128));
     assert_eq!(query("SELECT '2.5'::DECIMAL(2, 1)::DECIMAL(1, 0)").await.unwrap().1, decimal(3, 1, 0, 128));
     assert_eq!(query("SELECT '9.4'::DECIMAL(2, 1)::DECIMAL(1, 0)").await.unwrap().1, decimal(9, 1, 0, 128));
     assert!(query("SELECT '9.5'::DECIMAL(2, 1)::DECIMAL(1, 0)").await.is_err());
@@ -192,6 +195,9 @@ async fn a_decimal_product_quotient_and_remainder_are_exact_at_their_declared_ty
         ("'1'::DECIMAL(1, 0)", "/", "3", 333_333, 32, 6, 128),
         ("'2'::DECIMAL(1, 0)", "/", "'-3'::DECIMAL(1, 0)", -666_667, 32, 6, 128),
         ("'-1'::DECIMAL(1, 0)", "/", "2000000", -1, 32, 6, 128),
+        ("'1'::DECIMAL(1, 0)", "/", "2000001", 0, 32, 6, 128),
+        ("'0'::DECIMAL(5, 2)", "/", "'-7'::DECIMAL(5, 2)", 0, 32, 6, 128),
+        ("'-9223372036854775808'::BIGINT", "*", "'-1'::DECIMAL(1, 0)", 9_223_372_036_854_775_808, 32, 0, 128),
         ("'10.00'::DECIMAL(10, 2)", "/", "'4.0000'::DECIMAL(10, 4)", 25_000_000, 32, 7, 128),
         ("'-7.50'::DECIMAL(5, 2)", "%", "2", -150, 5, 2, 128),
         ("'7.50'::DECIMAL(5, 2)", "%", "-2", 150, 5, 2, 128),

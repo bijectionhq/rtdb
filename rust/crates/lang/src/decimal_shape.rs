@@ -108,3 +108,28 @@ pub fn rounded_shape(precision: i32, from: i32, bit_width: u16, scale: i32) -> O
     let needed = if more == 0 { 0 } else if digits <= 38 { 128 } else { 256 };
     Some(DecimalShape { precision: digits as i32, scale, bit_width: if bit_width >= needed { bit_width } else { needed } })
 }
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn arithmetic_checks_the_final_scale_after_widening_both_operands() {
+    use DecimalOp::{Product, Quotient, Sum};
+    for (op, left, right, expected) in [
+        (Product, 2, 3, Some(5)),
+        (Product, -2, 3, Some(1)),
+        (Product, i32::MAX, 1, None),
+        (Product, i32::MIN, -1, None),
+        (Quotient, 2, 0, Some(6)),
+        (Quotient, 4, 4, Some(9)),
+        (Quotient, i32::MIN, i32::MIN, Some(6)),
+        (Quotient, i32::MAX, -1, Some(i32::MAX)),
+        (Quotient, i32::MAX, 0, None),
+        (Sum, 2, 3, Some(3)),
+        (Sum, i32::MIN, i32::MIN, Some(i32::MIN)),
+    ] {
+        for (precision, digits, bit_width) in [(32, 32, 128), (33, 64, 256)] {
+            let shape = expected.map(|scale| DecimalShape { precision: digits, scale, bit_width });
+            assert_eq!(arithmetic_shape(op, (precision, left), (32, right)), shape);
+            assert_eq!(arithmetic_shape(op, (32, right), (precision, left)), shape);
+        }
+    }
+}

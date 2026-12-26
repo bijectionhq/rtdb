@@ -778,7 +778,20 @@ proof fn a_long_power()
 
 }
 
-/// (Unrun.)
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn quotient_powers_wider_than_32_bits_do_not_wrap() {
+    let one = |scale| Exact { limbs: [1, 0, 0, 0], scale };
+    let (low, high) = (one(i32::MIN), one(i32::MAX));
+    assert!(matches!(quotient_parts(low, high, 6), Parts::LongDividend));
+    assert!(matches!(quotient_parts(high, low, 6), Parts::LongDivisor));
+    let zero = Exact { limbs: [0; 4], scale: i32::MIN };
+    let Parts::Both { dividend, divisor } = quotient_parts(zero, high, 6) else { panic!() };
+    assert_eq!((dividend, divisor), (of(0), of(1)));
+    let Parts::Both { dividend, divisor } = quotient_parts(one(3), one(-4), 6) else { panic!() };
+    assert_eq!((dividend, divisor), (of(1), of(10)));
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn a_quotient_counts_only_as_the_quotient() {
