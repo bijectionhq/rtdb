@@ -3,7 +3,7 @@
 use crate::{deadlines_step, erase_seal_step, pool_feed_step, root_step, sources_step};
 use crate::contributions::{Contributions, components_fit};
 use crate::union_cost_step::{ComponentChange, stage_component};
-use crate::union_step::retained_charge;
+use crate::union_step::{apply_count, retained_charge};
 use vstd::prelude::*;
 
 verus! {
@@ -41,6 +41,72 @@ fn a_new_component_consumes_one_place(held: usize, prefix: usize, limit: usize, 
     let fits = components_fit(held, growth, limit);
     assert(change is Insert);
     assert(fits == (held + prefix + 2 <= limit));
+}
+
+/// One canonical leaf across row edits. A refused operation leaves its multiplicity unchanged.
+spec fn contributors(edits: Seq<bool>, n: nat) -> int
+    recommends n <= edits.len(),
+    decreases n,
+{
+    if n == 0 { 0 }
+    else {
+        let prior = contributors(edits, (n - 1) as nat);
+        if edits[n - 1] {
+            if prior == u64::MAX { prior } else { prior + 1 }
+        } else if prior == 0 { 0 } else { prior - 1 }
+    }
+}
+
+/// Every prefix gives the same answer whether a contributor was retained, removed or added again.
+/// The caller supplies one edit per row containing this canonical leaf.
+fn leaf_history(edits: &[bool]) {
+    let mut at = 0usize;
+    let mut held: Option<Contributions> = None;
+    while at < edits.len()
+        invariant
+            at <= edits@.len(),
+            0 <= contributors(edits@, at as nat) <= u64::MAX,
+            (held is None) == (contributors(edits@, at as nat) == 0),
+            held matches Some(total) ==> total.count() == contributors(edits@, at as nat),
+        decreases edits@.len() - at,
+    {
+        let ghost prior = contributors(edits@, at as nat);
+        if edits[at] {
+            let mut growth = 0usize;
+            let change = stage_component(held, Contributions::one(), &mut growth);
+            assert((growth == 1) == (prior == 0));
+            assert((change is Overflow) == (prior == u64::MAX));
+            match change {
+                ComponentChange::Insert(total) => held = Some(total),
+                ComponentChange::Increment(total) => held = Some(total),
+                ComponentChange::Overflow => {},
+            }
+        } else if let Some(before) = held {
+            held = before.retracted();
+            assert((held is None) == (prior == 1));
+        }
+        at += 1;
+    }
+}
+
+/// Regrouping three partial unions preserves both the overflow decision and the surviving count.
+fn partition_order(first: Contributions, middle: Contributions, last: Contributions) {
+    let left = match apply_count(Some(first), middle) {
+        Some(pair) => apply_count(Some(pair), last),
+        None => None,
+    };
+    let right = match apply_count(Some(last), middle) {
+        Some(pair) => apply_count(Some(pair), first),
+        None => None,
+    };
+    let ghost sum = first.count() + middle.count() + last.count();
+    assert((left is None) == (sum > u64::MAX));
+    assert((right is None) == (sum > u64::MAX));
+    if let Some(a) = left {
+        if let Some(b) = right {
+            assert(a.count() == sum && b.count() == sum);
+        }
+    }
 }
 
 proof fn a_root_keeps_the_whole_certified_cut(

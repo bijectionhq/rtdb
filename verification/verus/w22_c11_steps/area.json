@@ -78,6 +78,8 @@
     "proof::laws::retaining_a_key_never_reduces_the_charge": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::the_same_component_is_never_charged_twice": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_new_component_consumes_one_place": "verification/verus/w22_c11_steps/laws.rs",
+    "proof::laws::leaf_history": "verification/verus/w22_c11_steps/laws.rs",
+    "proof::laws::partition_order": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_filtered_or_retimed_image_is_refused": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_retry_needs_both_birth_facts": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::an_admitted_range_has_an_owner_and_a_first_entry": "verification/verus/w22_c11_steps/laws.rs",
@@ -93,6 +95,16 @@
     "proof::laws::segment_order_cannot_change_the_row_count": "verification/verus/w22_c11_steps/laws.rs"
   },
   "controls": {
+    "a_retraction_discards_every_contributor": {
+      "defect": "Retracting one row discards the canonical leaf even when other rows still contribute it.",
+      "mutate": [{"file":"verification/verus/w22_c11_steps/laws.rs","find":"held = before.retracted();","replace":"held = None;"}],
+      "expect": [{"file":"verification/verus/w22_c11_steps/laws.rs","function":"leaf_history","category":"assertion failed"}]
+    },
+    "one_partition_is_counted_twice": {
+      "defect": "The last partition replaces the first when partial unions are combined in reverse order.",
+      "mutate": [{"file":"verification/verus/w22_c11_steps/laws.rs","find":"Some(pair) => apply_count(Some(pair), first)","replace":"Some(pair) => apply_count(Some(pair), last)"}],
+      "expect": [{"file":"verification/verus/w22_c11_steps/laws.rs","function":"partition_order","category":"assertion failed"}]
+    },
     "geometry_staging_omits_width": {
       "defect": "The staged vector reserves a byte per element regardless of its layout.",
       "mutate": [{
