@@ -174,8 +174,9 @@ mod tests {
         assert!(!band.contains(125) && !band.contains(131));
         let bands = [band, CountBand::around(0, 64)];
         assert!(within_bands(&[130, 1], &bands));
-        assert!(within_bands(&[130], &bands));
-        assert!(within_bands(&[130, 1, 200], &bands));
+        assert!(within_bands(&[], &[]));
+        assert!(!within_bands(&[130], &bands));
+        assert!(!within_bands(&[130, 1, 200], &bands));
         assert!(!within_bands(&[126, 2], &bands));
         assert!(!within_bands(&[1, 130], &bands));
         assert!(CountBand::around(i128::MAX, 64).contains(i128::MAX));
@@ -204,6 +205,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_stability_witness_with_missing_or_surplus_bands_requires_a_recheck() {
+        let center = TextStatistics { documents: 200, length: 10_000, frequencies: vec![30, 150] };
+        let mut bounds = TextBounds::around(&center, 64);
+        let admits = |bounds| TextStability { center: center.clone(), bounds: Some(bounds) }.contains(&center);
+        assert!(admits(bounds.clone()));
+        bounds.frequencies.push(CountBand::around(0, 64));
+        assert!(!admits(bounds.clone()));
+        bounds.frequencies.truncate(1);
+        assert!(!admits(bounds));
     }
 
     #[test]

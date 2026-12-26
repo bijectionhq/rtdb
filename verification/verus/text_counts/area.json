@@ -104,6 +104,23 @@
         }
       ]
     },
+    "unpaired_terms_are_certified": {
+      "defect": "A stability witness certifies a corpus without a one-to-one pairing of terms and frequency bands.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if frequencies.len() != bands.len() { return false; }",
+          "replace": "if frequencies.len() != bands.len() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "function": "within_bands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "wrong_within_bands": {
       "defect": "An out-of-band term is accepted.",
       "mutate": [
