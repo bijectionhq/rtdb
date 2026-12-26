@@ -1,0 +1,53 @@
+//! Composition laws for the decisions used by the production callers.
+
+use crate::{lost_holds_step, range_step};
+use vstd::prelude::*;
+
+verus! {
+
+/// Two ranges that lie apart have no instant in common.
+proof fn ranges_apart_share_no_instant(one: (i64, i64), other: (i64, i64), at: i64)
+    requires range_step::apart(one, other), range_step::within(one, at),
+    ensures !range_step::within(other, at),
+{
+}
+
+/// It does not matter which of two ranges is asked whether they lie apart.
+proof fn lying_apart_is_mutual(one: (i64, i64), other: (i64, i64))
+    ensures range_step::apart(one, other) == range_step::apart(other, one),
+{
+}
+
+/// What a removal of a window drops whole holds no instant outside the window.
+proof fn a_covered_range_holds_no_other_instant(outer: (i64, i64), inner: (i64, i64), at: i64)
+    requires range_step::covers(outer, inner), range_step::within(inner, at),
+    ensures range_step::within(outer, at),
+{
+}
+
+/// A range that holds an instant is never both apart from a window and inside it, so a removal has one answer.
+proof fn no_range_is_apart_and_covered(outer: (i64, i64), inner: (i64, i64))
+    requires range_step::within(inner, inner.0), range_step::covers(outer, inner),
+    ensures !range_step::apart(outer, inner),
+{
+}
+
+/// The parts of a split range lie apart, and each instant of the range is in one of them.
+proof fn a_split_gives_each_instant_once(lo: i64, hi: i64, end: i64, right: i64, at: i64)
+    requires lo < right <= hi, end + 1 == right,
+    ensures
+        range_step::apart((lo, end), (right, hi)),
+        range_step::within((lo, hi), at) <==> range_step::within((lo, end), at) || range_step::within((right, hi), at),
+{
+}
+
+/// A record on which nobody was told never waits for a decision, and a decision ends every wait.
+proof fn a_decision_ends_the_wait(told: bool, decided: bool)
+    ensures
+        !lost_holds_step::undecided(false, decided),
+        !lost_holds_step::undecided(told, true),
+        lost_holds_step::undecided(told, decided) ==> told,
+{
+}
+
+}

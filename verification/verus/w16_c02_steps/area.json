@@ -1,0 +1,1093 @@
+{
+  "summary": "Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle.rs",
+    "rust/crates/cell-records/src/records/members.rs",
+    "rust/crates/value/src/zone.rs",
+    "rust/crates/writer/src/pipeline/writer/firing_sources.rs",
+    "rust/crates/text/src/query/syntax.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::read_set_step::role_of": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::read_set_step::names_rows": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::read_set_step::counts_rows": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::read_set_step::names_a_row": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::read_set_step::spans_table": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::read_set_step::reaches_back": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::read_set_step::replaces": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::read_set_step::history_at": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::lifecycle_step::names_writer": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+    "proof::lifecycle_step::same_id": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+    "proof::lifecycle_step::made_as_asked": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+    "proof::lifecycle_step::names_limit": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+    "proof::members_step::same_role": "rust/crates/cell-records/src/records/members/members_step.rs",
+    "proof::members_step::drains": "rust/crates/cell-records/src/records/members/members_step.rs",
+    "proof::members_step::serves_cache": "rust/crates/cell-records/src/records/members/members_step.rs",
+    "proof::members_step::weighs_load": "rust/crates/cell-records/src/records/members/members_step.rs",
+    "proof::members_step::reads_needed": "rust/crates/cell-records/src/records/members/members_step.rs",
+    "proof::members_step::statement_fits": "rust/crates/cell-records/src/records/members/members_step.rs",
+    "proof::members_step::shard_of": "rust/crates/cell-records/src/records/members/members_step.rs",
+    "proof::members_step::is_whole": "rust/crates/cell-records/src/records/members/members_step.rs",
+    "proof::zone_step::form_of": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::colon_stands": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::is_digit": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::pair_value": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::sign_of": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::first_excess": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::total_seconds": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::clock_of": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::is_instant": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::shows_offset": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::suffix_of": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::is_region_byte": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::is_region_name": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::clock_at": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::instant_of": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::day_start": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::firing_sources_step::over_limit": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::firing_sources_step::past_head": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::firing_sources_step::is_unowed": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::firing_sources_step::repeat_of": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::firing_sources_step::same_place": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::firing_sources_step::is_change_of_place": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::firing_sources_step::is_row_of_source": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::firing_sources_step::transaction_of": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::firing_sources_step::event_ordinal": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::syntax_step::within": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::has_room": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::ends_word": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::starts_operand": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::edit_distance": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::fuzzy_fits": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::wildcard_fits": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::keeps_operator": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::first_states": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::next_states": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::bytes_beyond": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::band_of": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::cheapest": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::syntax_step::is_near": "rust/crates/text/src/query/syntax/syntax_step.rs",
+    "proof::laws::a_replaced_standing_loses_no_answer": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::laws::a_kept_standing_misses_no_answer": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::laws::a_control_member_serves_no_data": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::laws::edits_of_one_place_agree": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::laws::a_region_goes_on_with_what_can_begin_it": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::laws::lengths_are_as_far_apart_from_either_side": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::laws::the_least_cost_ignores_the_order": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::laws::passing_over_stars_keeps_every_state": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::laws::a_lost_match_stays_lost": "verification/verus/w16_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w16_c02_read_set_role_of": {
+      "defect": "Takes a fold of a bound for an ordinary table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "find": "    } else if fold {\n        Role::Fold",
+          "replace": "    } else if fold {\n        Role::Row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "function": "role_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_read_set_names_rows": {
+      "defect": "Lets an erase name the rows of a fold.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "find": "matches!(role, Role::Row)",
+          "replace": "matches!(role, Role::Row | Role::Fold)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "function": "names_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_read_set_counts_rows": {
+      "defect": "Forgets the table whose rows a fold counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "find": "matches!(role, Role::Fold)",
+          "replace": "matches!(role, Role::Receipt)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "function": "counts_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_read_set_names_a_row": {
+      "defect": "Names a row for a history without a version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "find": "names_rows(role) && versions > 0",
+          "replace": "names_rows(role)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "function": "names_a_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_read_set_spans_table": {
+      "defect": "A census page leaves no trace of its table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "find": "    census || new_places\n",
+          "replace": "    let _ = census;\n    new_places\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "function": "spans_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_read_set_reaches_back": {
+      "defect": "Answers from versions that begin after the asked time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "find": "Some(held) => held <= from, None => false",
+          "replace": "Some(_) => true, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "function": "reaches_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_read_set_replaces": {
+      "defect": "A shorter read takes the place of a longer one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "find": "Some(held) => read < held, None => true",
+          "replace": "Some(held) => read > held, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "function": "replaces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_read_set_history_at": {
+      "defect": "Leads to the history behind the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "find": "if at < held { Some(at) }",
+          "replace": "if at <= held { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+          "function": "history_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_lifecycle_names_writer": {
+      "defect": "Drops an installation without a writer that stopped.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "    epoch != 0\n",
+          "replace": "    epoch >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "function": "names_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_lifecycle_same_id": {
+      "defect": "Takes two ids of one length for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "            return false;\n        }\n        next += 1;",
+          "replace": "            return true;\n        }\n        next += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "function": "same_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_lifecycle_made_as_asked": {
+      "defect": "Confirms another database than the one asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "Some(asked) => same_id(asked, created),",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "function": "made_as_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_lifecycle_names_limit": {
+      "defect": "Names a limit that its sender left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "    kind != 0\n",
+          "replace": "    kind >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "function": "names_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_members_same_role": {
+      "defect": "Takes a worker for a node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "find": "(Role::Node, Role::Node) |",
+          "replace": "(Role::Node, Role::Node) | (Role::Worker, Role::Node) |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "function": "same_role",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_members_drains": {
+      "defect": "A draining member still takes work.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "find": "    stated.draining && !matches!(stated.role, Role::Control)",
+          "replace": "    !stated.draining && !matches!(stated.role, Role::Control)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "function": "drains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_members_serves_cache": {
+      "defect": "Asks a follower for the cache of its zone.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "find": "        Role::Control | Role::Follower | Role::AnalyticalReader => false,\n    }\n}\n\n/// Whether placement",
+          "replace": "        Role::Control | Role::Follower | Role::AnalyticalReader => true,\n    }\n}\n\n/// Whether placement"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "function": "serves_cache",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_members_weighs_load": {
+      "defect": "Places a database by the load of a worker.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "find": "Role::Worker | Role::Control => false,",
+          "replace": "Role::Worker | Role::Control => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "function": "weighs_load",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_members_reads_needed": {
+      "defect": "Gives work to a member that cannot read its schemas.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "find": "Some(reads) => reads, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "function": "reads_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_members_statement_fits": {
+      "defect": "Takes a statement that says nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "find": "    !blank && bytes <= most && !controls\n",
+          "replace": "    let _ = blank;\n    bytes <= most && !controls\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "function": "statement_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_members_shard_of": {
+      "defect": "Puts every member in the first shard.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "find": "    first as u16 % shards\n",
+          "replace": "    let _ = (first, shards);\n    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "function": "shard_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_members_is_whole": {
+      "defect": "Takes a census that could not be counted for a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "find": "missing == 0, None => false",
+          "replace": "missing == 0, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_form_of": {
+      "defect": "Reads the minutes of a spelling with colons one unit too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "6 => Some(Form { minutes: Some(Place { colon: Some(3), digits: 4 })",
+          "replace": "6 => Some(Form { minutes: Some(Place { colon: Some(3), digits: 3 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "form_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_colon_stands": {
+      "defect": "Takes any unit for a colon.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "Some(unit) => unit == 58,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "colon_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_is_digit": {
+      "defect": "Takes a colon for a digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "    48 <= unit && unit <= 57\n",
+          "replace": "    48 <= unit && unit <= 58\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "is_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_pair_value": {
+      "defect": "Drops the tens.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "Some((tens as i32 - 48) * 10 + (ones as i32 - 48))",
+          "replace": "Some(ones as i32 - 48)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "pair_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_sign_of": {
+      "defect": "Reads a minus as a plus.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "        Some(-1)\n",
+          "replace": "        Some(1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "sign_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_first_excess": {
+      "defect": "Admits an hour above 18.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "    if hours > 18 {",
+          "replace": "    if hours > 19 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "first_excess",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_total_seconds": {
+      "defect": "Loses the sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "if sign < 0 { -size } else { size }",
+          "replace": "if sign < 0 { size } else { size }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "total_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_clock_of": {
+      "defect": "Shows the hours of a west offset as east.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "Clock { negative: offset < 0,",
+          "replace": "Clock { negative: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "clock_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_is_instant": {
+      "defect": "Asks the rules about a time before the first instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "    -31_557_014_167_219_200 <= second && second <= 31_556_889_864_403_199\n}",
+          "replace": "    second <= 31_556_889_864_403_199\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "is_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_shows_offset": {
+      "defect": "Leaves the offset of a prefixed zone out.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "    !utc || !prefixed\n",
+          "replace": "    !utc && !prefixed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "shows_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_suffix_of": {
+      "defect": "Takes the rest of a longer name for an offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "        Suffix::Other\n",
+          "replace": "        Suffix::Offset\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "suffix_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_is_region_byte": {
+      "defect": "Refuses the slash between an area and its city.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "| b'0'..=b'9' | b'/' |",
+          "replace": "| b'0'..=b'9' |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "is_region_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_is_region_name": {
+      "defect": "Takes a name with a blank for a region.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "            return false;\n        }\n        next += 1;",
+          "replace": "            return true;\n        }\n        next += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "is_region_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_clock_at": {
+      "defect": "Shows an instant as if it were in UTC.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "{ Some(shown as i64) }",
+          "replace": "{ Some(second) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "clock_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_instant_of": {
+      "defect": "Takes the reading of a clock for the instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "{ Some(second as i64) }",
+          "replace": "{ Some(local) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "instant_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_zone_day_start": {
+      "defect": "Starts a skipped midnight at the reading that no clock showed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "find": "Some(transition) => transition, None => midnight - offset as i64",
+          "replace": "Some(_) => midnight, None => midnight - offset as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "function": "day_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_firing_over_limit": {
+      "defect": "Admits one source above the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "    sources > limit\n",
+          "replace": "    sources > limit && sources - limit > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "over_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_firing_past_head": {
+      "defect": "Fires for history that is not committed yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "    through > head\n",
+          "replace": "    let _ = (through, head);\n    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "past_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_firing_is_unowed": {
+      "defect": "Fires again for an event that was retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "    retired || !posted\n",
+          "replace": "    let _ = retired;\n    !posted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "is_unowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_firing_repeat_of": {
+      "defect": "Takes a second edit of one place for the first again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "Some(false) => Repeat::Conflict,",
+          "replace": "Some(false) => Repeat::Same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "repeat_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_firing_same_place": {
+      "defect": "Takes two places of one length for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "            return false;\n        }\n        next += 1;",
+          "replace": "            return true;\n        }\n        next += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "same_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_firing_is_change_of_place": {
+      "defect": "Reads the mask of a change in another place.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "    same_table && same_place && by_writer\n",
+          "replace": "    let _ = same_place;\n    same_table && by_writer\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "is_change_of_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_firing_is_row_of_source": {
+      "defect": "Judges the label of a row that the source does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "Some(named) => named, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "is_row_of_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_firing_transaction_of": {
+      "defect": "Gives every version the first transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "{ Some(version as i64) }",
+          "replace": "{ Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "transaction_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_firing_event_ordinal": {
+      "defect": "Forgets which event of a transaction fired.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "Some(ordinal) => ordinal, None => 0",
+          "replace": "Some(_) => 0, None => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "event_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_within": {
+      "defect": "Admits a count above the most.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "    count <= most\n",
+          "replace": "    let _ = (count, most);\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_has_room": {
+      "defect": "Refuses the last thing that fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "    count < most\n",
+          "replace": "    count < most && most - count > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_ends_word": {
+      "defect": "Reads a quotation mark into a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "    space || letter == 40 || letter == 41 || letter == 34\n",
+          "replace": "    space || letter == 40 || letter == 41\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "ends_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_starts_operand": {
+      "defect": "Ends an operand before a group.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "Kind::And | Kind::Or | Kind::Close => false,",
+          "replace": "Kind::And | Kind::Or | Kind::Close => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "starts_operand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_edit_distance": {
+      "defect": "Takes an unknown distance for two.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "{ Some(2) } else { None }",
+          "replace": "{ Some(2) } else { Some(2) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "edit_distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_fuzzy_fits": {
+      "defect": "Admits a word that its own distance can erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "    distance < letters && letters <= most\n",
+          "replace": "    distance <= letters && letters <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "fuzzy_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_wildcard_fits": {
+      "defect": "Admits a pattern without a letter.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "    literal && symbols <= most\n",
+          "replace": "    let _ = literal;\n    symbols <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "wildcard_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_keeps_operator": {
+      "defect": "Drops a single character behind a star.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "    !star || !behind_star\n",
+          "replace": "    !star && !behind_star\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "keeps_operator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_first_states": {
+      "defect": "Does not pass over a leading star.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "    1u128 | ((1u128 & stars) << 1u128)\n",
+          "replace": "    let _ = stars;\n    1u128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "first_states",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_next_states": {
+      "defect": "Forgets the characters that a star took.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "    let next = (states & stars) | ((states & taken) << 1u128);",
+          "replace": "    let next = (states & taken) << 1u128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "next_states",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_bytes_beyond": {
+      "defect": "Counts one byte for each letter.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "    bytes > (letters + distance) * 4\n",
+          "replace": "    bytes > letters + distance\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "bytes_beyond",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_band_of": {
+      "defect": "Lets the band end behind the word.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "{ row + distance } else { letters };",
+          "replace": "{ row + distance } else { row + distance };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "band_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_cheapest": {
+      "defect": "Lets a different letter pass for free.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "let kept = if differs { diagonal + 1 } else { diagonal };",
+          "replace": "let kept = if differs { diagonal } else { diagonal };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "cheapest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c02_syntax_is_near": {
+      "defect": "Matches a word however many edits it takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "    between <= distance && edits <= distance\n",
+          "replace": "    let _ = edits;\n    between <= distance\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "function": "is_near",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

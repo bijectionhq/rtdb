@@ -24,6 +24,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod roots_step;
+
 const GRANT_ROOTS_FORMAT: u32 = ControlFamily::GrantRoots.declaration().format();
 const POOL_SIGNER_FORMAT: u32 = ControlFamily::PoolSigner.declaration().format();
 
@@ -167,7 +170,7 @@ impl GrantRoots {
     /// The cell's current grant root set, when it has published one.
     pub async fn current(&self) -> Result<Option<RootSet>> {
         Ok(GrantRootRegisters::new(self.registers.objects()).current(&self.cell).await?
-            .map(|held| held.value.roots).filter(|roots| roots.version() != 0))
+            .map(|held| held.value.roots).filter(|roots| roots_step::is_published(roots.version())))
     }
 
     /// `pool`'s activated signer slot, when it has one.

@@ -7,8 +7,11 @@ use rtdb_value::{counter::next_u64, error::OutcomeEffect};
 use std::convert::Infallible;
 
 mod answer_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod restore_step;
 mod settle_run;
 
+use restore_step::{Settling, Source, TimeStand};
 use settle_run::{Ask, Job, Refusal as Unsettled, Told};
 
 /// An admitted order over the head at `version`.
@@ -177,6 +180,34 @@ fn time_not_settled() -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_AHEAD, "The asked time is not settled yet: a commit can still be timed up to it. Ask again in a second, or once that time has passed")
 }
 
+/// Which reader answers for `head`.
+fn source(head: &Head) -> Source {
+    restore_step::source(matches!(head, Head::Hot { .. }), matches!(head, Head::End { .. }))
+}
+
+/// The refusal for a restore of `db` that [`settle_run`] ended without an answer.
+fn unsettled(db: Db, port: &SettlePort<'_>, end: Unsettled<Anomaly>) -> Result<Anomaly> {
+    Ok(match end {
+        Unsettled::Failed(error) => error,
+        Unsettled::Moved => {
+            head_moved(db, format!("expected version {}, found {}", port.order()?.version, port.observed()?.head.version.0))
+        }
+        Unsettled::NotParked => {
+            Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first"))
+        }
+        Unsettled::OtherStanding => head_moved(db, "the standing that admitted the restore changed"),
+        Unsettled::LaterCommit => later_commit(db, port.last_commit),
+        Unsettled::ShortCopy { through } => {
+            let copy = port.order()?.kept.ok_or_else(astray)?.database;
+            Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!(
+                "{copy} keeps {db} through version {through}, and the last commit is {}. The copy stays as it is, and nothing was \
+                 undone. Restore under a new key, with another id for the copy", port.last_commit,
+            ))
+        }
+        Unsettled::Stray => astray(),
+    })
+}
+
 impl Seats {
     pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<RestoreFrontier> {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
@@ -187,12 +218,13 @@ impl Seats {
         let cold = self.checked_restore_root(db, &observed.head.value).await?;
         let opener = self.databases.opener();
         let log = self.log(db);
-        let reader = if matches!(&observed.head.value, Head::Hot { .. }) {
+        let from = source(&observed.head.value);
+        let reader = if matches!(from, Source::Writer) {
             // The awake register fixes the writer's opening boundary. Its
             // committed tail may have appended past that position without CAS.
             let buffers = opener.buffers();
             opener.reader_at_head(log, observed.head, buffers.object_store().as_ref()).await?
-        } else if matches!(&observed.head.value, Head::End { .. }) {
+        } else if matches!(from, Source::Ended) {
             self.open_fork_reader(&log, &observed).await?
         } else {
             opener.recorded_reader_at_head(log, observed.head).await?
@@ -251,26 +283,10 @@ impl Seats {
             let told = port.answer(ask).await.unwrap_or_else(Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
-        Err(match end {
-            Ok(()) => return Ok(port.sealed),
-            Err(Unsettled::Failed(error)) => error,
-            Err(Unsettled::Moved) => {
-                head_moved(db, format!("expected version {}, found {}", port.order()?.version, port.observed()?.head.version.0))
-            }
-            Err(Unsettled::NotParked) => {
-                Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first"))
-            }
-            Err(Unsettled::OtherStanding) => head_moved(db, "the standing that admitted the restore changed"),
-            Err(Unsettled::LaterCommit) => later_commit(db, port.last_commit),
-            Err(Unsettled::ShortCopy { through }) => {
-                let copy = port.order()?.kept.ok_or_else(astray)?.database;
-                Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!(
-                    "{copy} keeps {db} through version {through}, and the last commit is {}. The copy stays as it is, and nothing was \
-                     undone. Restore under a new key, with another id for the copy", port.last_commit,
-                ))
-            }
-            Err(Unsettled::Stray) => astray(),
-        })
+        match end {
+            Ok(()) => Ok(port.sealed),
+            Err(end) => Err(unsettled(db, &port, end)?),
+        }
     }
 
     /// Ends a restore that another caller left pending on `db`'s parked head, under the caller's turn. A head without a mark
@@ -333,53 +349,26 @@ impl Seats {
             Ok(answer_run::Shown::Nothing) => return Ok(None),
             Ok(answer_run::Shown::Stamp) => {
                 let recorded = port.stamp.ok_or_else(astray)?;
-                let scope = ServingScope {
-                    r#ref: ScopeRef { database_id: db, writer_epoch: recorded.serving_epoch },
-                    pool: self.pool.clone(),
-                    cell: self.cell.clone(),
-                };
-                return Ok(Some((None, RestoreReceipt {
-                    predecessor: scope.clone(), successor: scope, restored: None,
-                    marker_home_lsn: Some(rtdb_value::coord::Lsn(recorded.at)),
-                })));
+                return Ok(Some((None, self.stamped_receipt(db, &recorded))));
             }
             Ok(answer_run::Shown::Rewind) => port.rewind.ok_or_else(astray)?,
             Err(answer_run::Refusal::Failed(error)) => return Err(error),
             Err(answer_run::Refusal::Stray) => return Err(astray()),
         };
-        let restore = recorded.restore;
-        let scope = restore
-            .scope_change
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded restore has no scope transition"))?;
-        let scope_db = Db(uuid::Uuid::from_bytes(scope.database));
-        let at = |writer_epoch| ServingScope {
-            r#ref: ScopeRef { database_id: scope_db, writer_epoch },
-            pool: Pool::new(&scope.pool),
-            cell: Cell::new(&scope.cell),
+        rewound_receipt(recorded).map(Some)
+    }
+
+    /// The receipt of a restore that stamped the head of `db` where it stood.
+    fn stamped_receipt(&self, db: Db, recorded: &rtdb_writer::RecordedHeadRestore) -> RestoreReceipt {
+        let scope = ServingScope {
+            r#ref: ScopeRef { database_id: db, writer_epoch: recorded.serving_epoch },
+            pool: self.pool.clone(),
+            cell: self.cell.clone(),
         };
-        let proof = scope
-            .proof
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence"))?;
-        let receipt = RestoreReceipt {
-            predecessor: at(scope.predecessor_epoch),
-            successor: at(scope.successor_epoch),
-            restored: Some(RestoredCut {
-                mark: rtdb_cell_records::restore_points::RestoreMark {
-                    cap: Version(restore.position),
-                    at: Version(restore.at),
-                    cap_time_micros: scope.cut_time_micros,
-                },
-                source_through: rtdb_value::coord::Lsn(restore.through),
-                source_root: restore.root,
-                proof,
-                marker: recorded.marker,
-                sealed_restore: recorded.sealed_restore,
-            }),
-            // A cold restore is one log's (SHARD-v2 R60 S7: the fields of a restore of shards stay absent).
-            marker_home_lsn: None,
-        };
-        let kept = scope.kept_database.map(|bytes| Db(uuid::Uuid::from_bytes(bytes)));
-        Ok(Some((kept, receipt)))
+        RestoreReceipt {
+            predecessor: scope.clone(), successor: scope, restored: None,
+            marker_home_lsn: Some(rtdb_value::coord::Lsn(recorded.at)),
+        }
     }
 
     /// Brings the pool's timers and fired entries in step with the restored head. The restore is answered only after it.
@@ -413,7 +402,7 @@ impl Seats {
         let log = self.log(db);
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
-        if observed.head.version.0 != expected_version || !matches!(&observed.head.value, Head::Cold(_)) {
+        if !restore_step::is_still_parked(observed.head.version.0, expected_version, matches!(&observed.head.value, Head::Cold(_))) {
             return Err(head_moved(db, "the parked suspension changed before Resume"));
         }
         let at = observed.head.value.recorded();
@@ -422,12 +411,12 @@ impl Seats {
             time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
         };
         // Only an erase moves the head past the fence. Without one, the seal the suspension kept is the seal of this cut.
-        let (cut, sealed) = if at.0 == fence.head_position {
+        let (cut, sealed) = if restore_step::keeps_fence(at.0, fence.head_position) {
             (parked.suspended_at(fence.cut_version), fence_sealed.cloned())
         } else {
             self.suspension_cut(db, &observed, parked, None).await?
         };
-        if at.0 != 0 && sealed.is_none() {
+        if restore_step::lacks_seal(at.0, sealed.is_some()) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The Resume cut has no exact seal"));
         }
         Ok(crate::lifecycle::acts::ResumeCut { cut, sealed })
@@ -448,29 +437,43 @@ impl Seats {
             let (observed, database) = self.open_restore_head(db, &log).await?;
             let (predecessor, census_floor) = database.applied_census_floor().await?;
             let last = predecessor.map(|time| time.0);
-            let mut settled = instant_step::instant_settled(last, as_of_micros, census_floor.0);
-            if !settled {
-                let now = rtdb_log::KeeperTime::new(&log).witness().await?.lower();
-                let floor = instant_step::settling_floor(as_of_micros, now.0).ok_or_else(time_not_settled)?;
-                if matches!(observed.head.value, Head::Hot { .. }) {
-                    if !marked && let Some(seat) = self.held(db)
-                        && seat.advance_idle_owner_time(Version(0), Version(u64::MAX)).await?.is_some()
-                    {
-                        // The mark is a record of the log, so the head is read again and says itself what it promises.
-                        marked = true;
-                        continue;
-                    }
-                } else {
-                    // The fence is durable before the head is looked at again, so whoever wakes the database reads it.
-                    let fence = self.records.advance_census_fence(&self.cell, db, floor).await?;
-                    if self.observe(db).await?.is_none_or(|current| current.head.version != observed.head.version) {
-                        return Err(head_moved(db, "it was woken while its restore time was read"));
-                    }
-                    settled = instant_step::instant_settled(last, as_of_micros, fence);
-                }
+            let stand = if instant_step::instant_settled(last, as_of_micros, census_floor.0) {
+                TimeStand::Settled
+            } else {
+                self.settle_restore_time(db, &log, &observed.head, last, as_of_micros, marked).await?
+            };
+            match stand {
+                TimeStand::Settled =>
+                    return Ok((observed.writer_epoch.0, database.resolve_restore_time(&log, observed, Timestamp(as_of_micros)).await?)),
+                // The mark is a record of the log, so the head is read again and says itself what it promises.
+                TimeStand::Marked => marked = true,
+                TimeStand::Open => return Err(time_not_settled()),
             }
-            if !settled { return Err(time_not_settled()); }
-            return Ok((observed.writer_epoch.0, database.resolve_restore_time(&log, observed, Timestamp(as_of_micros)).await?));
+        }
+    }
+
+    /// Tries to settle `as_of_micros` behind the commit at `last`: by a mark of the idle writer, or by a fence at a parked head.
+    async fn settle_restore_time(
+        &self, db: Db, log: &DatabaseLog, head: &Versioned<Head>, last: Option<i64>, as_of_micros: i64, marked: bool,
+    ) -> Result<TimeStand> {
+        let now = rtdb_log::KeeperTime::new(log).witness().await?.lower();
+        let floor = instant_step::settling_floor(as_of_micros, now.0).ok_or_else(time_not_settled)?;
+        match restore_step::settling(matches!(head.value, Head::Hot { .. }), marked) {
+            Settling::Mark => {
+                let Some(seat) = self.held(db) else { return Ok(TimeStand::Open) };
+                let mark = seat.advance_idle_owner_time(Version(0), Version(u64::MAX)).await?;
+                Ok(restore_step::after_mark(mark.is_some()))
+            }
+            Settling::Fence => {
+                // The fence is durable before the head is looked at again, so whoever wakes the database reads it.
+                let fence = self.records.advance_census_fence(&self.cell, db, floor).await?;
+                let current = self.observe(db).await?.map(|current| current.head.version.0);
+                if restore_step::has_moved(current, head.version.0) {
+                    return Err(head_moved(db, "it was woken while its restore time was read"));
+                }
+                Ok(restore_step::after_fence(instant_step::instant_settled(last, as_of_micros, fence)))
+            }
+            Settling::Wait => Ok(TimeStand::Open),
         }
     }
 
@@ -491,7 +494,7 @@ impl Seats {
         }
         self.checked_restore_root(db, &head.value).await?;
         let storage = self.databases.opener();
-        let database = if matches!(head.value, Head::Hot { .. }) {
+        let database = if matches!(source(&head.value), Source::Writer) {
             let buffers = storage.buffers();
             storage.reader_at_head(log.clone(), head.clone(), buffers.object_store().as_ref()).await?
         } else {
@@ -509,6 +512,43 @@ impl Seats {
             restorable: RestorableRange { from_micros: range.from.0, through_micros: range.through.0 },
         })
     }
+}
+
+/// The kept fork and the receipt of a recorded restore that rewound its database.
+fn rewound_receipt(recorded: rtdb_writer::RecordedRestore) -> Result<(Option<Db>, RestoreReceipt)> {
+    let restore = recorded.restore;
+    let scope = restore
+        .scope_change
+        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded restore has no scope transition"))?;
+    let scope_db = Db(uuid::Uuid::from_bytes(scope.database));
+    let at = |writer_epoch| ServingScope {
+        r#ref: ScopeRef { database_id: scope_db, writer_epoch },
+        pool: Pool::new(&scope.pool),
+        cell: Cell::new(&scope.cell),
+    };
+    let proof = scope
+        .proof
+        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence"))?;
+    let receipt = RestoreReceipt {
+        predecessor: at(scope.predecessor_epoch),
+        successor: at(scope.successor_epoch),
+        restored: Some(RestoredCut {
+            mark: rtdb_cell_records::restore_points::RestoreMark {
+                cap: Version(restore.position),
+                at: Version(restore.at),
+                cap_time_micros: scope.cut_time_micros,
+            },
+            source_through: rtdb_value::coord::Lsn(restore.through),
+            source_root: restore.root,
+            proof,
+            marker: recorded.marker,
+            sealed_restore: recorded.sealed_restore,
+        }),
+        // A cold restore is one log's (SHARD-v2 R60 S7: the fields of a restore of shards stay absent).
+        marker_home_lsn: None,
+    };
+    let kept = scope.kept_database.map(|bytes| Db(uuid::Uuid::from_bytes(bytes)));
+    Ok((kept, receipt))
 }
 
 /// The standing of the parked `base` of `writer_epoch`, and the one of a restored head that replaces it. Every caller that

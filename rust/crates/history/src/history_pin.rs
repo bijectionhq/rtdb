@@ -15,6 +15,9 @@ mod history_pin_bound_step;
 #[path = "history_pin_order_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_pin_order_step;
+#[path = "history_pin_slot_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod history_pin_slot_step;
 use rtdb_value::budget::count_admits_one;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, lapse::{WitnessedLower, WitnessedUpper}, timestamp::Timestamp};
 
@@ -287,11 +290,7 @@ impl PinOccupancy {
     }
 
     pub const fn of_class(self, class: PinClass) -> usize {
-        match class {
-            PinClass::Read => self.read,
-            PinClass::Durable => self.durable,
-            PinClass::System => self.system,
-        }
+        history_pin_slot_step::class_slots(class.number(), self.read, self.durable, self.system)
     }
 }
 
@@ -1354,19 +1353,14 @@ fn closed_eviction_victim<'a>(closed: impl IntoIterator<Item = (&'a String, &'a 
     closed
         .into_iter()
         .min_by(|(ka, ua), (kb, ub)| {
-            if ka == kb && ua == ub {
-                std::cmp::Ordering::Equal
-            } else if history_pin_step::closed_eviction_prefers_first(
+            let first = history_pin_step::closed_eviction_prefers_first(
                 ua.is_none(),
-                ua.unwrap_or(Timestamp::MAX).0,
+                history_pin_slot_step::tombstone_end(ua.map(|until| until.0)),
                 ub.is_none(),
-                ub.unwrap_or(Timestamp::MAX).0,
+                history_pin_slot_step::tombstone_end(ub.map(|until| until.0)),
                 ka < kb,
-            ) {
-                std::cmp::Ordering::Less
-            } else {
-                std::cmp::Ordering::Greater
-            }
+            );
+            history_pin_slot_step::victim_order(ka == kb && ua == ub, first)
         })
         .map(|(key, _)| key.as_str())
 }
@@ -1422,6 +1416,7 @@ pub struct FeedPinRequest {
 
 /// The history register name of a client's hold under its authenticated principal.
 pub fn feed_pin_name(principal: &[u8], pin_id: u64) -> String {
+    use history_pin_slot_step::{hex_digit, lower_half, upper_half};
     use sha2::{Digest, Sha256};
 
     let mut name = Sha256::new();
@@ -1429,7 +1424,7 @@ pub fn feed_pin_name(principal: &[u8], pin_id: u64) -> String {
     name.update(principal);
     name.update(b"\0");
     name.update(pin_id.to_be_bytes());
-    name.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+    name.finalize().iter().flat_map(|byte| [hex_digit(upper_half(*byte)), hex_digit(lower_half(*byte))]).map(char::from).collect()
 }
 
 #[cfg(test)]

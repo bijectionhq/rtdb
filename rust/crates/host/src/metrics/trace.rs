@@ -7,6 +7,9 @@ use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use tokio::sync::Notify;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod trace_step;
+
 /// Content-Type for OTLP/HTTP protobuf trace requests and responses, matching upstream `OtlpHttpSpanExporter`.
 pub const OTLP_PROTOBUF_CONTENT_TYPE: &str = "application/x-protobuf";
 
@@ -144,6 +147,18 @@ struct Attribute { name: String, value: AttributeValue, _reservation: Arc<Memory
 enum AttributeValue { Text(String), Integer(i64, String), Boolean(bool) }
 
 impl AttributeValue {
+    fn of(value: TraceValue<'_>) -> Self {
+        match value {
+            TraceValue::Text(value) => Self::Text(value.to_owned()),
+            TraceValue::Integer(value) => Self::Integer(value, value.to_string()),
+            TraceValue::Unsigned(value) => {
+                let signed = trace_step::signed(value);
+                Self::Integer(signed, signed.to_string())
+            }
+            TraceValue::Boolean(value) => Self::Boolean(value),
+        }
+    }
+
     fn text(&self) -> &str {
         match self {
             Self::Text(value) | Self::Integer(_, value) => value,
@@ -188,7 +203,7 @@ impl TraceRecord {
         let bytes = resource.iter().try_fold(envelope, |bytes, (key, value)| size(bytes, attribute_bytes(key.len(), value.len())?))?;
         let bytes = records.iter().try_fold(bytes, |bytes, record| size(bytes, record.span_bytes()?))?;
         // The messages and their encoding are each at most `bytes`, and live together until the messages drop.
-        let reservation = memory.reserve(bytes.checked_mul(2).ok_or_else(overflow)?)?;
+        let reservation = memory.reserve(trace_step::payload_charge(bytes).ok_or_else(overflow)?)?;
         let request = OtlpExportTraceRequest {
             resource_spans: vec![OtlpResourceSpans {
                 resource: Some(OtlpResource {
@@ -204,7 +219,8 @@ impl TraceRecord {
     }
     /// An upper bound on this span's message and on its encoding.
     fn span_bytes(&self) -> Result<usize> {
-        let span = std::mem::size_of::<OtlpSpan>() + MESSAGE_FRAMING + self.context.trace_id.len() + 2 * self.context.span_id.len();
+        let message = std::mem::size_of::<OtlpSpan>() + MESSAGE_FRAMING;
+        let span = trace_step::span_base(message, self.context.trace_id.len(), self.context.span_id.len()).ok_or_else(overflow)?;
         self.attributes.iter().try_fold(size(span, self.name.len())?, |bytes, attribute| {
             size(bytes, attribute_bytes(attribute.name.len(), attribute.value.text().len())?)
         })
@@ -242,6 +258,20 @@ struct Shared {
     monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, entropy: Arc<dyn Entropy>,
     dropped: AtomicU64, exported: AtomicU64, failed: AtomicU64, _reservation: Arc<MemoryReservation>,
 }
+impl Shared {
+    /// The budget and the identity of a new span, in the trace of `parent` or in one of its own. `None` where the budget or the
+    /// source of randomness refuses.
+    fn admit_span(&self, bytes: usize, parent: Option<SpanContext>) -> Option<(Arc<MemoryReservation>, SpanContext)> {
+        let reservation = self.memory.reserve(bytes).ok()?;
+        let trace_id = match parent { Some(parent) => parent.trace_id, None => self.random()? };
+        Some((reservation, SpanContext { trace_id, span_id: self.random()? }))
+    }
+    fn random<const N: usize>(&self) -> Option<[u8; N]> {
+        let mut id = [0u8; N];
+        self.entropy.fill_bytes(&mut id).ok()?;
+        Some(id)
+    }
+}
 pub struct TraceRecorder { shared: Arc<Shared>, query: bool, transaction: bool }
 pub(crate) struct TraceReceiver { shared: Arc<Shared> }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -260,7 +290,7 @@ impl TraceRecorder {
         entropy: Arc<dyn Entropy>,
     ) -> Result<(Arc<Self>, TraceReceiver)> {
         if capacity == 0 { return Err(Anomaly::from_code(crate::metrics::errors::CAPACITY, "Trace capacity must be positive")); }
-        let reservation = memory.reserve(capacity.checked_mul(std::mem::size_of::<TraceRecord>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
+        let reservation = memory.reserve(trace_step::queue_charge(capacity, std::mem::size_of::<TraceRecord>()).ok_or_else(overflow)?)?;
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue { closed: false, records: VecDeque::with_capacity(capacity) }),
             ready: Notify::new(), capacity, memory, monotonic, wall, entropy,
@@ -277,55 +307,40 @@ impl Tracer for TraceRecorder {
     fn transaction_enabled(&self) -> bool { self.transaction }
     fn start(&self, parent: Option<SpanContext>, name: &str, attributes: &[(&str, TraceValue<'_>)]) -> Option<Box<dyn TraceSpan>> {
         if self.shared.queue.lock().closed { return None; }
-        let bytes = name.len().checked_add(4096 + ATTRIBUTES * std::mem::size_of::<Attribute>())?;
-        let reservation = match self.shared.memory.reserve(bytes) { Ok(reservation) => reservation, Err(_) => { self.shared.dropped.fetch_add(1, Ordering::Relaxed); return None; } };
-        let trace_id = match parent {
-            Some(parent) => parent.trace_id,
-            None => {
-                let mut id = [0u8; 16];
-                if self.shared.entropy.fill_bytes(&mut id).is_err() {
-                    self.shared.dropped.fetch_add(1, Ordering::Relaxed);
-                    return None;
-                }
-                id
-            }
-        };
-        let mut span_id = [0u8; 8];
-        if self.shared.entropy.fill_bytes(&mut span_id).is_err() {
+        let bytes = trace_step::span_charge(name.len(), ATTRIBUTES, std::mem::size_of::<Attribute>())?;
+        let Some((reservation, context)) = self.shared.admit_span(bytes, parent) else {
             self.shared.dropped.fetch_add(1, Ordering::Relaxed);
             return None;
-        }
+        };
         let started = self.shared.wall.now();
         let started_tick = self.shared.monotonic.now();
         let mut span = RecordedSpan {
             shared: Arc::clone(&self.shared),
             started_tick,
-            record: TraceRecord { context: SpanContext { trace_id, span_id }, parent, name: name.into(), started, ended: started, attributes: Vec::with_capacity(ATTRIBUTES), dropped_attributes: 0, _reservation: reservation },
+            record: TraceRecord { context, parent, name: name.into(), started, ended: started, attributes: Vec::with_capacity(ATTRIBUTES), dropped_attributes: 0, _reservation: reservation },
         };
         for (name, value) in attributes { span.attribute(name, *value); }
         Some(Box::new(span))
     }
 }
 struct RecordedSpan { shared: Arc<Shared>, started_tick: Tick, record: TraceRecord }
+impl RecordedSpan {
+    /// The attribute with the budget that it holds, or `None` where the budget refuses it.
+    fn funded(&self, name: &str, value: TraceValue<'_>) -> Option<Attribute> {
+        let text = match value { TraceValue::Text(text) => Some(text.len()), _ => None };
+        let bytes = trace_step::attribute_charge(name.len(), trace_step::value_length(text))?;
+        let reservation = self.shared.memory.reserve(bytes).ok()?;
+        Some(Attribute { name: name.into(), value: AttributeValue::of(value), _reservation: reservation })
+    }
+}
 impl TraceSpan for RecordedSpan {
     fn context(&self) -> SpanContext { self.record.context }
     fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
+        let known = self.record.attributes.iter().any(|attribute| attribute.name == name);
+        let refused = trace_step::refuses_attribute(known, self.record.attributes.len(), ATTRIBUTES);
+        let attribute = if refused { None } else { self.funded(name, value) };
         let record = &mut self.record;
-        let known = record.attributes.iter().any(|attribute| attribute.name == name);
-        if !known && record.attributes.len() == ATTRIBUTES { record.dropped_attributes = record.dropped_attributes.saturating_add(1); return; }
-        let length = match value { TraceValue::Text(value) => value.len(), _ => 32 };
-        let reservation = name.len().checked_add(length).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| self.shared.memory.reserve(bytes).ok());
-        let Some(reservation) = reservation else { record.dropped_attributes = record.dropped_attributes.saturating_add(1); return; };
-        let value = match value {
-            TraceValue::Text(value) => AttributeValue::Text(value.to_owned()),
-            TraceValue::Integer(value) => AttributeValue::Integer(value, value.to_string()),
-            TraceValue::Unsigned(value) => {
-                let clamped = value.min(i64::MAX as u64) as i64;
-                AttributeValue::Integer(clamped, clamped.to_string())
-            }
-            TraceValue::Boolean(value) => AttributeValue::Boolean(value),
-        };
-        let attribute = Attribute { name: name.into(), value, _reservation: reservation };
+        let Some(attribute) = attribute else { record.dropped_attributes = trace_step::one_more(record.dropped_attributes); return; };
         match record.attributes.iter_mut().find(|held| held.name == name) {
             Some(held) => *held = attribute,
             None => record.attributes.push(attribute),
@@ -341,7 +356,7 @@ impl Drop for RecordedSpan {
             attributes: std::mem::take(attributes), dropped_attributes: *dropped_attributes, _reservation: Arc::clone(_reservation),
         };
         let mut queue = self.shared.queue.lock();
-        if queue.closed || queue.records.len() == self.shared.capacity { self.shared.dropped.fetch_add(1, Ordering::Relaxed); return; }
+        if !trace_step::admits(queue.closed, queue.records.len(), self.shared.capacity) { self.shared.dropped.fetch_add(1, Ordering::Relaxed); return; }
         queue.records.push_back(record); drop(queue); self.shared.ready.notify_one();
     }
 }
@@ -376,7 +391,7 @@ impl crate::metrics::Registry {
     }
 }
 pub(crate) fn nanos(time: WallTime) -> u64 {
-    u64::try_from(time.as_micros().max(0)).unwrap_or(0).saturating_mul(1_000)
+    trace_step::unix_nanos(time.as_micros())
 }
 fn size(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(overflow) }
 fn overflow() -> Anomaly { Anomaly::from_code(crate::metrics::errors::SIZE, "Trace allocation size overflow") }

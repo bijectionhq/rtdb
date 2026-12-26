@@ -18,6 +18,11 @@ use rtdb_wire::{told::{field::{present, Refused}, reach::limit_of}, v1 as proto}
 
 use crate::native_fields::{self, CountForm, CountGuardForm, WindowForm, WriteForm};
 
+#[path = "transact_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transact_step;
+use transact_step::{self as step, Bound, IndexPlan, Instant, Literal, RowTime, Said, Side};
+
 pub type IndexSpecValidator<'a> = &'a dyn Fn(
     &KindId,
     &TableRef,
@@ -74,7 +79,6 @@ fn decode_anchor(anchor: proto::Anchor, memory: &Arc<MemoryBudget>) -> Result<An
 
 fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard, Status> {
     use proto::guard::Guard as WireGuard;
-    use proto::version::Expect;
     Ok(
         match guard
             .guard
@@ -85,29 +89,35 @@ fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard
                 table: table(&version.table)?,
                 id: entity(version.id, memory)?,
                 valid_at: said_time("guard.version.valid_at", version.valid_at)?,
-                expect: match version
-                    .expect
-                    .ok_or_else(|| status::incorrect("Version needs an expectation"))?
-                {
-                    Expect::Absent(_) => Version::Absent,
-                    Expect::Present(_) => Version::Present,
-                    Expect::Written(cut) => Version::Written(basis(cut)?),
-                },
+                expect: version_expected(version.expect)?,
             },
             WireGuard::CountAtMost(count) => {
                 let CountGuardForm { table: name, range, when } = native_fields::count_guard(count);
                 Guard::CountAtMost {
                     range: count_range(table(&name)?, range, memory)?,
-                    when: match proto::When::try_from(when) {
-                        Ok(proto::When::Before) => When::Before,
-                        Ok(proto::When::After) => When::After,
-                        Ok(proto::When::Unspecified) => return Err(status::incorrect("count.when is missing")),
-                        Err(_) => return Err(status::incorrect("Invalid count phase")),
-                    },
+                    when: count_phase(when)?,
                 }
             }
         },
     )
+}
+
+fn version_expected(expect: Option<proto::version::Expect>) -> Result<Version, Status> {
+    use proto::version::Expect;
+    match expect.ok_or_else(|| status::incorrect("Version needs an expectation"))? {
+        Expect::Absent(_) => Ok(Version::Absent),
+        Expect::Present(_) => Ok(Version::Present),
+        Expect::Written(cut) => basis(cut).map(Version::Written),
+    }
+}
+
+fn count_phase(when: i32) -> Result<When, Status> {
+    match proto::When::try_from(when) {
+        Ok(proto::When::Before) => Ok(When::Before),
+        Ok(proto::When::After) => Ok(When::After),
+        Ok(proto::When::Unspecified) => Err(status::incorrect("count.when is missing")),
+        Err(_) => Err(status::incorrect("Invalid count phase")),
+    }
 }
 
 /// The range that a guard or a constraint counts. Each end and the time are said, or the request is refused.
@@ -189,94 +199,10 @@ fn declaration(
     use proto::declare::Change;
     Ok(
         match change.ok_or_else(|| status::incorrect("Missing declaration"))? {
-            Change::Schema(schema) => {
-                let size = schema
-                    .arrow_schema_ipc
-                    .len()
-                    .checked_mul(8)
-                    .ok_or_else(|| status::incorrect("Arrow schema exceeds addressable memory"))?;
-                let _charge = memory.reserve(size).map_err(rtdb_wire::grpc::anomaly)?;
-                let schema = rtdb_format::ipc::read_schema_message(&schema.arrow_schema_ipc)
-                    .map_err(rtdb_wire::grpc::anomaly)?;
-                let columns = schema
-                    .fields()
-                    .iter()
-                    .map(|field| {
-                        rtdb_value::unit_digest::require_application_column(field.name()).map_err(rtdb_wire::grpc::anomaly)?;
-                        Ok((
-                            field.name().clone(),
-                            rtdb_columnar::from_field(field).map_err(rtdb_wire::grpc::anomaly)?,
-                        ))
-                    })
-                    .collect::<Result<rtdb_value::ordered::StructFields<_>, Status>>()?;
-                if columns.len() != schema.fields().len() {
-                    return Err(status::incorrect("Duplicate column in schema"));
-                }
-                Declaration::Schema(columns)
-            }
-            Change::Index(index) => {
-                use proto::{IndexKind, index::Options};
-                let kind = IndexKind::try_from(index.kind).map_err(|_| status::unsupported("declare.index.kind"))?;
-                let (kind_id, options) = match (kind, index.options) {
-                    (IndexKind::Ordered, None) => {
-                        let mut columns = index.columns.into_iter();
-                        let column = columns.next().ok_or_else(|| status::incorrect("Ordered index needs a column"))?;
-                        return Ok(Declaration::Index { name: index.name, column, additional_columns: columns.collect() });
-                    }
-                    (IndexKind::Search, Some(Options::Search(options))) => (
-                        KindId::literal("search"),
-                        BTreeMap::from([
-                            ("analyzer".into(), Value::Utf8(options.analyzer)),
-                            ("history".into(), Value::Bool(present("search_index_options.history", options.history).map_err(lost)?)),
-                        ]),
-                    ),
-                    (IndexKind::Spatial, None) => (KindId::literal("spatial"), BTreeMap::new()),
-                    (IndexKind::Vector, Some(Options::Vector(options))) => (
-                        KindId::literal("vector"),
-                        BTreeMap::from([
-                            ("method".into(), Value::Utf8(options.method)),
-                            ("dimensions".into(), Value::I64(i64::from(options.dimensions))),
-                            ("recall".into(), Value::F64(options.recall)),
-                        ]),
-                    ),
-                    (IndexKind::Unspecified, _) => return Err(status::unsupported("declare.index.kind")),
-                    _ => return Err(status::incorrect("Index kind and options must agree; the vector method is ivf")),
-                };
-                let spec = validate_spec(&kind_id, table, &index.name, &index.columns, &[], &options)
-                    .map_err(rtdb_wire::grpc::anomaly)?;
-                Declaration::SideIndex {
-                    name: index.name,
-                    kind: kind_id,
-                    columns: index.columns,
-                    partition_columns: Vec::new(),
-                    spec,
-                }
-            }
+            Change::Schema(schema) => schema_declaration(&schema.arrow_schema_ipc, memory)?,
+            Change::Index(index) => index_declaration(table, index, validate_spec)?,
             Change::Ttl(ttl) => Declaration::Ttl(ttl.duration_micros),
-            Change::Constraint(constraint) => {
-                use proto::constraint::Change as ConstraintChange;
-                if !constraint.expression.is_empty() {
-                    return Err(status::unsupported("declare.constraint.expression"));
-                }
-                let range = match constraint.change {
-                    Some(ConstraintChange::CountRange(count)) => {
-                        Some(count_range(table.clone(), native_fields::count_constraint(count), memory)?)
-                    }
-                    Some(ConstraintChange::Drop(())) => None,
-                    Some(ConstraintChange::GroupedCount(count)) => return Ok(Declaration::GroupedConstraint {
-                        name: constraint.name,
-                        rule: GroupedCount {
-                            column: count.column,
-                            prefix_bytes: limit_of("grouped_count.width", native_fields::group_width(count.width)).map_err(lost)?,
-                            equals: count.equals.into_iter().collect(),
-                            valid_at: said_time("grouped_count.valid_at", count.valid_at)?,
-                            n: count.n,
-                        },
-                    }),
-                    None => return Err(status::incorrect("Constraint needs a count range or an explicit drop")),
-                };
-                Declaration::Constraint { name: constraint.name, range }
-            }
+            Change::Constraint(constraint) => constraint_declaration(table, constraint, memory)?,
             Change::Drop(_) => Declaration::Drop,
             Change::Visibility(value) => Declaration::Visibility { column: value.column },
             Change::SingleLabelPerTx(_) => Declaration::SingleLabelPerTx,
@@ -290,20 +216,121 @@ fn declaration(
     )
 }
 
+fn schema_declaration(message: &[u8], memory: &Arc<MemoryBudget>) -> Result<Declaration, Status> {
+    let size = step::schema_bytes(message.len())
+        .ok_or_else(|| status::incorrect("Arrow schema exceeds addressable memory"))?;
+    let _charge = memory.reserve(size).map_err(rtdb_wire::grpc::anomaly)?;
+    let schema = rtdb_format::ipc::read_schema_message(message).map_err(rtdb_wire::grpc::anomaly)?;
+    let columns = schema
+        .fields()
+        .iter()
+        .map(|field| {
+            rtdb_value::unit_digest::require_application_column(field.name()).map_err(rtdb_wire::grpc::anomaly)?;
+            Ok((
+                field.name().clone(),
+                rtdb_columnar::from_field(field).map_err(rtdb_wire::grpc::anomaly)?,
+            ))
+        })
+        .collect::<Result<rtdb_value::ordered::StructFields<_>, Status>>()?;
+    if !step::columns_match(columns.len(), schema.fields().len()) {
+        return Err(status::incorrect("Duplicate column in schema"));
+    }
+    Ok(Declaration::Schema(columns))
+}
+
+fn index_kind(kind: proto::IndexKind) -> step::Kind {
+    match kind {
+        proto::IndexKind::Unspecified => step::Kind::Unspecified,
+        proto::IndexKind::Ordered => step::Kind::Ordered,
+        proto::IndexKind::Search => step::Kind::Search,
+        proto::IndexKind::Spatial => step::Kind::Spatial,
+        proto::IndexKind::Vector => step::Kind::Vector,
+    }
+}
+
+fn options_given(options: Option<&proto::index::Options>) -> step::Options {
+    match options {
+        None => step::Options::None,
+        Some(proto::index::Options::Search(_)) => step::Options::Search,
+        Some(proto::index::Options::Vector(_)) => step::Options::Vector,
+    }
+}
+
+fn index_declaration(table: &TableRef, index: proto::Index, validate_spec: IndexSpecValidator<'_>) -> Result<Declaration, Status> {
+    let kind = proto::IndexKind::try_from(index.kind).map_err(|_| status::unsupported("declare.index.kind"))?;
+    match step::index_plan(index_kind(kind), options_given(index.options.as_ref())) {
+        IndexPlan::Ordered => {
+            let mut columns = index.columns.into_iter();
+            let column = columns.next().ok_or_else(|| status::incorrect("Ordered index needs a column"))?;
+            Ok(Declaration::Index { name: index.name, column, additional_columns: columns.collect() })
+        }
+        IndexPlan::Side(side) => side_index(table, side, index, validate_spec),
+        IndexPlan::Unsupported => Err(status::unsupported("declare.index.kind")),
+        IndexPlan::Mismatched => Err(status::incorrect("Index kind and options must agree; the vector method is ivf")),
+    }
+}
+
+fn side_index(
+    table: &TableRef, side: Side, index: proto::Index, validate_spec: IndexSpecValidator<'_>,
+) -> Result<Declaration, Status> {
+    let kind = KindId::literal(match side {
+        Side::Search => "search",
+        Side::Spatial => "spatial",
+        Side::Vector => "vector",
+    });
+    let options = index_options(index.options)?;
+    let spec = validate_spec(&kind, table, &index.name, &index.columns, &[], &options).map_err(rtdb_wire::grpc::anomaly)?;
+    Ok(Declaration::SideIndex { name: index.name, kind, columns: index.columns, partition_columns: Vec::new(), spec })
+}
+
+fn index_options(options: Option<proto::index::Options>) -> Result<BTreeMap<String, Value>, Status> {
+    use proto::index::Options;
+    Ok(match options {
+        None => BTreeMap::new(),
+        Some(Options::Search(options)) => BTreeMap::from([
+            ("analyzer".into(), Value::Utf8(options.analyzer)),
+            ("history".into(), Value::Bool(present("search_index_options.history", options.history).map_err(lost)?)),
+        ]),
+        Some(Options::Vector(options)) => BTreeMap::from([
+            ("method".into(), Value::Utf8(options.method)),
+            ("dimensions".into(), Value::I64(i64::from(options.dimensions))),
+            ("recall".into(), Value::F64(options.recall)),
+        ]),
+    })
+}
+
+fn constraint_declaration(table: &TableRef, constraint: proto::Constraint, memory: &Arc<MemoryBudget>) -> Result<Declaration, Status> {
+    use proto::constraint::Change;
+    if step::states_expression(constraint.expression.len()) {
+        return Err(status::unsupported("declare.constraint.expression"));
+    }
+    let name = constraint.name;
+    match constraint.change {
+        Some(Change::CountRange(count)) => Ok(Declaration::Constraint {
+            name, range: Some(count_range(table.clone(), native_fields::count_constraint(count), memory)?),
+        }),
+        Some(Change::Drop(())) => Ok(Declaration::Constraint { name, range: None }),
+        Some(Change::GroupedCount(count)) => Ok(Declaration::GroupedConstraint { name, rule: grouped_count(count)? }),
+        None => Err(status::incorrect("Constraint needs a count range or an explicit drop")),
+    }
+}
+
+fn grouped_count(count: proto::GroupedCountConstraint) -> Result<GroupedCount, Status> {
+    Ok(GroupedCount {
+        column: count.column,
+        prefix_bytes: limit_of("grouped_count.width", native_fields::group_width(count.width)).map_err(lost)?,
+        equals: count.equals.into_iter().collect(),
+        valid_at: said_time("grouped_count.valid_at", count.valid_at)?,
+        n: count.n,
+    })
+}
+
 fn decode_row(row: proto::Row, memory: &Arc<MemoryBudget>) -> Result<Row, Status> {
     let mut fields = row.cells.into_iter().collect::<BTreeMap<_, _>>();
     let id = entity(fields.remove("_id"), memory)?;
     let from = fields.remove("_valid_from");
     let to = fields.remove("_valid_to");
-    let valid = match (from, to) {
-        (None, None) => None,
-        // SQL gives such a row the time of its statement, and the least instant would give it all of the past.
-        (None, Some(_)) => return Err(status::incorrect("A row that names _valid_to must name _valid_from too")),
-        (Some(from), to) => Some(ValidTime::new(
-            put_valid_bound(from, memory)?,
-            to.map_or(Ok(ValidTimeBound::Instant(Timestamp::MAX)), |to| put_valid_bound(to, memory))?,
-        ).map_err(rtdb_wire::grpc::anomaly)?),
-    };
+    let valid = row_valid(from, to, memory)?;
     let cells = fields
         .into_iter()
         .map(|(name, field)| {
@@ -319,39 +346,65 @@ fn decode_row(row: proto::Row, memory: &Arc<MemoryBudget>) -> Result<Row, Status
     })
 }
 
-fn put_valid_bound(field: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<ValidTimeBound, Status> {
+/// The valid time that the columns `_valid_from` and `_valid_to` of a row say.
+fn row_valid(from: Option<proto::Cell>, to: Option<proto::Cell>, memory: &Arc<MemoryBudget>) -> Result<Option<ValidTime>, Status> {
+    match (step::row_time(from.is_some(), to.is_some()), from) {
+        (RowTime::From, Some(from)) => {
+            let from = put_valid_bound(from, memory)?;
+            let to = to.map(|to| put_valid_bound(to, memory)).transpose()?;
+            ValidTime::new(bound(from, Timestamp::MIN), bound(step::end_of(to), Timestamp::MAX)).map(Some).map_err(rtdb_wire::grpc::anomaly)
+        }
+        // SQL gives such a row the time of its statement, and the least instant would give it all of the past.
+        (RowTime::EndAlone, _) => Err(status::incorrect("A row that names _valid_to must name _valid_from too")),
+        (RowTime::Unsaid, _) | (_, None) => Ok(None),
+    }
+}
+
+fn put_valid_bound(field: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Said, Status> {
     use proto::cell::Value as WireValue;
     match field {
-        proto::Cell { value: Some(WireValue::TxTime(_)) } => Ok(ValidTimeBound::TransactionMicros(0)),
-        proto::Cell { value: Some(WireValue::TxTimeOffsetMicros(offset)) } => Ok(ValidTimeBound::TransactionMicros(offset)),
-        field => valid_bound(literal(field, memory)?).map(ValidTimeBound::Instant),
+        proto::Cell { value: Some(WireValue::TxTime(_)) } => Ok(Said::Offset(0)),
+        proto::Cell { value: Some(WireValue::TxTimeOffsetMicros(offset)) } => Ok(Said::Offset(offset)),
+        field => valid_bound(literal(field, memory)?).map(|at| Said::Micros(at.0)),
+    }
+}
+
+/// The bound that a request says, where `edge` is the first or the last instant.
+fn bound(said: Said, edge: Timestamp) -> ValidTimeBound {
+    match step::bound(said, edge.0) {
+        Bound::Instant(at) => ValidTimeBound::Instant(Timestamp(at)),
+        Bound::Transaction(offset) => ValidTimeBound::TransactionMicros(offset),
     }
 }
 
 /// A bound is signed microseconds, or the microsecond that holds a zoned Arrow timestamp; a naive timestamp names no
 /// instant.
 fn valid_bound(value: Value) -> Result<Timestamp, Status> {
-    match value {
-        Value::I64(micros) => Ok(Timestamp(micros)),
-        Value::Timestamp { value, unit, timezone: Some(_), .. } => unit.timestamp_micros(value)
-            .map_err(|_| status::incorrect("The valid-time bound is out of range")),
-        _ => Err(status::incorrect("Valid-time bounds require signed microseconds or a zoned timestamp")),
+    let literal = match value {
+        Value::I64(micros) => Literal::Micros(micros),
+        Value::Timestamp { value, unit, timezone: Some(_), .. } => Literal::Zoned(unit.timestamp_micros(value).ok().map(|at| at.0)),
+        _ => Literal::Other,
+    };
+    match step::instant(literal) {
+        Instant::At(at) => Ok(Timestamp(at)),
+        Instant::OutOfRange => Err(status::incorrect("The valid-time bound is out of range")),
+        Instant::Unnamed => Err(status::incorrect("Valid-time bounds require signed microseconds or a zoned timestamp")),
     }
 }
 
 fn interval(valid: proto::Interval) -> Result<ValidTime, Status> {
     use proto::interval::{From as Start, To as End};
     let from = match present("valid.from", valid.from).map_err(lost)? {
-        Start::FromMicros(at) => ValidTimeBound::Instant(Timestamp(at)),
-        Start::FromTxOffsetMicros(offset) => ValidTimeBound::TransactionMicros(offset),
-        Start::BeginningOfTime(()) => ValidTimeBound::Instant(Timestamp::MIN),
+        Start::FromMicros(at) => Said::Micros(at),
+        Start::FromTxOffsetMicros(offset) => Said::Offset(offset),
+        Start::BeginningOfTime(()) => Said::Edge,
     };
     let to = match present("valid.to", valid.to).map_err(lost)? {
-        End::ToMicros(at) => ValidTimeBound::Instant(Timestamp(at)),
-        End::ToTxOffsetMicros(offset) => ValidTimeBound::TransactionMicros(offset),
-        End::EndOfTime(()) => ValidTimeBound::Instant(Timestamp::MAX),
+        End::ToMicros(at) => Said::Micros(at),
+        End::ToTxOffsetMicros(offset) => Said::Offset(offset),
+        End::EndOfTime(()) => Said::Edge,
     };
-    ValidTime::new(from, to).map_err(rtdb_wire::grpc::anomaly)
+    ValidTime::new(bound(from, Timestamp::MIN), bound(to, Timestamp::MAX)).map_err(rtdb_wire::grpc::anomaly)
 }
 
 /// The refusal of a request that left out a field that it has to say.
@@ -382,7 +435,7 @@ fn read_ipc_cell<T>(
         return Err(status::incorrect("A scalar cell needs one Arrow batch"));
     };
     let batch = batch.as_record_batch();
-    if batch.num_rows() != 1 || batch.num_columns() != 1 {
+    if !step::one_cell(batch.num_rows(), batch.num_columns()) {
         return Err(status::incorrect("A scalar cell needs one Arrow row and column"));
     }
     read(ArrowCell { field: batch.schema_ref().field(0), array: batch.column(0).as_ref(), row: 0 })
@@ -448,9 +501,9 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Rece
             NativeOutcome::Otherwise { failed } => Outcome::Otherwise(proto::Otherwise {
                 failed: failed
                     .into_iter()
-                    .map(u32::try_from)
-                    .collect::<Result<_, _>>()
-                    .map_err(|_| WriteEnd::behind(Anomaly::from_code(
+                    .map(step::wire_index)
+                    .collect::<Option<_>>()
+                    .ok_or_else(|| WriteEnd::behind(Anomaly::from_code(
                         crate::errors::RECEIPT_FRAME, "A failed guard's index does not fit in the wire frame",
                     )))?,
             }),

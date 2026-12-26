@@ -14,6 +14,9 @@ use crate::errors::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod word;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refusal_step;
+use refusal_step::{self as step, Judged, Naming};
 
 /// What `refusal` says for good, as Logkeeper describes each of them. No wildcard, so a new one is read here first.
 /// A refusal that a register or RTDB made itself says what its code says.
@@ -47,26 +50,25 @@ pub(crate) fn proves(refusal: &Refusal) -> Word {
 
 /// What a caller takes from the code named `name`. A new code that says something for good is added here.
 pub(crate) fn said(name: &str) -> Word {
-    let is = |codes: &[Code]| codes.iter().any(|code| code.name == name);
-    if is(&[crate::errors::HISTORY_LOST]) {
-        Word::Lost
-    } else if is(&[crate::errors::HISTORY_WINDOW, crate::errors::CURSOR_EXPIRED]) {
-        Word::Retired
-    } else if is(&[crate::errors::DATABASE_ENDED]) {
-        Word::Ended
-    } else if is(&[
-        REFUSED_FAULT, FENCE_CERTIFICATE, LOG_CORRUPTED, LOG_HISTORY_SPLIT, crate::errors::CHAIN_MISMATCH,
-        crate::errors::WRITER_EQUIVOCATED, crate::errors::HEAD_DAMAGED,
-    ]) {
-        Word::Damaged
-    } else {
-        Word::NotKnown
-    }
+    step::said_by_groups(
+        names_one(&[crate::errors::HISTORY_LOST], name),
+        names_one(&[crate::errors::HISTORY_WINDOW, crate::errors::CURSOR_EXPIRED], name),
+        names_one(&[crate::errors::DATABASE_ENDED], name),
+        names_one(&[
+            REFUSED_FAULT, FENCE_CERTIFICATE, LOG_CORRUPTED, LOG_HISTORY_SPLIT, crate::errors::CHAIN_MISMATCH,
+            crate::errors::WRITER_EQUIVOCATED, crate::errors::HEAD_DAMAGED,
+        ], name),
+    )
+}
+
+/// Whether `name` is that of one of `codes`.
+fn names_one(codes: &[Code], name: &str) -> bool {
+    codes.iter().any(|code| step::same_name(code.name.as_bytes(), name.as_bytes()))
 }
 
 /// `told`, or that nothing is known now if `told` says more than what is proved.
 fn weighed(proved: Word, told: Anomaly) -> Anomaly {
-    let word = if told.is_gone() { Word::Ended } else { said(told.code.name) };
+    let word = step::carried(told.is_gone(), said(told.code.name));
     if may_tell(proved, word) { return told; }
     Anomaly::from_code(REFUSED_UNAVAILABLE, told.message.unwrap_or_default())
 }
@@ -76,9 +78,10 @@ fn weighed(proved: Word, told: Anomaly) -> Anomaly {
 pub(crate) fn unopened(error: &Anomaly) -> Word {
     let passes = matches!(error.category(), AnomalyCategory::Unavailable | AnomalyCategory::Busy | AnomalyCategory::Interrupted
         | AnomalyCategory::Conflict | AnomalyCategory::Forbidden);
-    let beside = error.code.is_one_of(&[
-        rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY, rtdb_blob::error::TASK,
-    ]);
+    let beside = step::beside_record(
+        error.code == rtdb_blob::error::KEY_HOME_DAMAGED, error.code == rtdb_blob::error::INVALID_INVENTORY,
+        error.code == rtdb_blob::error::TASK,
+    );
     word::unopened(passes, beside)
 }
 
@@ -109,7 +112,7 @@ pub fn moving(id: uuid::Uuid) -> Anomaly {
 
 /// The head register refused a seal because its predecessor is quarantined. It is final: the head waits for its resolution.
 pub fn refused_by_quarantine(error: &WriteError) -> bool {
-    matches!(error, WriteError::Definite(Refusal::JudgeRefused { code, .. }) if code == crate::errors::WRITER_QUARANTINED.name)
+    matches!(error, WriteError::Definite(Refusal::JudgeRefused { code, .. }) if names_one(&[crate::errors::WRITER_QUARANTINED], code))
 }
 
 /// Whether evidence is sound and only this node can't judge it. A node that has the extension, or the replication policy, reads it.
@@ -120,28 +123,34 @@ pub fn read_elsewhere(error: &Anomaly) -> bool {
 /// The refusal of evidence on a head that did not decode or verify. Sound evidence that this node can't judge is never told
 /// as damaged.
 pub(crate) fn unread_evidence(error: Anomaly) -> Refusal {
-    if !read_elsewhere(&error) { return Refusal::Corrupted; }
+    if step::told_as_damaged(read_elsewhere(&error)) { return Refusal::Corrupted; }
     Refusal::JudgeRefused { code: judge_code(&error.code).to_owned(), detail: error.message.unwrap_or_default() }
 }
 
 pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
-    if code == crate::errors::MOVING.name {
-        return match uuid::Uuid::parse_str(&detail) {
-            Ok(id) => moving(id),
-            Err(_) => Anomaly::from_code(REFUSED_FAULT, "The Move refusal has an invalid identity"),
-        };
+    let known = known_judge_code(code);
+    match (step::judged(names_one(&[crate::errors::MOVING], code), known.is_some()), known) {
+        (Judged::Moving, _) => moving_to(&detail),
+        (Judged::Known, Some(known)) => Anomaly::from_code(known, detail),
+        // This build doesn't know the code, so it can't tell that something is damaged.
+        (Judged::Known | Judged::Unknown, _) => Anomaly::from_code(crate::errors::LOG_FORMAT, format!("{code}: {detail}")),
     }
-    let known = CUT_JUDGE_CODES.into_iter()
+}
+
+/// The refusal of a database whose move `detail` names.
+fn moving_to(detail: &str) -> Anomaly {
+    uuid::Uuid::parse_str(detail)
+        .map_or_else(|_| Anomaly::from_code(REFUSED_FAULT, "The Move refusal has an invalid identity"), moving)
+}
+
+/// The code that a judge named `name`, if this build knows it.
+fn known_judge_code(name: &str) -> Option<Code> {
+    CUT_JUDGE_CODES.into_iter()
         .chain([
             crate::errors::HEAD_DAMAGED, crate::errors::REPLICATION_DIFFERS, crate::errors::HISTORY_LOST, crate::errors::LOSS_REFUTED, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
             REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
         ])
-        .find(|known| judge_code(known) == code);
-    match known {
-        Some(known) => Anomaly::from_code(known, detail),
-        // This build doesn't know the code, so it can't tell that something is damaged.
-        None => Anomaly::from_code(crate::errors::LOG_FORMAT, format!("{code}: {detail}")),
-    }
+        .find(|known| step::same_name(judge_code(known).as_bytes(), name.as_bytes()))
 }
 
 /// The storage provider denied `operation` on `object`: the one typed storage permission refusal, whether Logkeeper's
@@ -160,11 +169,17 @@ pub fn register_denial(error: &Anomaly, operation: ObjectOperation) -> Option<Re
         return None;
     }
     let text = |name: &str| error.context.get(name).and_then(serde_json::Value::as_str);
-    let operation = text("operation")
-        .and_then(|named| OBJECT_OPERATIONS.into_iter().find(|known| known.to_string() == named))
-        .unwrap_or(operation);
-    let object = text("object").or_else(|| text("key")).or_else(|| text("path")).unwrap_or_default();
-    Some(RegisterError::denied(operation, object))
+    let operation = text("operation").and_then(named_operation).unwrap_or(operation);
+    let object = match step::naming(text("object").is_some(), text("key").is_some()) {
+        Naming::Object => text("object"),
+        Naming::Key => text("key"),
+        Naming::Path => text("path"),
+    };
+    Some(RegisterError::denied(operation, object.unwrap_or_default()))
+}
+
+fn named_operation(name: &str) -> Option<ObjectOperation> {
+    OBJECT_OPERATIONS.into_iter().find(|known| step::same_name(known.to_string().as_bytes(), name.as_bytes()))
 }
 
 const OBJECT_OPERATIONS: [ObjectOperation; 5] =

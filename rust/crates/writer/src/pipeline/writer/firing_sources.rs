@@ -54,6 +54,10 @@ use super::{
     row_deadlines::{ReactionHead, reactions::ReactionInterests},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod firing_sources_step;
+use firing_sources_step::Repeat;
+
 /// The gate's answer for one fresh attempt of a typed Submit.
 pub(super) enum Gated {
     /// The Submit carries no gated arm, or every source of its gated arms is Live: its arm is judged as today.
@@ -144,8 +148,8 @@ impl WriterCore {
                     let through = mutation.commit.through();
                     head.meta.check_not_undone(through.version().0)?;
                     if matches!(mutation.commit, LaneCommit::CheckFiring { .. })
-                        && (gated.lane.is_retired(through)
-                            || !receipts.contains_keyed_firing_cursor(&table, place, &gated.key, &gated.lane, through))
+                        && firing_sources_step::is_unowed(gated.lane.is_retired(through),
+                            receipts.contains_keyed_firing_cursor(&table, place, &gated.key, &gated.lane, through))
                     {
                         return Err(unbound());
                     }
@@ -164,7 +168,7 @@ impl WriterCore {
                             table: table.clone(), version,
                             event: SourceEvent::Keyed(KeyedEvent { iid: row.iid, writer_receipt: row.writer_receipt, row_hash: row.row_hash }),
                         });
-                        if prefix.len() > limit { return Err(over_budget()); }
+                        if firing_sources_step::over_limit(prefix.len(), limit) { return Err(over_budget()); }
                     }
                     if prefix.len() == earlier {
                         // An event cursor, and any CheckFiring, names an owed event. Only a complete cut can pass none.
@@ -182,7 +186,7 @@ impl WriterCore {
                 SourceConsume::Member { interest, place, event, through, lost } => {
                     let (address, entry, progress) = index.gated_member(roots, *interest, place, *principal, *event).await?;
                     let (after, through) = progress.sealed(*through).map_err(|_| unbound())?;
-                    if through > at {
+                    if firing_sources_step::past_head(through.0, at.0) {
                         return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
                             "A reaction cursor must consume history committed before its edit")
                             .with_remedy(rtdb_value::error::Remedy::CutPastHead { greatest: None }));
@@ -329,8 +333,8 @@ impl WriterCore {
                 if masks.table(&source.table).is_some() {
                     let Some(addresses) = tx.row_addresses() else { return Ok(SourceEvidence::Absent) };
                     for (table, row) in addresses.keyed_rows() {
-                        if *table != source.table || row.place_digest != *place
-                            || !is_writer_change_key(&row.writer_receipt) { continue; }
+                        if !firing_sources_step::is_change_of_place(*table == source.table, row.place_digest == *place,
+                            is_writer_change_key(&row.writer_receipt)) { continue; }
                         let event = KeyedEvent { iid: row.iid, writer_receipt: row.writer_receipt, row_hash: row.row_hash };
                         let ordinal = writer_ordinal(table, &event)?.ok_or_else(invalid_posting)?;
                         if masks.slot(table, row.iid, tx.receipt().system_time, source.version.0, ordinal).is_some() {
@@ -355,19 +359,19 @@ impl WriterCore {
             .or_else(|| head.meta.definition_at_version(&source.table, source.version)?.visibility.as_ref());
         let labels = tx.effects().iter().filter_map(|effect| match effect {
             Effect::Put { table, cells, .. } if *table == source.table => match cells.get(rtdb_typed::model::ID) {
-                Some(Value::Binary(key)) if keyed
-                    .is_none_or(|event| keys.row_coordinate(table, key) == event.row_hash) => Some(cells),
+                Some(Value::Binary(key)) if firing_sources_step::is_row_of_source(
+                    keyed.map(|event| keys.row_coordinate(table, key) == event.row_hash)) => Some(cells),
                 _ => None,
             },
             _ => None,
         }).filter_map(|cells| visibility.and_then(|visibility| visibility.label(cells)))
             .chain(edits().filter_map(|edit| series_label(edit, visibility)))
             .map(<[u8]>::to_vec).collect();
-        let transaction = i64::try_from(source.version.0).map(TxId).map_err(|_| {
+        let transaction = firing_sources_step::transaction_of(source.version.0).map(TxId).ok_or_else(|| {
             Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "A reaction source version exceeds the event coordinate range")
         })?;
         Ok(SourceEvidence::Recorded {
-            event: EventPosition { transaction, ordinal: ordinal.unwrap_or(0) },
+            event: EventPosition { transaction, ordinal: firing_sources_step::event_ordinal(ordinal) },
             admission: admission.clone(),
             labels,
         })
@@ -487,21 +491,33 @@ fn withdrawals(submit: &Submit) -> Vec<uuid::Uuid> {
 fn gated_edits(submit: &Submit) -> Result<Vec<SourceConsume<'_>>> {
     let arms = [Some(submit.ops.as_slice()), submit.alternative.as_ref().map(|alternative| alternative.on_false.as_slice())];
     // A bare consume is not judged, so its record would hold a statement that nobody checked.
-    let states_loss = |ops: &[Mutation]| ops.iter().any(|op| matches!(op, Mutation::Reaction(edit) if edit.lost().is_some()));
     if arms.into_iter().flatten().any(|ops| states_loss(ops) && gated_consumes(ops).is_none()) {
         return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
             "Only a firing with effects gives up history"));
     }
     let mut edits = Vec::<SourceConsume<'_>>::new();
     for consume in arms.into_iter().flatten().filter_map(gated_consumes).flatten() {
-        match edits.iter().find(|edit| consume_place(edit) == consume_place(&consume)) {
-            Some(edit) if *edit == consume => {}
-            Some(_) => return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+        match firing_sources_step::repeat_of(repeats(&edits, &consume)) {
+            Repeat::Same => {}
+            Repeat::Conflict => return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                 "A gated submission consumes one reaction place with one edit")),
-            None => edits.push(consume),
+            Repeat::New => edits.push(consume),
         }
     }
     Ok(edits)
+}
+
+fn states_loss(ops: &[Mutation]) -> bool {
+    ops.iter().any(|op| matches!(op, Mutation::Reaction(edit) if edit.lost().is_some()))
+}
+
+/// Whether the edit among `edits` that consumes the place of `consume` is `consume` again. `None` where no edit does.
+fn repeats(edits: &[SourceConsume<'_>], consume: &SourceConsume<'_>) -> Option<bool> {
+    let (reaction, place) = consume_place(consume);
+    edits.iter().find(|edit| {
+        let (held, held_place) = consume_place(edit);
+        firing_sources_step::same_place(held.as_u128(), held_place, reaction.as_u128(), place)
+    }).map(|edit| edit == consume)
 }
 
 fn consume_place<'a>(edit: &'a SourceConsume<'_>) -> (uuid::Uuid, &'a [u8]) {
@@ -518,7 +534,11 @@ fn owner_order(tx: &ResolvedTransact) -> Result<Option<OwnerOrder>> {
     let Some(request) = tx.recorded_request() else { return Ok(None) };
     let Ok(request) = request.decode() else { return Ok(None) };
     let Some(submit) = request.submission().and_then(|submission| submission.maintenance()) else { return Ok(None) };
-    Ok(if submit.names_sweep().is_some() {
+    Ok(maintenance_order(submit))
+}
+
+fn maintenance_order(submit: &Submit) -> Option<OwnerOrder> {
+    if submit.names_sweep().is_some() {
         Some(OwnerOrder::ExpirySweep)
     } else if submit.names_bound_reclaim().is_some() {
         Some(OwnerOrder::BoundReclaim)
@@ -528,7 +548,7 @@ fn owner_order(tx: &ResolvedTransact) -> Result<Option<OwnerOrder>> {
         Some(OwnerOrder::IndexStageExpiry)
     } else {
         None
-    })
+    }
 }
 
 /// The writer ordinal that a keyed posting's change key states; `None` for an erase ledger or repair posting, which is

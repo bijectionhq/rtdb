@@ -8,6 +8,10 @@ use rtdb_typed::judge::bounded_add;
 use super::licence::{Asks, By, Change, Occasion, Ruling, licensed, names, ruling};
 
 use crate::transact::erasure_ids as erasures;
+use record_step::Placing;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_step;
 
 fn owner_of(table: &TableName) -> rtdb_typed::client_write::gate::Owner {
     rtdb_typed::client_write::owner(&table.schema, &table.name)
@@ -27,32 +31,45 @@ fn kind_of(change: Change) -> crate::unexplained::Kind {
     }
 }
 
+type Removals<'a> = BTreeMap<(&'a TableName, Vec<u8>), Vec<&'a adapter::Mutation>>;
+type Erases<'a> = BTreeMap<[u8; 32], BTreeMap<&'a [u8], Vec<&'a adapter::EraseUnits>>>;
+
+fn removals_of(ops: &[adapter::Mutation]) -> Removals<'_> {
+    let mut removals = Removals::new();
+    for op in ops {
+        if let adapter::Mutation::Delete { table, place, id, .. } | adapter::Mutation::Retract { table, place, id, .. } = op {
+            removals.entry((table, rtdb_value::place::row_key(place, id))).or_default().push(op);
+        }
+    }
+    removals
+}
+
+fn erases_of(ops: &[adapter::Mutation]) -> Erases<'_> {
+    let mut erases = Erases::new();
+    for op in ops {
+        if let adapter::Mutation::Erase(erase) = op {
+            let named = erases.entry(erase.permit).or_default();
+            for unit in &erase.units { named.entry(unit.as_slice()).or_default().push(erase); }
+        }
+    }
+    erases
+}
+
 /// What the operations of an applied arm ask for.
 struct Asked<'a> {
     rows: BTreeSet<(TableName, Vec<u8>)>,
     /// The deletes and retracts, by the row that each names.
-    removals: BTreeMap<(&'a TableName, Vec<u8>), Vec<&'a adapter::Mutation>>,
+    removals: Removals<'a>,
     dropped: BTreeSet<&'a TableName>,
     /// The erases by their permit and by each unit that they name, since an erase writes any number of rows.
-    erases: BTreeMap<[u8; 32], BTreeMap<&'a [u8], Vec<&'a adapter::EraseUnits>>>,
+    erases: Erases<'a>,
     holds: bool,
 }
 
 impl<'a> Asked<'a> {
     fn by(ops: &'a [adapter::Mutation], adds: &[adapter::BoundedAdd]) -> Self {
-        let mut removals = BTreeMap::<_, Vec<_>>::new();
-        let mut erases = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
-        for op in ops {
-            if let adapter::Mutation::Erase(erase) = op {
-                let named = erases.entry(erase.permit).or_default();
-                for unit in &erase.units { named.entry(unit.as_slice()).or_default().push(erase); }
-            }
-            if let adapter::Mutation::Delete { table, place, id, .. } | adapter::Mutation::Retract { table, place, id, .. } = op {
-                removals.entry((table, rtdb_value::place::row_key(place, id))).or_default().push(op);
-            }
-        }
         Self {
-            rows: adapter::row_addresses(ops, adds), removals, erases,
+            rows: adapter::row_addresses(ops, adds), removals: removals_of(ops), erases: erases_of(ops),
             dropped: ops.iter().filter_map(|op| match op { adapter::Mutation::DropTable { table, .. } => Some(table), _ => None }).collect(),
             holds: ops.iter().any(|op| matches!(op, adapter::Mutation::Erase(erase) if erase.hold.is_some())),
         }
@@ -141,7 +158,7 @@ pub(in crate::transact) fn check_record(
     if !frame.matches_order(&order)
         || frame.publication_manifest() != manifest
         || tx.staging_settlement().is_some_and(|edit| {
-            edit.decision_time().is_some() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes()
+            !record_step::gives_back(edit.decision_time().is_some(), edit.next.charged_bytes(), edit.predecessor.charged_bytes())
                 || (manifest.is_none() && !tx.has_erasure_staging_release())
         })
         || frame.principal() != principal || frame.retry_key() != &submit.retry_key
@@ -228,7 +245,7 @@ pub(in crate::transact) fn check_record(
                 if let adapter::Mutation::Add(spec) = op {
                     let add = adds.next().ok_or_else(invalid_record)?;
                     let refuses = spec.overflow == rtdb_index::total::Overflow::Refuse;
-                    if add.mutation_ordinal as usize != ordinal
+                    if !record_step::answers_operation(add.mutation_ordinal, ordinal)
                         || !bounded_add::may_apply(refuses, spec.delta, add.effective_delta)
                     {
                         return Err(invalid_record());
@@ -259,7 +276,7 @@ pub(in crate::transact) fn check_record(
                 let lo = edit.and_then(|edit| match &edit.decision {
                     CounterDecision::Settle { witnessed_lo, .. } => Some(*witnessed_lo),
                     CounterDecision::Add { .. } => None,
-                }).filter(|lo| *lo <= receipt.system_time);
+                }).filter(|lo| record_step::is_reached(lo.0, receipt.system_time.0));
                 let expected = super::judgment::counter_decision(ops, adapter.fence_actor, lo)?;
                 if edit.map(|edit| &edit.decision) != expected.as_ref() {
                     return Err(invalid_record());
@@ -396,11 +413,14 @@ pub(in crate::transact) fn check_record(
                 match op {
                     LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Place(class) }) => {
                         let prior = declared.get(&table).unwrap_or_else(|| snapshot.placement(&table));
-                        if prior != &class
-                            && (!prior.is_home() || class.is_home()
-                                || rows.next() != Some(&Effect::Place { table: table.clone(), placement: class.clone() }))
-                        {
-                            return Err(invalid_record());
+                        match record_step::placing(prior == &class, prior.is_home(), class.is_home()) {
+                            Placing::Stands => {}
+                            Placing::Records => {
+                                if rows.next() != Some(&Effect::Place { table: table.clone(), placement: class.clone() }) {
+                                    return Err(invalid_record());
+                                }
+                            }
+                            Placing::Refused => return Err(invalid_record()),
                         }
                         if !class.is_home() { declared.insert(table, class); }
                     }
@@ -487,9 +507,9 @@ pub(in crate::transact) fn check_record(
             }
             // The copies that records ahead of it wrote are among those it counts. The head's register compares them with what
             // those records put ([`rtdb_fold_persisted::history::held_copies_step`]).
-            let counted = tx.held_losses.values().map(rtdb_typed::held_losses::HeldLosses::copies).fold(0, u64::saturating_add);
+            let counted = tx.held_losses.values().map(rtdb_typed::held_losses::HeldLosses::copies).fold(0, record_step::add_copies);
             if tx.effects.iter().any(|effect| matches!(effect, Effect::HeldCopies { step, .. }
-                if !matches!(step, HeldCopiesStep::Finished { copies } if *copies <= counted)))
+                if !record_step::copies_counted(finished_copies(step), counted)))
             {
                 return Err(invalid_record());
             }
@@ -537,6 +557,14 @@ pub(in crate::transact) fn check_record(
     Ok(())
 }
 
+/// The copies that a step names in all, where it is the one that finishes.
+fn finished_copies(step: &HeldCopiesStep) -> Option<u64> {
+    match step {
+        HeldCopiesStep::Finished { copies } => Some(*copies),
+        HeldCopiesStep::Written { .. } | HeldCopiesStep::Removed { .. } => None,
+    }
+}
+
 /// Checks each write of an applied arm against the operations of the arm and the rows that a page names, which needs no prior
 /// row. `sole` is the submission where nothing of it was withheld, and `condition` the adds of its condition with their
 /// `results`. It answers the changes that no operation names, which a replay reports.
@@ -576,7 +604,8 @@ fn check_changes<'w>(
                 let explained = !events.is_empty() && events.iter().all(|event| {
                     let row = (table, event.key.clone());
                     let version = VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
-                    event.deadline <= time.0 && (ended_rows.contains(&row) || erased_versions.contains(&(row, version)))
+                    let row_ended = ended_rows.contains(&row);
+                    record_step::expiry_explained(event.deadline, time.0, row_ended, erased_versions.contains(&(row, version)))
                 });
                 admits(table, Change::Fold, Asks { row: explained, ..Asks::default() }, true)
             }
@@ -691,19 +720,37 @@ fn check_sweep(entries: &[adapter::ExpiryEntry], writes: &[adapter::Write]) -> R
     let mut pending = writes.iter().peekable();
     for group in entries.chunk_by(|a, b| a.table == b.table && a.key == b.key) {
         let [first, ..] = group else { continue };
-        let delete = pending.next_if(|write| matches!(write,
-            adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }
-                if table == &first.table && key == &first.key && units.is_empty())).is_some();
-        let ended = pending.next_if(|write| matches!(write,
-            adapter::Write::EndExpiries { table, key, .. } if table == &first.table && key == &first.key))
-            .and_then(|write| match write { adapter::Write::EndExpiries { expiries, .. } => Some(expiries), _ => None });
-        let nominated = ended.is_none_or(|expiries| {
-            expiries.iter().all(|expiry| group.binary_search_by_key(expiry, |entry| entry.expires).is_ok())
-        });
+        let delete = pending.next_if(|write| deletes_entry(write, first)).is_some();
+        let ended = pending.next_if(|write| ended_expiries(write, first).is_some()).and_then(|write| ended_expiries(write, first));
+        let nominated = ended.is_none_or(|expiries| nominates(group, expiries));
         if !page_step::sweeps(delete, ended.map(BTreeSet::len), nominated, group.len()) { return Err(invalid_record()); }
     }
-    if pending.any(|write| !matches!(write, adapter::Write::FoldExpired { .. }) && !moves_ledger(write)) { return Err(invalid_record()); }
+    if !pending.all(follows_page) { return Err(invalid_record()); }
     Ok(())
+}
+
+/// Whether the postings of one row on a page name each of `expiries`.
+fn nominates(group: &[adapter::ExpiryEntry], expiries: &BTreeSet<i64>) -> bool {
+    expiries.iter().all(|expiry| group.binary_search_by_key(expiry, |entry| entry.expires).is_ok())
+}
+
+/// Whether a write may stand behind the rows of a page: the fold of what expired, or the refund of a bound.
+fn follows_page(write: &adapter::Write) -> bool {
+    matches!(write, adapter::Write::FoldExpired { .. }) || moves_ledger(write)
+}
+
+/// Whether `write` ends the row of `entry` over all of valid time and rests on no erasure unit.
+fn deletes_entry(write: &adapter::Write, entry: &adapter::ExpiryEntry) -> bool {
+    matches!(write, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }
+        if table == &entry.table && key == &entry.key && units.is_empty())
+}
+
+/// The postings of the row of `entry` that `write` ends, if it ends any.
+fn ended_expiries<'w>(write: &'w adapter::Write, entry: &adapter::ExpiryEntry) -> Option<&'w BTreeSet<i64>> {
+    match write {
+        adapter::Write::EndExpiries { table, key, expiries, .. } if table == &entry.table && key == &entry.key => Some(expiries),
+        _ => None,
+    }
 }
 
 /// Whether the judge moved a bound's ledger by this write, as it does for each change of a quantity that the bound counts.
@@ -730,9 +777,14 @@ fn seeds_only(page: &adapter::BoundSeedPage, writes: &[adapter::Write]) -> bool 
     let seeds = bound_seeds_table().table;
     let [adapter::Write::Put { table, row }, moved @ ..] = writes else { return false };
     *table == seeds
-        && SeedRow::read(row).is_some_and(|seed| seed.table == page.table && seed.index == page.index && seed.generation == page.generation
-            && seed.whole == page.through.is_none() && seed.reached == page.through.clone().or_else(|| page.after.clone()))
+        && SeedRow::read(row).is_some_and(|seed| seed_advances(&seed, page))
         && moved.iter().all(moves_ledger)
+}
+
+/// Whether a stored seed is the one of `page`, moved to where the page read.
+fn seed_advances(seed: &rtdb_typed::bound::SeedRow, page: &adapter::BoundSeedPage) -> bool {
+    seed.table == page.table && seed.index == page.index && seed.generation == page.generation
+        && seed.whole == page.through.is_none() && seed.reached == page.through.clone().or_else(|| page.after.clone())
 }
 
 fn check_bound_crossing(
@@ -761,9 +813,9 @@ fn check_bound_crossing(
         || !debits.is_some_and(|debits| debits.entries().iter().any(|debit| {
             debit.group == group && debit.disposition == BoundDisposition::Refuse
         }))
-        || disclosure.full != (crossing.headroom == 0)
-        || disclosure.contributors.mutations.iter().any(|&index| index as usize >= ops.len())
-        || disclosure.contributors.condition_adds.iter().any(|&index| index as usize >= adds.len())
+        || !record_step::tells_room(disclosure.full, crossing.headroom)
+        || !record_step::ordinals_fit(disclosure.contributors.mutations.last().copied(), ops.len())
+        || !record_step::ordinals_fit(disclosure.contributors.condition_adds.last().copied(), adds.len())
     {
         return Err(invalid_record());
     }
@@ -1141,10 +1193,8 @@ fn check_binding_writes(
     }
     for effect in effects {
         let Effect::BindingPremise { carrier, point, decision, adopted_from } = effect else { continue; };
-        match premises.get(&(*carrier, *point, decision.unit(), *adopted_from)) {
-            Some(creates) if *creates || !matches!(decision, BindingDecision::Create(_)) => {}
-            _ => return Err(invalid_record()),
-        }
+        let created = premises.get(&(*carrier, *point, decision.unit(), *adopted_from)).copied();
+        if !record_step::premise_holds(created, matches!(decision, BindingDecision::Create(_))) { return Err(invalid_record()); }
     }
     Ok(())
 }
@@ -1161,7 +1211,7 @@ pub(super) fn check_bound_put(
         if *target == table && cells.get("_id") == Some(&id)));
     match (puts.next(), puts.next()) {
         (Some(Effect::Put { valid, cells, .. }), None)
-            if valid.lower() == cut.system_time && valid.upper() == Timestamp::MAX && *cells == expected => Ok(()),
+            if record_step::spans(valid.lower().0, valid.upper().0, cut.system_time.0, Timestamp::MAX.0) && *cells == expected => Ok(()),
         _ => Err(invalid_record()),
     }
 }

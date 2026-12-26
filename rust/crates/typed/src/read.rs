@@ -68,6 +68,8 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod after_window;
 mod analytics;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod answer_step;
 mod empty_range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_page;
@@ -818,9 +820,9 @@ fn membership_columns<'a>(def: &'a TableDef, membership: MembershipOperand<'_>) 
             matches!(column.ty, ColumnType::Binary | ColumnType::Id)
         }))
         .ok_or_else(|| invalid_predicate("The member column must be a declared Binary or Id column in the membership index"))?;
-    let tuple = |values: &[TypedValue]| !values.is_empty() && values.len() <= columns.len()
+    let tuple = |values: &[TypedValue]| answer_step::selector_fits(values.len(), columns.len())
         && values.iter().zip(columns).all(|(value, name)| def.column(name).is_some_and(|column| {
-            if value.is_null() { column.nullable } else { column.ty.admits(value) }
+            answer_step::column_admits(value.is_null(), column.nullable, column.ty.admits(value))
         }));
     let matches_columns = match membership.selector {
         MembershipSelectorRef::Group(group) => group.len() == columns.len() && tuple(group),
@@ -1257,7 +1259,7 @@ async fn join_answer<S: SectionSource>(
     let generation = |cursor: &JoinCursor| -> Result<[u8; 32]> {
         let mut digest = crate::Sha256Writer::new(binding.clone());
         digest.value(&(&cursor.left, cursor.skip, &cursor.right));
-        if cursor.skip != 0 || cursor.right.is_some() {
+        if answer_step::points_at_fact(cursor.skip, cursor.right.is_some()) {
             digest.update(identities.get(cursor.skip as usize).ok_or_else(|| invalid_predicate("A spatial join cursor names a left fact past its page"))?);
         }
         Ok(digest.finalize())
@@ -1299,7 +1301,7 @@ async fn join_answer<S: SectionSource>(
                     Some(Answer::Ranked(mut page)) => {
                         // This probe may have received only the unused pair budget.
                         // On continuation it runs first with the full budget.
-                        if remaining < *limit as usize && let Some(cursor) = &mut page.resume {
+                        if answer_step::is_narrowed(remaining, *limit as usize) && let Some(cursor) = &mut page.resume {
                             let ranking = probe.spatial_ranking(cut, *limit)?;
                             cursor.ranking = cursor.position.binding(cursor.generation, ranking);
                         }
@@ -2233,11 +2235,16 @@ impl<'a> PageOperator<'a> {
         query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&'a [u8]>,
     ) -> Result<Self> {
         // An expiry projection reads expired rows, which only the primary row plan holds.
-        if unit.is_none() && query.staged.is_empty() && !query.reads_expiry()
+        if answer_step::may_order(unit.is_some(), query.staged.is_empty(), query.reads_expiry())
             && let Some(ordered) = Self::ordered(query, def, visibility, access)
         {
             return Ok(Self::Ordered(ordered));
         }
+        Self::unordered(query, unit)
+    }
+
+    /// The operator of a read that no ordered index answers.
+    fn unordered(query: &Query, unit: Option<&'a [u8]>) -> Result<Self> {
         Ok(match query.shape {
             Shape::Describe => Self::Describe,
             Shape::InstantSeries { .. } => Self::Section,
@@ -3117,8 +3124,7 @@ async fn ordered_answer<S: RankedPageSource>(
                 if let Some(work) = &mut work { work.section(work.index_entries > 0); }
                 return Ok((Answer::SectionRows { rows, resume }, footprint));
             }
-            let lookahead = usize::from(!row_work.strict);
-            let wanted = (limit + lookahead - rows.len()).min(32).min(row_work.limit - row_work.examined);
+            let wanted = answer_step::batch_rows(limit, rows.len(), row_work.strict, row_work.limit - row_work.examined);
             let mut batch = Vec::with_capacity(wanted);
             while batch.len() < wanted && let Some(candidate) = ordered.next_candidate()? {
                 let key = rtdb_index::derive::entry_row(candidate.key(), plan.arity())
@@ -3197,8 +3203,10 @@ async fn vector_page<S: RankedPageSource>(
     if access.rows() == RowAccess::All && !places.is_empty() && !mode.requires_exact() {
         for router in captured.routers(budget).await? {
             let scope = &router.generation.id().scope;
-            if scope.table != table || scope.table_generation != key.generation || scope.projection != key.identity
-                || !places.contains(&scope.place)
+            if !answer_step::router_fits(
+                scope.table == table, scope.table_generation == key.generation, scope.projection == key.identity,
+                places.contains(&scope.place),
+            )
                 || !router.takes_over(active.get(&scope.place), boundary.cut().basis.version())
             {
                 continue;
@@ -3280,14 +3288,14 @@ async fn vector_page<S: RankedPageSource>(
         score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
     }
     let ranges_bytes = ranked_range_bytes(&ranges, max_page_bytes)?;
-    let meta = if mode.requires_exact()
-        && access == RankedAccess::Unrestricted
-        && captured.visibility_column(&table).is_none()
-        && !defined.def.valid_time()
-        && !defined.def.expires
-        && query.staged.is_empty()
-        && !query.predicate.has_membership()
-    {
+    let meta = if mode.requires_exact() && read_step::ranked_meta_admitted(
+        access == RankedAccess::Unrestricted,
+        captured.visibility_column(&table).is_none(),
+        defined.def.valid_time(),
+        defined.def.expires,
+        query.staged.is_empty(),
+        query.predicate.has_membership(),
+    ) {
         Some(RankedPageMeta {
             index_version: RankedIndexVersion {
                 table_generation: key.generation,
@@ -3303,7 +3311,7 @@ async fn vector_page<S: RankedPageSource>(
     // so router lifecycle transitions and calibrations cannot change their answer.
     // An approximate request that fell back only because no router is active yet still
     // watches routers so a subsequent activation wakes it.
-    let exact_without_router = mode.requires_exact() || access.rows() != RowAccess::All;
+    let exact_without_router = answer_step::ignores_routers(mode.requires_exact(), access.rows() == RowAccess::All);
     let footprint = if exact_without_router {
         ReadFootprint { derived: Some(DerivedFootprint::exact_vector_ranges(key, ranges)), ..(&query.predicate).into() }
     } else {
@@ -3374,7 +3382,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
         }
         // A required cell beyond the ceiling still prevents an earlier
         // recall stop. Only exact exclusion can discharge that obligation.
-        calibration_remaining += calibrated.min(local.len());
+        calibration_remaining += answer_step::required_cells(calibrated, local.len());
         if let Some(bound) = ranking.trim_cells(&mut local) {
             omitted_bound = Some(omitted_bound.map_or(bound, |prior| prior.min(bound)));
         }
@@ -3401,7 +3409,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
             omitted_bound = Some(bound);
             break;
         }
-        calibration_remaining -= required as usize;
+        calibration_remaining = answer_step::cells_left(calibration_remaining, required);
         let (id, sections) = inputs.get(place).ok_or_else(|| invalid_predicate("A vector cell names no router"))?;
         let source = RankedSectionsAtPlace { place: &id.scope.place, sections: sections.read() };
         let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
@@ -3757,7 +3765,7 @@ async fn text_page<S: RankedPageSource>(
     } else {
         None
     };
-    let epoch_side_bytes = epochs.as_ref().map_or(Some(0), |map| u64::try_from(map.len()).ok()?.checked_mul(128))
+    let epoch_side_bytes = answer_step::statistics_bytes(epochs.as_ref().map(BTreeMap::len))
         .ok_or_else(|| crate::errors::read_page_bytes_exceeded(max_page_bytes.unwrap_or(u64::MAX)))?;
     let mut footprint = ReadFootprint::from(&query.predicate);
     footprint.text_statistics_partition_limit = text_statistics_partition_limit;
@@ -3986,12 +3994,12 @@ async fn costed_seek<S: SectionSource>(
                 let signed = reads.at(range)?.count(range, temporal).0;
                 count = count.and_then(|total| total.checked_add(u64::try_from(signed).ok()?));
                 // An unrepresentable summary cannot displace an incumbent or justify pruning.
-                loses = match (count, &winner) {
-                    (None, incumbent) => incumbent.is_some(),
+                let dearer = match (count, &winner) {
                     (Some(subtotal), Some(Opened { count: Some(best), ranges: previous, .. })) =>
                         Cost::seek(subtotal, ranges.len()) >= Cost::seek(*best, previous.len()),
-                    (Some(_), _) => false,
+                    _ => false,
                 };
+                loses = answer_step::window_loses(count.is_some(), winner.is_some(), dearer);
                 if loses || count.is_none() { break; }
             }
         }
@@ -4025,8 +4033,8 @@ async fn costed_seek<S: SectionSource>(
         read_step::SeekOutcomeKind::StaticOrder => (Estimate::Exact(count.unwrap_or(0)), Reason::StaticOrder),
         read_step::SeekOutcomeKind::Unrepresentable => (Estimate::Withheld(Withheld::Unrepresentable), Reason::StaticOrder),
     };
-    let uncosted = u16::try_from(total.saturating_sub(costed)).unwrap_or(u16::MAX);
-    let costed = u16::try_from(costed).unwrap_or(u16::MAX);
+    let uncosted = answer_step::reported(total.saturating_sub(costed));
+    let costed = answer_step::reported(costed);
     Ok((key.clone(), entries, Choice { estimate, reason, costed, uncosted, discarded_bytes }))
 }
 
@@ -4254,6 +4262,20 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
     row_answer_bounded(query, def, include_place, visible, budget, None)
 }
 
+/// The least value of `column` in `rows`. A null is none.
+fn least_value<'r>(rows: impl Iterator<Item = &'r Row>, column: &str) -> Option<TypedValue> {
+    rows.filter_map(|row| row.columns.get(column).filter(|value| !value.is_null()).cloned()).min()
+}
+
+/// The order of a page of rows, and whether it is the order of the primary keys.
+fn page_order(query: &Query) -> (&[crate::filter::OrderKey], bool) {
+    if let Shape::Rows { order, .. } = &query.shape {
+        (order.as_slice(), primary_order(&query.predicate, order))
+    } else {
+        (&[][..], true)
+    }
+}
+
 fn row_answer_bounded<'r, R: Clone + 'r>(
     query: &Query, def: &TableDef, include_place: bool, visible: impl Iterator<Item = (&'r Row, &'r R)>,
     budget: &mut impl Admission, max_page_bytes: Option<u64>,
@@ -4261,11 +4283,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
     let selected = visible.filter(|(row, _)| query.predicate.matches(row));
     Ok(match &query.shape {
         Shape::Rows { project, limit, after, .. } | Shape::PrimaryRows { project, limit, after, .. } => {
-            let (order, primary) = if let Shape::Rows { order, .. } = &query.shape {
-                (order.as_slice(), primary_order(&query.predicate, order))
-            } else {
-                (&[][..], true)
-            };
+            let (order, primary) = page_order(query);
             row_page(selected, order, primary, include_place, def.valid_time(), project, effective_limit(*limit), after.as_ref(), budget, max_page_bytes)?
         }
         Shape::Count | Shape::CompleteCount => Answer::Count(selected.count() as u64),
@@ -4275,9 +4293,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
             for (row, _) in selected { groups.push(row, budget)?; }
             Answer::Groups(groups.finish())
         }
-        Shape::LiveMin { column, .. } => minimum_answer(selected.filter_map(|(row, _)| {
-            row.columns.get(column).filter(|value| !value.is_null()).cloned()
-        }).min()),
+        Shape::LiveMin { column, .. } => minimum_answer(least_value(selected.map(|(row, _)| row), column)),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
         | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
         | Shape::InstantSeries { .. } | Shape::EmptyRange { .. } | Shape::FirstExpiry { .. } | Shape::StrictScan { .. }

@@ -18,10 +18,14 @@ use rtdb_erase_ledger::settled::page::{KeylessPage, LeftRows, judged};
 pub mod capture;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_step;
 pub mod partition_share;
 pub use capture::{AdmittedCut, CapturePins, DatabaseCapture, HeldOwner, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for_read};
 
 use std::{collections::BTreeMap, ops::Deref, sync::Arc};
+
+use read_step as step;
 
 use rtdb_value::{coord::{Cut, TimedCut, Version}, cut_selection::FloorHeld, error::{Anomaly, Result}, id::TableRef, order_time::OrderTime, timestamp::Timestamp};
 
@@ -77,7 +81,7 @@ impl ReadCut {
 
     /// `cut` as `head` answers it, with its time read as the fold's stored frontier holds it.
     pub fn row_fold(head: &HeadState, cut: TimedCut) -> Self {
-        Self::answered_by(head, cut.basis, (cut.system_time != Timestamp::MIN).then_some(cut.system_time))
+        Self::answered_by(head, cut.basis, step::recorded_time(cut.system_time.0).map(Timestamp))
     }
 }
 
@@ -111,7 +115,7 @@ impl RowPrefix {
 pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: TimedCut) -> Result<Read> {
     let selected = ReadCut::row_fold(root, cut);
     check_read_floor(root, selected)?;
-    if suffix.is_none() && cut != root.cut() {
+    if step::owes_undone_check(suffix.is_some(), cut == root.cut()) {
         root.meta.check_not_undone(cut.basis.position())?;
     }
     if suffix.is_some() && cut != root.cut() {
@@ -150,7 +154,7 @@ fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Re
     let label_version = if reads_suffix { meta.head().basis.version() } else { cut.basis.version() };
     let label_columns = label_columns_at(&meta, label_version);
     let snapshot = snapshot.with_label_columns(label_columns);
-    let snapshot = snapshot.with_drops(drops_at(&meta, label_version, cut.recorded_time.unwrap_or(Timestamp::MIN)));
+    let snapshot = snapshot.with_drops(drops_at(&meta, label_version, Timestamp(step::frontier_time(cut.recorded_time.map(|time| time.0)))));
     Ok(Read { head: HeadState::new(snapshot, Arc::clone(root.catalog()), meta), cut })
 }
 
@@ -167,6 +171,12 @@ fn label_columns_at(meta: &DbHead, version: rtdb_value::coord::Version) -> std::
         .collect()
 }
 
+/// Whether a file or the live index of `table` may still hold rows that `erase` took.
+async fn may_hold_erased(head: &HeadState, table: &TableRef, erase: Version) -> Result<bool> {
+    if head.catalog().tries(table).await?.files().iter().any(|file| file.tainted) { return Ok(true); }
+    head.live().table_segments(table).try_fold(false, |held, segment| Ok(held || segment.may_hold_erased_by(erase)?))
+}
+
 /// Refuses `rtdb/erased-since-basis` where any table in `tables` was erased after `cut` by an erase the read's
 /// masks do not yet hold, while a file or the live index may still hold the erased rows.
 pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<()> {
@@ -178,10 +188,7 @@ pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRe
         if masks.hold_erase_at(head.meta.ancestors(), erase.0) {
             continue;
         }
-        let mut live = head.live().table_segments(table);
-        if head.catalog().tries(table).await?.files().iter().any(|file| file.tainted)
-            || live.try_fold(false, |held, segment| Ok::<_, Anomaly>(held || segment.may_hold_erased_by(erase)?))?
-        {
+        if may_hold_erased(head, table, erase).await? {
             return Err(Anomaly::from_code(
                 rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                 format!("Table {table} was erased after the read's cut by an erase whose ledger entry the read does not hold yet"),
@@ -284,7 +291,7 @@ impl Read {
     /// Refuses a table whose files the catalog holds and this read did not open. Its snapshot lists none of them, so a scan
     /// would answer as if they were not there.
     pub fn check_opened(&self, table: &TableRef) -> Result<()> {
-        if self.head.unresident([table]).is_empty() { return Ok(()); }
+        if step::none_left(self.head.unresident([table]).len()) { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::RANGE_SEEK_UNRESIDENT, format!("The read did not open the files of table {table}")))
     }
 
@@ -371,7 +378,7 @@ impl WholeHeads {
     /// `head`, always the same one, under the whole masks of `table`. `None` where it holds them already.
     pub async fn of(&self, head: &HeadState, table: &TableRef, memory: &Arc<MemoryBudget>) -> Result<Option<Arc<HeadState>>> {
         let asked = [table.clone()].into();
-        if masks(head).left_out(Some(&asked)).is_empty() { return Ok(None); }
+        if step::none_left(masks(head).left_out(Some(&asked)).len()) { return Ok(None); }
         let mut read = self.0.lock().await;
         if let Some((whole, _)) = read.get(table) { return Ok(Some(Arc::clone(whole))); }
         let (whole, left) = head.whole(&asked, memory).await?;
@@ -441,7 +448,7 @@ pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
     for (table, archive) in snapshot.trie_catalog().cold_archives() {
         meta = meta.with_cold_archive(table.clone(), archive.clone()).expect("snapshot cold archive is valid");
     }
-    if snapshot.read_floor() > Timestamp::MIN && let Some(last) = snapshot.tx_basis() {
+    if step::floor_raised(snapshot.read_floor().0) && let Some(last) = snapshot.tx_basis() {
         let cut = TimedCut { basis: Cut::new([0; 16], 1), system_time: last.system_time };
         meta = meta.advance(cut).expect("the first cut follows genesis");
     }

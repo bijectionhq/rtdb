@@ -16,7 +16,10 @@ use crate::{
     AdmissionArray, AdmissionValue, AdmissionView, Pos,
 };
 
-const WKB_Z: i64 = 1000;
+#[path = "wkb_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod wkb_step;
+use wkb_step::Body;
 
 fn wkb_error(detail: &str) -> GeometryRefusal {
     crate::invalid(detail)
@@ -32,27 +35,15 @@ fn misread(why: Misread) -> GeometryRefusal {
 impl Geometry {
     /// Exact encoded allocation; valid empty Points still carry their NaNs.
     pub fn wkb_len(&self) -> usize {
-        let width = if self.space.is_ground() { 16 } else { 24 };
-        let points = |n: usize| 4 + n * width;
-        let rings =
-            |rings: &Vec<Vec<Pos>>| 4 + rings.iter().map(|ring| points(ring.len())).sum::<usize>();
-        5 + match (&self.coords, self.kind) {
-            (Coords::Empty, Kind::Point) => width,
-            (Coords::Empty, _) => 4,
-            (Coords::Point(_), _) => width,
-            (Coords::MultiPoint(ps), _) => 4 + ps.len() * (5 + width),
-            (Coords::Points(ps), Kind::LineString) => points(ps.len()),
-            (Coords::Points(ps), _) => 4 + ps.len() * (5 + width),
-            (Coords::Lines(rs), Kind::Polygon) => rings(rs),
-            (Coords::Lines(ls), _) => {
-                4 + ls.iter().map(|line| 5 + points(line.len())).sum::<usize>()
-            },
-            (Coords::Polygons(ps), _) => {
-                4 + ps.iter().map(|polygon| 5 + rings(polygon)).sum::<usize>()
-            },
-            (Coords::Collection(members), _) => {
-                4 + members.iter().map(Self::wkb_len).sum::<usize>()
-            },
+        let z = !self.space.is_ground();
+        5 + match &self.coords {
+            Coords::Empty => wkb_step::empty_bytes(self.kind == Kind::Point, z),
+            Coords::Point(_) => wkb_step::position_bytes(z),
+            Coords::MultiPoint(ps) => wkb_step::listed_bytes(ps.len(), true, z),
+            Coords::Points(ps) => wkb_step::listed_bytes(ps.len(), self.kind != Kind::LineString, z),
+            Coords::Lines(lines) => runs_len(lines, self.kind != Kind::Polygon, z),
+            Coords::Polygons(ps) => 4 + ps.iter().map(|polygon| 5 + runs_len(polygon, false, z)).sum::<usize>(),
+            Coords::Collection(members) => 4 + members.iter().map(Self::wkb_len).sum::<usize>(),
         }
     }
 
@@ -64,105 +55,124 @@ impl Geometry {
     }
 
     pub fn append_wkb(&self, out: &mut Vec<u8>) {
-        struct W<'a> {
-            out: &'a mut Vec<u8>,
-            heights: Option<&'a [f64]>,
-            next: usize,
+        Writer { out, heights: self.heights.as_deref(), next: 0 }.geometry(self);
+    }
+}
+
+/// The bytes of a count and that many runs, each behind a header of its own where they are `members`.
+fn runs_len(runs: &[Vec<Pos>], members: bool, z: bool) -> usize {
+    4 + runs.iter().map(|run| wkb_step::header_bytes(members) + wkb_step::listed_bytes(run.len(), false, z)).sum::<usize>()
+}
+
+/// Appends one geometry, and takes the heights of its positions in their order.
+struct Writer<'a> {
+    out: &'a mut Vec<u8>,
+    heights: Option<&'a [f64]>,
+    next: usize,
+}
+
+impl<'a> Writer<'a> {
+    fn header(&mut self, kind: Kind) {
+        self.out.push(1);
+        let word = wkb_step::wire_code(kind.wkb_code(), self.heights.is_some());
+        self.out.extend_from_slice(&word.to_le_bytes());
+    }
+
+    fn count(&mut self, n: usize) {
+        self.out.extend_from_slice(&(n as u32).to_le_bytes());
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "A geometry holds one height for each of its positions.")]
+    fn point(&mut self, p: &Pos) {
+        self.out.extend_from_slice(&p[0].to_le_bytes());
+        self.out.extend_from_slice(&p[1].to_le_bytes());
+        if let Some(h) = self.heights {
+            self.out.extend_from_slice(&h[self.next].to_le_bytes());
         }
-        impl<'a> W<'a> {
-            fn header(&mut self, kind: Kind) {
-                self.out.push(1);
-                let z = if self.heights.is_some() { WKB_Z } else { 0 };
-                self.out
-                    .extend_from_slice(&((kind.wkb_code() + z) as u32).to_le_bytes());
-            }
+        self.next += 1;
+    }
 
-            fn count(&mut self, n: usize) {
-                self.out.extend_from_slice(&(n as u32).to_le_bytes());
-            }
+    fn empty_point(&mut self) {
+        for _ in 0..wkb_step::dimensions(self.heights.is_some()) {
+            self.out.extend_from_slice(&f64::NAN.to_le_bytes());
+        }
+    }
 
-            #[allow(clippy::indexing_slicing, reason = "A geometry holds one height for each of its positions.")]
-            fn point(&mut self, p: &Pos) {
-                self.out.extend_from_slice(&p[0].to_le_bytes());
-                self.out.extend_from_slice(&p[1].to_le_bytes());
-                if let Some(h) = self.heights {
-                    self.out.extend_from_slice(&h[self.next].to_le_bytes());
-                }
-                self.next += 1;
-            }
+    fn points(&mut self, ps: &[Pos]) {
+        self.count(ps.len());
+        ps.iter().for_each(|p| self.point(p));
+    }
 
-            fn empty_point(&mut self) {
-                for _ in 0..if self.heights.is_some() { 3 } else { 2 } {
-                    self.out.extend_from_slice(&f64::NAN.to_le_bytes());
-                }
-            }
+    fn rings(&mut self, rs: &[Vec<Pos>]) {
+        self.count(rs.len());
+        rs.iter().for_each(|r| self.points(r));
+    }
 
-            fn points(&mut self, ps: &[Pos]) {
-                self.count(ps.len());
-                ps.iter().for_each(|p| self.point(p));
-            }
+    fn empty(&mut self, kind: Kind) {
+        if kind == Kind::Point { self.empty_point() } else { self.count(0) }
+    }
 
-            fn rings(&mut self, rs: &[Vec<Pos>]) {
-                self.count(rs.len());
-                rs.iter().for_each(|r| self.points(r));
-            }
-
-            fn geometry(&mut self, geometry: &'a Geometry) {
-                self.heights = geometry.heights.as_deref();
-                self.next = 0;
-                self.header(geometry.kind);
-                match (&geometry.coords, geometry.kind) {
-                    (Coords::Collection(members), _) => {
-                        self.count(members.len());
-                        for member in members {
-                            self.geometry(member);
-                        }
-                    },
-                    (Coords::Empty, Kind::Point) => self.empty_point(),
-                    (Coords::Empty, _) => self.count(0),
-                    (Coords::Point(p), _) => self.point(p),
-                    (Coords::MultiPoint(ps), _) => {
-                        self.count(ps.len());
-                        for p in ps {
-                            self.header(Kind::Point);
-                            match p {
-                                Some(p) => self.point(p),
-                                None => self.empty_point(),
-                            }
-                        }
-                    },
-                    (Coords::Points(ps), Kind::LineString) => self.points(ps),
-                    (Coords::Points(ps), _) => {
-                        self.count(ps.len());
-                        for p in ps {
-                            self.header(Kind::Point);
-                            self.point(p);
-                        }
-                    },
-                    (Coords::Lines(rs), Kind::Polygon) => self.rings(rs),
-                    (Coords::Lines(ls), _) => {
-                        self.count(ls.len());
-                        for l in ls {
-                            self.header(Kind::LineString);
-                            self.points(l);
-                        }
-                    },
-                    (Coords::Polygons(ps), _) => {
-                        self.count(ps.len());
-                        for p in ps {
-                            self.header(Kind::Polygon);
-                            self.rings(p);
-                        }
-                    },
-                }
+    fn multi_point(&mut self, ps: &[Option<Pos>]) {
+        self.count(ps.len());
+        for p in ps {
+            self.header(Kind::Point);
+            match p {
+                Some(p) => self.point(p),
+                None => self.empty_point(),
             }
         }
-        let mut w = W {
-            out,
-            heights: self.heights.as_deref(),
-            next: 0,
-        };
-        w.geometry(self);
+    }
+
+    fn position_list(&mut self, kind: Kind, ps: &[Pos]) {
+        if kind == Kind::LineString {
+            return self.points(ps);
+        }
+        self.count(ps.len());
+        for p in ps {
+            self.header(Kind::Point);
+            self.point(p);
+        }
+    }
+
+    fn line_list(&mut self, kind: Kind, lines: &[Vec<Pos>]) {
+        if kind == Kind::Polygon {
+            return self.rings(lines);
+        }
+        self.count(lines.len());
+        for line in lines {
+            self.header(Kind::LineString);
+            self.points(line);
+        }
+    }
+
+    fn polygon_list(&mut self, polygons: &[Vec<Vec<Pos>>]) {
+        self.count(polygons.len());
+        for polygon in polygons {
+            self.header(Kind::Polygon);
+            self.rings(polygon);
+        }
+    }
+
+    fn collection(&mut self, members: &'a [Geometry]) {
+        self.count(members.len());
+        for member in members {
+            self.geometry(member);
+        }
+    }
+
+    fn geometry(&mut self, geometry: &'a Geometry) {
+        self.heights = geometry.heights.as_deref();
+        self.next = 0;
+        self.header(geometry.kind);
+        match &geometry.coords {
+            Coords::Collection(members) => self.collection(members),
+            Coords::Empty => self.empty(geometry.kind),
+            Coords::Point(p) => self.point(p),
+            Coords::MultiPoint(ps) => self.multi_point(ps),
+            Coords::Points(ps) => self.position_list(geometry.kind, ps),
+            Coords::Lines(lines) => self.line_list(geometry.kind, lines),
+            Coords::Polygons(ps) => self.polygon_list(ps),
+        }
     }
 }
 
@@ -183,7 +193,7 @@ impl<'a> Wkb<'a> {
 
     fn count(&mut self, order: u8) -> Result<usize, GeometryRefusal> {
         let n = self.u32(order)? as usize;
-        if n > self.limits.ring_coordinates {
+        if !wkb_step::count_fits(n, self.limits.ring_coordinates) {
             return Err(self.limits.over("array bound".into(), crate::TierBound::Array));
         }
         Ok(n)
@@ -191,42 +201,55 @@ impl<'a> Wkb<'a> {
 
     fn header(&mut self, expected: Option<Kind>) -> Result<(u8, Kind), GeometryRefusal> {
         let order = self.bytes.u8().map_err(misread)?;
-        if order > 1 {
+        if !wkb_step::names_order(order) {
             return Err(wkb_error("WKB byte order"));
         }
-        let code = self.u32(order)? as i64 - if self.z { WKB_Z } else { 0 };
-        let kind = Kind::from_wkb_code(code).filter(|&kind| expected.is_none_or(|e| e == kind))
+        let code = wkb_step::kind_code(self.u32(order)?, self.z);
+        let kind = Kind::from_wkb_code(code).filter(|kind| wkb_step::admits_kind(expected.map(Kind::wkb_code), kind.wkb_code()))
             .ok_or_else(|| wkb_error("unsupported WKB geometry type"))?;
         Ok((order, kind))
     }
 
     fn skip(&mut self, kind: Kind, order: u8, depth: usize) -> Result<(), GeometryRefusal> {
-        let width = if self.z { 24 } else { 16 };
-        match kind {
-            Kind::Point => { self.take(width)?; }
-            Kind::LineString => {
+        match wkb_step::body_of(kind.wkb_code()) {
+            Body::Position => { self.take(wkb_step::position_bytes(self.z))?; }
+            Body::Run => {
                 let count = self.count(order)?;
-                self.take(count.saturating_mul(width))?;
+                self.take(wkb_step::run_bytes(count, self.z))?;
             }
-            Kind::Polygon => {
+            Body::Rings => {
                 for _ in 0..self.count(order)? {
                     self.skip(Kind::LineString, order, depth)?;
                 }
             }
-            multi => {
+            Body::Members => {
                 for _ in 0..self.count(order)? {
-                    let nested = depth + usize::from(multi == Kind::GeometryCollection);
-                    if nested > 16 {
-                        return Err(self.limits.over(
-                            "geometry collection nesting exceeds 16".into(), crate::TierBound::Depth,
-                        ));
-                    }
-                    let (order, kind) = self.header(multi.member())?;
-                    self.skip(kind, order, nested)?;
+                    self.skip_member(kind, depth)?;
                 }
             }
         }
         Ok(())
+    }
+
+    fn skip_member(&mut self, multi: Kind, depth: usize) -> Result<(), GeometryRefusal> {
+        let nested = wkb_step::descend(depth, multi == Kind::GeometryCollection).ok_or_else(|| {
+            self.limits.over("geometry collection nesting exceeds 16".into(), crate::TierBound::Depth)
+        })?;
+        let (order, kind) = self.header(multi.member())?;
+        self.skip(kind, order, nested)
+    }
+
+    /// The coordinates of one position, and how many of them it shows.
+    #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "`read` walked this position before it made a value.")]
+    fn position(&mut self, order: u8) -> ([f64; 3], usize) {
+        let mut point = [0.0; 3];
+        let width = wkb_step::dimensions(self.z);
+        for value in &mut point[..width] {
+            let bits = if order == 1 { self.bytes.u64_le() } else { self.bytes.u64_be() };
+            *value = f64::from_bits(bits.expect("validated WKB"));
+        }
+        let empty = point[..width].iter().all(|value| value.is_nan());
+        (point, wkb_step::shown_axes(empty, self.z))
     }
 }
 
@@ -282,42 +305,41 @@ impl<'a> Value<'a> {
         reason = "`read` walked every header, count and point of this text before it made a value."
     )]
     fn coordinates(mut reader: Wkb<'a>, order: u8, kind: Kind) -> impl ExactSizeIterator<Item = Self> {
-        let mut point = [0.0; 3];
         let mut next = 0;
-        let len = if kind == Kind::Point {
-            let width = if reader.z { 3 } else { 2 };
-            for value in &mut point[..width] {
-                let bits = if order == 1 { reader.bytes.u64_le() } else { reader.bytes.u64_be() };
-                *value = f64::from_bits(bits.expect("validated WKB"));
-            }
-            if point[..width].iter().all(|value| value.is_nan()) { 0 } else { width }
+        let (point, len) = if kind == Kind::Point {
+            reader.position(order)
         } else {
-            reader.count(order).expect("validated WKB")
+            ([0.0; 3], reader.count(order).expect("validated WKB"))
         };
         (0..len).map(move |_| {
-            if kind == Kind::Point {
-                let value = point[next];
-                next += 1;
-                return Self::Float(value);
+            if kind != Kind::Point {
+                return Self::part(&mut reader, order, kind);
             }
-            let (child_order, child_kind) = match kind {
-                Kind::LineString => (order, Kind::Point),
-                Kind::Polygon => (order, Kind::LineString),
-                _ => reader.header(kind.member()).expect("validated WKB"),
-            };
-            let start = reader;
-            reader.skip(child_kind, child_order, 0).expect("validated WKB");
-            if kind == Kind::GeometryCollection {
-                Self::Object(start, child_order, child_kind)
-            } else {
-                Self::Coordinates(start, child_order, child_kind)
-            }
+            let value = point[next];
+            next += 1;
+            Self::Float(value)
         })
+    }
+
+    /// The next part of a geometry of `kind`, which `reader` then stands behind.
+    #[allow(clippy::expect_used, reason = "`read` walked every header and count of this text before it made a value.")]
+    fn part(reader: &mut Wkb<'a>, order: u8, kind: Kind) -> Self {
+        let (child_order, child_kind) = match wkb_step::bare_part(kind.wkb_code()).and_then(Kind::from_wkb_code) {
+            Some(bare) => (order, bare),
+            None => reader.header(kind.member()).expect("validated WKB"),
+        };
+        let start = *reader;
+        reader.skip(child_kind, child_order, 0).expect("validated WKB");
+        if kind == Kind::GeometryCollection {
+            Self::Object(start, child_order, child_kind)
+        } else {
+            Self::Coordinates(start, child_order, child_kind)
+        }
     }
 }
 
 fn read<'a>(data: &'a [u8], limits: &'a Limits, z: bool) -> Result<Value<'a>, GeometryRefusal> {
-    if data.len() > limits.wkb_max_bytes(z) {
+    if wkb_step::too_long(data.len(), limits.wkb_max_bytes(z)) {
         return Err(GeometryRefusal {
             code: crate::GeometryRefusalCode::SpatialWorkLimit,
             message: "Invalid geometry: WKB bound".into(),

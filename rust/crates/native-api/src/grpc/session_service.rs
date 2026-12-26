@@ -58,9 +58,17 @@ use crate::{
     transact::{self, decode_retry_key, require_main_source},
 };
 
+#[path = "session_service_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod session_service_step;
+use session_service_step::{Asked, Method as Called};
+
 pub(crate) const MAX_PAGE_ROWS: u32 = 4096;
 pub(crate) const MAX_CHANGE_GROUPS: u32 = 256;
 pub(crate) const MAX_WAIT: Duration = Duration::from_secs(30);
+
+/// How many prepared statements the service keeps.
+const PLANS_KEPT: usize = 32;
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -89,7 +97,7 @@ impl NativeCall {
             return Err(status::incorrect("An rtdb.v1 request names its database"));
         }
         let reservation = admitted.memory()
-            .reserve(request_bytes.saturating_mul(32).saturating_add(512))
+            .reserve(session_service_step::request_charge(request_bytes))
             .map_err(rtdb_wire::grpc::anomaly)?;
         let caller = Arc::new(Caller {
             owner: CallerOwner::Authenticated(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
@@ -175,7 +183,7 @@ impl ReadPlanCache {
         {
             let mut cached = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(index) = cached.iter().position(|(name, plan)| {
-                *name == scope && plan.source() == sql && plan.parameter_types() == types
+                session_service_step::plan_answers(*name == scope, plan.source() == sql, plan.parameter_types() == types)
             }) && let Some(entry) = cached.remove(index) {
                 let plan = entry.1.clone().with_plan_cache(plans);
                 cached.push_back(entry);
@@ -184,7 +192,7 @@ impl ReadPlanCache {
         }
         let prepared = prepare_read(sql, context, types, plans)?;
         let mut cached = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if cached.len() == 32 {
+        if session_service_step::plans_full(cached.len(), PLANS_KEPT) {
             cached.pop_front();
         }
         cached.push_back((scope, prepared.clone()));
@@ -199,7 +207,7 @@ fn prepare_read(
     plans: Option<&Arc<SharedPlans>>,
 ) -> ValueResult<PreparedSql> {
     let prepared = context.binding().prepare(StatementOptions::in_public().typed(types), sql, plans)?;
-    if prepared.is_dml() || prepared.selects_read_settings() {
+    if !session_service_step::is_query(prepared.is_dml(), prepared.selects_read_settings()) {
         return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_REQUEST, "Query requires read-only SQL and uses Source for its read settings"));
     }
     Ok(prepared)
@@ -246,20 +254,10 @@ impl NativeService {
         let client_admission_tag = request.client_admission_tag.take().as_ref()
             .map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()
             .map_err(unasked)?;
-        let operations = || request.ops.iter().chain(&request.otherwise);
-        let erases = |op: &proto::Op| matches!(&op.op, Some(proto::op::Op::Erase(_)));
-        let uses_erasure = operations().any(erases);
+        let (uses_erasure, right) = asked_right(&request);
         if uses_erasure {
             call.caller.principal.require_erasure(&call.database).map_err(unasked)?;
         }
-        let erases_only = uses_erasure && operations().all(erases);
-        let right = if erases_only {
-            Right::Erase
-        } else if operations().next().is_none() {
-            Right::Read
-        } else {
-            Right::Write
-        };
         let database = self.wire_attachment(call, right).map_err(unasked_status)?;
         let admitted = self.admit_attached(call, &database, right).map_err(unasked_status)?;
         let request = transact::request(
@@ -374,9 +372,8 @@ impl NativeService {
         {
             return Err(status::map_status(placement_changed()));
         }
-        if !matches!(call.caller.principal.labels_on(&target.database), rtdb_auth::LabelCoverage::All)
-            || require_unrestricted_read(scope.reader_scope()).is_err()
-        {
+        let all_labels = matches!(call.caller.principal.labels_on(&target.database), rtdb_auth::LabelCoverage::All);
+        if !session_service_step::sees_every_row(all_labels, require_unrestricted_read(scope.reader_scope()).is_ok()) {
             return Err(status::unsupported(ROW_VISIBILITY));
         }
         Ok(scope)
@@ -451,11 +448,7 @@ impl NamedService for NativeService {
 
 impl AdmittedRoutes for NativeService {
     fn route(path: &str) -> Option<Route> {
-        match path {
-            native_paths::CAPABILITIES | native_paths::QUERY | native_paths::TRANSACT | native_paths::TX_STATUS
-            | native_paths::CHANGES => Some(Route::Ordinary),
-            _ => None,
-        }
+        session_service_step::is_served(called(path)).then_some(Route::Ordinary)
     }
 
     fn refusal(path: &str, status: Status) -> Status {
@@ -469,7 +462,32 @@ impl AdmittedRoutes for NativeService {
 
     /// A change feed and the lookup of a receipt run no statement.
     fn statement_time(&self, path: &str) -> Option<Duration> {
-        matches!(path, native_paths::QUERY | native_paths::TRANSACT).then(|| self.node().default_statement_timeout()).flatten()
+        session_service_step::runs_statement(called(path)).then(|| self.node().default_statement_timeout()).flatten()
+    }
+}
+
+/// Whether `request` erases anything, and the right that all of it asks for.
+fn asked_right(request: &proto::TransactRequest) -> (bool, Right) {
+    let operations = || request.ops.iter().chain(&request.otherwise);
+    let erases = |op: &proto::Op| matches!(&op.op, Some(proto::op::Op::Erase(_)));
+    let uses_erasure = operations().any(erases);
+    let right = match session_service_step::right_asked(operations().next().is_none(), uses_erasure, operations().all(erases)) {
+        Asked::Erase => Right::Erase,
+        Asked::Read => Right::Read,
+        Asked::Write => Right::Write,
+    };
+    (uses_erasure, right)
+}
+
+/// The method that `path` names.
+fn called(path: &str) -> Called {
+    match path {
+        native_paths::CAPABILITIES => Called::Capabilities,
+        native_paths::QUERY => Called::Query,
+        native_paths::TRANSACT => Called::Transact,
+        native_paths::TX_STATUS => Called::TxStatus,
+        native_paths::CHANGES => Called::Changes,
+        _ => Called::Unknown,
     }
 }
 

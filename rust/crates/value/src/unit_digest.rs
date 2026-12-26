@@ -13,13 +13,15 @@ pub const UNITS: &str = "_units";
 /// cell that is not a list of binaries. Its row may carry a unit that nobody can read, so it is not a row without units.
 #[cfg(feature = "arrow")]
 pub fn attached<T>(cell: Option<&Value>, mut of: impl FnMut(&[u8]) -> T) -> Option<Vec<T>> {
-    match cell {
-        None | Some(Value::Null | Value::Undefined) => Some(Vec::new()),
-        Some(Value::List(units)) => units.iter().map(|unit| match unit.as_ref() {
+    let absent = matches!(cell, None | Some(Value::Null | Value::Undefined));
+    let listed = if let Some(Value::List(units)) = cell { Some(units) } else { None };
+    match unit_digest_step::carried(absent, listed.is_some()) {
+        unit_digest_step::Carried::Nothing => Some(Vec::new()),
+        unit_digest_step::Carried::Listed => listed?.iter().map(|unit| match unit.as_ref() {
             Value::Binary(unit) => Some(of(unit)),
             _ => None,
         }).collect(),
-        Some(_) => None,
+        unit_digest_step::Carried::Unreadable => None,
     }
 }
 
@@ -76,15 +78,17 @@ pub use generation_name::{names, one_name};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held_form;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unit_digest_step;
+
 const HELD_UNIT: &[u8] = b"rtdb.held-unit.v1\0";
 
 /// The unit that a copy under a legal hold carries for the unit `unit` of its image. An erase that names `unit` alone
 /// leaves the copy to its hold, and an erase that names this unit as well takes the copy too. It keeps the first eight
 /// bytes of `unit`, so both have one anchor.
 pub fn held_unit(unit: &[u8]) -> Vec<u8> {
-    let anchor = unit.first_chunk::<8>().map_or(unit, |anchor| anchor.as_slice());
     let digest = Sha256::new_with_prefix(HELD_UNIT).chain_update(unit).finalize();
-    [anchor, HELD_UNIT, digest.as_slice()].concat()
+    unit_digest_step::anchored(unit, HELD_UNIT, digest.as_slice())
 }
 
 /// Whether `unit` has the form of a [`held_unit`]. Only a copy under a hold carries one.
@@ -94,17 +98,17 @@ const HELD_PREPARATION: &[u8] = b"rtdb.held-preparation.v1\0";
 
 /// The unit that every copy of one preparation carries: the copies that an erase under a hold writes in records of their
 /// own before the one that closes its units. `preparation` differs for each attempt, so no attempt finds copies of another.
-pub fn held_preparation(preparation: &[u8; 32]) -> Vec<u8> { [HELD_PREPARATION, preparation.as_slice()].concat() }
+pub fn held_preparation(preparation: &[u8; 32]) -> Vec<u8> { unit_digest_step::tagged(HELD_PREPARATION, preparation) }
 
 /// Whether `unit` has the form of a [`held_preparation`]. Only the writer's own copies carry one, and no erase names one.
-pub fn is_held_preparation(unit: &[u8]) -> bool { unit.starts_with(HELD_PREPARATION) }
+pub fn is_held_preparation(unit: &[u8]) -> bool { crate::format_tag::body(HELD_PREPARATION, unit).is_some() }
 
 const HELD_SOURCE: &[u8] = b"rtdb.held-source.v1\0";
 
 /// The unit that every copy of the record `source_id` carries under every hold, whatever its table and place. Its postings
 /// answer which copies of one record stand, at all places at once. It stands for no person: no erase names one.
 pub fn held_source(source_id: &[u8]) -> Vec<u8> {
-    [HELD_SOURCE, Sha256::new_with_prefix(HELD_SOURCE).chain_update(source_id).finalize().as_slice()].concat()
+    unit_digest_step::tagged(HELD_SOURCE, Sha256::new_with_prefix(HELD_SOURCE).chain_update(source_id).finalize().as_slice())
 }
 
 /// Whether `unit` has the form of a [`held_source`]. Only a copy under a hold carries one.
@@ -179,7 +183,7 @@ impl PurgedGenerations {
     pub fn len(&self) -> usize { self.0.len() }
 
     pub fn get(&self, protection: &[u8; 32]) -> Option<u64> {
-        if self.is_empty() { return None; }
+        if !unit_digest_step::can_answer(self.len()) { return None; }
         self.0.get(&UnitDigest::of(protection)).copied()
     }
 

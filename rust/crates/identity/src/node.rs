@@ -29,6 +29,9 @@ use crate::{
     names_step::{self, Admits}, peer_step::{self, Replacement}, subject::invalid,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_step;
+
 /// The peer names a TLS configuration admits after path validation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PeerPolicy {
@@ -323,7 +326,7 @@ impl Trust {
 fn current(key: &NodeKey, trust: &Trust, certificate: Certificate, now: SystemTime) -> Result<Current> {
     let certified = trust.verify(certificate.chain(), now, Usage::Client)?;
     trust.verify(certificate.chain(), now, Usage::Server)?;
-    if certified.key != key.digest() {
+    if !node_step::certifies(&certified.key, &key.digest()) {
         return Err(invalid("The certificate does not certify this process's key"));
     }
     let not_before = certificate.not_before()?;
@@ -375,10 +378,7 @@ impl ResolvesServerCert for Resolver {
 
 /// Seconds since the epoch, for logs and metrics.
 pub fn unix_seconds(instant: SystemTime) -> u64 {
-    instant
-        .duration_since(UNIX_EPOCH)
-        .map(|since| since.as_secs())
-        .unwrap_or(0)
+    node_step::seconds(instant.duration_since(UNIX_EPOCH).ok().map(|since| since.as_secs()))
 }
 
 

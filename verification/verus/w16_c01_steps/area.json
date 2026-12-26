@@ -1,0 +1,714 @@
+{
+  "summary": "Pure decisions for pin slots and hold names, grant roots, authority cuts, adapter submissions, prefix evidence and replayed records.",
+  "caller_sources": [
+    "rust/crates/history/src/history_pin.rs",
+    "rust/crates/cell-records/src/grant_roots.rs",
+    "rust/crates/cell-records/src/records/authority_cut.rs",
+    "rust/crates/writer/src/pipeline/adapter_submit.rs",
+    "rust/crates/writer/src/pipeline/replay.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::history_pin_slot_step::class_slots": "rust/crates/history/src/history_pin_slot_step.rs",
+    "proof::history_pin_slot_step::tombstone_end": "rust/crates/history/src/history_pin_slot_step.rs",
+    "proof::history_pin_slot_step::victim_order": "rust/crates/history/src/history_pin_slot_step.rs",
+    "proof::history_pin_slot_step::upper_half": "rust/crates/history/src/history_pin_slot_step.rs",
+    "proof::history_pin_slot_step::lower_half": "rust/crates/history/src/history_pin_slot_step.rs",
+    "proof::history_pin_slot_step::hex_digit": "rust/crates/history/src/history_pin_slot_step.rs",
+    "proof::roots_step::is_published": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+    "proof::cut_rule_step::any_set": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::plan_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::stands_at": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::next_separator": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::holds_family": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "proof::submit_step::generation_ended": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+    "proof::submit_step::bound_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+    "proof::submit_step::other_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+    "proof::submit_step::past_head": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+    "proof::submit_step::is_unwritten": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+    "proof::submit_step::needs_frame": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+    "proof::submit_step::reached": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+    "proof::submit_step::claims_other_admission": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+    "proof::evidence_step::is_deposed": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::evidence_step::asks_log_end": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::evidence_step::follows_log": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::evidence_step::witness_of": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::evidence_step::delivery": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::evidence_step::judged": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::evidence_step::is_foreground": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::record_step::premise_holds": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::record_step::gives_back": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::record_step::is_reached": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::record_step::placing": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::record_step::add_copies": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::record_step::copies_counted": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::record_step::tells_room": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::record_step::ordinals_fit": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::record_step::expiry_explained": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::record_step::answers_operation": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::record_step::spans": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+    "proof::laws::two_bytes_never_share_their_digits": "verification/verus/w16_c01_steps/laws.rs",
+    "proof::laws::a_byte_past_the_tail_decides_the_family": "verification/verus/w16_c01_steps/laws.rs",
+    "proof::laws::a_part_that_stands_has_its_own_prefixes": "verification/verus/w16_c01_steps/laws.rs",
+    "proof::laws::a_tip_never_passes_its_commit": "verification/verus/w16_c01_steps/laws.rs",
+    "proof::laws::a_smaller_batch_never_reaches_further": "verification/verus/w16_c01_steps/laws.rs",
+    "proof::laws::counted_copies_ignore_the_order": "verification/verus/w16_c01_steps/laws.rs",
+    "proof::laws::a_later_erase_never_takes_a_copy_back": "verification/verus/w16_c01_steps/laws.rs",
+    "proof::laws::a_held_slot_counts_in_its_class_alone": "verification/verus/w16_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w16_c01_pin_slot_class_slots": {
+      "defect": "Counts the holds of the system in the durable class.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "find": "        2 => durable,\n",
+          "replace": "        2 => system,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "function": "class_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_pin_slot_tombstone_end": {
+      "defect": "Takes a tombstone without an end for one that has long ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "find": "        None => i64::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "function": "tombstone_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_pin_slot_victim_order": {
+      "defect": "Gives up the tombstone that lasts longer.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "find": "        Ordering::Less\n",
+          "replace": "        Ordering::Greater\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "function": "victim_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_pin_slot_upper_half": {
+      "defect": "Names the wrong half of a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "find": "    byte / 16\n",
+          "replace": "    byte / 32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "function": "upper_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_pin_slot_lower_half": {
+      "defect": "Drops a bit of the lower half of a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "find": "    byte % 16\n",
+          "replace": "    byte % 8\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "function": "lower_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_pin_slot_hex_digit": {
+      "defect": "Spells the name of a hold with capital letters.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "find": "half - 10 + b'a'",
+          "replace": "half - 10 + b'A'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_slot_step.rs",
+          "function": "hex_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_roots_is_published": {
+      "defect": "Shows the empty predecessor of the stream as a published set.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "find": "    version != 0\n",
+          "replace": "    version != 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "function": "is_published",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_cut_rule_any_set": {
+      "defect": "Takes a stated digest for the empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "            return true;\n        }\n        at += 1;",
+          "replace": "            return false;\n        }\n        at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "function": "any_set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_cut_rule_plan_stands": {
+      "defect": "Records a plan that left a family out of its scans.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "    named && !unscanned && inventoried && owned\n",
+          "replace": "    named && inventoried && owned\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "function": "plan_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_cut_rule_stands_at": {
+      "defect": "Takes a key of another family for one of this.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "            return false;\n        }\n        seen += 1;",
+          "replace": "            return true;\n        }\n        seen += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "function": "stands_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_cut_rule_next_separator": {
+      "defect": "Reads over the separator that ends a scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "        if key[next] == b'/' { return next; }\n",
+          "replace": "        if key[next] == b'/' { return key.len(); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "function": "next_separator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_cut_rule_holds_family": {
+      "defect": "Takes a family whose name only begins with the asked one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "find": "    end < key.len() && key[end] == b'/'\n",
+          "replace": "    end < key.len()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "function": "holds_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_submit_generation_ended": {
+      "defect": "Decides over a generation that a later one replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "serving.0 != basis.0 || serving.1 != basis.1",
+          "replace": "serving.0 != basis.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "generation_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_submit_bound_epoch": {
+      "defect": "Lets a submission bound to a departed epoch through.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "Some(current) if current == bound => Binding::InForce",
+          "replace": "Some(current) if current >= bound => Binding::InForce"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "bound_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_submit_other_epoch": {
+      "defect": "Hands off for an epoch that has not begun.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "Some(from) if from != current => asked",
+          "replace": "Some(from) if from < current => asked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "other_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_submit_past_head": {
+      "defect": "Reads a position past the head of an empty log.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "    at > head\n",
+          "replace": "    at > head && head > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "past_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_submit_is_unwritten": {
+      "defect": "Leaves out the seal of a segment that holds one frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "    head < base\n",
+          "replace": "    head <= base\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "is_unwritten",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_submit_needs_frame": {
+      "defect": "Leaves the frame out where versions lie behind positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "    offset != 0 && seated\n",
+          "replace": "    offset > 0 && seated\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "needs_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_submit_reached": {
+      "defect": "Tells a version that the seal does not show as committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "if last < commit { last } else { commit }",
+          "replace": "if last < commit { commit } else { last }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_submit_claims_other_admission": {
+      "defect": "Refuses a receipt that claims no admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "    claims && differs\n",
+          "replace": "    differs\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "function": "claims_other_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_evidence_is_deposed": {
+      "defect": "Withdraws the writer whose own epoch the prefix has.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "Some(epoch) => applied > epoch",
+          "replace": "Some(epoch) => applied >= epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "is_deposed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_evidence_asks_log_end": {
+      "defect": "Asks the log although the seat has told that it owes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "    !serves && !told\n",
+          "replace": "    !serves\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "asks_log_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_evidence_follows_log": {
+      "defect": "Answers from the register while a recovery still reads the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "    seated || !ready || recovering\n",
+          "replace": "    seated || !ready\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "follows_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_evidence_witness_of": {
+      "defect": "Answers without a check where no writer and no seat stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "        None => Witness::Settled,\n",
+          "replace": "        None => Witness::Writer,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "witness_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_evidence_delivery": {
+      "defect": "Delivers rows of a database that has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "Some(false) => Delivery::Gone",
+          "replace": "Some(false) => Delivery::Leaves"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_evidence_judged": {
+      "defect": "Answers from a row that this history does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "Some(false) => Judged::Unknown",
+          "replace": "Some(false) => Judged::Recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_evidence_is_foreground": {
+      "defect": "Runs a replay behind a writer that does not serve before the requests that wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "        Some(serves) => serves,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "is_foreground",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_premise_holds": {
+      "defect": "Admits a premise that says of an old binding that this batch created it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "Some(created) => created || !says_created",
+          "replace": "Some(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "premise_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_gives_back": {
+      "defect": "Admits a settlement that gives nothing back.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !timed && next < predecessor\n",
+          "replace": "    !timed && next <= predecessor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "gives_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_is_reached": {
+      "defect": "Refuses a witness at the very instant of its record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    instant <= time\n",
+          "replace": "    instant < time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "is_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_placing": {
+      "defect": "Records a table as placed at Home again.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    } else if at_home && !to_home {\n",
+          "replace": "    } else if at_home {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "placing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_add_copies": {
+      "defect": "Forgets the copies that pass the end of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "{ total + more } else { u64::MAX }",
+          "replace": "{ total + more } else { total }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "add_copies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_copies_counted": {
+      "defect": "Admits more copies than the losses of the record name.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "Some(copies) => copies <= counted",
+          "replace": "Some(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "copies_counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_tells_room": {
+      "defect": "Lets a refusal call a bound full that still has headroom.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    full == (headroom == 0)\n",
+          "replace": "    full || headroom != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "tells_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_ordinals_fit": {
+      "defect": "Admits an ordinal one past the last operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "(last as usize) < length",
+          "replace": "(last as usize) <= length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "ordinals_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_expiry_explained": {
+      "defect": "Counts an expired event whose row the frame does not end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "deadline <= time && (row_ended || version_erased)\n}",
+          "replace": "deadline <= time\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "expiry_explained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_answers_operation": {
+      "defect": "Takes the result of an earlier operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    ordinal as usize == at\n",
+          "replace": "    ordinal as usize <= at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "answers_operation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c01_record_spans": {
+      "defect": "Admits a put that ends before the row does.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    lower == from && upper == to\n",
+          "replace": "    lower == from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "function": "spans",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

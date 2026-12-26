@@ -1,0 +1,652 @@
+{
+  "summary": "Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach and peer lifetimes.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/read.rs",
+    "rust/crates/value/src/retry_identity.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/footprint.rs",
+    "rust/crates/cell/src/lifecycle/desk/admission.rs",
+    "rust/crates/net/src/lib.rs",
+    "rust/crates/xtql/src/ast.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::read_step::owes_undone_check": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::recorded_time": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::frontier_time": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::none_left": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::floor_raised": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::minted_step::minted_horizon": "rust/crates/value/src/retry_identity/minted_step.rs",
+    "proof::footprint_step::reach": "rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs",
+    "proof::footprint_step::marker_version": "rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs",
+    "proof::admission_step::expired_through": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+    "proof::admission_step::filter_lacks_time": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+    "proof::admission_step::another_reservation": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+    "proof::admission_step::reservation_end": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+    "proof::admission_step::prior_use_unknown": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+    "proof::admission_step::refusal_stands": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+    "proof::net_step::short_part": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::wall_usable": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::can_bind": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::stands_at": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::live_peer": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::reserved": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::names_memory": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::may_dial": "rust/crates/net/src/net_step.rs",
+    "proof::ast_step::slot": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::needed": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::placeholder": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::distinct": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::optional_stands": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::excess_options": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::choice": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::descends": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::nulls_first": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::takes_symbol": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::single_binding": "rust/crates/xtql/src/ast_step.rs",
+    "proof::ast_step::leading_unit": "rust/crates/xtql/src/ast_step.rs"
+  },
+  "controls": {
+    "w16_c03_read_owes_undone_check": {
+      "defect": "A read over a suffix is refused for a cut that its own base undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "    !layered && !at_head",
+          "replace": "    !at_head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "owes_undone_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_read_recorded_time": {
+      "defect": "A frontier without a time reads as one recorded at the least time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "if system_time == i64::MIN { None } else { Some(system_time) }",
+          "replace": "Some(system_time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "recorded_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_read_frontier_time": {
+      "defect": "Data without a recorded time is stored at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "        None => i64::MIN,",
+          "replace": "        None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "frontier_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_read_none_left": {
+      "defect": "One table without its files counts as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "    left == 0",
+          "replace": "    left <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "none_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_read_floor_raised": {
+      "defect": "A floor before the epoch counts as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "    floor > i64::MIN",
+          "replace": "    floor > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "floor_raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_minted_minted_horizon": {
+      "defect": "A horizon before the epoch keeps its sign and so has no canonical key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/minted_step.rs",
+          "find": "if horizon < 0 { 0 } else { horizon }",
+          "replace": "horizon"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/minted_step.rs",
+          "function": "minted_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_footprint_reach": {
+      "defect": "Every operator root reads the databases of every audience.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs",
+          "find": "if census { Reach::CensusClient } else { Reach::Audience }",
+          "replace": "Reach::CensusClient"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_footprint_marker_version": {
+      "defect": "A marker whose version differs is told without it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs",
+          "find": "if version == marker { None } else { Some(version) }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs",
+          "function": "marker_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_admission_expired_through": {
+      "defect": "A pool without a watermark is told to have deleted every receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "        None => i64::MIN,",
+          "replace": "        None => i64::MAX,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "expired_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_admission_filter_lacks_time": {
+      "defect": "A filtered fork is admitted without the time of its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "    filtered && !timed",
+          "replace": "    false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "filter_lacks_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_admission_another_reservation": {
+      "defect": "A discard with another feed key passes for the reserved fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "    !same_feed || !same_source",
+          "replace": "    !same_feed && !same_source"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "another_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_admission_reservation_end": {
+      "defect": "A reservation near the end of time never begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "{ i64::MAX } else",
+          "replace": "{ began } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "reservation_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_admission_prior_use_unknown": {
+      "defect": "A first attempt is told that an earlier one may have worked.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "    !created_fresh && (on_its_way || moved)",
+          "replace": "    on_its_way || moved"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "prior_use_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_admission_refusal_stands": {
+      "defect": "A restore that was given up already is asked again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "    !not_applied || given_up",
+          "replace": "    !not_applied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "refusal_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_short_part": {
+      "defect": "A cut transfer still makes the whole of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "Some(len / 2)",
+          "replace": "Some(len)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "short_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_wall_usable": {
+      "defect": "A clock without an answer bounds a lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    representable && micros != i64::MIN && micros != i64::MAX",
+          "replace": "    representable && micros != i64::MIN"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "wall_usable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_can_bind": {
+      "defect": "A second certificate replaces the first on one stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    tls && !bound && !backwards",
+          "replace": "    tls && !backwards"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "can_bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_stands_at": {
+      "defect": "A certificate stands at its very end.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    usable && now < end",
+          "replace": "    usable && now <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "stands_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_live_peer": {
+      "defect": "A stream without a certificate has a live peer.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "live_peer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_reserved": {
+      "defect": "A host may hold an opening bracket.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    byte == 47 || byte == 58 || byte == 91 || byte == 93",
+          "replace": "    byte == 47 || byte == 58 || byte == 93"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_names_endpoint": {
+      "defect": "Port zero names an endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    port != 0 && host_len > 0 && !malformed",
+          "replace": "    host_len > 0 && !malformed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "names_endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_names_memory": {
+      "defect": "An empty name is an in-memory listener.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    len > 0\n",
+          "replace": "    len >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "names_memory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_may_dial": {
+      "defect": "A dial goes on after its budget is spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    left_nanos > 0\n",
+          "replace": "    left_nanos >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "may_dial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_slot": {
+      "defect": "A placeholder beyond the last parameter is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "if place >= 1 && place <= MAX_PLACEHOLDER {",
+          "replace": "if place >= 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_needed": {
+      "defect": "A later and smaller placeholder takes parameters away.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "if place > found { place } else { found }",
+          "replace": "place"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_placeholder": {
+      "defect": "A symbol of a named function is read as a placeholder.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "    anonymous && percent",
+          "replace": "    percent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "placeholder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_distinct": {
+      "defect": "A repeated parameter is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "    unique == stated",
+          "replace": "    unique <= stated"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_optional_stands": {
+      "defect": "A malformed option passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "        Some((nil, formed)) => nil || formed,",
+          "replace": "        Some((nil, formed)) => nil || !formed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "optional_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_excess_options": {
+      "defect": "A third argument of `from` is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "    arguments > 2",
+          "replace": "    arguments > 3"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "excess_options",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_choice": {
+      "defect": "An unknown word is read as the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "        Choice::Unknown\n    }\n}",
+          "replace": "        Choice::First\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_descends": {
+      "defect": "An unknown direction ascends.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "        Choice::Unknown => None,\n    }\n}\n\n/// Where an order",
+          "replace": "        Choice::Unknown => Some(false),\n    }\n}\n\n/// Where an order"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "descends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_nulls_first": {
+      "defect": "`last` puts nulls first.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "Some(Some(false))",
+          "replace": "Some(Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "nulls_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_takes_symbol": {
+      "defect": "A bare symbol binds a variable.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "        BindingSpec::Variable => false,",
+          "replace": "        BindingSpec::Variable => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "takes_symbol",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_single_binding": {
+      "defect": "A second argument of `unnest` is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "arguments == 1 && count == 1",
+          "replace": "count == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "single_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_ast_leading_unit": {
+      "defect": "A leading character outside the basic plane is cut in half.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "find": "        Some(count) => count == 1,",
+          "replace": "        Some(count) => count >= 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/ast_step.rs",
+          "function": "leading_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

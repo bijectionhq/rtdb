@@ -1,0 +1,1163 @@
+{
+  "summary": "Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings.",
+  "caller_sources": [
+    "rust/crates/format/src/timeline_segments.rs",
+    "rust/crates/format/src/derived.rs",
+    "rust/crates/keys/src/memory.rs",
+    "rust/crates/format/src/parquet/schema.rs",
+    "rust/crates/query-operators/src/apply.rs",
+    "rust/crates/query/src/operators.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::segments_step::has_ended": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::starts_before": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::may_contain": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::may_overlap": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::touches_before": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::touches_after": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::is_countable": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::seam": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::mask_within": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::stored_end": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::open_flag": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::read_end": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::is_open_row": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::is_summary": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::columns_end": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::segments_step::is_extent": "rust/crates/format/src/timeline_segments/segments_step.rs",
+    "proof::derived_step::covers": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::derived_step::same_address": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::derived_step::same_columns": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::derived_step::same_definition": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::derived_step::is_build_length": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::derived_step::build_bytes": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::memory_step::standing": "rust/crates/keys/src/memory/memory_step.rs",
+    "proof::memory_step::refusal": "rust/crates/keys/src/memory/memory_step.rs",
+    "proof::schema_step::is_leg": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::redacted_tag": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::leg_of": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::is_put_in_place": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::is_put_column": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::leg_row": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::next_offset": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::leg_source": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::child_changes": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::reads_child": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::reads_leaf": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::is_tagged_width": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::is_op_column": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::schema_step::is_logical_put": "rust/crates/format/src/parquet/schema/schema_step.rs",
+    "proof::apply_step::page_bytes": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::descriptor_bytes": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::column_bytes": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::is_whole": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::may_reuse": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::is_full": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::reads_key": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::gives_nulls": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::keeps_row": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::either": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::is_settled": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::apply_step::counted": "rust/crates/query-operators/src/apply/apply_step.rs",
+    "proof::operators_step::reports_itself": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::reserves_state": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::computes_keys": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::planned_swap": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::sides": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::counts_rows": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::needs_count_alone": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::id_after": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::greater_id": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::is_empty_limit": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::rows_after": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::state_with": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::keeps_duplicates": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::laws::an_ended_segment_stays_ended": "verification/verus/w16_c10_steps/laws.rs",
+    "proof::laws::a_block_with_an_instant_of_a_range_meets_it": "verification/verus/w16_c10_steps/laws.rs",
+    "proof::laws::touching_segments_share_no_instant": "verification/verus/w16_c10_steps/laws.rs",
+    "proof::laws::joined_segments_hold_what_either_held": "verification/verus/w16_c10_steps/laws.rs",
+    "proof::laws::a_mark_ignores_order_and_grouping": "verification/verus/w16_c10_steps/laws.rs",
+    "proof::laws::a_settled_mark_stays": "verification/verus/w16_c10_steps/laws.rs",
+    "proof::laws::the_redacted_leg_is_last": "verification/verus/w16_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w16_c10_segments_has_ended": {
+      "defect": "A segment still holds the instant at which it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "pub(super) fn has_ended(end: Option<i64>, at: i64) -> bool {\n    match end { Some(end) => end <= at",
+          "replace": "pub(super) fn has_ended(end: Option<i64>, at: i64) -> bool {\n    match end { Some(end) => end < at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "has_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_starts_before": {
+      "defect": "A segment may start at its own end.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "start < end",
+          "replace": "start <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "starts_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_may_contain": {
+      "defect": "A block is skipped at the instant where its first segment starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "at >= first",
+          "replace": "at > first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "may_contain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_may_overlap": {
+      "defect": "An empty range meets the block around it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "starts_before(from, to) && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "may_overlap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_touches_before": {
+      "defect": "A segment that ends inside the edit is taken for one that ends where it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "pub(super) fn touches_before(before: Option<Option<i64>>, from: i64) -> bool {\n    match before { Some(Some(end)) => end == from",
+          "replace": "pub(super) fn touches_before(before: Option<Option<i64>>, from: i64) -> bool {\n    match before { Some(Some(end)) => end >= from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "touches_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_touches_after": {
+      "defect": "A segment that starts after a gap is joined to the edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "start == end",
+          "replace": "start >= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "touches_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_is_countable": {
+      "defect": "Refuses the greatest count that the header can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "added <= 0xffff_ffff - kept",
+          "replace": "added < 0xffff_ffff - kept"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "is_countable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_seam": {
+      "defect": "Two segments that touch are refused as overlapping.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "{ Seam::Shared }",
+          "replace": "{ Seam::Crossed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "seam",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_mask_within": {
+      "defect": "A mask may name the segment after the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "(last as usize) < rows",
+          "replace": "(last as usize) <= rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "mask_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_stored_end": {
+      "defect": "A segment without an end stores a word that is not zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "None => 0",
+          "replace": "None => -1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "stored_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_open_flag": {
+      "defect": "The flag says the opposite of the last segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "Some(_) => 0, None => 1",
+          "replace": "Some(_) => 1, None => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "open_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_read_end": {
+      "defect": "Accepts an end beside the flag that says there is none.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "else if raw == 0 { Some(None) } else { None }",
+          "replace": "else { Some(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "read_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_is_open_row": {
+      "defect": "Every row of an open block may have no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "row == rows - 1",
+          "replace": "row <= rows - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "is_open_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_is_summary": {
+      "defect": "Refuses the summary of every block that holds a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "(count > 0 || empty)",
+          "replace": "empty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "is_summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_columns_end": {
+      "defect": "Forgets one of the three words of a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "checked_mul(24)",
+          "replace": "checked_mul(16)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "columns_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_segments_is_extent": {
+      "defect": "A payload may reach past the slab.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "find": "pub(super) fn is_extent(start: usize, stop: usize, room: usize) -> bool {\n    start <= stop && stop <= room",
+          "replace": "pub(super) fn is_extent(start: usize, stop: usize, room: usize) -> bool {\n    start <= stop && start <= room"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeline_segments/segments_step.rs",
+          "function": "is_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_derived_covers": {
+      "defect": "A declaration of a later generation covers an earlier read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "find": "pub(super) fn covers(held: u32, read: u32, same_view: bool) -> bool {\n    held == read",
+          "replace": "pub(super) fn covers(held: u32, read: u32, same_view: bool) -> bool {\n    held >= read"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_derived_same_address": {
+      "defect": "Two indexes of one table stand at one address.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "find": "pub(super) fn same_address(table: bool, name: bool) -> bool {\n    table && name",
+          "replace": "pub(super) fn same_address(table: bool, name: bool) -> bool {\n    table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "function": "same_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_derived_same_columns": {
+      "defect": "Rows divided by other partitions count as divided alike.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "find": "pub(super) fn same_columns(columns: bool, partitions: bool) -> bool {\n    columns && partitions",
+          "replace": "pub(super) fn same_columns(columns: bool, partitions: bool) -> bool {\n    columns || partitions"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "function": "same_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_derived_same_definition": {
+      "defect": "Two indexes that differ in their settings are one definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "find": "pub(super) fn same_definition(address: bool, kind: bool, columns: bool, spec: bool) -> bool {\n    address && kind && columns && spec",
+          "replace": "pub(super) fn same_definition(address: bool, kind: bool, columns: bool, spec: bool) -> bool {\n    address && kind && columns"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "function": "same_definition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_derived_is_build_length": {
+      "defect": "A longer id is taken for a build id.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "find": "pub(super) fn is_build_length(length: usize) -> bool {\n    length == 16",
+          "replace": "pub(super) fn is_build_length(length: usize) -> bool {\n    length >= 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "function": "is_build_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_derived_build_bytes": {
+      "defect": "Bytes of another length read as the zero build id.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "find": "return None;",
+          "replace": "return Some([0u8; 16]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "function": "build_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_memory_standing": {
+      "defect": "A destroyed key stands as a live one.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/memory/memory_step.rs",
+          "find": "Some(false) => Standing::Destroyed",
+          "replace": "Some(false) => Standing::Live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/memory/memory_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_memory_refusal": {
+      "defect": "A generation without a slot is reported as destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/memory/memory_step.rs",
+          "find": "{ Refusal::Destroyed } else { Refusal::Unknown }",
+          "replace": "{ Refusal::Unknown } else { Refusal::Destroyed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/memory/memory_step.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_is_leg": {
+      "defect": "A leg of another type is accepted under its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "pub(super) fn is_leg(id: i8, tag: i8, named: bool, typed: bool) -> bool {\n    id == tag && named && typed",
+          "replace": "pub(super) fn is_leg(id: i8, tag: i8, named: bool, typed: bool) -> bool {\n    id == tag && named"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "is_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_redacted_tag": {
+      "defect": "The redacted leg takes the type id of the put leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "pub(super) fn redacted_tag(has_put: bool) -> i8 {\n    if has_put { 3 } else { 2 }",
+          "replace": "pub(super) fn redacted_tag(has_put: bool) -> i8 {\n    if has_put { 2 } else { 3 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "redacted_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_leg_of": {
+      "defect": "A put code names a leg that the schema does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "code == 2 && has_put",
+          "replace": "code == 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "leg_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_is_put_in_place": {
+      "defect": "A row of another leg counts as a put in its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "pub(super) fn is_put_in_place(code: i8, row: usize, offset: i32) -> bool {\n    code == 2 && ",
+          "replace": "pub(super) fn is_put_in_place(code: i8, row: usize, offset: i32) -> bool {\n    "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "is_put_in_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_is_put_column": {
+      "defect": "A put column with nulls is taken as it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "pub(super) fn is_put_column(in_place: bool, held: usize, nulls: usize, rows: usize) -> bool {\n    in_place && held == rows && nulls == 0",
+          "replace": "pub(super) fn is_put_column(in_place: bool, held: usize, nulls: usize, rows: usize) -> bool {\n    in_place && held == rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "is_put_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_leg_row": {
+      "defect": "A row may point at the end of its leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "(offset as usize) < length",
+          "replace": "(offset as usize) <= length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "leg_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_next_offset": {
+      "defect": "Refuses the greatest offset that a row can say.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "count <= 0x7fff_ffff",
+          "replace": "count < 0x7fff_ffff"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "next_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_leg_source": {
+      "defect": "Rows without a leg point into an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "pub(super) fn leg_source(null: bool, count: usize, rows: usize, stands_in: bool) -> LegSource {\n    if null {\n        LegSource::Nulls\n    } else if count == 0 {\n        if stands_in { LegSource::OneNull } else { LegSource::Empty }",
+          "replace": "pub(super) fn leg_source(null: bool, count: usize, rows: usize, stands_in: bool) -> LegSource {\n    if null {\n        LegSource::Nulls\n    } else if count == 0 {\n        LegSource::Empty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "leg_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_child_changes": {
+      "defect": "Every nullable null column counts as changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "!nullable && null",
+          "replace": "null"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "child_changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_reads_child": {
+      "defect": "Reads the id although the projection does not ask for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "pub(super) fn reads_child(with_id: bool, is_id: bool, requested: bool) -> bool {\n    (with_id && is_id",
+          "replace": "pub(super) fn reads_child(with_id: bool, is_id: bool, requested: bool) -> bool {\n    (is_id"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "reads_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_reads_leaf": {
+      "defect": "Reads every leaf of the put leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "Some(read) => read",
+          "replace": "Some(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "reads_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_is_tagged_width": {
+      "defect": "A stored union may have a column that no leg names.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "columns - 1 == legs",
+          "replace": "columns - 1 >= legs"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "is_tagged_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_is_op_column": {
+      "defect": "A row may have no op code.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "pub(super) fn is_op_column(codes: usize, nulls: usize, rows: usize) -> bool {\n    codes == rows && nulls == 0",
+          "replace": "pub(super) fn is_op_column(codes: usize, nulls: usize, rows: usize) -> bool {\n    codes == rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "is_op_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_schema_is_logical_put": {
+      "defect": "A put payload that hides a null is taken as it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "find": "pub(super) fn is_logical_put(changes: bool, masked: bool, same_fields: bool) -> bool {\n    !changes && !masked",
+          "replace": "pub(super) fn is_logical_put(changes: bool, masked: bool, same_fields: bool) -> bool {\n    !changes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
+          "function": "is_logical_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_page_bytes": {
+      "defect": "The base of a page is not reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "bytes.checked_add(base)",
+          "replace": "Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "page_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_descriptor_bytes": {
+      "defect": "An array smaller than its buffers reserves the buffers again.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "else { 0 }",
+          "replace": "else { buffers }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "descriptor_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_column_bytes": {
+      "defect": "A document column reserves half of what it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "checked_mul(4)",
+          "replace": "checked_mul(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "column_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_is_whole": {
+      "defect": "A page of a part of the array counts as all of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "pub(super) fn is_whole(taken: usize, length: usize) -> bool {\n    taken == length",
+          "replace": "pub(super) fn is_whole(taken: usize, length: usize) -> bool {\n    taken <= length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_may_reuse": {
+      "defect": "A page of one row keeps answers that no row reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "rows > 1",
+          "replace": "rows > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "may_reuse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_is_full": {
+      "defect": "One answer more than the most is kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "pub(super) fn is_full(held: usize, most: usize) -> bool {\n    held >= most",
+          "replace": "pub(super) fn is_full(held: usize, most: usize) -> bool {\n    held > most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_reads_key": {
+      "defect": "A scan with other predicates counts as a read of the key alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "pub(super) fn reads_key(bound: bool, predicates: usize, keyed: bool) -> bool {\n    if bound { predicates == 1 && keyed",
+          "replace": "pub(super) fn reads_key(bound: bool, predicates: usize, keyed: bool) -> bool {\n    if bound { keyed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "reads_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_gives_nulls": {
+      "defect": "A single apply drops a row without a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "pub(super) fn gives_nulls(before: usize, after: usize, left: bool, single: bool) -> bool {\n    before == after && (left || single)",
+          "replace": "pub(super) fn gives_nulls(before: usize, after: usize, left: bool, single: bool) -> bool {\n    before == after && left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "gives_nulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_keeps_row": {
+      "defect": "An anti apply keeps the rows with a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "else { !found }",
+          "replace": "else { found }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "keeps_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_either": {
+      "defect": "An answer that is not known counts as false.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "(None, _) | (_, None) => None",
+          "replace": "(None, _) | (_, None) => Some(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "either",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_is_settled": {
+      "defect": "A mark that is not known ends the search.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "None => false",
+          "replace": "None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "is_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_apply_counted": {
+      "defect": "A count past its range stops growing below the greatest number.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "find": "else { u64::MAX }",
+          "replace": "else { count }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/apply/apply_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_reports_itself": {
+      "defect": "A system scan is reported twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "!inside && !system",
+          "replace": "!inside"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "reports_itself",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_reserves_state": {
+      "defect": "The state of a let is reserved twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "pub(super) fn reserves_state(asked: bool, binds: bool) -> bool {\n    asked && !binds",
+          "replace": "pub(super) fn reserves_state(asked: bool, binds: bool) -> bool {\n    asked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "reserves_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_computes_keys": {
+      "defect": "An order without keys computes some.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "keys > 0 && !supported",
+          "replace": "!supported"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "computes_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_planned_swap": {
+      "defect": "An inner join builds the side that the plan has not chosen.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "Some(!left)",
+          "replace": "Some(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "planned_swap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_sides": {
+      "defect": "A swapped join builds its left input.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "{ (1, 0) } else { (0, 1) }",
+          "replace": "{ (0, 1) } else { (1, 0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_counts_rows": {
+      "defect": "A distinct count counts every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "pub(super) fn counts_rows(star: bool, argument: bool, filter: bool, distinct: bool, ordered_by: usize) -> bool {\n    star && !argument && !filter && !distinct",
+          "replace": "pub(super) fn counts_rows(star: bool, argument: bool, filter: bool, distinct: bool, ordered_by: usize) -> bool {\n    star && !argument && !filter"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "counts_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_needs_count_alone": {
+      "defect": "A join below no aggregate gives no rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "pub(super) fn needs_count_alone(groups: usize, aggregates: usize, inner_join: bool, all_count: bool) -> bool {\n    groups == 0 && aggregates > 0 && ",
+          "replace": "pub(super) fn needs_count_alone(groups: usize, aggregates: usize, inner_join: bool, all_count: bool) -> bool {\n    groups == 0 && "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "needs_count_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_id_after": {
+      "defect": "The id after the greatest one is taken already.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "else { None }",
+          "replace": "else { Some(greatest) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "id_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_greater_id": {
+      "defect": "Gives the smaller id.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "{ one } else { other }",
+          "replace": "{ other } else { one }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "greater_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_is_empty_limit": {
+      "defect": "A limit of no rows skips the reads of its offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "pub(super) fn is_empty_limit(offset: u64, count: Option<u64>) -> bool {\n    offset == 0 && ",
+          "replace": "pub(super) fn is_empty_limit(offset: u64, count: Option<u64>) -> bool {\n    "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "is_empty_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_rows_after": {
+      "defect": "An offset past the prefix leaves rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "else { 0 }",
+          "replace": "else { prefix }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "rows_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_state_with": {
+      "defect": "A part of the state is not reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "bound.checked_add(part)",
+          "replace": "Some(bound)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "state_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c10_operators_keeps_duplicates": {
+      "defect": "An intersection keeps the rows of both inputs.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "pub(super) fn keeps_duplicates(union: bool, all: bool) -> bool {\n    union && all",
+          "replace": "pub(super) fn keeps_duplicates(union: bool, all: bool) -> bool {\n    all"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "keeps_duplicates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

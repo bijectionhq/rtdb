@@ -19,6 +19,8 @@ mod contract;
 pub mod faulty;
 pub mod listen;
 pub mod memory;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod net_step;
 pub mod tcp;
 
 pub mod tls;
@@ -42,6 +44,8 @@ use rtdb_value::{error::{Anomaly, Result}, stated::Stated};
 use rustls_pki_types::CertificateDer;
 use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
 use tokio_util::sync::CancellationToken;
+
+use net_step as step;
 
 pub use memory::MemoryNetwork;
 pub use tcp::{MemberNetwork, TcpNetwork};
@@ -107,9 +111,12 @@ pub fn check_member_endpoint(endpoint: &str) -> Result<()> {
 fn named_member_endpoint(endpoint: &str) -> Result<(&str, u16)> {
     endpoint.rsplit_once(':')
         .and_then(|(host, port)| Some((host, port.parse().ok()?)))
-        .filter(|(host, port)| *port != 0 && !host.is_empty() && !host.contains([':', '/', '[', ']'])
-            && !host.chars().any(|c| c.is_whitespace() || c.is_control()))
+        .filter(|(host, port)| step::names_endpoint(*port, host.len(), malformed_host(host)))
         .ok_or_else(|| Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid endpoint {endpoint}")))
+}
+
+fn malformed_host(host: &str) -> bool {
+    host.bytes().any(step::reserved) || host.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 fn member_address_refusal(error: logkeeper_proto::MemberAddressError) -> Anomaly {
@@ -140,7 +147,7 @@ impl FromStr for NetAddress {
     type Err = Anomaly;
 
     fn from_str(address: &str) -> Result<Self> {
-        if let Some(name) = address.strip_prefix("mem://").filter(|name| !name.is_empty()) {
+        if let Some(name) = address.strip_prefix("mem://").filter(|name| step::names_memory(name.len())) {
             return Ok(Self::memory(name));
         }
         address.parse::<SocketAddr>().map(Self::Tcp).map_err(|error| {
@@ -213,7 +220,7 @@ impl StreamExpiry {
 }
 
 fn valid_wall(time: WallTime) -> bool {
-    time != WallTime::MIN && time != WallTime::MAX && time.to_system_time().is_some()
+    step::wall_usable(time.as_micros(), time.to_system_time().is_some())
 }
 
 fn peer_expired_io() -> io::Error {
@@ -246,14 +253,14 @@ impl NetStream {
         let before = self.monotonic.now();
         let now = wall.now();
         let after = self.monotonic.now();
-        if !self.is_tls() || self.expiry.is_some() || after < before {
+        if !step::can_bind(self.is_tls(), self.expiry.is_some(), after < before) {
             return Err(Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS channel cannot admit this peer certificate lifetime"));
         }
         let verified_at = now.to_system_time().filter(|_| valid_wall(now))
             .ok_or_else(|| Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS handshake wall sample is invalid"))?;
         let (peer, endpoint) = verify(&self, verified_at)?;
         let endpoint = rtdb_effects::certificate_cutoff(WallTime::from_system_time(endpoint));
-        if !valid_wall(endpoint) || now >= endpoint {
+        if !step::stands_at(valid_wall(endpoint), now.as_micros(), endpoint.as_micros()) {
             return Err(Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS peer certificate expired at admission"));
         }
         let deadline = endpoint.duration_since(now).and_then(|remaining| before.checked_add(remaining))
@@ -285,7 +292,7 @@ impl NetStream {
 
     pub fn check_peer_lifetime(&mut self) -> Result<()> {
         let clock = self.monotonic.as_ref();
-        if self.expiry.as_mut().is_some_and(|expiry| expiry.sample_live(clock)) {
+        if step::live_peer(self.expiry.as_mut().map(|expiry| expiry.sample_live(clock))) {
             Ok(())
         } else {
             Err(Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The stream has no live peer certificate"))
@@ -333,8 +340,8 @@ impl AsyncRead for NetStream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        if rtdb_effects::buggify!("net::short_read") && buf.remaining() > 1 {
-            let limit = buf.remaining() / 2;
+        let cut_short = if rtdb_effects::buggify!("net::short_read") { step::short_part(buf.remaining()) } else { None };
+        if let Some(limit) = cut_short {
             let mut part = ReadBuf::new(buf.initialize_unfilled_to(limit));
             self.poll_peer_expiry(cx, false)?;
             std::task::ready!(Pin::new(&mut *self.inner).poll_read(cx, &mut part))?;
@@ -353,11 +360,8 @@ impl AsyncWrite for NetStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let buf = if rtdb_effects::buggify!("net::short_write") && buf.len() > 1 {
-            buf.split_at(buf.len() / 2).0
-        } else {
-            buf
-        };
+        let cut_short = if rtdb_effects::buggify!("net::short_write") { step::short_part(buf.len()) } else { None };
+        let buf = cut_short.map_or(buf, |part| buf.split_at(part).0);
         self.poll_peer_expiry(cx, true)?;
         Pin::new(&mut *self.inner).poll_write(cx, buf)
     }
@@ -416,6 +420,15 @@ impl<N: Network + ?Sized> Network for Arc<N> {
     }
 }
 
+/// The addresses of a member name, once each is known to be in the member address family.
+async fn resolve_members(network: &dyn Network, host: &str, port: u16, within: Duration) -> Result<Vec<NetAddress>> {
+    let addrs = network.resolve(host, port, within).await?;
+    for addr in &addrs {
+        addr.require_member_family()?;
+    }
+    Ok(addrs)
+}
+
 /// Resolve and try an advertised Cell member endpoint within one budget.
 /// Every returned address must be in the member address family.
 pub async fn dial_name(network: &dyn Network, address: &str, within: Duration) -> Result<NetStream> {
@@ -427,16 +440,11 @@ pub async fn dial_name(network: &dyn Network, address: &str, within: Duration) -
     let (host, port) = named_member_endpoint(address)?;
     let clock = network.monotonic();
     let deadline = clock.now().saturating_add(within);
-    let addrs = network.resolve(host, port, within).await?;
-    for addr in &addrs {
-        addr.require_member_family()?;
-    }
+    let addrs = resolve_members(network, host, port, within).await?;
     let mut last_error = Anomaly::from_code(errors::DIAL_FAILED, format!("No reachable address for {address}"));
     for addr in addrs {
         let remaining = deadline - clock.now();
-        if remaining.is_zero() {
-            break;
-        }
+        if !step::may_dial(remaining.as_nanos()) { break; }
         match network.dial(&addr, remaining).await {
             Ok(stream) => return Ok(stream),
             Err(error) => last_error = error,

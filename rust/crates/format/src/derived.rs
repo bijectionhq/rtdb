@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod names;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod derived_step;
+use derived_step as step;
 
 /// A kind's stable identity, which can occupy one component of an object key.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -161,9 +164,8 @@ impl BuildId {
     pub const fn as_bytes(&self) -> &[u8; 16] { &self.0 }
 
     pub fn from_slice(bytes: &[u8]) -> Result<Self> {
-        let raw: [u8; 16] = bytes.try_into()
-            .map_err(|_| Anomaly::from_code(crate::errors::INVALID_BUILD_ID, "BuildId must be 16 bytes"))?;
-        Ok(Self(raw))
+        step::build_bytes(bytes).map(Self)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_BUILD_ID, "BuildId must be 16 bytes"))
     }
 }
 
@@ -214,7 +216,7 @@ mod owner_key {
 impl DerivedRecord {
     /// Whether this record covers a database reading `resolved_view` at `current_format`.
     pub fn covers(&self, current_format: FormatGeneration, resolved_view: &OwnerView) -> bool {
-        self.format == current_format && &self.over == resolved_view
+        step::covers(self.format.get(), current_format.get(), &self.over == resolved_view)
     }
 
     /// Host-owned object key derived purely from record fields (K-05, X8'''').
@@ -243,12 +245,12 @@ impl IndexDeclaration {
 
     /// Whether two declarations describe the same index definition, ignoring their declaring transaction generation.
     pub fn same_definition(&self, other: &Self) -> bool {
-        self.table == other.table
-            && self.name == other.name
-            && self.kind == other.kind
-            && self.columns == other.columns
-            && self.partition_columns == other.partition_columns
-            && self.spec == other.spec
+        step::same_definition(
+            step::same_address(self.table == other.table, self.name == other.name),
+            self.kind == other.kind,
+            step::same_columns(self.columns == other.columns, self.partition_columns == other.partition_columns),
+            self.spec == other.spec,
+        )
     }
 
     pub fn validate_name(name: &str) -> Result<()> {

@@ -72,6 +72,8 @@ pub struct Restored {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admit_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod attempt_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_step;
@@ -1003,21 +1005,7 @@ impl Forks<'_> {
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
         custody_edep: Option<u64>, standing: Option<JudgedStanding>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
-        if self.database.seat.phase.writer().is_some() {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
-        }
-        if !plan_step::private_scope_valid(
-            scope.database == log.database().into_bytes(),
-            scope.pool == log.db.pool.name.as_str(),
-            scope.cell == log.db.cell.as_str(),
-        ) {
-            return Err(invalid_restore());
-        }
-        // The restored deadlines reach the pool and the head in one order only while the claim hides the head. A log
-        // without scoped heads has no claim, so a database whose deadlines fire in a pool never restores over one.
-        if log.scoped_heads.is_none() && self.database.options.due_reporter.is_some() {
-            return Err(log_anomaly(Refusal::InvalidBasis));
-        }
+        self.require_private_scope(log, &scope)?;
         self.database.check_quarantine(log).await?;
         let retry = scope.retry_digest;
         let saved = self.database.fork_history().saved_restore(retry).await?;
@@ -1043,6 +1031,26 @@ impl Forks<'_> {
             (head.clone(), head, None)
         };
         self.restore_held(log, HeldRestore { base, working, claim, saved, standing }, to, scope, custody_edep).await
+    }
+
+    /// Refuses a restore over a hidden head that an awake writer, another database or an unhidden pool asks for.
+    fn require_private_scope(&self, log: &DatabaseLog, scope: &RestoreScopeChange) -> Result<()> {
+        if self.database.seat.phase.writer().is_some() {
+            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
+        }
+        if !plan_step::private_scope_valid(
+            scope.database == log.database().into_bytes(),
+            scope.pool == log.db.pool.name.as_str(),
+            scope.cell == log.db.cell.as_str(),
+        ) {
+            return Err(invalid_restore());
+        }
+        // The restored deadlines reach the pool and the head in one order only while the claim hides the head. A log
+        // without scoped heads has no claim, so a database whose deadlines fire in a pool never restores over one.
+        if log.scoped_heads.is_none() && self.database.options.due_reporter.is_some() {
+            return Err(log_anomaly(Refusal::InvalidBasis));
+        }
+        Ok(())
     }
 
     /// Hides the parked head for this restore. Its due is armed after the head was read and before the mark, and that order
@@ -1343,9 +1351,10 @@ impl Forks<'_> {
                 };
                 let proof = proof.ok_or_else(invalid_restore)?;
                 let history = self.database.fork_history();
-                let cap = match (&proof, time) {
-                    (RestoreCutProof::ForkBirth(_), None) => history.restore_cap_time(Version(to.position)).await?,
-                    _ => time,
+                let cap = if admit_step::looks_up_time(matches!(proof, RestoreCutProof::ForkBirth(_)), time.is_some()) {
+                    history.restore_cap_time(Version(to.position)).await?
+                } else {
+                    time
                 };
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
                 let cap_time = Timestamp(evidence_step::cap_time(cap.map(|time| time.0)));
@@ -2314,17 +2323,10 @@ impl RecordedRestore {
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(&recorded.sealed_restore, facts, replication).map_err(restore_proof_error)?;
         let at = sealed_restore.marker_position();
-        let expected_cap_time = record_step::expected_cap(recorded.restore.position, scope.cut_time_micros);
         if !plan_step::receipt_identity_matches(scope.database == database.into_bytes(), scope.retry_digest == retry)
-            || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
-            || next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at
-            || sealed_restore.sealed != seal || sealed_restore.frame.opening.header.digest() != recorded.marker.frame_digest
-            || !seal.seal.is_some_and(|batch| batch.last == at)
-            || sealed_restore.marker_version().0 != recorded.restore.at
-            || sealed_restore.cap_position().0 != recorded.restore.position
-            || sealed_restore.cap_time_micros() != expected_cap_time
-            || sealed_restore.restore_time_micros() != recorded.restore.marker_commit.map(|time| time.0)
-            || !evidence_step::follows_same(sealed_restore.previous_marker().map(|version| version.0), recorded.restore.previous_marker)
+            || rtdb_log::log_address::database(&seal.genesis.db) != database
+            || !recorded.seals_marker(&sealed_restore, seal, at)?
+            || !recorded.names_cut(&sealed_restore, scope.cut_time_micros)
         {
             return Err(invalid_restore());
         }
@@ -2333,6 +2335,28 @@ impl RecordedRestore {
             proof, scope.database, Version(recorded.restore.position), scope.cut_time_micros, facts,
         ).map_err(restore_proof_error)?;
         Ok(recorded)
+    }
+
+    /// Whether `seal` closes a segment that holds the marker of `sealed_restore` alone, at `at`, right behind the parked root.
+    fn seals_marker(&self, sealed_restore: &SealedRestore, seal: WriterSeal, at: Lsn) -> Result<bool> {
+        let recorded = self;
+        let differs = seal.genesis.base != at
+            || next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at
+            || sealed_restore.sealed != seal || sealed_restore.frame.opening.header.digest() != recorded.marker.frame_digest
+            || !seal.seal.is_some_and(|batch| batch.last == at);
+        Ok(!differs)
+    }
+
+    /// Whether the signed marker names the cut, the times and the restore before it that this receipt names.
+    fn names_cut(&self, sealed_restore: &SealedRestore, cut_time_micros: Option<i64>) -> bool {
+        let recorded = self;
+        let expected_cap_time = record_step::expected_cap(recorded.restore.position, cut_time_micros);
+        let differs = sealed_restore.marker_version().0 != recorded.restore.at
+            || sealed_restore.cap_position().0 != recorded.restore.position
+            || sealed_restore.cap_time_micros() != expected_cap_time
+            || sealed_restore.restore_time_micros() != recorded.restore.marker_commit.map(|time| time.0)
+            || !evidence_step::follows_same(sealed_restore.previous_marker().map(|version| version.0), recorded.restore.previous_marker);
+        !differs
     }
 }
 
@@ -2677,7 +2701,14 @@ impl ForkHistory<'_> {
         let facts = CutFacts {
             position, floor: floor.position, floor_proof: inherited.is_some(), at_birth, at_head: self.at_restore_head(target)?,
         };
-        let proof = match judge_step::evidence(facts) {
+        Ok((time, self.cut_proof(log, target, facts, inherited).await?))
+    }
+
+    /// The proof that [`judge_step::evidence`] asks for of the cut at `target`. `inherited` came with the restorable floor.
+    async fn cut_proof(
+        &self, log: &DatabaseLog, target: Version, facts: CutFacts, inherited: Option<RestoreCutProof>,
+    ) -> Result<Option<RestoreCutProof>> {
+        Ok(match judge_step::evidence(facts) {
             CutEvidence::Floor => inherited,
             CutEvidence::Genesis => Some(RestoreCutProof::Genesis),
             CutEvidence::Head => None,
@@ -2693,8 +2724,7 @@ impl ForkHistory<'_> {
                     seal: restore_seal(evidence.digest(), evidence.witness)?,
                 }))
             }
-        };
-        Ok((time, proof))
+        })
     }
 
     /// The restore that `retry` recorded. One that was given up answers [`crate::errors::RESTORE_GIVEN_UP`].
@@ -3020,7 +3050,8 @@ impl ParkedDropPort<'_> {
             }
             // A park that stopped between its seal and its register write left this root pending.
             Ask::Register => {
-                if !records.read_root_register(log.database()).await?.is_some_and(|register| register.selects_seal(checkpoint)) {
+                let selected = records.read_root_register(log.database()).await?.map(|register| register.selects_seal(checkpoint));
+                if admit_step::awaits_register(selected) {
                     rtdb_fold_persisted::durable_roots::register_woken_root(
                         store, log.database(), AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?, checkpoint,
                     ).await?;
@@ -3083,7 +3114,7 @@ impl AwakePort<'_, '_> {
                 let seat = forks.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
                 let log = &seat.log;
                 let observed = log.observe_head().await.map_err(log_anomaly)?;
-                if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {
+                if !admit_step::seat_stands(seat.epoch.0, writer_epoch.epoch.0, seat.matches_observed(&observed)) {
                     return Err(rtdb_log::no_writer());
                 }
                 let history = forks.database.fork_history();

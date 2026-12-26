@@ -8,6 +8,10 @@ pub(super) mod spans;
 mod window;
 pub use window::FeedWindow;
 use window::{Fallen, Part, fallen};
+#[path = "feed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod feed_step;
+use feed_step::{self as step, Addressed};
 
 impl FeedWindow {
     const ALL: Self = Self { since: 0, through: u64::MAX };
@@ -63,23 +67,32 @@ struct Needs<'a> {
 
 fn is_put(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperation::Put(_)) }
 
+/// The position of the commit that wrote a version, where the version records one.
+fn recorded_at(event: &StoredEvent) -> Option<u64> {
+    step::position_of(
+        rtdb_format::event::written_basis(event).map(rtdb_value::coord::Cut::position),
+        event.position.and_then(|position| u64::try_from(position.transaction.0).ok()),
+    )
+}
+
 impl RowHistory {
     fn take(&mut self, needs: Needs<'_>, event: StoredEvent, charge: &mut Charge<'_>, pool: &BufferPool) -> Result<()> {
-        if is_put(&event) { self.puts = self.puts.checked_add(1).ok_or_else(inconsistent_key)?; }
-        let at = rtdb_format::event::written_basis(&event).map(rtdb_value::coord::Cut::position)
-            .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()));
+        if is_put(&event) { self.puts = step::one_more(self.puts).ok_or_else(inconsistent_key)?; }
+        let at = recorded_at(&event);
         let part = needs.window.map_or(Part::Told, |window| window.part(at, matches!(event.operation, StoredOperation::Erase)));
-        if part == Part::Newer && (self.named.is_some() || !is_put(&event)) { return Ok(()); }
+        if step::passes_over(part == Part::Newer, self.named.is_some(), is_put(&event)) { return Ok(()); }
         charge.hold(feed_event_bytes(&event)?)?;
         match part {
             Part::Told => push_charged(&mut self.told, event, charge),
             Part::Newer => { self.named = Some(event); Ok(()) }
-            Part::Older => {
-                push_charged(&mut self.older, event, charge)?;
-                if self.older.len() >= OLDER_VERSIONS.max(self.standing.saturating_mul(2)) { self.settle(needs, charge, pool)?; }
-                Ok(())
-            }
+            Part::Older => self.take_older(needs, event, charge, pool),
         }
+    }
+
+    fn take_older(&mut self, needs: Needs<'_>, event: StoredEvent, charge: &mut Charge<'_>, pool: &BufferPool) -> Result<()> {
+        push_charged(&mut self.older, event, charge)?;
+        if step::settles(self.older.len(), OLDER_VERSIONS, self.standing) { self.settle(needs, charge, pool)?; }
+        Ok(())
     }
 
     /// Lets the older versions go that no longer stand at the start of the window.
@@ -115,8 +128,8 @@ impl RowHistory {
 
 /// Adds an event whose own bytes are held, and holds the room that the list grows by.
 fn push_charged(events: &mut Vec<StoredEvent>, event: StoredEvent, charge: &mut Charge<'_>) -> Result<()> {
-    if events.len() == events.capacity() {
-        let more = events.len().max(1);
+    let more = step::grows_by(events.len(), events.capacity());
+    if more > 0 {
         charge.hold(more.saturating_mul(size_of::<StoredEvent>()))?;
         events.reserve_exact(more);
     }
@@ -128,7 +141,7 @@ fn let_go(event: StoredEvent, charge: &mut Charge<'_>, pool: &BufferPool) -> Res
     let bytes = feed_event_bytes(&event)?;
     drop(event);
     pool.record_discarded_history(bytes);
-    charge.bytes = charge.bytes.saturating_sub(bytes);
+    charge.bytes = step::left_after(charge.bytes, bytes);
     charge.admission.release(bytes as u64);
     Ok(())
 }
@@ -176,9 +189,9 @@ impl<'a> FeedReader<'a> {
         let memory = Arc::clone(admission.reservation().budget());
         let reader = Reader::history(head, storage, Arc::clone(&memory))?;
         let snapshot = &reader.snapshot;
-        if snapshot.cold_archive(table) != head.cold_archive(table).filter(|archive| !archive.is_empty())
-            || (snapshot.table_entry(table).is_none() && (snapshot.cold_archive(table).is_some()
-                || snapshot.trie_catalog().has_current_tries(table)))
+        let archive = snapshot.cold_archive(table);
+        if step::source_lost(archive == head.cold_archive(table).filter(|archive| !archive.is_empty()),
+            snapshot.table_entry(table).is_some(), archive.is_some(), snapshot.trie_catalog().has_current_tries(table))
         {
             return Err(missing_source());
         }
@@ -280,9 +293,7 @@ impl<'a> FeedReader<'a> {
         let charge = &mut self.charge;
         let read = self.reader.page_histories(self.table, iids, window, self.columns.as_deref(), &mut |event| charge.hold(feed_event_bytes(event)?)).await?;
         // Each event is charged again as its row takes it.
-        let held = self.charge.bytes.saturating_sub(before);
-        self.charge.bytes = before;
-        self.charge.admission.release(held as u64);
+        self.release_since(before);
 
         // An entry whose rows the masks left in the ledger lies before the window: a feed that starts before it reads them
         // first, and `RangeErasures::new` refuses one that did not. No file holds a row of such an entry any more.
@@ -291,8 +302,8 @@ impl<'a> FeedReader<'a> {
         let mut whole = Vec::new();
         let mut rows = Vec::with_capacity(iids.len());
         for (iid, history) in iids.iter().zip(read) {
-            let told_of_erase = needs.reads.is_some() && (history.holds_erase() || erased.is_some_and(|rows| rows.contains_key(iid)));
-            if told_of_erase || history.lacks_name() {
+            let recorded = erased.is_some_and(|rows| rows.contains_key(iid));
+            if step::reads_whole(needs.reads.is_some(), history.holds_erase(), recorded, history.lacks_name()) {
                 whole.push(*iid);
                 rows.push(Vec::new());
                 continue;
@@ -308,6 +319,13 @@ impl<'a> FeedReader<'a> {
             *numbered_mut(&mut rows, index)? = events;
         }
         Ok(rows)
+    }
+
+    /// Gives back what was charged since the charge stood at `before`.
+    fn release_since(&mut self, before: usize) {
+        let held = step::left_after(self.charge.bytes, before);
+        self.charge.bytes = before;
+        self.charge.admission.release(held as u64);
     }
 
     pub async fn points(mut self, entities: impl ExactSizeIterator<Item = Iid>) -> Result<ReadSet> {
@@ -363,8 +381,7 @@ impl<'a> FeedReader<'a> {
         let row_iids = self.reader.snapshot.row_iids(self.table)?;
         let mut held = bounds.len().saturating_mul(size_of::<(Iid, Iid)>()).saturating_add(4096);
         let mut scratch = self.reader.memory.reserve(held)?;
-        let mut routes = bounds.iter().filter_map(|(lo, hi)| route(&row_iids, owned, lo, hi.as_deref().unwrap_or_default())).collect::<Vec<_>>();
-        merge_routes(&mut routes);
+        let routes = routes_of(&row_iids, owned, bounds);
         let mut changed = BTreeSet::new();
         for (lo, hi) in routes {
             if lo == hi {
@@ -386,19 +403,17 @@ impl<'a> FeedReader<'a> {
     /// Takes the rows out of `iids` whose key no interest selects. The key of a row is in every put of it, so the read opens
     /// what stands of the row and none of its history. A row that shows no put is kept.
     async fn leave_unselected(&mut self, iids: &mut BTreeSet<Iid>, rows: &PageRows<'_>) -> Result<()> {
-        let asked = rows.asked.iter().filter(|iid| iids.contains(iid) && !rows.erased.contains(iid)).copied().collect::<Vec<_>>();
+        let asked = rows.asked.iter().filter(|iid| step::asks_key(iids.contains(iid), rows.erased.contains(iid))).copied().collect::<Vec<_>>();
         for asked in asked.chunks(KEYS_AT_ONCE) {
             let before = self.charge.bytes;
             let charge = &mut self.charge;
             let whole = asked.iter().map(|iid| (*iid, Timestamp::MIN)).collect::<Vec<_>>();
             let standing = self.reader.believed_histories(self.table, &whole, &mut |event| charge.hold(feed_event_bytes(event)?)).await?;
             for (iid, events) in asked.iter().zip(&standing) {
-                if feed_put_key(events)?.is_some_and(|key| !(rows.selects)(key)) { iids.remove(iid); }
+                if step::unselected(feed_put_key(events)?.map(|key| (rows.selects)(key))) { iids.remove(iid); }
             }
             drop(standing);
-            let held = self.charge.bytes.saturating_sub(before);
-            self.charge.bytes = before;
-            self.charge.admission.release(held as u64);
+            self.release_since(before);
         }
         Ok(())
     }
@@ -411,23 +426,31 @@ impl<'a> FeedReader<'a> {
         self.charge.hold(histories.len().saturating_mul(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;
         let mut rows = Vec::with_capacity(histories.len());
         for events in histories {
-            let key = feed_put_key(&events)?.filter(|key| contains(intervals, key) || events.first().is_some_and(|event| placed(&event.iid)));
-            let Some(key) = key else {
+            let key = feed_put_key(&events)?;
+            let contained = key.is_some_and(|key| contains(intervals, key));
+            let placed = events.first().is_some_and(|event| placed(&event.iid));
+            match (step::addressed(key.is_some(), contained, placed), key) {
+                (Addressed::Keep, Some(key)) => {
+                    self.charge.hold(key.len())?;
+                    let key = key.to_vec();
+                    rows.push((key, events));
+                }
+                (Addressed::Contradiction, _) => return Err(inconsistent_key()),
                 // With no readable put the ledger alone can name the erase.
-                let mut discarded = events.capacity().saturating_mul(size_of::<StoredEvent>());
-                for event in &events { discarded = discarded.saturating_add(feed_event_bytes(event)?); }
-                drop(events);
-                self.reader.storage.record_discarded_history(discarded);
-                self.charge.bytes -= discarded;
-                self.charge.admission.release(discarded as u64);
-                continue;
-            };
-            if !contains(intervals, key) { return Err(inconsistent_key()); }
-            self.charge.hold(key.len())?;
-            let key = key.to_vec();
-            rows.push((key, events));
+                (Addressed::Leave, _) | (_, None) => self.discard(events)?,
+            }
         }
         Ok(rows)
+    }
+
+    fn discard(&mut self, events: Vec<StoredEvent>) -> Result<()> {
+        let mut discarded = events.capacity().saturating_mul(size_of::<StoredEvent>());
+        for event in &events { discarded = discarded.saturating_add(feed_event_bytes(event)?); }
+        drop(events);
+        self.reader.storage.record_discarded_history(discarded);
+        self.charge.bytes -= discarded;
+        self.charge.admission.release(discarded as u64);
+        Ok(())
     }
 
     fn finish(mut self, mut rows: RangeEntries) -> Result<FeedRanges> {
@@ -481,7 +504,7 @@ impl<'a> FeedReader<'a> {
                 if !contains(&intervals, key) { return Ok(()); }
                 if let Some(previous) = keys.get_mut(&iid) {
                     if previous.key.as_slice() != key { return Err(inconsistent_key()); }
-                    previous.puts = previous.puts.checked_add(1).ok_or_else(inconsistent_key)?;
+                    previous.puts = step::one_more(previous.puts).ok_or_else(inconsistent_key)?;
                 } else {
                     held = held.saturating_add(256 + size_of::<Iid>() + size_of::<Vec<StoredEvent>>());
                     grow(&mut scratch, held)?;
@@ -515,6 +538,13 @@ fn route(row_iids: &RowIids, owned: (Iid, Iid), lo: &[u8], hi: &[u8]) -> Option<
     if !rtdb_value::index_key::KeySpan::new(lo, hi).is_open() { return None; }
     let route = feed_iid_bounds(row_iids, lo, Some(hi));
     spans::common(owned, (*route.start(), *route.end()))
+}
+
+/// The merged routes of every interval of `bounds` that has one.
+fn routes_of(row_iids: &RowIids, owned: (Iid, Iid), bounds: &[(Vec<u8>, Option<Vec<u8>>)]) -> Vec<(Iid, Iid)> {
+    let mut routes = bounds.iter().filter_map(|(lo, hi)| route(row_iids, owned, lo, hi.as_deref().unwrap_or_default())).collect::<Vec<_>>();
+    merge_routes(&mut routes);
+    routes
 }
 
 fn selection(iids: &[Iid]) -> EventSelection<'_> {
@@ -556,28 +586,35 @@ pub fn feed_put_key(events: &[StoredEvent]) -> Result<Option<&[u8]>> {
 /// Without either bound, the ledger IID alone cannot rule any key out of the range.
 pub fn feed_iid_bounds(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> std::ops::RangeInclusive<Iid> {
     let table = row_iids.table_iids().table();
-    if !rtdb_typed::model::typed_table(&table.schema, &table.table) || table.is_legal_hold() {
+    if !step::ids_follow_keys(rtdb_typed::model::typed_table(&table.schema, &table.table), table.is_legal_hold()) {
         return Iid::MIN..=Iid::MAX;
     }
     let hi = hi.unwrap_or_default();
     let place = split_key(lo).map(|(place, _)| place);
-    if (row_iids.locality_column().is_none() || row_iids.class().placed_by_key_place())
-        && spans::one_key(lo, hi) {
-        let locality = place.map(|place| EntityId::Binary(place.to_vec()));
-        if let Some(iid) = row_iids.of(&EntityId::Binary(lo.to_vec()), locality.as_ref()) {
-            return iid..=iid;
-        }
+    if let Some(iid) = named_row(row_iids, lo, hi, place) { return iid..=iid; }
+    place.and_then(|place| place_bounds(row_iids, place, hi)).unwrap_or(Iid::MIN..=Iid::MAX)
+}
+
+/// The id of the one row that bounds name by its key.
+fn named_row(row_iids: &RowIids, lo: &[u8], hi: &[u8], place: Option<&[u8]>) -> Option<Iid> {
+    if !step::names_one_row(row_iids.locality_column().is_some(), row_iids.class().placed_by_key_place(), spans::one_key(lo, hi)) {
+        return None;
     }
+    let locality = place.map(|place| EntityId::Binary(place.to_vec()));
+    row_iids.of(&EntityId::Binary(lo.to_vec()), locality.as_ref())
+}
+
+/// The ids of a place that holds every key up to `hi`, where the table places a row by its key.
+fn place_bounds(row_iids: &RowIids, place: &[u8], hi: &[u8]) -> Option<std::ops::RangeInclusive<Iid>> {
     if row_iids.class().placed_by_key_place()
-        && let Some(place) = place
         && let Some((_, end)) = place_key_range(place)
         && spans::ends_within(hi, end.as_deref())
         && let Place::At(prefix) = row_iids.place(&EntityId::Binary(place.to_vec()))
     {
         let (first, last) = spans::place(prefix);
-        return first..=last;
+        return Some(first..=last);
     }
-    Iid::MIN..=Iid::MAX
+    None
 }
 
 struct Nomination {

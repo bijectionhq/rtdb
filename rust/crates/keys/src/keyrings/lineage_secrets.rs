@@ -13,6 +13,10 @@ use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, LeaseUse, L
 use crate::bucket::{KeyBucket, pair_drift};
 use crate::{family_key_run::{self, Ask, Told}, key_state::KeyState, lease_run};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lineage_secrets_step;
+use lineage_secrets_step as step;
+
 /// What the opener of a key home knows of its two buckets.
 #[derive(Clone)]
 pub enum HomeMedium {
@@ -35,10 +39,12 @@ impl HomeMedium {
         let unread = |error: rtdb_value::error::Anomaly| Error::Unavailable(format!("A key bucket's settings cannot be read: {error}"));
         let (first, second) = (first.posture().await.map_err(unread)?, second.posture().await.map_err(unread)?);
         let mut drift = pair_drift(&first, &second);
-        if first.object_store.as_deref() != Some(primary) || second.object_store.as_deref() != Some(replica) {
+        let own = step::own_buckets(first.object_store.as_deref() == Some(primary), second.object_store.as_deref() == Some(replica));
+        if step::is_attested(step::drifts_with(drift.len(), own)) { return Ok(Some(KeyHomeKind::AttestedBuckets)); }
+        if !own {
             drift.push("the settings are not those of the key home's two buckets".to_owned());
         }
-        if drift.is_empty() { Ok(Some(KeyHomeKind::AttestedBuckets)) } else { Err(Error::Invalid(drift.join("; "))) }
+        Err(Error::Invalid(drift.join("; ")))
     }
 }
 
@@ -103,10 +109,21 @@ pub(crate) fn held_state(held: &Held<'_>) -> KeyState {
     }
 }
 
+/// Why no key stands at `path`.
+fn not_kept(refusal: family_key_run::Refusal<Error>, path: &str) -> Error {
+    match refusal {
+        family_key_run::Refusal::Failed(error) => error,
+        family_key_run::Refusal::Destroyed => Error::Punctured,
+        family_key_run::Refusal::Missing => Error::NotFound(path.to_owned()),
+        family_key_run::Refusal::Other => Error::Conflict,
+        family_key_run::Refusal::Stray => unordered(),
+    }
+}
+
 fn unordered() -> Error { Error::Invalid("a step on a lineage key got the answer of another step".into()) }
 
 fn context(lineage: LineageId) -> Vec<u8> {
-    [&b"rtdb/keyhome/lineage/v1/"[..], &lineage.0].concat()
+    step::bound_to(b"rtdb/keyhome/lineage/v1/", &lineage.0)
 }
 
 /// A lost source domain's lineage keys as its key replica holds them, opened in the recovery region alone: the
@@ -244,13 +261,7 @@ impl LineageSecrets {
         let Ok(end) = drive(family_key_run::begin(matches!(key, Kept::Brought(..))), |ask| async move {
             Ok::<_, Infallible>(self.answer(path, key, ask).await.unwrap_or_else(Told::Failed))
         }).await;
-        end.map_err(|refusal| match refusal {
-            family_key_run::Refusal::Failed(error) => error,
-            family_key_run::Refusal::Destroyed => Error::Punctured,
-            family_key_run::Refusal::Missing => Error::NotFound(path.to_owned()),
-            family_key_run::Refusal::Other => Error::Conflict,
-            family_key_run::Refusal::Stray => unordered(),
-        })
+        end.map_err(|refusal| not_kept(refusal, path))
     }
 
     async fn answer(&self, path: &str, key: &Kept<'_>, ask: Ask) -> Result<Told<Error>> {

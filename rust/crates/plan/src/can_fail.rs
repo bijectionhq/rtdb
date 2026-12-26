@@ -3,6 +3,11 @@
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
 use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, failure_step::{Asks, Operand, never_fails}, test_stages::{Rising, Stage, held_before, in_order, rising}};
 
+#[path = "can_fail_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod can_fail_step;
+use can_fail_step::{self as step, Totality};
+
 /// Whether `expression` has a value for every row. False where that is not known.
 ///
 /// Memory that runs out and a query that is cancelled are no failure of a row. A function and a cast say for themselves that
@@ -19,27 +24,39 @@ pub fn infallible(expression: &Expr) -> bool {
 
 /// What `expression` asks of its operands. A CASE with an operand compares it, and then has one of its values.
 fn asked(expression: &Expr) -> Vec<(Asks, Vec<&Expr>)> {
-    vec![match expression {
-        Expr::Literal(_) | Expr::Column { .. } | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_) =>
-            (Asks::Nothing, Vec::new()),
-        Expr::List(items) | Expr::Coalesce(items) => (Asks::Values, items.iter().collect()),
-        // A condition that is no truth value is unknown.
-        Expr::Case { branches, otherwise } =>
-            (Asks::Values, branches.iter().flat_map(|(condition, value)| [condition, value]).chain([otherwise.as_ref()]).collect()),
-        Expr::SimpleCase { operand, branches, otherwise } => return vec![
+    match expression {
+        Expr::SimpleCase { operand, branches, otherwise } => vec![
             (Asks::Comparison, [operand.as_ref()].into_iter().chain(branches.iter().map(|(candidate, _)| candidate)).collect()),
             (Asks::Values, branches.iter().map(|(_, value)| value).chain([otherwise.as_ref()]).collect()),
         ],
-        // A member that is absent is NULL, and so is a member of a value that is no record.
-        Expr::Field { expr, .. } => (Asks::Values, vec![expr]),
-        Expr::Cast { expr, plan } => (Asks::Cast { total: plan.is_total_for(&expr.data_type()) }, vec![expr]),
-        Expr::Struct(fields) => (Asks::Values, fields.iter().map(|(_, value)| value).collect()),
-        Expr::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown, expr } =>
-            (Asks::Values, vec![expr]),
-        Expr::Unary { op: UnaryOp::Not, expr } => (Asks::Truths, vec![expr]),
-        Expr::Binary { op: BinaryOp::And | BinaryOp::Or, left, right } => (Asks::Truths, vec![left, right]),
-        Expr::Binary { op: BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom, left, right } => (Asks::Comparison, vec![left, right]),
-        Expr::Binary { op, left, right } if op.relation().is_some() => (Asks::Comparison, vec![left, right]),
+        Expr::Unary { op, expr } => vec![(asked_of_one(*op), vec![expr.as_ref()])],
+        Expr::Binary { op, left, right } => vec![asked_of_two(*op, left, right)],
+        Expr::In { .. } | Expr::Between { .. } | Expr::Like { .. } | Expr::Call { .. } => vec![asked_by_test(expression)],
+        _ => vec![asked_of_parts(expression)],
+    }
+}
+
+/// What an operator over one operand asks of it. An arithmetic one can leave the range of its type.
+fn asked_of_one(op: UnaryOp) -> Asks {
+    match op {
+        UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown => Asks::Values,
+        UnaryOp::Not => Asks::Truths,
+        UnaryOp::Negate | UnaryOp::BitNot => Asks::Unknown,
+    }
+}
+
+fn asked_of_two<'e>(op: BinaryOp, left: &'e Expr, right: &'e Expr) -> (Asks, Vec<&'e Expr>) {
+    match op {
+        BinaryOp::And | BinaryOp::Or => (Asks::Truths, vec![left, right]),
+        BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom => (Asks::Comparison, vec![left, right]),
+        op if op.relation().is_some() => (Asks::Comparison, vec![left, right]),
+        _ => (Asks::Unknown, Vec::new()),
+    }
+}
+
+/// What a membership, a range, a pattern or a function asks of its operands.
+fn asked_by_test(expression: &Expr) -> (Asks, Vec<&Expr>) {
+    match expression {
         Expr::In { expr, values, .. } => (Asks::Comparison, [expr.as_ref()].into_iter().chain(values).collect()),
         // The symmetric form can compare its bounds with each other.
         Expr::Between { operand, low, high, .. } => (Asks::Bounds, vec![operand, low, high]),
@@ -47,13 +64,30 @@ fn asked(expression: &Expr) -> Vec<(Asks, Vec<&Expr>)> {
             Expr::Literal(Value::Utf8(pattern)) if !escapes_its_end(pattern, *escape)) => (Asks::Texts, vec![expr]),
         Expr::Call { dispatch, args, .. } if dispatch.is_total() => (Asks::Texts, args.iter().collect()),
         _ => (Asks::Unknown, Vec::new()),
-    }]
+    }
+}
+
+/// What an expression that takes its value from its parts asks of them.
+fn asked_of_parts(expression: &Expr) -> (Asks, Vec<&Expr>) {
+    match expression {
+        Expr::Literal(_) | Expr::Column { .. } | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_) =>
+            (Asks::Nothing, Vec::new()),
+        Expr::List(items) | Expr::Coalesce(items) => (Asks::Values, items.iter().collect()),
+        // A condition that is no truth value is unknown.
+        Expr::Case { branches, otherwise } =>
+            (Asks::Values, branches.iter().flat_map(|(condition, value)| [condition, value]).chain([otherwise.as_ref()]).collect()),
+        // A member that is absent is NULL, and so is a member of a value that is no record.
+        Expr::Field { expr, .. } => (Asks::Values, vec![expr]),
+        Expr::Cast { expr, plan } => (Asks::Cast { total: plan.is_total_for(&expr.data_type()) }, vec![expr]),
+        Expr::Struct(fields) => (Asks::Values, fields.iter().map(|(_, value)| value).collect()),
+        _ => (Asks::Unknown, Vec::new()),
+    }
 }
 
 /// What the plan says of `operand`, as far as an operator that `asks` so looks at it.
 fn known(asks: Asks, operand: &Expr) -> Operand {
     let answers = infallible(operand);
-    if !answers || matches!(asks, Asks::Nothing | Asks::Values | Asks::Unknown) {
+    if !step::type_matters(answers, matches!(asks, Asks::Nothing | Asks::Values | Asks::Unknown)) {
         return Operand { answers, open: true, truth: false, text: false, no_interval: false };
     }
     let data_type = operand.data_type();
@@ -68,29 +102,35 @@ fn known(asks: Asks, operand: &Expr) -> Operand {
 pub(crate) fn aggregates_infallibly(aggregate: &AggregateExpr) -> bool {
     use AggregateFunction as A;
     let mut operands = aggregate.argument.iter().chain(&aggregate.filter).chain(aggregate.order_by.iter().map(|order| &order.expr));
-    let holds = |scalars: fn(&ScalarType) -> bool| aggregate.argument.as_ref().is_some_and(|argument| {
+    let totality = match aggregate.function {
+        A::Count | A::CountStar | A::ArrayAgg => Totality::Always,
+        A::Min | A::Max => Totality::WhereKept { held: keeps(aggregate.argument.as_ref(), |scalar| matches!(scalar,
+            ScalarType::Bool | ScalarType::I64 | ScalarType::F32 | ScalarType::F64 | ScalarType::Utf8 | ScalarType::Uuid | ScalarType::DateDay)) },
+        A::Every | A::Any => Totality::WhereKept { held: keeps(aggregate.argument.as_ref(), |scalar| *scalar == ScalarType::Bool) },
+        _ => Totality::Unknown,
+    };
+    step::aggregate_answers(aggregate.distinct, operands.all(infallible), totality)
+}
+
+/// Whether the argument has one kind of value beside NULL, and `scalars` takes it.
+fn keeps(argument: Option<&Expr>, scalars: fn(&ScalarType) -> bool) -> bool {
+    argument.is_some_and(|argument| {
         let legs = argument.data_type().legs();
-        let mut kinds = legs.iter().filter(|leg| !matches!(leg, LogicalType::Null));
-        !open(argument) && kinds.next().is_none_or(|leg| matches!(leg, LogicalType::Scalar(scalar) if scalars(scalar))) && kinds.next().is_none()
-    });
-    !aggregate.distinct && operands.all(infallible) && match aggregate.function {
-        A::Count | A::CountStar | A::ArrayAgg => true,
-        A::Min | A::Max => holds(|scalar| matches!(scalar, ScalarType::Bool | ScalarType::I64 | ScalarType::F32 | ScalarType::F64
-            | ScalarType::Utf8 | ScalarType::Uuid | ScalarType::DateDay)),
-        A::Every | A::Any => holds(|scalar| *scalar == ScalarType::Bool),
-        _ => false,
-    }
+        let kinds: Vec<_> = legs.iter().filter(|leg| !matches!(leg, LogicalType::Null)).collect();
+        let kept = kinds.first().is_some_and(|leg| matches!(leg, LogicalType::Scalar(scalar) if scalars(scalar)));
+        step::surely_of_type(open(argument), step::sole_kind(kinds.len(), kept))
+    })
 }
 
 /// Whether each value of the type is a `scalar` or NULL.
 fn holds_only(data_type: &LogicalType, scalar: &ScalarType) -> bool {
-    data_type.all_legs_match(|leg| matches!(leg, LogicalType::Null) || matches!(leg, LogicalType::Scalar(ty) if ty == scalar))
+    data_type.all_legs_match(|leg| step::leg_is(matches!(leg, LogicalType::Null), matches!(leg, LogicalType::Scalar(ty) if ty == scalar)))
 }
 
 /// Whether a value of the type holds no interval, at any depth of a list or a struct. A set is refused as an operand of `=`,
 /// and an element of unknown type can be either.
 fn holds_no_interval(data_type: &LogicalType) -> bool {
-    let known = |inner: &LogicalType| *inner != LogicalType::Nothing && holds_no_interval(inner);
+    let known = |inner: &LogicalType| step::inner_free(*inner == LogicalType::Nothing, holds_no_interval(inner));
     data_type.all_legs_match(|leg| match leg {
         LogicalType::Null => true,
         LogicalType::Scalar(scalar) => !matches!(scalar, ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro),
@@ -104,14 +144,16 @@ fn holds_no_interval(data_type: &LogicalType) -> bool {
 fn open(expression: &Expr) -> bool {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match expression {
         Expr::Parameter { .. } | Expr::Correlated { .. } => true,
-        Expr::List(items) | Expr::Coalesce(items) => items.iter().any(open),
-        Expr::Struct(fields) => fields.iter().any(|(_, value)| open(value)),
+        Expr::List(items) | Expr::Coalesce(items) => any_open(items),
+        Expr::Struct(fields) => any_open(fields.iter().map(|(_, value)| value)),
         Expr::Field { expr, .. } => open(expr),
         Expr::Case { branches, otherwise } | Expr::SimpleCase { branches, otherwise, .. } =>
-            branches.iter().any(|(_, value)| open(value)) || open(otherwise),
+            any_open(branches.iter().map(|(_, value)| value).chain([otherwise.as_ref()])),
         _ => expression.data_type() == LogicalType::Nothing,
     })
 }
+
+fn any_open<'e>(expressions: impl IntoIterator<Item = &'e Expr>) -> bool { expressions.into_iter().any(open) }
 
 /// Whether `predicate` has a truth value for every row. AND, OR, NOT, a selection and the condition of a join refuse any
 /// other value, and a parameter can hold one. Two such predicates have a truth value together exactly where each has one, so
@@ -120,23 +162,19 @@ pub fn decides(predicate: &Expr) -> bool { never_fails(Asks::Truths, &[known(Ask
 
 /// Whether each value that `operand` has is a `scalar` or NULL.
 fn of_type(operand: &Expr, scalar: &ScalarType) -> bool {
-    !open(operand) && holds_only(&operand.data_type(), scalar)
+    step::surely_of_type(open(operand), holds_only(&operand.data_type(), scalar))
 }
 
 /// Whether a LIKE pattern ends with an escape that escapes nothing, which LIKE refuses.
 fn escapes_its_end(pattern: &str, escape: Option<char>) -> bool {
-    let mut chars = pattern.chars();
-    while let Some(ch) = chars.next() {
-        if Some(ch) == escape && chars.next().is_none() { return true; }
-    }
-    false
+    pattern.chars().fold(false, |open, ch| step::escape_open(open, Some(ch) == escape))
 }
 
 /// `first`, and then `next` for the rows that `first` passes. In an expression whose value is asked for, AND also asks
 /// `next` where `first` is unknown, so `first` is tested for true wherever `next` can fail.
 pub(crate) fn then(first: Expr, next: Expr) -> Expr {
-    let first = if decides(&next) || matches!(first, Expr::Unary { op: UnaryOp::IsTrue, .. }) { first }
-        else { Expr::unary(UnaryOp::IsTrue, first) };
+    let tested = matches!(first, Expr::Unary { op: UnaryOp::IsTrue, .. });
+    let first = if step::needs_test(decides(&next), tested) { Expr::unary(UnaryOp::IsTrue, first) } else { first };
     Expr::binary(BinaryOp::And, first, next)
 }
 
@@ -160,8 +198,8 @@ impl Tests {
 
     /// These tests, and `above` for the rows that pass them.
     pub(crate) fn then(mut self, above: Self) -> Self {
-        let first = self.0.iter().map(|(stage, _)| stage + 1).max().unwrap_or(0);
-        self.0.extend(above.0.into_iter().map(|(stage, conjunct)| (first + stage, conjunct)));
+        let first = step::first_above(self.0.iter().map(|(stage, _)| *stage).max());
+        self.0.extend(above.0.into_iter().map(|(stage, conjunct)| (step::raised_stage(first, stage), conjunct)));
         self
     }
 
@@ -206,7 +244,7 @@ impl Tests {
     }
 
     /// Whether one of the tests must run after another.
-    pub(crate) fn in_stages(&self) -> bool { self.0.iter().any(|(stage, _)| *stage > 0) }
+    pub(crate) fn in_stages(&self) -> bool { self.0.iter().any(|(stage, _)| step::runs_behind(*stage)) }
 
     /// The tests as conjuncts that may run in any order, and each on its own: in a side of a join or in its condition. One
     /// that can fail holds the tests that a row must pass before it, each once: `n` tests give at most `n * n` copies. So
@@ -215,7 +253,7 @@ impl Tests {
         self.0.sort_by_key(|(stage, _)| *stage);
         let kinds: Vec<_> = self.0.iter().map(|(stage, conjunct)| (*stage, !decides(conjunct))).collect();
         self.0.iter().zip(held_before(&kinds)).filter_map(|((_, conjunct), held)| {
-            if held == 0 { return Some(conjunct.clone()); }
+            if step::stands_alone(held) { return Some(conjunct.clone()); }
             let before = self.0.iter().take(held).map(|(_, test)| test.clone());
             tested_in_order(before.chain([conjunct.clone()])).map(|tested| Expr::unary(UnaryOp::IsTrue, tested))
         }).collect()
@@ -235,14 +273,14 @@ pub(crate) fn staged_conjuncts(predicate: Expr) -> Vec<(usize, Expr)> {
             // A selection passes the same rows with the test for true and without it, where the operand is a truth value. So
             // an equality comes back as itself, and a join can take it for a key.
             Step::Test(Expr::Unary { op: UnaryOp::IsTrue, expr })
-                if matches!(expr.as_ref(), Expr::Binary { op: BinaryOp::And, .. }) || of_type(&expr, &ScalarType::Bool) =>
+                if step::test_falls(matches!(expr.as_ref(), Expr::Binary { op: BinaryOp::And, .. }), of_type(&expr, &ScalarType::Bool)) =>
                 pending.extend([Step::NextStage, Step::Test(*expr)]),
             Step::Test(conjunct) => {
-                let after = if decides(&conjunct) { 0 } else { stage };
+                let after = step::conjunct_stage(decides(&conjunct), stage);
                 // What stands before a test for true that stays must be asked before what can fail behind it.
                 let fence = matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, .. });
                 conjuncts.push((after, conjunct));
-                stage += usize::from(fence);
+                stage = step::stage_behind(stage, fence);
             }
         }
     }

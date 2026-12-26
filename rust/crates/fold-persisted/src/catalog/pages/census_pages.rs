@@ -21,6 +21,11 @@ use super::{PageRef, PageStore, census_shape, corrupt, decode, encode, root::Roo
 #[cfg(any(test, feature = "test-support"))]
 use super::{delta_page, walk};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "census_pages_step.rs"]
+mod census_pages_step;
+use census_pages_step::{LeafEdit, Renaming, Revision};
+
 const SNAPSHOT_FORMAT: u32 = 3;
 
 #[derive(Clone, Debug, Default)]
@@ -65,12 +70,16 @@ impl CensusPages {
     pub(super) fn page(&self) -> Option<PageRef> { self.tree.as_ref().map(|node| node.page) }
 
     pub(super) fn revised(&self, rows: &OrdMap<RowId, Row>, names: &mut RootImage) -> Result<Self> {
-        if self.tree.is_none() {
-            let tree = if rows.is_empty() { None } else {
-                Some(Node::pack(names, 0, rows.iter().map(|(&id, row)| (id, row.clone())).collect())?)
-            };
-            return Ok(Self { rows: rows.clone(), tree });
-        }
+        let tree = match census_pages_step::revision(self.tree.is_some(), rows.len()) {
+            Revision::Empty => None,
+            Revision::Pack => Some(Node::pack(names, 0, rows.iter().map(|(&id, row)| (id, row.clone())).collect())?),
+            Revision::Edit => self.edited(rows, names)?,
+        };
+        Ok(Self { rows: rows.clone(), tree })
+    }
+
+    /// The tree after each change from these rows to `rows`.
+    fn edited(&self, rows: &OrdMap<RowId, Row>, names: &mut RootImage) -> Result<Option<Arc<Node>>> {
         let mut tree = self.tree.clone();
         for change in self.rows.diff(rows) {
             let (id, after) = match change {
@@ -79,7 +88,7 @@ impl CensusPages {
             };
             tree = Node::update(tree.as_deref(), names, 0, id, after)?;
         }
-        Ok(Self { rows: rows.clone(), tree })
+        Ok(tree)
     }
 
     pub(super) async fn read(store: &PageStore, page: Option<PageRef>, weight: &mut usize) -> Result<Self> {
@@ -157,25 +166,38 @@ impl Node {
         let Some(node) = node else {
             return after.map(|row| Self::pack(names, depth, vec![(id, row.clone())])).transpose();
         };
-        if !node.children.is_empty() {
-            let key = key_at(id, depth);
-            let mut children = node.children.clone();
-            match Self::update(children.get(&key).map(Arc::as_ref), names, depth + 1, id, after)? {
-                Some(child) => { children.insert(key, child); }
-                None => { children.remove(&key); }
-            }
-            return (!children.is_empty()).then(|| Self::branch(names, children)).transpose();
+        if node.children.is_empty() {
+            node.update_leaf(names, depth, id, after)
+        } else {
+            node.update_branch(names, depth, id, after)
         }
-        let CensusPage::Leaf(mut rows) = decode(&node.bytes)? else {
+    }
+
+    fn update_branch(&self, names: &mut RootImage, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
+        let key = key_at(id, depth);
+        let mut children = self.children.clone();
+        match Self::update(children.get(&key).map(Arc::as_ref), names, depth + 1, id, after)? {
+            Some(child) => { children.insert(key, child); }
+            None => { children.remove(&key); }
+        }
+        census_pages_step::keeps_page(children.len()).then(|| Self::branch(names, children)).transpose()
+    }
+
+    fn update_leaf(&self, names: &mut RootImage, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
+        let CensusPage::Leaf(mut rows) = decode(&self.bytes)? else {
             return Err(corrupt("A census branch has no children"));
         };
-        match (rows.binary_search_by_key(&id, |(id, _)| *id), after) {
-            (Ok(index), Some(row)) => if let Some((_, held)) = rows.get_mut(index) { held.clone_from(row); },
-            (Ok(index), None) => { rows.remove(index); }
-            (Err(index), Some(row)) => rows.insert(index, (id, row.clone())),
-            (Err(_), None) => return Err(corrupt("A census continuation lost a row")),
+        let (found, index) = match rows.binary_search_by_key(&id, |(id, _)| *id) {
+            Ok(index) => (true, index),
+            Err(index) => (false, index),
+        };
+        match (census_pages_step::leaf_edit(found, after.is_some()), after) {
+            (LeafEdit::Replace, Some(row)) => if let Some((_, held)) = rows.get_mut(index) { held.clone_from(row); },
+            (LeafEdit::Insert, Some(row)) => rows.insert(index, (id, row.clone())),
+            (LeafEdit::Remove, _) => { rows.remove(index); }
+            _ => return Err(corrupt("A census continuation lost a row")),
         }
-        (!rows.is_empty()).then(|| Self::pack(names, depth, rows)).transpose()
+        census_pages_step::keeps_page(rows.len()).then(|| Self::pack(names, depth, rows)).transpose()
     }
 
     fn read<'a>(
@@ -183,7 +205,7 @@ impl Node {
     ) -> std::pin::Pin<Box<dyn Future<Output = Result<Arc<Self>>> + Send + 'a>> {
         Box::pin(async move {
             let bytes = store.fetch(page).await?;
-            *weight = weight.saturating_add(bytes.len());
+            *weight = census_pages_step::weighed(*weight, bytes.len());
             let mut children = BTreeMap::new();
             match decode::<CensusPage>(&bytes)?.checked(page)? {
                 CensusPage::Leaf(leaf) => take_leaf(leaf, path, rows)?,
@@ -205,14 +227,18 @@ impl Node {
 
     fn localize(node: &Arc<Self>, names: &mut RootImage) -> Result<Arc<Self>> {
         let owned = node.page.name.space == ObjectSpace::from(names.database_id);
-        if node.children.is_empty() {
-            if owned { return Ok(Arc::clone(node)); }
-            let page = names.name_bytes(&node.bytes)?;
-            return Ok(Arc::new(Self { page, bytes: node.bytes.clone(), children: BTreeMap::new() }));
+        match census_pages_step::localizing(owned, node.children.is_empty()) {
+            Renaming::Keep => return Ok(Arc::clone(node)),
+            Renaming::Rename => {
+                let page = names.name_bytes(&node.bytes)?;
+                return Ok(Arc::new(Self { page, bytes: node.bytes.clone(), children: BTreeMap::new() }));
+            }
+            Renaming::Descend => {}
         }
         let children = node.children.iter().map(|(&key, child)| Ok((key, Self::localize(child, names)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
-        if owned && node.children.values().zip(children.values()).all(|(old, new)| Arc::ptr_eq(old, new)) {
+        let same_children = node.children.values().zip(children.values()).all(|(old, new)| Arc::ptr_eq(old, new));
+        if census_pages_step::keeps_branch(owned, same_children) {
             return Ok(Arc::clone(node));
         }
         Self::branch(names, children)
@@ -223,11 +249,12 @@ impl Node {
         is_fresh: &impl Fn(&ObjectName) -> bool,
         shift_name: &impl Fn(ObjectName) -> Result<ObjectName>,
     ) -> Result<Arc<Self>> {
-        if !is_fresh(&node.page.name) {
+        let shift = census_pages_step::shifting(is_fresh(&node.page.name), node.children.is_empty());
+        if matches!(shift, Renaming::Keep) {
             return Ok(Arc::clone(node));
         }
         let name = shift_name(node.page.name)?;
-        if node.children.is_empty() {
+        if matches!(shift, Renaming::Rename) {
             let page = PageRef { name, digest: node.page.digest };
             return Ok(Arc::new(Self { page, bytes: node.bytes.clone(), children: BTreeMap::new() }));
         }
@@ -259,7 +286,7 @@ impl Node {
         if let Some(after) = after {
             added.insert(after.page);
             for (key, child) in &after.children {
-                if before.is_none_or(|node| !node.children.contains_key(key)) {
+                if census_pages_step::is_new_child(before.map(|node| node.children.contains_key(key))) {
                     Self::changes(None, Some(child), removed, added);
                 }
             }
@@ -280,12 +307,15 @@ fn cut(rows: Vec<(RowId, Row)>, depth: usize) -> BTreeMap<u8, Vec<(RowId, Row)>>
 
 /// Moves the rows of the stored leaf at `path` into `rows`.
 fn take_leaf(leaf: Vec<(RowId, Row)>, path: &[u8], rows: &mut OrdMap<RowId, Row>) -> Result<()> {
-    if !census_shape::is_leaf(leaf.len()) || !leaf.is_sorted_by(|(left, _), (right, _)| left < right) {
+    let ascending = leaf.is_sorted_by(|(left, _), (right, _)| left < right);
+    if !census_pages_step::admits_page(census_shape::is_leaf(leaf.len()), ascending) {
         return Err(corrupt("A census leaf has invalid row bounds or order"));
     }
     for (id, row) in leaf {
         let (table, iid) = id;
-        if !census_shape::is_under(iid.0, table.0, path) || rows.insert(id, row).is_some() {
+        let under = census_shape::is_under(iid.0, table.0, path);
+        let held = under && rows.insert(id, row).is_some();
+        if !census_pages_step::admits_row(under, held) {
             return Err(corrupt("A census row belongs to another page"));
         }
     }
@@ -371,7 +401,8 @@ fn read_snapshot_rows<'a>(
         match decode(&bytes)? {
             SnapshotPage::Leaf(leaf) => take_leaf(leaf, path, rows)?,
             SnapshotPage::Branch(branch) => {
-                if !census_shape::is_branch(branch.len(), path.len()) || !branch.is_sorted_by(|(left, _), (right, _)| left < right) {
+                let ascending = branch.is_sorted_by(|(left, _), (right, _)| left < right);
+                if !census_pages_step::admits_page(census_shape::is_branch(branch.len(), path.len()), ascending) {
                     return Err(corrupt("A census branch has invalid depth or order"));
                 }
                 for (key, child) in branch {
@@ -393,7 +424,7 @@ pub(super) async fn read_snapshot(store: &PageStore, database: Uuid, digest: Dig
     let SnapshotPage::Root { format, summary, rows: root } = decode(&bytes)? else {
         return Err(corrupt("A census snapshot does not begin with a root page"));
     };
-    if format != SNAPSHOT_FORMAT {
+    if !census_pages_step::knows_format(format, SNAPSHOT_FORMAT) {
         return Err(corrupt("The census snapshot uses an unknown page format"));
     }
     let mut rows = OrdMap::new();

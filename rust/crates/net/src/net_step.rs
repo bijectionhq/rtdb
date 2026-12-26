@@ -1,0 +1,95 @@
+//! When a stream may bind and outlive a peer certificate, what names an endpoint, and how a buggified transfer is cut short.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A certificate with a usable end stands until that end, and not at it.
+pub open spec fn stands(usable: bool, now: i64, end: i64) -> bool {
+    now < end && usable
+}
+
+}
+
+/// The part of a transfer of `len` bytes that a short read or write makes. One byte cannot be cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> len <= 1,
+        out matches Some(part) ==> part == len / 2 && 0 < part && part < len,
+))]
+pub(crate) fn short_part(len: usize) -> Option<usize> {
+    if len > 1 { Some(len / 2) } else { None }
+}
+
+/// Whether a wall sample can bound a lifetime. The two ends of the range stand for a clock that has no answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> representable && i64::MIN < micros && micros < i64::MAX,
+))]
+pub(crate) fn wall_usable(micros: i64, representable: bool) -> bool {
+    representable && micros != i64::MIN && micros != i64::MAX
+}
+
+/// Whether a stream can take the lifetime of its peer's certificate: a TLS stream that holds none yet, on a clock that did not
+/// run backwards.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> tls && !bound && !backwards,
+))]
+pub(crate) fn can_bind(tls: bool, bound: bool, backwards: bool) -> bool {
+    tls && !bound && !backwards
+}
+
+/// Whether a certificate that ends at `end` still stands at `now`. `usable` says whether `end` is a time at all.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> stands(usable, now, end),
+))]
+pub(crate) fn stands_at(usable: bool, now: i64, end: i64) -> bool {
+    usable && now < end
+}
+
+/// Whether a stream has a live peer. `sampled` is what its certificate said just now, and `None` without one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> sampled == Some(true),
+))]
+pub(crate) fn live_peer(sampled: Option<bool>) -> bool {
+    match sampled {
+        Some(live) => live,
+        None => false,
+    }
+}
+
+/// Whether a byte of a host belongs to the syntax around it: `/`, `:`, `[` or `]`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> byte == 47 || byte == 58 || byte == 91 || byte == 93,
+))]
+pub(crate) fn reserved(byte: u8) -> bool {
+    byte == 47 || byte == 58 || byte == 91 || byte == 93
+}
+
+/// Whether a host and a port name an endpoint that can be dialed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> port != 0 && host_len > 0 && !malformed,
+))]
+pub(crate) fn names_endpoint(port: u16, host_len: usize, malformed: bool) -> bool {
+    port != 0 && host_len > 0 && !malformed
+}
+
+/// Whether what follows `mem://` names an in-memory listener.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> len > 0,
+))]
+pub(crate) fn names_memory(len: usize) -> bool {
+    len > 0
+}
+
+/// Whether the budget of a dial allows another address.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> left_nanos > 0,
+))]
+pub(crate) fn may_dial(left_nanos: u128) -> bool {
+    left_nanos > 0
+}

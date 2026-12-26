@@ -24,6 +24,8 @@ pub const RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_sec
 #[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ledger;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod minted_step;
 mod receipt;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot;
@@ -91,7 +93,7 @@ impl BoundedIdentity {
     /// Constructs a bounded retry identity minted for one call under a non-zero 16-byte random `nonce`.
     /// A horizon before the Unix epoch clamps to `Timestamp(0)`, which every admission refuses as expired.
     pub fn minted(horizon: Timestamp, nonce: [u8; 16]) -> Result<Self> {
-        Self::new(Timestamp(horizon.0.max(0)), nonce)
+        Self::new(Timestamp(minted_step::minted_horizon(horizon.0)), nonce)
     }
 }
 

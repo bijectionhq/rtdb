@@ -7,7 +7,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::{
     DatabaseLog, HistoryHolding, HistoryRead, HistoryRelease, SegmentRetirementProbe,
     database_scope::{GoneKey, SegmentKeepers, keeper_release::{Owing, header_issued_ms, predecessor_issued_by_ms}},
-    log_error,
+    log_error, sealed_frame::SealedFrames,
     ended::LogEnded,
     lost_end::GivenUp,
 };
@@ -26,6 +26,8 @@ mod extent_read;
 mod nowhere;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod segment_read;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unread_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walk;
@@ -182,6 +184,45 @@ fn chain_answer(read: std::result::Result<HistoryRead<SegmentRef>, Refusal>) -> 
     }
 }
 
+/// What a sealed batch says to a read of `segment` from `at` to `last`: the span that it seals, and whether a frame that the
+/// read asks for may owe an erase. Every frame of a batch that fits is verified.
+fn batch_told(
+    batch: &SealedFrames, segment: &SegmentRef, at: u64, last: u64, owes: impl Fn(Lsn, u64) -> bool,
+) -> Result<(segment_read::Span, bool)> {
+    let corrupted = || log_error(Refusal::Corrupted);
+    let seal = batch.witness().seal.ok_or_else(corrupted)?;
+    let span = segment_read::Span {
+        own: batch.witness().genesis == segment.genesis, previous_last: seal.previous_last.0, last: seal.last.0,
+    };
+    let read = unread_step::frames_read(segment_read::fits(at, span), batch.frames().len());
+    let mut owes_erase = false;
+    for (offset, frame) in batch.frames().iter().take(read).enumerate() {
+        let position = unread_step::frame_position(span.previous_last, offset as u64).map(Lsn).ok_or_else(corrupted)?;
+        frame.verify(batch.witness(), position)?;
+        let version = frame.opening.header.coordinates()?.version(position)?;
+        let asked = unread_step::is_asked(position.0, at, last);
+        owes_erase = unread_step::still_owes(owes_erase, asked, owes(position, version.0));
+    }
+    Ok((span, owes_erase))
+}
+
+fn predecessor_answer(read: std::result::Result<HistoryHolding, Refusal>) -> Answer<SegmentRef> {
+    match read {
+        Ok(HistoryHolding::Segment { segment, .. }) => Answer::Held(segment),
+        Ok(HistoryHolding::Released(release)) if unread_step::asks_key(release_kind(&release)) => Answer::Released,
+        Ok(HistoryHolding::Released(_) | HistoryHolding::Lost(_)) | Err(_) => Answer::Undecided,
+    }
+}
+
+/// The kind of a release, without where it reaches.
+fn release_kind(release: &HistoryRelease) -> unread_step::Release {
+    match release {
+        HistoryRelease::BeforeChain { .. } => unread_step::Release::BeforeChain,
+        HistoryRelease::Trimmed { .. } => unread_step::Release::Trimmed,
+        HistoryRelease::Dropped { .. } => unread_step::Release::Dropped,
+    }
+}
+
 impl DatabaseLog {
     /// Accounts for the positions of `ranges`, inclusive and ascending, that `asked` names, of the log that `ended`. Each one
     /// is opened now, proven unreadable for good, or below this log's own first segment. An outage, a pending key retirement, a
@@ -265,19 +306,7 @@ impl DatabaseLog {
                 Ok(HistoryRead::Released(_) | HistoryRead::Uncommitted | HistoryRead::Lost(_)) | Err(_) =>
                     return Ok(segment_read::Told::Closed),
             };
-            let seal = batch.witness().seal.ok_or_else(|| log_error(Refusal::Corrupted))?;
-            let span = segment_read::Span {
-                own: batch.witness().genesis == segment.genesis, previous_last: seal.previous_last.0, last: seal.last.0,
-            };
-            let mut owes_erase = false;
-            // The frames of a batch that does not fit are not looked at.
-            let frames = if segment_read::fits(at, span) { batch.frames() } else { &[] };
-            for (offset, frame) in frames.iter().enumerate() {
-                let position = Lsn(seal.previous_last.0 + 1 + offset as u64);
-                frame.verify(batch.witness(), position)?;
-                let version = frame.opening.header.coordinates()?.version(position)?;
-                owes_erase |= position.0 >= at && position.0 <= last && owes(position, version.0);
-            }
+            let (span, owes_erase) = batch_told(&batch, segment, at, last, owes)?;
             Ok(segment_read::Told::Batch { span, owes_erase })
         };
         drive(segment_read::begin(end.0, from, last), read).await?
@@ -331,14 +360,7 @@ impl DatabaseLog {
     async fn link_below(&self, segment: &SegmentRef, at: Lsn) -> Result<Link> {
         match &segment.genesis.predecessor {
             Predecessor::Segment { id, base, members, end, .. } => {
-                let answer = match self.predecessor_evidence(segment).await {
-                    Ok(HistoryHolding::Segment { segment, .. }) => Answer::Held(segment),
-                    // The checkpoint of the successor covers an empty predecessor. Its key can still be live.
-                    Ok(HistoryHolding::Released(HistoryRelease::Dropped { .. } | HistoryRelease::BeforeChain { .. })) =>
-                        Answer::Released,
-                    Ok(HistoryHolding::Released(HistoryRelease::Trimmed { .. }) | HistoryHolding::Lost(_)) | Err(_) =>
-                        Answer::Undecided,
-                };
+                let answer = predecessor_answer(self.predecessor_evidence(segment).await);
                 self.link_to(answer, &Named {
                     db: segment.db(), id: *id, members: members.as_slice(),
                     issued_by_ms: predecessor_issued_by_ms(&segment.genesis), base: *base, end: *end,
@@ -368,15 +390,20 @@ impl DatabaseLog {
     /// Opens a segment on record. It has a successor, so a fence recorded its end, and its last seal is there.
     async fn open_recorded(&self, kept: SegmentKeepers) -> std::result::Result<Opened, Stop> {
         let segment = match self.segments.genesis(&kept.db, kept.segment, &kept.members).await {
-            Ok(segment) if segment.id == kept.segment => segment,
+            Ok(segment) if unread_step::same_segment(segment.id.0, kept.segment.0) => segment,
             Ok(_) => return Err(log_error(Refusal::Corrupted).into()),
             Err(Refusal::Punctured) => return self.retired_or_closed(kept).await,
             Err(_) => return Ok(Opened::Closed(kept)),
         };
+        self.open_sealed(segment, kept).await
+    }
+
+    /// Opens the described `segment` of a record, up to its last seal.
+    async fn open_sealed(&self, segment: SegmentRef, kept: SegmentKeepers) -> std::result::Result<Opened, Stop> {
         Ok(match self.segments.latest_seal(&segment).await {
             Ok(seal) => {
-                let end = seal.map_or_else(|| segment.genesis.predecessor_end(), |seal| seal.last);
-                Opened::Opens { base: segment.genesis.base.0, end: end.0, segment }
+                let end = unread_step::recorded_end(seal.map(|seal| seal.last.0), segment.genesis.predecessor_end().0);
+                Opened::Opens { base: segment.genesis.base.0, end, segment }
             }
             Err(Refusal::Punctured) => return self.retired_or_closed(kept).await,
             Err(_) => Opened::Closed(kept),
@@ -394,7 +421,7 @@ impl DatabaseLog {
         let (Predecessor::Segment { header, .. }, Some(end)) = (&hot.predecessor, hot.replaced_end()) else {
             return Err(log_error(Refusal::InvalidBasis));
         };
-        if from < header.base { return Err(log_error(Refusal::InvalidBasis)); }
+        if unread_step::is_below(from.0, header.base.0) { return Err(log_error(Refusal::InvalidBasis)); }
         let named = Named {
             db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
             base: header.base, end: end.through,
@@ -459,7 +486,6 @@ impl DatabaseLog {
     async fn stored_nowhere(
         &self, named: &Named<'_>, from: u64, destroyed: &dyn DestroyedStores,
     ) -> std::result::Result<UnreadableEvidence, Stop> {
-        let undecided = |waits| Stop::Undecided(UndecidedSegment { segment: named.id, from, waits });
         // The request borrows the members, so the closure takes its type from `drive`.
         let judged = drive(nowhere::begin(named.members), |ask| async move {
             Ok::<_, Stop>(match ask {
@@ -485,17 +511,25 @@ impl DatabaseLog {
                 }
             })
         }).await?;
-        match judged {
-            Ok(stated) => Ok(UnreadableEvidence::StoredNowhere {
-                segment: named.id,
-                destroyed: stated.into_iter().map(|(member, statement)| DestroyedStore { member, statement }).collect(),
-            }),
-            Err(nowhere::Refusal::OtherPool) =>
-                Err(undecided(UndecidedOn::OtherPool { pool: named.db.pool.name.as_str().to_owned() })),
-            Err(nowhere::Refusal::Members { silent, answering }) => Err(undecided(UndecidedOn::Members { silent, answering })),
-            Err(nowhere::Refusal::NoMembers) => Err(log_error(Refusal::InvalidBasis).into()),
-            Err(nowhere::Refusal::Stray) => Err(log_error(Refusal::Corrupted).into()),
-        }
+        judge(named, from, judged)
+    }
+}
+
+/// What the answers of all members say of the segment that `named` names.
+fn judge(
+    named: &Named<'_>, from: u64, judged: std::result::Result<Vec<(Member, String)>, nowhere::Refusal<Member>>,
+) -> std::result::Result<UnreadableEvidence, Stop> {
+    let undecided = |waits| Stop::Undecided(UndecidedSegment { segment: named.id, from, waits });
+    match judged {
+        Ok(stated) => Ok(UnreadableEvidence::StoredNowhere {
+            segment: named.id,
+            destroyed: stated.into_iter().map(|(member, statement)| DestroyedStore { member, statement }).collect(),
+        }),
+        Err(nowhere::Refusal::OtherPool) =>
+            Err(undecided(UndecidedOn::OtherPool { pool: named.db.pool.name.as_str().to_owned() })),
+        Err(nowhere::Refusal::Members { silent, answering }) => Err(undecided(UndecidedOn::Members { silent, answering })),
+        Err(nowhere::Refusal::NoMembers) => Err(log_error(Refusal::InvalidBasis).into()),
+        Err(nowhere::Refusal::Stray) => Err(log_error(Refusal::Corrupted).into()),
     }
 }
 

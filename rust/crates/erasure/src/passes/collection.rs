@@ -86,6 +86,8 @@ mod end_run;
 mod disposal_plan;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ring_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collection_step;
 pub(super) mod disposal_evidence;
 
 
@@ -1149,13 +1151,13 @@ impl<'a> Reachability<'a> {
         let mut answered = BTreeSet::new();
         let disposed = collection.is_disposed(owner).await?;
         for root in current_roots_unbounded(store, owner, disposed).await?.cut.live {
-            if answered.len() == wanted.len() { break; }
+            if !collection_step::still_seeks(answered.len(), wanted.len()) { break; }
             self.probes.walk(root, false, |key| {
                 if wanted.contains(&key) { answered.insert(key); }
-                answered.len() < wanted.len()
+                collection_step::still_seeks(answered.len(), wanted.len())
             }).await?;
         }
-        if answered.len() < wanted.len() {
+        if collection_step::still_seeks(answered.len(), wanted.len()) {
             let records = collection.retirements(owner).await?;
             let mut owed: Vec<ObjectKey> = records.iter().flat_map(|(_, record)| record.retired_keys()).collect();
             let seals = records.iter().flat_map(|(_, record)| record.recorded_seals()).collect();
@@ -1261,7 +1263,7 @@ impl<'a> BranchProbes<'a> {
                     collected = None;
                 }
             }
-            collected.is_some() || !found
+            collection_step::walks_on(collected.is_some(), found)
         }).await?;
         self.names.lock().unwrap_or_else(PoisonError::into_inner).keep((root, historical), walked.clone().map(|_| collected));
         Ok(walked.map(|_| found))
@@ -1605,7 +1607,7 @@ impl RootInventory {
                 && Some(history_floor::root_identity(root)) == target
                 && registered_image(register, root, &image).is_some()
             {
-                if inventory.selected().is_some_and(|(_, held)| held != root) {
+                if collection_step::competes(inventory.selected().map(|(_, held)| held == root)) {
                     return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
                         "A covered catalog has competing recovery images"));
                 }
@@ -1855,14 +1857,21 @@ impl Reclamation<'_> {
             }
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        let db = log.database();
         log.check_head(&observed.head.value).map_err(rtdb_log::log_error)?;
         let floor = RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?;
+        self.collect_observed(log, observed, floor).await
+    }
+
+    /// Collects below the head that was `observed`, whose floor is `floor`. The floor of a parked log goes up first.
+    async fn collect_observed(
+        &self, log: &DatabaseLog, observed: rtdb_log::scoped_head::HeadObservation, floor: RestorableFloor,
+    ) -> Result<Collected> {
+        let db = log.database();
         if rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head(&observed.head.value).is_some()
             && let Some(witnessed) = self.witnessed_lower(db).await
         {
             let candidate = self.storage.parked_retention_floor(log, &observed.head, witnessed).await?;
-            if candidate.position > floor.position {
+            if collection_step::raises_floor(candidate.position, floor.position) {
                 let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
                     self.storage.store().as_ref(), self.storage.domain_name(), db, log.verifier.now().replication(),
                 );
@@ -2001,7 +2010,8 @@ impl Reclamation<'_> {
         let missing = std::sync::Mutex::new(MissingObjects::default());
         let misses = |error: Anomaly| missing.lock().unwrap_or_else(PoisonError::into_inner).add(&error);
         let walked = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], Names::Current, &cache, |object| {
-            let new = held.get(&object.key) != Some(&object.recorded) && !store.saw_recovery_copy(&object) && copied.insert(object.key.clone());
+            let held = held.get(&object.key) == Some(&object.recorded);
+            let new = collection_step::needs_copy(held, store.saw_recovery_copy(&object)) && copied.insert(object.key.clone());
             let misses = &misses;
             async move {
                 if new && let Shipment::Missing(error) = store.ship_recovery_object(&object).await? { misses(error); }
@@ -2087,27 +2097,43 @@ impl Reclamation<'_> {
             Disposal::Undisposed => {}
         }
         if let Some(final_record) = records.final_retirement(db).await? {
-            refuse_owner_references(store, db).await?;
-            let verdict = disposal_evidence::verdict(self, db, Ending::Recorded).await?;
-            if let DisposalVerdict::Retire(plan) = verdict
-                && let Some(parent) = plan.parent_for_tombstone
-            {
-                records.write_tombstone(plan.database, parent, final_record.ending).await?;
-                return Ok(self.dispose_pass(db, log).await?.0);
-            }
-            if matches!(verdict, DisposalVerdict::Await(rtdb_reclaim::AwaitReason::ForkStagingActive)) {
-                return Ok(Collected { deleted: 0, pending: 1, revisit: None });
-            }
-            self.delete_root_register_with_leases(db).await?;
+            return self.enter_disposal(db, head, log, final_record).await;
         } else if lost {
             return Ok(Collected::default());
         }
+        self.collect_undisposed(db, head, log).await
+    }
+
+    /// Collects the retired objects of a database that is not in its disposal.
+    async fn collect_undisposed(&self, db: Uuid, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>) -> Result<Collected> {
+        let records = CollectionRecords::new(self.storage.store().as_ref());
         let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.now().replication());
         let owed = match (log, head) {
             (Some(log), Some(head)) => records.segments_owed_a_drop(log, &head.value).await?,
             _ => BTreeSet::new(),
         };
         self.collect_retired(db, head, log, replication, &owed).await
+    }
+
+    /// Takes a database with its final retirement into its disposal, or collects it as before where that cannot begin yet.
+    async fn enter_disposal(
+        &self, db: Uuid, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>, final_record: FinalRetirement,
+    ) -> Result<Collected> {
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        refuse_owner_references(store, db).await?;
+        let verdict = disposal_evidence::verdict(self, db, Ending::Recorded).await?;
+        if let DisposalVerdict::Retire(plan) = verdict
+            && let Some(parent) = plan.parent_for_tombstone
+        {
+            records.write_tombstone(plan.database, parent, final_record.ending).await?;
+            return Ok(self.dispose_pass(db, log).await?.0);
+        }
+        if matches!(verdict, DisposalVerdict::Await(rtdb_reclaim::AwaitReason::ForkStagingActive)) {
+            return Ok(Collected { deleted: 0, pending: 1, revisit: None });
+        }
+        self.delete_root_register_with_leases(db).await?;
+        self.collect_undisposed(db, head, log).await
     }
 
     /// Resume the child's own prepared completion after tombstone removal. A blocked or
@@ -2384,7 +2410,7 @@ impl Reclamation<'_> {
         let remains = self.loss_remains(db).await?;
         let named = recorded.len();
         recorded.retain(|key| !claims.get(key).is_some_and(|claims| remains.keeps(claims)));
-        let held = recorded.len() != named;
+        let held = collection_step::took_out(named, recorded.len());
         if recorded.is_empty() {
             return Ok(Collected { pending: usize::from(held), ..Collected::default() });
         }
@@ -2649,7 +2675,7 @@ impl Reclamation<'_> {
             })
         };
         let (has_owners, all_owned) = owners.get(key).map_or((false, false), |list| (!list.is_empty(), list.iter().all(owned)));
-        let seal_conflicts = self.seal_of(key).await?.is_some_and(|seal| Some(seal.ring()) != claim.ring);
+        let seal_conflicts = collection_step::competes(self.seal_of(key).await?.map(|seal| Some(seal.ring()) == claim.ring));
         if matches!(ring_step::judge_swap_exclusive(has_owners, all_owned, seal_conflicts), ring_step::SwapDiscardCheck::Conflict) {
             return Err(StorageError::ConflictingObject(key.to_string()).into());
         }
@@ -3012,7 +3038,7 @@ impl Reclamation<'_> {
         for claims_of_key in ended_claims.values() {
             for claim in *claims_of_key {
                 let Claimant::EraseJob { issuer, position, expires } = claim.claimant else { continue };
-                if expires == 0 || closed.contains_key(&(issuer, position)) { continue; }
+                if !collection_step::awaits_close(expires, closed.contains_key(&(issuer, position))) { continue; }
                 let Some(lower) = witnessed_lower.and_then(|time| u64::try_from(time.as_micros()).ok()) else { continue };
                 if expires > lower { continue; }
                 let evidence = progress.evidence(issuer, position).await?;
@@ -3156,9 +3182,8 @@ impl Reclamation<'_> {
             if !probe.close_after(store, unneeded).await? || self.seal_of(key).await? != seal { continue; }
             // X08-3: an unanswered upload of a missing sealed object can still store its bytes. The closed name refuses to
             // publish them, and the claim stays until its keyring opens them no more.
-            let missing_sealed = rtdb_unit_store::unit_name::is_unit(key)
-                && seal.is_none()
-                && claims_of_key.iter().any(|claim| claim.ring.is_some());
+            let ringed = claims_of_key.iter().any(|claim| claim.ring.is_some());
+            let missing_sealed = collection_step::is_unstored_upload(rtdb_unit_store::unit_name::is_unit(key), seal.is_some(), ringed);
             let scopes = claim_lease_scopes(claims_of_key);
             if missing_sealed {
                 batch.orphan(Release::Missing(claims_of_key), &scopes);
@@ -3554,7 +3579,7 @@ impl Reclamation<'_> {
         }
         let records = collection.retirements(db_id).await?;
         let terminal = collection.final_retirement(db_id).await?;
-        if records.is_empty() && terminal.is_none() { return Ok(false); }
+        if !collection_step::owes_retirement(records.len(), terminal.is_some()) { return Ok(false); }
         let retry = self.settle_records(family, db_id, records.clone()).await?;
         collected.deleted += retry.deleted;
         collected.pending = retry.pending;
@@ -3783,12 +3808,18 @@ impl Reclamation<'_> {
                 DisposalVerdict::Sweep | DisposalVerdict::Gone(_) => return Ok(()),
             }
         }
+        self.unlink_lost(database, lost.successor()).await
+    }
+
+    /// Takes the link of a lost `database` to its `successor` away, and then the register of its roots.
+    async fn unlink_lost(&self, database: Uuid, successor: Uuid) -> std::result::Result<(), LossReleaseRefusal> {
+        let store = self.storage.store().as_ref();
         // The successor's published root or terminal disposition settled the birth pin.
         // Its live lineage still protects every ancestor file its roots or retained cuts reach.
-        if !lineage::close_edge(store, database, lost.successor()).await? {
+        if !lineage::close_edge(store, database, successor).await? {
             // An attempt that is not settled keeps its edge until the edge expires, so the release waits no longer than that.
             self.settle_birth_attempts(database).await?;
-            if !lineage::close_edge(store, database, lost.successor()).await? {
+            if !lineage::close_edge(store, database, successor).await? {
                 return Err(LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::LineageHoldsRemain));
             }
         }
@@ -3956,7 +3987,7 @@ impl Reclamation<'_> {
         let seals: BTreeMap<ObjectKey, UnitSeal> = seals.into_iter().collect();
         self.report_unsettled(db_id, &damaged);
         listed.retain(|key| !damaged.contains(key));
-        let (mut count, mut kept) = (0, ledger_kept || !damaged.is_empty());
+        let (mut count, mut kept) = (0, collection_step::begins_kept(ledger_kept, damaged.len()));
         let mut batch = RetirementBatch::new(db_id);
         let mut reached = Vec::new();
         for together in listed.chunks(PROBED_TOGETHER) {
@@ -4100,7 +4131,7 @@ impl Reclamation<'_> {
             tracing::warn!(database = %db_id, object = %key,
                 "No keeper witness judges whether a condemned file is reached past its erase_by; the next pass judges it");
         }
-        let past = lower.is_some_and(|lower| lower.as_timestamp() > erase_by);
+        let past = collection_step::is_past(lower.map(|lower| lower.as_timestamp().0), erase_by.0);
         let live_reader = if past { family.reader(db_id, &key, ReachReaders::Live).await? } else { None };
         let incident = match (disposal_plan::judge_condemned_deadline(has_any, true, past, live_reader.is_some()), live_reader) {
             (disposal_plan::CondemnedVerdict::IncidentAndRecord, Some(reader)) => {
@@ -4294,7 +4325,7 @@ impl Reclamation<'_> {
             let window = ImportWindow::until(images_end);
             let now = Dated::read(self.time.witness_scope()).await?;
             if !window.has_ended(now.lower(), now.upper()) {
-                return Ok(Err(FamilyWait::Until(images_end.max(self.next_disposal_pass()))));
+                return Ok(Err(FamilyWait::Until(Timestamp(collection_step::later_of(images_end.0, self.next_disposal_pass().0)))));
             }
             let seen = Dated::read(self.other_members(database, founder)).await?;
             let others = OtherMember::judge(&seen.members, seen.whole, seen.since());

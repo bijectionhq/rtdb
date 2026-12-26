@@ -13,6 +13,10 @@ use roaring::RoaringBitmap;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod segments_step;
+use segments_step as step;
+
 const MAGIC: &[u8; 8] = b"RTDBTL01";
 const DIGEST: usize = 32;
 pub const HEADER_LEN: usize = 32 + DIGEST;
@@ -31,7 +35,7 @@ pub struct TimelineInterval {
 
 impl TimelineInterval {
     pub fn new(from: i64, to: Option<i64>) -> Result<Self> {
-        if to.is_some_and(|end| end <= from) {
+        if !step::starts_before(from, to) {
             return Err(invalid("empty or reversed timeline interval"));
         }
         Ok(Self { from, to })
@@ -47,13 +51,11 @@ pub struct TimelineZoneMap {
 
 impl TimelineZoneMap {
     pub fn may_contain_instant(&self, at: i64) -> bool {
-        self.segment_count != 0 && at >= self.min_from && self.max_to.is_none_or(|end| at < end)
+        step::may_contain(self.segment_count, self.min_from, self.max_to, at)
     }
 
     pub fn may_overlap_range(&self, from: i64, to: Option<i64>) -> bool {
-        self.segment_count != 0
-            && to.is_none_or(|end| from < end && self.min_from < end)
-            && self.max_to.is_none_or(|end| from < end)
+        step::may_overlap(self.segment_count, self.min_from, self.max_to, from, to)
     }
 }
 
@@ -97,14 +99,12 @@ impl TimelineSegmentBlock {
             return None;
         }
         let i = self.froms.partition_point(|&start| start <= at).checked_sub(1)?;
-        self.row(i).filter(|row| row.to.is_none_or(|end| at < end))
+        self.row(i).filter(|row| !step::has_ended(row.to, at))
     }
 
     fn intersections(&self, from: i64, to: Option<i64>) -> std::ops::Range<usize> {
-        let start = self
-            .tos
-            .partition_point(|end| end.is_some_and(|t| t <= from));
-        let stop = to.map_or(self.froms.len(), |t| self.froms.partition_point(|&f| f < t));
+        let start = self.tos.partition_point(|&end| step::has_ended(end, from));
+        let stop = self.froms.partition_point(|&start| step::starts_before(start, to));
         start..stop
     }
 
@@ -140,17 +140,8 @@ impl TimelineSegmentBlock {
 
     /// Fold a mask indexed by the current segment order into physical gaps.
     pub fn apply_retractions(&mut self, mask: &RoaringBitmap) -> Result<()> {
-        if mask.max().is_some_and(|i| i as usize >= self.froms.len()) {
+        if !step::mask_within(mask.max(), self.froms.len()) {
             return Err(invalid("timeline retraction outside block"));
-        }
-        fn compact<T>(column: &mut Vec<T>, mask: &RoaringBitmap) {
-            let mut removed = mask.iter().peekable();
-            let mut index = 0u32;
-            column.retain(|_| {
-                let keep = removed.next_if_eq(&index).is_none();
-                index += 1;
-                keep
-            });
         }
         compact(&mut self.froms, mask);
         compact(&mut self.tos, mask);
@@ -158,38 +149,55 @@ impl TimelineSegmentBlock {
         Ok(())
     }
 
-    fn edit(&mut self, interval: TimelineInterval, replacement: Option<Bytes>) -> Result<()> {
-        let TimelineInterval { from, to } = interval;
+    /// The segments that an edit replaces, with a touching neighbour on each side so that both seams are normalized in one pass.
+    fn replaced(&self, from: i64, to: Option<i64>) -> std::ops::Range<usize> {
         let mut range = self.intersections(from, to);
-        // Include touching neighbours so both seams are normalized in one pass.
         if let Some(before) = range.start.checked_sub(1)
-            && self.tos.get(before) == Some(&Some(from))
+            && step::touches_before(self.tos.get(before).copied(), from)
         {
             range.start = before;
         }
-        if to.is_some() && self.froms.get(range.end).copied() == to {
+        if step::touches_after(self.froms.get(range.end).copied(), to) {
             range.end += 1;
         }
+        range
+    }
+
+    /// The start and payload of the first replaced segment, where it starts before the edit.
+    fn head(&self, range: &std::ops::Range<usize>, from: i64) -> Option<(i64, Bytes)> {
+        let start = *self.froms.get(range.start)?;
+        if range.is_empty() || !step::starts_before(start, Some(from)) {
+            return None;
+        }
+        Some((start, self.payloads.get(range.start)?.clone()))
+    }
+
+    /// The end and payload of the last replaced segment, where it goes on after the edit.
+    fn tail(&self, range: &std::ops::Range<usize>, end: i64) -> Option<(Option<i64>, Bytes)> {
+        let row = range.end.checked_sub(1)?;
+        let last = *self.tos.get(row)?;
+        if range.is_empty() || step::has_ended(last, end) {
+            return None;
+        }
+        Some((last, self.payloads.get(row)?.clone()))
+    }
+
+    fn edit(&mut self, interval: TimelineInterval, replacement: Option<Bytes>) -> Result<()> {
+        let TimelineInterval { from, to } = interval;
+        let range = self.replaced(from, to);
         let mut patch = Self::new();
-        if !range.is_empty()
-            && let (Some(&start), Some(payload)) =
-                (self.froms.get(range.start), self.payloads.get(range.start))
-            && start < from
-        {
-            patch.append(start, Some(from), payload.clone());
+        if let Some((start, payload)) = self.head(&range, from) {
+            patch.append(start, Some(from), payload);
         }
         if let Some(value) = replacement {
             patch.append(from, to, value);
         }
         if let Some(end) = to
-            && !range.is_empty()
-            && let (Some(&last), Some(payload)) =
-                (self.tos.get(range.end - 1), self.payloads.get(range.end - 1))
-            && last.is_none_or(|t| end < t)
+            && let Some((last, payload)) = self.tail(&range, end)
         {
-            patch.append(end, last, payload.clone());
+            patch.append(end, last, payload);
         }
-        if (self.froms.len() - range.len()) as u64 + patch.froms.len() as u64 > u32::MAX as u64 {
+        if !step::is_countable(self.froms.len(), range.len(), patch.froms.len()) {
             return Err(invalid("too many timeline segments"));
         }
         self.froms.splice(range.clone(), patch.froms);
@@ -198,10 +206,24 @@ impl TimelineSegmentBlock {
         Ok(())
     }
 
+    /// Appends a stored segment, which starts at or after the end of the last one and is not one that an edit had merged.
+    fn follow(&mut self, interval: TimelineInterval, payload: Bytes) -> Result<()> {
+        let follows = match self.tos.last().map(|&end| step::seam(end, interval.from)) {
+            None | Some(step::Seam::Apart) => true,
+            Some(step::Seam::Shared) => self.payloads.last() != Some(&payload),
+            Some(step::Seam::Crossed) => false,
+        };
+        if !follows {
+            return Err(damaged("unordered, overlapping or unmerged timeline segments"));
+        }
+        self.append(interval.from, interval.to, payload);
+        Ok(())
+    }
+
     fn append(&mut self, from: i64, to: Option<i64>, payload: Bytes) {
-        if let Some(end) = self.tos.last_mut()
-            && *end == Some(from)
+        if step::touches_before(self.tos.last().copied(), from)
             && self.payloads.last() == Some(&payload)
+            && let Some(end) = self.tos.last_mut()
         {
             *end = to;
             return;
@@ -211,27 +233,36 @@ impl TimelineSegmentBlock {
         self.payloads.push(payload);
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    fn header(&self) -> Vec<u8> {
         let map = self.zone_map();
         let mut out = Vec::new();
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&map.segment_count.to_le_bytes());
-        out.extend_from_slice(&u32::from(map.max_to.is_none()).to_le_bytes());
+        out.extend_from_slice(&step::open_flag(map.max_to).to_le_bytes());
         out.extend_from_slice(&map.min_from.to_le_bytes());
-        out.extend_from_slice(&map.max_to.unwrap_or_default().to_le_bytes());
-        let header_hash = Sha256::digest(&out);
-        out.extend_from_slice(&header_hash);
+        out.extend_from_slice(&step::stored_end(map.max_to).to_le_bytes());
+        out
+    }
+
+    fn write_columns(&self, out: &mut Vec<u8>) {
         for from in &self.froms {
             out.extend_from_slice(&from.to_le_bytes());
         }
-        for to in &self.tos {
-            out.extend_from_slice(&to.unwrap_or_default().to_le_bytes());
+        for &to in &self.tos {
+            out.extend_from_slice(&step::stored_end(to).to_le_bytes());
         }
         let mut offset = 0u64;
         for payload in &self.payloads {
             offset += payload.len() as u64;
             out.extend_from_slice(&offset.to_le_bytes());
         }
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = self.header();
+        let header_hash = Sha256::digest(&out);
+        out.extend_from_slice(&header_hash);
+        self.write_columns(&mut out);
         for payload in &self.payloads {
             out.extend_from_slice(payload);
         }
@@ -247,45 +278,19 @@ impl TimelineSegmentBlock {
     /// Share the input slab across decoded payloads and any subsequent splits.
     pub fn decode_bytes(bytes: Bytes) -> Result<Self> {
         let map = decode_zone_map(&bytes)?;
-        let n = map.segment_count as usize;
-        let Some(base) = n
-            .checked_mul(24)
-            .and_then(|len| len.checked_add(HEADER_LEN))
-        else {
-            return Err(damaged("timeline columns overflow"));
-        };
-        let corrupt = || damaged("truncated or corrupt timeline block");
-        let (body, digest) = bytes.split_last_chunk::<DIGEST>().ok_or_else(corrupt)?;
-        let limit = body.len();
-        let columns = body.get(HEADER_LEN..base).ok_or_else(corrupt)?.as_chunks::<8>().0;
-        if Sha256::digest(body)[..] != digest[..] {
-            return Err(corrupt());
-        }
-        let word = |index: usize| columns.get(index).copied().ok_or_else(corrupt);
+        let rows = map.segment_count as usize;
+        let base = step::columns_end(rows, HEADER_LEN).ok_or_else(|| damaged("timeline columns overflow"))?;
+        let (words, limit) = checked_columns(&bytes, base)?;
+        let columns = StoredColumns { words, rows, open: map.max_to.is_none() };
         let mut block = Self::new();
         let mut start = 0;
-        for i in 0..n {
-            let from = i64::from_le_bytes(word(i)?);
-            let raw = i64::from_le_bytes(word(n + i)?);
-            let to = decode_end(raw, i + 1 == n && map.max_to.is_none())?;
-            TimelineInterval::new(from, to).map_err(damaged)?;
-            let stop = usize::try_from(u64::from_le_bytes(word(2 * n + i)?))
-                .map_err(|_| damaged("timeline offset overflow"))?;
-            if stop < start || stop > limit - base {
+        for row in 0..rows {
+            let interval = columns.interval(row)?;
+            let stop = columns.payload_end(row)?;
+            if !step::is_extent(start, stop, limit - base) {
                 return Err(damaged("invalid timeline payload extent"));
             }
-            let payload = bytes.slice(base + start..base + stop);
-            if i > 0
-                && block.row(i - 1).is_none_or(|prev| {
-                    prev.to
-                        .is_none_or(|end| end > from || (end == from && prev.payload == &payload[..]))
-                })
-            {
-                return Err(damaged(
-                    "unordered, overlapping or unmerged timeline segments",
-                ));
-            }
-            block.append(from, to, payload);
+            block.follow(interval, bytes.slice(base + start..base + stop))?;
             start = stop;
         }
         if start != limit - base || block.zone_map() != map {
@@ -295,32 +300,79 @@ impl TimelineSegmentBlock {
     }
 }
 
-fn decode_end(raw: i64, open: bool) -> Result<Option<i64>> {
-    if open && raw != 0 {
-        return Err(damaged("invalid unbounded timeline end"));
+/// Drops the entries of a column that the mask names.
+fn compact<T>(column: &mut Vec<T>, mask: &RoaringBitmap) {
+    let mut removed = mask.iter().peekable();
+    let mut index = 0u32;
+    column.retain(|_| {
+        let keep = removed.next_if_eq(&index).is_none();
+        index += 1;
+        keep
+    });
+}
+
+fn corrupt() -> Anomaly { damaged("truncated or corrupt timeline block") }
+
+/// The words of the columns that end at `base`, and the length of the block before its digest, once the digest stands.
+fn checked_columns(bytes: &[u8], base: usize) -> Result<(&[[u8; 8]], usize)> {
+    let (body, digest) = bytes.split_last_chunk::<DIGEST>().ok_or_else(corrupt)?;
+    let words = body.get(HEADER_LEN..base).ok_or_else(corrupt)?.as_chunks::<8>().0;
+    if Sha256::digest(body)[..] != digest[..] {
+        return Err(corrupt());
     }
-    Ok((!open).then_some(raw))
+    Ok((words, body.len()))
+}
+
+/// The starts, ends and payload ends of a stored block, one column after the other.
+struct StoredColumns<'a> {
+    words: &'a [[u8; 8]],
+    rows: usize,
+    /// Whether the last row has no end.
+    open: bool,
+}
+
+impl StoredColumns<'_> {
+    fn word(&self, index: usize) -> Result<[u8; 8]> { self.words.get(index).copied().ok_or_else(corrupt) }
+
+    fn interval(&self, row: usize) -> Result<TimelineInterval> {
+        let from = i64::from_le_bytes(self.word(row)?);
+        let raw = i64::from_le_bytes(self.word(self.rows + row)?);
+        let to = decode_end(raw, step::is_open_row(row, self.rows, self.open))?;
+        TimelineInterval::new(from, to).map_err(damaged)
+    }
+
+    fn payload_end(&self, row: usize) -> Result<usize> {
+        usize::try_from(u64::from_le_bytes(self.word(2 * self.rows + row)?))
+            .map_err(|_| damaged("timeline offset overflow"))
+    }
+}
+
+fn decode_end(raw: i64, open: bool) -> Result<Option<i64>> {
+    step::read_end(raw, open).ok_or_else(|| damaged("invalid unbounded timeline end"))
+}
+
+/// The fields of the header after its magic, once its own digest stands.
+fn header_fields(bytes: &[u8]) -> Result<&[u8]> {
+    let (fields, digest) = bytes
+        .split_first_chunk::<HEADER_LEN>()
+        .and_then(|(header, _)| header.split_last_chunk::<DIGEST>())
+        .ok_or_else(|| damaged("truncated timeline header"))?;
+    fields
+        .strip_prefix(MAGIC)
+        .filter(|_| Sha256::digest(fields)[..] == digest[..])
+        .ok_or_else(|| damaged("invalid timeline header"))
 }
 
 /// Verify only the fixed header. The rest of the block need not be present.
 pub fn decode_zone_map(bytes: &[u8]) -> Result<TimelineZoneMap> {
     let truncated = || damaged("truncated timeline header");
-    let (fields, digest) = bytes
-        .split_first_chunk::<HEADER_LEN>()
-        .and_then(|(header, _)| header.split_last_chunk::<DIGEST>())
-        .ok_or_else(truncated)?;
-    let Some(mut fields) = fields
-        .strip_prefix(MAGIC)
-        .filter(|_| Sha256::digest(fields)[..] == digest[..])
-    else {
-        return Err(damaged("invalid timeline header"));
-    };
+    let mut fields = header_fields(bytes)?;
     let segment_count = field::u32_le(&mut fields).ok_or_else(truncated)?;
     let flags = field::u32_le(&mut fields).ok_or_else(truncated)?;
     let min_from = i64::from_le_bytes(field::array(&mut fields).ok_or_else(truncated)?);
     let end = i64::from_le_bytes(field::array(&mut fields).ok_or_else(truncated)?);
     let max_to = decode_end(end, flags == 1)?;
-    if flags > 1 || (segment_count == 0 && (min_from != 0 || max_to != Some(0))) {
+    if !step::is_summary(flags, segment_count, min_from, max_to) {
         return Err(damaged("invalid timeline summary"));
     }
     if segment_count != 0 {

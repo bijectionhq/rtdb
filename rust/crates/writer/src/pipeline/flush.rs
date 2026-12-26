@@ -70,6 +70,8 @@ mod drain_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_scope;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod flush_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod idle_root;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_step;
@@ -116,7 +118,7 @@ fn late_job() -> Anomaly {
 async fn claimed_to(store: &UnitStore, database: uuid::Uuid, root: &JobRoot, added: &[rtdb_value::object::ObjectName]) -> Result<bool> {
     use rtdb_unit_store::publication::claims::Claimant;
 
-    if root.upload_expires == 0 || added.is_empty() { return Ok(true); }
+    if !flush_step::asks_claims(root.upload_expires, added.is_empty()) { return Ok(true); }
     let claims = CollectionRecords::new(store).claims(database).await?;
     for name in added {
         let key = ObjectKey::new(rtdb_value::object::published_object_key(*name)?)?;
@@ -200,7 +202,7 @@ impl FlushCut {
             return false;
         }
         let oldest = live.batch_times().values().next()
-            .map(|oldest| Duration::from_micros(u64::try_from(now.0.saturating_sub(oldest.0)).unwrap_or(0)));
+            .map(|oldest| Duration::from_micros(flush_step::waited(now.0, oldest.0)));
         plan_step::flush_due_now(
             true,
             trigger == Trigger::Park,
@@ -219,7 +221,7 @@ impl FlushCut {
 
     pub(super) fn idle_delay(&self, head: &HeadState, now: Timestamp) -> Option<Duration> {
         let oldest = head.live().batch_times().values().next()?;
-        let age = Duration::from_micros(u64::try_from(now.0.saturating_sub(oldest.0)).unwrap_or(0));
+        let age = Duration::from_micros(flush_step::waited(now.0, oldest.0));
         Some(self.policy.max_age.saturating_sub(age))
     }
 
@@ -701,7 +703,7 @@ impl RetentionPlan {
                 if from != to { trim = Some(DeadlineTrim { over: self.observed.version, to: to.slots }); }
             }
         }
-        let last_masking = last_masking(&self.log).await?.min(basis.through);
+        let last_masking = Lsn(flush_step::masked_through(last_masking(&self.log).await?.0, basis.through.0));
         let root = RootRef { history: basis.history.clone(), root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth(), owed: basis.owed.clone() };
         let root = certify_root(seat, Some(self.tip), self.consumed, root).await?;
         #[cfg(test)]
@@ -1263,7 +1265,7 @@ impl FlushWriter<'_> {
     pub(super) fn fork_scan(&self) -> Result<Option<ForkScan>> {
         let epoch = self.database.settled_prefix()?.authority;
         let head = self.database.require_prefix()?.transactions.head();
-        let settles = !head.meta.fork_caps().is_empty() || head.meta.fork_edge().is_some();
+        let settles = flush_step::settles_fork(head.meta.fork_caps().is_empty(), head.meta.fork_edge().is_some());
         Ok(settles.then(|| ForkScan { epoch, head: head.clone() }))
     }
 
@@ -2300,10 +2302,9 @@ impl FlushWriter<'_> {
         });
         let immediate_pred = immediate_covered_predecessor(&stand, &seat_db);
         let check_purged_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
-            Lsn(pred_end) <= drop_limit
-                && !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                    &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base, pred_end,
-                )
+            flush_step::owes_barrier(pred_end, drop_limit.0, rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base, pred_end,
+            ))
         });
         if !plan_step::drop_pass_needed(through.is_some(), has_extra_outstanding, check_purged_barrier) {
             return resumed;
@@ -2366,12 +2367,7 @@ impl FlushWriter<'_> {
         }
         resumed?;
         self.database.refresh().await?;
-        if self
-            .database
-            .db_log
-            .seat()
-            .is_some_and(|seat| seat.stand().floor() > floor_before)
-        {
+        if flush_step::floor_rose(floor_before.0, self.database.db_log.seat().map(|seat| seat.stand().floor().0)) {
             self.database.flush_read().register_roots(writer_epoch, None).await?;
         }
         Ok(())
@@ -2803,7 +2799,7 @@ impl SweepPort<'_> {
 
     /// The seal of the park, where it ended exactly this segment.
     fn parked_at(&self, span: Span) -> Option<&logkeeper_contract::Checkpoint> {
-        self.parked.filter(|seal| seal.genesis().id().0 == span.segment && seal.through.0 == span.end)
+        self.parked.filter(|seal| flush_step::seals_segment(seal.genesis().id().0, seal.through.0, span.segment, span.end))
     }
 
     async fn key(&mut self, span: Span) -> SweepAnswer {
@@ -3198,7 +3194,7 @@ impl FlushRead<'_> {
     /// The root of `root_publish` with the checkpoint that certifies it.
     async fn certified_root(&self, root_publish: RootPublish, depth: u32) -> Result<CertifiedRoot> {
         let through = Lsn(root_publish.through.0);
-        let last_masking = self.last_masking().await?.min(through);
+        let last_masking = Lsn(flush_step::masked_through(self.last_masking().await?.0, through.0));
         let state = self.database.require_prefix()?;
         let cut = state.cut.as_ref().filter(|cut| cut.through() == root_publish.frontier.0);
         let (tip, consumed) = cut.map_or_else(|| (None, state.consumed()), |cut| (Some(cut.tip), cut.consumed));

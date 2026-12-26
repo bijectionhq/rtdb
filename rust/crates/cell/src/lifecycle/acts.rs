@@ -621,15 +621,22 @@ impl MoveFenceTarget {
 
     /// What the writer does before its fence.
     pub fn basis(self) -> rtdb_writer::MoveBasis {
+        if acts_step::settles_first(self.fence()) { rtdb_writer::MoveBasis::Settled } else { rtdb_writer::MoveBasis::Unread }
+    }
+
+    fn fence(self) -> acts_step::Fence {
         match self {
-            Self::AnyHeld | Self::ExpectedTenure { .. } => rtdb_writer::MoveBasis::Settled,
-            Self::UnreadTenure { .. } => rtdb_writer::MoveBasis::Unread,
+            Self::AnyHeld => acts_step::Fence::Held,
+            Self::ExpectedTenure { .. } => acts_step::Fence::Tenure,
+            Self::UnreadTenure { .. } => acts_step::Fence::Unread,
         }
     }
 }
 
 /// Passive executor running pure `decide` / [`SealPlan`] plans under each database's single
 /// [`Tenancy`] turn inside [`Residency`] (Pass C §1.3, §3.2).
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod acts_step;
 mod bind_run;
 mod birth;
 mod clear_run;
@@ -721,11 +728,17 @@ impl LifecycleActs {
     /// Until the record lands the report stays owed, a withdrawn seat stays held for the writer tick to retry, and no
     /// writer is seated over it.
     pub(super) async fn settle_incident(&self, db: Db, tenancy: &Tenancy) -> Result<bool> {
-        if let Some(seated) = tenancy.held()
-            && crate::residency::occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff
-            && let Some(report) = seated.seat.writer().take_equivocation().await?
         {
-            tenancy.owe_incident(report);
+            // The seat is let go before the incident is recorded, because that releases the tenancy.
+            let held = tenancy.held();
+            let handed_off = held.as_ref()
+                .map(|seated| crate::residency::occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff);
+            if acts_step::asks_report(handed_off)
+                && let Some(seated) = held
+                && let Some(report) = seated.seat.writer().take_equivocation().await?
+            {
+                tenancy.owe_incident(report);
+            }
         }
         let Some(report) = tenancy.owed_incident() else { return Ok(false) };
         self.record_equivocation_quarantine(db, tenancy, &report).await?;

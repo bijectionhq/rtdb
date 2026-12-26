@@ -7,7 +7,7 @@
 //! ([`open_pool_follower`]), so a process that seats no writer serves the same reads under
 //! the same checks.
 
-use rtdb_log::{PoolLog, log_error};
+use rtdb_log::{FreshCut, FreshProbe, PoolLog, log_error};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::capability::{AccessTarget, Coverage, LabelCoverage};
 use rtdb_value::coord::DatabaseId;
@@ -20,11 +20,11 @@ use crate::cut_views::CutViews;
 use crate::followers::{Followers, StandingScope, open_pool_follower};
 use crate::fresh::FreshProbes;
 use crate::lifecycle::placed_caller::covers_pool;
-use rtdb_database::read_capture::CapturedHead;
+use rtdb_database::read_capture::{CapturedHead, UnopenedHead};
 use rtdb_cell_membership::membership::{HomeWriter, Membership};
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
-use rtdb_cell_records::records::{NamePlace, NameRecord, under_way};
+use rtdb_cell_records::records::{NamePlace, NameRecord, RouteRecord, under_way};
 use rtdb_cell_due::due_store::DueStore;
 
 mod family;
@@ -35,7 +35,11 @@ mod family_step;
 mod reach_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod still_head;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_reads_step;
 pub use family::{FamilyMember, FamilyRoster};
+use pool_reads_step as step;
 use reach_step::{Placed, may_hear, serves_here};
 use still_head::{Found, still_head};
 
@@ -88,17 +92,17 @@ impl PoolReads {
         if !access.admits(user) {
             return Err(self.unserved(Db(db_id.uuid()), user, capability).await?);
         }
-        if let Some(capability) = capability
-            && !self.covers(capability, db_id, &self.feed_key(db_id).await?)
-        {
-            return Err(not_bound());
-        }
+        let covered = match capability {
+            Some(capability) => Some(self.covers(capability, db_id, &self.feed_key(db_id).await?)),
+            None => None,
+        };
+        if !step::not_held_back(covered) { return Err(not_bound()); }
         Ok((db_id, access))
     }
 
     /// Whether `capability` is one of this pool and reaches `db_id`, born with `birth_key`.
     fn covers(&self, capability: &rtdb_trust::trust_roots::AdmittedCapability, db_id: DatabaseId, birth_key: &[u8]) -> bool {
-        capability.pool().as_str() == self.pool.as_str() && reaches(capability.coverage(), db_id, birth_key)
+        step::opens(capability.pool().as_str() == self.pool.as_str(), reaches(capability.coverage(), db_id, birth_key))
     }
 
     /// The database that a name belongs to which serves nothing in this pool, unless that database ended.
@@ -126,12 +130,13 @@ impl PoolReads {
         if !may_hear(binding.access.is_hidden(), binding.access.admits(user), covered) {
             return Ok(not_bound());
         }
-        self.left_here(db, route.filter(|route| capability.is_none_or(|capability| covers_pool(capability.pool_ceiling(), &route.pool)))).await
+        let told = |route: &RouteRecord| step::not_held_back(capability.map(|capability| covers_pool(capability.pool_ceiling(), &route.pool)));
+        self.left_here(db, route.filter(told)).await
     }
 
-    async fn route_elsewhere(&self, db: Db) -> Result<Option<rtdb_cell_records::records::RouteRecord>> {
+    async fn route_elsewhere(&self, db: Db) -> Result<Option<RouteRecord>> {
         let route = self.registers.control_records().read_route(&self.cell, db).await?;
-        Ok(route.map(|route| route.value).filter(|route| route.pool != self.pool))
+        Ok(route.map(|route| route.value).filter(|route| step::leads_away(route.pool == self.pool)))
     }
 
     /// [`Self::unserved`] for a caller of this node, which asks by id and needs no permission to hear the answer.
@@ -142,21 +147,25 @@ impl PoolReads {
     }
 
     /// What is told of `db`, whose birth record stands and which this pool does not serve.
-    async fn left_here(&self, db: Db, route: Option<rtdb_cell_records::records::RouteRecord>) -> Result<Anomaly> {
-        use logkeeper_contract::{Head, Refusal};
-
-        let head = match self.log.database(db.0).head().await {
-            Ok(head) if matches!(head.value, Head::End { .. }) => HeadSeen::Ended,
-            Ok(_) => HeadSeen::Live,
-            Err(Refusal::NotFound) => HeadSeen::Absent,
-            Err(Refusal::RetiredUnborn { .. }) => HeadSeen::Ended,
-            Err(error) => return Err(log_error(error)),
-        };
+    async fn left_here(&self, db: Db, route: Option<RouteRecord>) -> Result<Anomaly> {
+        let head = self.head_seen(db).await?;
         Ok(match (gone_answer(head, route.is_some(), true), route) {
             (GoneAnswer::Gone, _) => not_bound(),
             (GoneAnswer::Moved, Some(route)) => Anomaly::moved(route.pool.as_str(), route.generation.0),
             (GoneAnswer::Moved | GoneAnswer::UnderWay, _) => under_way(db),
         })
+    }
+
+    async fn head_seen(&self, db: Db) -> Result<HeadSeen> {
+        use logkeeper_contract::{Head, Refusal};
+
+        match self.log.database(db.0).head().await {
+            Ok(head) if matches!(head.value, Head::End { .. }) => Ok(HeadSeen::Ended),
+            Ok(_) => Ok(HeadSeen::Live),
+            Err(Refusal::NotFound) => Ok(HeadSeen::Absent),
+            Err(Refusal::RetiredUnborn { .. }) => Ok(HeadSeen::Ended),
+            Err(error) => Err(log_error(error)),
+        }
     }
 
     /// The database that `name` stands for. A `name` in the form of a database id is that id and never a binding: a fork can
@@ -236,35 +245,11 @@ impl PoolReads {
 
     /// `writer_epoch` is the scope that must serve, and `None` asks for a suspension instead.
     async fn fresh(&self, db_id: DatabaseId, writer_epoch: Option<u64>) -> Result<(Arc<DatabaseHandle>, CapturedHead)> {
-        use logkeeper_contract::Head;
-        use rtdb_log::FreshCut;
-
         let scope = self.scope(db_id);
         let probe = self.probes.of(Db(db_id.uuid()));
         for _ in 0..2 {
             let (handle, opened) = self.follow(db_id).await?;
-            let captured = match handle.caught_up_follower_head().await {
-                Ok(captured) => captured,
-                // A replica that ended publishes nothing newer. The next one opens at the current head.
-                Err(_) if handle.follower_ended() => {
-                    self.followers.discard(db_id, &handle);
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
-            let fresh = probe.cut().await?;
-            let checked = match writer_epoch {
-                Some(epoch) => scope.checked_head(epoch).await?,
-                None => scope.suspended_head().await?,
-            };
-            let found = match (checked.value, fresh) {
-                (Head::Hot { segment, .. }, FreshCut::Hot { segment: confirmed, .. }) => Found::Awake { answered: segment == confirmed },
-                (Head::Cold(image), FreshCut::Cold { through, .. }) => Found::Parked { recorded: image.cut.through.0, answered: through.0 },
-                _ => Found::Differs,
-            };
-            if still_head(opened.0, checked.version.0, found) {
-                let admission = handle.admit_replica_read(&captured, Some(captured.cut().basis.position())).await?;
-                let head = admission.admit_owner(&captured);
+            if let Some(head) = confirmed_head(&scope, &probe, &handle, opened, writer_epoch).await? {
                 return Ok((handle, head));
             }
             self.followers.discard(db_id, &handle);
@@ -291,6 +276,41 @@ impl PoolReads {
     }
 }
 
+/// The head that `handle` shows, if it is the database's newest. `opened` is the version of the head that the replica opened at.
+async fn confirmed_head(
+    scope: &StandingScope, probe: &FreshProbe, handle: &DatabaseHandle, opened: logkeeper_contract::HeadVersion,
+    writer_epoch: Option<u64>,
+) -> Result<Option<CapturedHead>> {
+    let Some(captured) = caught_up(handle).await? else { return Ok(None) };
+    let fresh = probe.cut().await?;
+    let checked = match writer_epoch {
+        Some(epoch) => scope.checked_head(epoch).await?,
+        None => scope.suspended_head().await?,
+    };
+    if !still_head(opened.0, checked.version.0, found(checked.value, fresh)) { return Ok(None); }
+    let admission = handle.admit_replica_read(&captured, Some(captured.cut().basis.position())).await?;
+    Ok(Some(admission.admit_owner(&captured)))
+}
+
+/// The head of a replica that caught up, or `None` where the replica ended: it publishes nothing newer, and the next one opens
+/// at the current head.
+async fn caught_up(handle: &DatabaseHandle) -> Result<Option<UnopenedHead>> {
+    let answer = handle.caught_up_follower_head().await;
+    if step::opens_again(answer.is_ok(), handle.follower_ended()) { return Ok(None); }
+    answer.map(Some)
+}
+
+/// What the head register and the quorum round after the capture named together.
+fn found(head: logkeeper_contract::Head, fresh: FreshCut) -> Found {
+    use logkeeper_contract::Head;
+
+    match (head, fresh) {
+        (Head::Hot { segment, .. }, FreshCut::Hot { segment: confirmed, .. }) => Found::Awake { answered: segment == confirmed },
+        (Head::Cold(image), FreshCut::Cold { through, .. }) => Found::Parked { recorded: image.cut.through.0, answered: through.0 },
+        _ => Found::Differs,
+    }
+}
+
 /// What an unknown name is told, and a caller who may not hear that the database exists.
 fn not_bound() -> Anomaly {
     Anomaly::gone("The pool has no binding for this database")
@@ -308,7 +328,7 @@ fn reaches(coverage: &Coverage, db_id: DatabaseId, birth_key: &[u8]) -> bool {
 
 /// The database id that a data request gives where a name stands, in the one spelling that RTDB writes.
 fn named_id(name: &str) -> Option<DatabaseId> {
-    uuid::Uuid::parse_str(name).ok().filter(|id| !id.is_nil() && id.to_string() == name).map(DatabaseId::from)
+    uuid::Uuid::parse_str(name).ok().filter(|id| step::addresses(id.is_nil(), step::is_id_text(name.as_bytes()))).map(DatabaseId::from)
 }
 
 /// Where a read follower finds the home of a database: the member the database's head names as its writer, by the member records

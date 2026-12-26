@@ -177,12 +177,17 @@ impl<A: Copy, T: Clone> KeyOf<(A, T)> for (A, &T) {
     fn into_stored(self) -> (A, T) { (self.0, T::clone(self.1)) }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[path = "keyed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keyed_step;
+
 /// Believed of `imbl` and of the standard library, whose code no proof here reads. For the maps of `imbl` it holds of this map
 /// alone and not of the maps that share its nodes.
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod believed {
-    use super::{Ascending, BTreeMap, BTreeSet, Bound, Grouped, KeyOf, Members, Ordered, Rows, Tables};
+    use super::{Ascending, BTreeMap, BTreeSet, Bound, Grouped, KeyOf, Members, Ordered, Rows, Tables, keyed_step::{self, Edge}};
 
     #[cfg(all(verus_keep_ghost, feature = "verus"))]
     vstd::prelude::verus! {
@@ -209,10 +214,17 @@ mod believed {
 
     /// The two bounds, or None where no key can lie between them: a standard map stops the program there.
     fn bounds<'k, K: Ord>(after: Option<&'k K>, through: Option<&'k K>) -> Option<(Bound<&'k K>, Bound<&'k K>)> {
-        if let (Some(after), Some(through)) = (after, through) {
-            if after >= through { return None; }
+        if !keyed_step::leaves_room(after.zip(through).map(|(after, through)| after >= through)) { return None; }
+        Some((bound(keyed_step::lower_edge(after.is_some()), after), bound(keyed_step::upper_edge(through.is_some()), through)))
+    }
+
+    /// The bound that `edge` says of `key`.
+    fn bound<K>(edge: Edge, key: Option<&K>) -> Bound<&K> {
+        match (edge, key) {
+            (Edge::Past, Some(key)) => Bound::Excluded(key),
+            (Edge::Upto, Some(key)) => Bound::Included(key),
+            (Edge::Open, _) | (_, None) => Bound::Unbounded,
         }
-        Some((after.map_or(Bound::Unbounded, Bound::Excluded), through.map_or(Bound::Unbounded, Bound::Included)))
     }
 
     impl<K: Ord, V> Tables<K, V> for BTreeMap<K, V> {
@@ -246,7 +258,7 @@ mod believed {
     impl<S, T> Members<T> for imbl::OrdSet<S>
     where S: Ord + Clone, T: KeyOf<S> {
         fn holds(&self, item: &T) -> bool { item.with_ref(|k| self.contains(k)) }
-        fn enter(&mut self, item: T) -> bool { self.insert(item.into_stored()).is_none() }
+        fn enter(&mut self, item: T) -> bool { keyed_step::is_new(self.insert(item.into_stored()).is_some()) }
         fn leave(&mut self, item: &T) -> bool { item.with_ref(|k| self.remove(k)).is_some() }
     }
 

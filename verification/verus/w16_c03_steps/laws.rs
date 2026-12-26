@@ -1,0 +1,49 @@
+//! Composition laws for the decisions used by the six production callers.
+
+use crate::{admission_step, ast_step, minted_step, net_step, read_step};
+use vstd::prelude::*;
+
+verus! {
+
+/// A frontier gives back the recorded time that it stores, and no two recorded times are stored alike.
+proof fn a_frontier_keeps_the_recorded_time(system_time: i64, one: i64, other: i64)
+    ensures
+        read_step::stored(read_step::recorded(system_time)) == system_time,
+        read_step::recorded(one) == read_step::recorded(other) ==> one == other,
+{
+}
+
+/// The horizon of a minted key is always a time that a frontier can hold, and minting it again changes nothing.
+proof fn a_minted_horizon_is_a_recorded_time(horizon: i64)
+    ensures
+        read_step::recorded(minted_step::minted(horizon)) is Some,
+        minted_step::minted(minted_step::minted(horizon)) == minted_step::minted(horizon),
+{
+}
+
+/// A reservation that begins later never ends earlier, and one that begins before the end of time stands when it begins.
+proof fn a_later_reservation_ends_no_earlier(began: i64, later: i64)
+    requires began <= later,
+    ensures
+        admission_step::ends_at(began) <= admission_step::ends_at(later),
+        began < i64::MAX ==> net_step::stands(true, began, admission_step::ends_at(began) as i64),
+{
+}
+
+/// A certificate that stands at a time stood at each earlier one.
+proof fn a_standing_certificate_stood_before(usable: bool, earlier: i64, now: i64, end: i64)
+    requires earlier <= now, net_step::stands(usable, now, end),
+    ensures net_step::stands(usable, earlier, end),
+{
+}
+
+/// An anonymous function needs the same parameters in whichever order its placeholders are met, and never more than there are places.
+proof fn parameters_ignore_the_order_of_placeholders(found: usize, one: usize, other: usize)
+    requires found == 0 || ast_step::is_place(found), ast_step::is_place(one), ast_step::is_place(other),
+    ensures
+        ast_step::needs(ast_step::needs(found, one), other) == ast_step::needs(ast_step::needs(found, other), one),
+        ast_step::is_place(ast_step::needs(ast_step::needs(found, one), other)),
+{
+}
+
+}

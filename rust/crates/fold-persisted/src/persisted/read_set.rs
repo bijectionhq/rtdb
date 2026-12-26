@@ -61,6 +61,8 @@ mod nominee;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod numbered;
 mod prefetch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_set_step;
 mod reader;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_step;
@@ -82,7 +84,7 @@ mod tests;
 
 pub(crate) use self::nominee::HeaderRange;
 pub use self::{carriers::{CarrierRead, Carriers, Told}, deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, shown::{Shown, ShownRead}, sources::AccountedRows};
-use self::{account::Account, aside::AsideCells, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, reader::*, selection::{Filtered, Selector}, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
+use self::{account::Account, aside::AsideCells, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, read_set_step::Role, reader::*, selection::{Filtered, Selector}, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
 #[derive(Clone, Debug)]
@@ -115,6 +117,50 @@ pub struct ReadSet {
 struct Standing {
     from: Timestamp,
     events: Vec<StoredEvent>,
+}
+
+/// The tables whose rows no erase names, by which [`ReadSet::dependencies`] tells the role of each table.
+struct KnownTables {
+    receipts: TableRef,
+    definitions: TableRef,
+    batches: TableRef,
+    groups: TableRef,
+    folds: BTreeSet<TableRef>,
+}
+
+impl KnownTables {
+    fn new() -> Self {
+        let groups = crate::history::group_counts_table();
+        let folds = rtdb_typed::bound::ledger_tables().iter().map(|def| def.table.table_ref()).chain([groups.clone()]).collect();
+        Self { receipts: receipts_table(), definitions: crate::typed_definition::definitions(), batches: batches_table(), groups, folds }
+    }
+
+    fn role(&self, table: &TableRef) -> Role {
+        read_set_step::role_of(*table == self.receipts, self.folds.contains(table), *table == self.definitions, *table == self.batches)
+    }
+
+    fn names(&self, table: &TableRef) -> bool { read_set_step::names_rows(self.role(table)) }
+
+    /// Adds what `events`, versions of one row of `table`, make a decision depend on.
+    fn depend_on_history(&self, read: &mut Dependencies, table: &TableRef, events: &[StoredEvent]) {
+        let role = self.role(table);
+        if let Some(event) = events.first().filter(|_| read_set_step::names_a_row(role, events.len())) { read.row(table, event.iid); }
+        for event in events {
+            let cells = if let StoredOperation::Put(cells) = &event.operation { Some(cells) } else { None };
+            if let Some(cells) = cells {
+                depend_on_units(read, table, cells);
+            }
+            if read_set_step::counts_rows(role) { self.depend_on_counted(read, table, cells); }
+        }
+    }
+
+    /// Adds the table whose rows a fold row of `table` counts, or every table where the row does not name one.
+    fn depend_on_counted(&self, read: &mut Dependencies, table: &TableRef, cells: Option<&StructFields<Value>>) {
+        match cells.and_then(|cells| folded_table(&self.groups, table, cells)) {
+            Some(source) => read.aggregate(&source),
+            None => read.any(),
+        }
+    }
 }
 
 impl From<Cut> for ReadSet {
@@ -150,68 +196,96 @@ impl ReadSet {
     /// not depend on the rest, and the rows that a [`ReadKey::Keys`] leads to are reads of their own.
     pub fn dependencies(&self) -> BTreeSet<Vec<u8>> {
         let mut read = Dependencies::default();
-        let (receipts, definitions) = (receipts_table(), crate::typed_definition::definitions());
-        let groups = crate::history::group_counts_table();
-        let folds: BTreeSet<TableRef> = rtdb_typed::bound::ledger_tables().iter().map(|def| def.table.table_ref())
-            .chain([groups.clone()]).collect();
-        let batches = batches_table();
-        let named = |table: &TableRef| *table != receipts && *table != definitions && *table != batches && !folds.contains(table);
-        for (table, iid) in self.points.keys().chain(self.believed.keys()).filter(|(table, _)| named(table)) { read.row(table, *iid); }
-        for (table, iid, _) in self.since.keys().filter(|(table, ..)| named(table)) { read.row(table, *iid); }
+        let known = KnownTables::new();
+        self.depend_on_asked(&mut read, &known);
+        self.depend_on_histories(&mut read, &known);
+        self.depend_on_counts(&mut read);
+        read.entries()
+    }
+
+    /// Adds the rows that were asked for by name, found or not, and the units of those whose answer holds no version.
+    fn depend_on_asked(&self, read: &mut Dependencies, known: &KnownTables) {
+        for (table, iid) in self.points.keys().chain(self.believed.keys()).filter(|(table, _)| known.names(table)) { read.row(table, *iid); }
+        for (table, iid, _) in self.since.keys().filter(|(table, ..)| known.names(table)) { read.row(table, *iid); }
         for (carried, found) in &self.carriers {
             read.row(&carried.table, carried.iid);
             read.units(found.versions.values().flatten().chain(&found.later).cloned());
         }
-        for (asked, found) in self.shown.iter().filter(|(asked, _)| named(&asked.table)) {
+        for (asked, found) in self.shown.iter().filter(|(asked, _)| known.names(&asked.table)) {
             read.row(&asked.table, asked.iid);
             read.units(found.units.iter().cloned());
         }
+    }
+
+    fn depend_on_histories(&self, read: &mut Dependencies, known: &KnownTables) {
+        let receipts = receipts_table();
         let believed = self.believed.iter().map(|(row, held)| (row, &held.events));
         let histories = self.points.iter().chain(believed).map(|((table, _), events)| (table, events.as_slice()))
             .chain(self.since.iter().map(|((table, ..), events)| (table, events.as_slice())))
             .chain(self.ranges.iter().chain(&self.seeks)
                 .flat_map(|((table, _, _), rows)| rows.iter().map(move |(_, events)| (table, events.as_slice()))));
-        for (table, events) in histories.filter(|(table, _)| **table != receipts) {
-            if let Some(event) = events.first().filter(|_| named(table)) { read.row(table, event.iid); }
-            for event in events {
-                let cells = if let StoredOperation::Put(cells) = &event.operation { Some(cells) } else { None };
-                if let Some(cells) = cells {
-                    depend_on_units(&mut read, table, cells);
-                }
-                if folds.contains(table) {
-                    match cells.and_then(|cells| folded_table(&groups, table, cells)) {
-                        Some(source) => read.aggregate(&source),
-                        None => read.any(),
-                    }
-                }
-            }
-        }
+        for (table, events) in histories.filter(|(table, _)| **table != receipts) { known.depend_on_history(read, table, events); }
+    }
+
+    fn depend_on_counts(&self, read: &mut Dependencies) {
         for counted in self.counted.values() { read.extend(counted.dependencies().clone()); }
         for (table, range) in self.counts.keys() {
-            if matches!(range, CountRange::CensusPage { .. } | CountRange::NewlyOccupiedPlaces { .. }) { read.aggregate(table); }
+            let (census, new_places) = (matches!(range, CountRange::CensusPage { .. }), matches!(range, CountRange::NewlyOccupiedPlaces { .. }));
+            if read_set_step::spans_table(census, new_places) { read.aggregate(table); }
         }
-        read.entries()
     }
 
     pub fn contains(&self, key: &ReadKey) -> bool {
         match key {
+            ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Since { .. } | ReadKey::Carriers(_) | ReadKey::Shown(_) => self.contains_row(key),
+            ReadKey::Range { .. } | ReadKey::Keys { .. } | ReadKey::Seek { .. } => self.contains_span(key),
+            ReadKey::Count { .. } | ReadKey::Receipt { .. } | ReadKey::BatchTime { .. } | ReadKey::Coverage { .. } => self.contains_fact(key),
+        }
+    }
+
+    /// Whether this set answers `key`, a read of one row.
+    fn contains_row(&self, key: &ReadKey) -> bool {
+        match key {
             ReadKey::Point { table, iid } => self.points.contains_key(&(table.clone(), *iid)),
             ReadKey::Believed { table, iid, from } => {
                 let row = (table.clone(), *iid);
-                self.believed.get(&row).is_some_and(|held| held.from <= *from) || self.points.contains_key(&row)
+                self.held_from(&row, *from).is_some() || self.points.contains_key(&row)
             }
             ReadKey::Since { table, iid, since } =>
                 self.since.contains_key(&(table.clone(), *iid, *since)) || self.points.contains_key(&(table.clone(), *iid)),
             ReadKey::Carriers(read) => self.carriers.contains_key(read),
             ReadKey::Shown(read) => self.shown.contains_key(read),
+            ReadKey::Range { .. } | ReadKey::Keys { .. } | ReadKey::Seek { .. }
+            | ReadKey::Count { .. } | ReadKey::Receipt { .. } | ReadKey::BatchTime { .. } | ReadKey::Coverage { .. } => false,
+        }
+    }
+
+    /// Whether this set answers `key`, a read of a range of keys.
+    fn contains_span(&self, key: &ReadKey) -> bool {
+        match key {
             ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Keys { table, lo, hi } => self.keys.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Seek { table, lo, hi } => self.seeks.contains_key(&(table.clone(), lo.clone(), hi.clone())),
+            ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Since { .. } | ReadKey::Carriers(_) | ReadKey::Shown(_)
+            | ReadKey::Count { .. } | ReadKey::Receipt { .. } | ReadKey::BatchTime { .. } | ReadKey::Coverage { .. } => false,
+        }
+    }
+
+    /// Whether this set answers `key`, which reads no row and no range.
+    fn contains_fact(&self, key: &ReadKey) -> bool {
+        match key {
             ReadKey::Count { table, range } => self.counts.contains_key(&(table.clone(), range.clone())),
             ReadKey::Receipt { anchor, namespace, key } => slot::probe(&self.receipts, *anchor, *namespace, key).is_ok(),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
             ReadKey::Coverage { table, identity, generation } => self.coverages.contains_key(&(table.clone(), *identity, *generation)),
+            ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Since { .. } | ReadKey::Carriers(_) | ReadKey::Shown(_)
+            | ReadKey::Range { .. } | ReadKey::Keys { .. } | ReadKey::Seek { .. } => false,
         }
+    }
+
+    /// The believed versions held of `row`, if they reach back to `from`.
+    fn held_from(&self, row: &(TableRef, Iid), from: Timestamp) -> Option<&Standing> {
+        self.believed.get(row).filter(|held| read_set_step::reaches_back(Some(held.from.0), from.0))
     }
 
     /// Adds a later round's reads, fetched at the same cut.
@@ -239,7 +313,7 @@ impl ReadSet {
 
     /// Keeps `read` unless what is held of the row reaches further back.
     fn hold_standing(&mut self, row: (TableRef, Iid), read: Standing) {
-        if self.believed.get(&row).is_none_or(|held| read.from < held.from) { self.believed.insert(row, read); }
+        if read_set_step::replaces(self.believed.get(&row).map(|held| held.from.0), read.from.0) { self.believed.insert(row, read); }
     }
 
     /// What the signed sections say of the index of projection `identity` of `table` under `generation`.
@@ -291,7 +365,7 @@ impl ReadSet {
     /// holds, so it reads the row this way.
     pub fn standing(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
         let row = (table.clone(), iid);
-        if let Some(held) = self.believed.get(&row).filter(|held| held.from <= from) { return Ok(&held.events); }
+        if let Some(held) = self.held_from(&row, from) { return Ok(&held.events); }
         self.points.get(&row).map(|history| visible::believed(history, from)).ok_or_else(miss)
     }
 
@@ -354,7 +428,8 @@ fn numbered_mut<T>(entries: &mut [T], at: usize) -> Result<&mut T> { entries.get
 
 /// The history held for `iid`, one of the sorted `iids`.
 fn history_of<'h, T>(iids: &[Iid], histories: &'h mut [T], iid: &Iid) -> Result<&'h mut T> {
-    iids.binary_search(iid).ok().and_then(|at| histories.get_mut(at)).ok_or_else(miss)
+    let at = read_set_step::history_at(iids.binary_search(iid).ok(), histories.len()).ok_or_else(miss)?;
+    histories.get_mut(at).ok_or_else(miss)
 }
 
 fn miss() -> Anomaly { Anomaly::from_code(crate::errors::READ_SET_MISS, "The resolve read a key its read set does not hold") }

@@ -43,6 +43,10 @@ use crate::{
     values::{Admission, decimal_width, layout_error, run_overflow},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod values_funded_step;
+use values_funded_step as step;
+
 /// Builds a funded Arrow column with exact logical value types, allocating every buffer on `memory`.
 /// Undefined cells are accepted only for bottom-typed fields.
 pub fn build_funded_column(
@@ -126,7 +130,7 @@ pub fn copy_evaluated_funded_column(
     let credit = Credit::new(memory);
     let mut columns = try_funded_vec_with_capacity(rows.div_ceil(CELLS), credit.allocator())?;
     for start in (0..rows).step_by(CELLS) {
-        let end = start.saturating_add(CELLS).min(rows);
+        let end = step::group_end(start, CELLS, rows);
         let bytes = (start..end).try_fold((end - start) * std::mem::size_of::<Value>(), |bytes, row| {
             bytes.checked_add(bound(row)?).ok_or_else(overflow)
         })?;
@@ -135,7 +139,7 @@ pub fn copy_evaluated_funded_column(
         let col = copy_funded_column(ty, &values, memory)?;
         try_push(&mut columns, col)?;
     }
-    if columns.len() > 1 {
+    if step::has_parts(columns.len()) {
         let refs = columns.iter().collect::<Vec<_>>();
         return crate::kernel::concat(&refs, memory);
     }
@@ -203,6 +207,16 @@ fn build_in(
 }
 
 macro_rules! funded_primitive {
+    ($credit:expr, $values:expr, $builder:ty, as $data_type:expr, $pattern:pat => $value:expr) => {{
+        let mut builder = <$builder>::with_capacity($credit, $values.len())?.with_data_type($data_type);
+        for value in $values.iter().map(Borrow::borrow) {
+            match value {
+                $pattern => builder.append_value($value)?,
+                _ => builder.append_null()?,
+            }
+        }
+        builder.finish()
+    }};
     ($credit:expr, $values:expr, $builder:ty, $pattern:pat => $value:expr) => {{
         let mut builder = <$builder>::with_capacity($credit, $values.len())?;
         for value in $values.iter().map(Borrow::borrow) {
@@ -244,212 +258,26 @@ fn build_scalar(
         F16 => funded_primitive!(credit, values, FundedFloat16Builder, Value::F16(v) => half::f16::from_bits(*v)),
         F32 => funded_primitive!(credit, values, FundedFloat32Builder, Value::F32(v) => *v),
         F64 => funded_primitive!(credit, values, FundedFloat64Builder, Value::F64(v) => *v),
-        DateDay => {
-            let mut builder = FundedDate32Builder::with_capacity(credit, values.len())?;
-            for value in values.iter().map(Borrow::borrow) {
-                match value {
-                    Value::DateDay(v) => builder.append_value(*v)?,
-                    Value::Date(v) => match CalendarDate::new(v.date(), DateUnit::Day).object_value()? {
-                        Value::DateDay(days) => builder.append_value(days)?,
-                        _ => return Err(layout_error()),
-                    },
-                    _ => builder.append_null()?,
-                }
-            }
-            builder.finish()
-        }
-        DateMilli => {
-            let mut builder = FundedDate64Builder::with_capacity(credit, values.len())?;
-            for value in values.iter().map(Borrow::borrow) {
-                match value {
-                    Value::DateMilli(v) => builder.append_value(*v)?,
-                    Value::Date(v) => match CalendarDate::new(v.date(), DateUnit::Millisecond).object_value()? {
-                        Value::DateMilli(millis) => builder.append_value(millis)?,
-                        _ => return Err(layout_error()),
-                    },
-                    _ => builder.append_null()?,
-                }
-            }
-            builder.finish()
-        }
+        DateDay => build_date_days(values, credit),
+        DateMilli => build_date_millis(values, credit),
         Oid => funded_primitive!(credit, values, FundedInt32Builder, Value::Oid(v) => *v),
         RegClass => funded_primitive!(credit, values, FundedInt32Builder, Value::RegClass(v) => *v),
         RegProc => funded_primitive!(credit, values, FundedInt32Builder, Value::RegProc(v) => *v),
-        Utf8 | Uri | Keyword => {
-            if *scalar == Uri {
-                for value in values.iter().map(Borrow::borrow) {
-                    if let Value::Uri(text) = value {
-                        rtdb_value::uri::UriParts::parse(text)?;
-                    }
-                }
-            }
-            let data_cap = values
-                .iter()
-                .map(Borrow::borrow)
-                .map(|value| match value {
-                    Value::Utf8(s) | Value::Uri(s) => s.len(),
-                    Value::Keyword(s) => s.as_str().len(),
-                    _ => 0,
-                })
-                .sum();
-            let mut builder = FundedStringBuilder::with_capacity(credit, values.len(), data_cap)?;
-            for value in values.iter().map(Borrow::borrow) {
-                match value {
-                    Value::Utf8(v) | Value::Uri(v) => builder.append_value(v.as_str())?,
-                    Value::Keyword(v) => builder.append_value(v.as_str())?,
-                    _ => builder.append_null()?,
-                }
-            }
-            builder.finish()
+        Utf8 | Keyword => build_text(values, credit),
+        Uri => {
+            require_uris(values)?;
+            build_text(values, credit)
         }
-        Binary => {
-            let data_cap = values
-                .iter()
-                .map(Borrow::borrow)
-                .map(|value| match value {
-                    Value::Binary(bytes) => bytes.len(),
-                    _ => 0,
-                })
-                .sum();
-            let mut builder = FundedBinaryBuilder::with_capacity(credit, values.len(), data_cap)?;
-            for value in values.iter().map(Borrow::borrow) {
-                match value {
-                    Value::Binary(v) => builder.append_value(v.as_slice())?,
-                    _ => builder.append_null()?,
-                }
-            }
-            builder.finish()
-        }
+        Binary => build_binary(values, credit),
         FixedSizeBinary(width) => build_fixed_binary(*width, values, credit),
         Uuid => build_fixed_binary(16, values, credit),
         Decimal { precision, scale, bit_width } => {
             build_decimal(*precision, *scale, *bit_width, values, check_precision, credit)
         }
-        Time { unit, bit_width } => {
-            if *bit_width == 32 {
-                let overflow = || {
-                    Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Time exceeds i32 representation")
-                };
-                match unit {
-                    TimeUnit::Second => {
-                        let mut builder = FundedTime32SecondBuilder::with_capacity(credit, values.len())?;
-                        for value in values.iter().map(Borrow::borrow) {
-                            match value {
-                                Value::Time { value, .. } => {
-                                    builder.append_value(i32::try_from(*value).map_err(|_| overflow())?)?;
-                                }
-                                _ => builder.append_null()?,
-                            }
-                        }
-                        builder.finish()
-                    }
-                    TimeUnit::Millisecond => {
-                        let mut builder = FundedTime32MillisecondBuilder::with_capacity(credit, values.len())?;
-                        for value in values.iter().map(Borrow::borrow) {
-                            match value {
-                                Value::Time { value, .. } => {
-                                    builder.append_value(i32::try_from(*value).map_err(|_| overflow())?)?;
-                                }
-                                _ => builder.append_null()?,
-                            }
-                        }
-                        builder.finish()
-                    }
-                    _ => Err(layout_error()),
-                }
-            } else {
-                match unit {
-                    TimeUnit::Microsecond => funded_primitive!(
-                        credit,
-                        values,
-                        FundedTime64MicrosecondBuilder,
-                        Value::Time { value, .. } => *value
-                    ),
-                    TimeUnit::Nanosecond => funded_primitive!(
-                        credit,
-                        values,
-                        FundedTime64NanosecondBuilder,
-                        Value::Time { value, .. } => *value
-                    ),
-                    _ => Err(layout_error()),
-                }
-            }
-        }
-        Timestamp { unit, timezone } => {
-            let tz: Option<Arc<str>> = timezone.as_deref().map(Arc::from);
-            match unit {
-                TimeUnit::Second => {
-                    let mut builder = FundedTimestampSecondBuilder::with_capacity(credit, values.len())?
-                        .with_data_type(DataType::Timestamp(ArrowTimeUnit::Second, tz));
-                    for value in values.iter().map(Borrow::borrow) {
-                        match value {
-                            Value::Timestamp { value, .. } => builder.append_value(*value)?,
-                            _ => builder.append_null()?,
-                        }
-                    }
-                    builder.finish()
-                }
-                TimeUnit::Millisecond => {
-                    let mut builder = FundedTimestampMillisecondBuilder::with_capacity(credit, values.len())?
-                        .with_data_type(DataType::Timestamp(ArrowTimeUnit::Millisecond, tz));
-                    for value in values.iter().map(Borrow::borrow) {
-                        match value {
-                            Value::Timestamp { value, .. } => builder.append_value(*value)?,
-                            _ => builder.append_null()?,
-                        }
-                    }
-                    builder.finish()
-                }
-                TimeUnit::Microsecond => {
-                    let mut builder = FundedTimestampMicrosecondBuilder::with_capacity(credit, values.len())?
-                        .with_data_type(DataType::Timestamp(ArrowTimeUnit::Microsecond, tz));
-                    for value in values.iter().map(Borrow::borrow) {
-                        match value {
-                            Value::Timestamp { value, .. } => builder.append_value(*value)?,
-                            _ => builder.append_null()?,
-                        }
-                    }
-                    builder.finish()
-                }
-                TimeUnit::Nanosecond => {
-                    let mut builder = FundedTimestampNanosecondBuilder::with_capacity(credit, values.len())?
-                        .with_data_type(DataType::Timestamp(ArrowTimeUnit::Nanosecond, tz));
-                    for value in values.iter().map(Borrow::borrow) {
-                        match value {
-                            Value::Timestamp { value, .. } => builder.append_value(*value)?,
-                            _ => builder.append_null()?,
-                        }
-                    }
-                    builder.finish()
-                }
-            }
-        }
-        Duration(unit) => match unit {
-            TimeUnit::Second => funded_primitive!(
-                credit,
-                values,
-                FundedDurationSecondBuilder,
-                Value::Duration { value, .. } => *value
-            ),
-            TimeUnit::Millisecond => funded_primitive!(
-                credit,
-                values,
-                FundedDurationMillisecondBuilder,
-                Value::Duration { value, .. } => *value
-            ),
-            TimeUnit::Microsecond => funded_primitive!(
-                credit,
-                values,
-                FundedDurationMicrosecondBuilder,
-                Value::Duration { value, .. } => *value
-            ),
-            TimeUnit::Nanosecond => funded_primitive!(
-                credit,
-                values,
-                FundedDurationNanosecondBuilder,
-                Value::Duration { value, .. } => *value
-            ),
-        },
+        Time { unit, bit_width: 32 } => build_time32(unit, values, credit),
+        Time { unit, .. } => build_time64(unit, values, credit),
+        Timestamp { unit, timezone } => build_timestamp(unit, timezone.as_deref().map(Arc::from), values, credit),
+        Duration(unit) => build_duration(unit, values, credit),
         Interval(IntervalUnit::YearMonth) => funded_primitive!(
             credit,
             values,
@@ -479,6 +307,137 @@ fn build_scalar(
             }
         ),
     }
+}
+
+fn time_overflow() -> Anomaly {
+    Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Time exceeds i32 representation")
+}
+
+fn build_time32(unit: &TimeUnit, values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    match unit {
+        TimeUnit::Second => funded_primitive!(credit, values, FundedTime32SecondBuilder,
+            Value::Time { value, .. } => step::time32(*value).ok_or_else(time_overflow)?),
+        TimeUnit::Millisecond => funded_primitive!(credit, values, FundedTime32MillisecondBuilder,
+            Value::Time { value, .. } => step::time32(*value).ok_or_else(time_overflow)?),
+        TimeUnit::Microsecond | TimeUnit::Nanosecond => Err(layout_error()),
+    }
+}
+
+fn build_time64(unit: &TimeUnit, values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    match unit {
+        TimeUnit::Microsecond =>
+            funded_primitive!(credit, values, FundedTime64MicrosecondBuilder, Value::Time { value, .. } => *value),
+        TimeUnit::Nanosecond =>
+            funded_primitive!(credit, values, FundedTime64NanosecondBuilder, Value::Time { value, .. } => *value),
+        TimeUnit::Second | TimeUnit::Millisecond => Err(layout_error()),
+    }
+}
+
+fn build_timestamp(
+    unit: &TimeUnit, timezone: Option<Arc<str>>, values: &[impl Borrow<Value>], credit: &Credit,
+) -> Result<FundedColumn> {
+    match unit {
+        TimeUnit::Second => funded_primitive!(credit, values, FundedTimestampSecondBuilder,
+            as DataType::Timestamp(ArrowTimeUnit::Second, timezone), Value::Timestamp { value, .. } => *value),
+        TimeUnit::Millisecond => funded_primitive!(credit, values, FundedTimestampMillisecondBuilder,
+            as DataType::Timestamp(ArrowTimeUnit::Millisecond, timezone), Value::Timestamp { value, .. } => *value),
+        TimeUnit::Microsecond => funded_primitive!(credit, values, FundedTimestampMicrosecondBuilder,
+            as DataType::Timestamp(ArrowTimeUnit::Microsecond, timezone), Value::Timestamp { value, .. } => *value),
+        TimeUnit::Nanosecond => funded_primitive!(credit, values, FundedTimestampNanosecondBuilder,
+            as DataType::Timestamp(ArrowTimeUnit::Nanosecond, timezone), Value::Timestamp { value, .. } => *value),
+    }
+}
+
+fn build_duration(unit: &TimeUnit, values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    match unit {
+        TimeUnit::Second =>
+            funded_primitive!(credit, values, FundedDurationSecondBuilder, Value::Duration { value, .. } => *value),
+        TimeUnit::Millisecond =>
+            funded_primitive!(credit, values, FundedDurationMillisecondBuilder, Value::Duration { value, .. } => *value),
+        TimeUnit::Microsecond =>
+            funded_primitive!(credit, values, FundedDurationMicrosecondBuilder, Value::Duration { value, .. } => *value),
+        TimeUnit::Nanosecond =>
+            funded_primitive!(credit, values, FundedDurationNanosecondBuilder, Value::Duration { value, .. } => *value),
+    }
+}
+
+fn build_date_days(values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    let mut builder = FundedDate32Builder::with_capacity(credit, values.len())?;
+    for value in values.iter().map(Borrow::borrow) {
+        match value {
+            Value::DateDay(v) => builder.append_value(*v)?,
+            Value::Date(v) => match CalendarDate::new(v.date(), DateUnit::Day).object_value()? {
+                Value::DateDay(days) => builder.append_value(days)?,
+                _ => return Err(layout_error()),
+            },
+            _ => builder.append_null()?,
+        }
+    }
+    builder.finish()
+}
+
+fn build_date_millis(values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    let mut builder = FundedDate64Builder::with_capacity(credit, values.len())?;
+    for value in values.iter().map(Borrow::borrow) {
+        match value {
+            Value::DateMilli(v) => builder.append_value(*v)?,
+            Value::Date(v) => match CalendarDate::new(v.date(), DateUnit::Millisecond).object_value()? {
+                Value::DateMilli(millis) => builder.append_value(millis)?,
+                _ => return Err(layout_error()),
+            },
+            _ => builder.append_null()?,
+        }
+    }
+    builder.finish()
+}
+
+fn build_text(values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    let data_cap = values
+        .iter()
+        .map(Borrow::borrow)
+        .map(|value| match value {
+            Value::Utf8(s) | Value::Uri(s) => s.len(),
+            Value::Keyword(s) => s.as_str().len(),
+            _ => 0,
+        })
+        .sum();
+    let mut builder = FundedStringBuilder::with_capacity(credit, values.len(), data_cap)?;
+    for value in values.iter().map(Borrow::borrow) {
+        match value {
+            Value::Utf8(v) | Value::Uri(v) => builder.append_value(v.as_str())?,
+            Value::Keyword(v) => builder.append_value(v.as_str())?,
+            _ => builder.append_null()?,
+        }
+    }
+    builder.finish()
+}
+
+fn build_binary(values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    let data_cap = values
+        .iter()
+        .map(Borrow::borrow)
+        .map(|value| match value {
+            Value::Binary(bytes) => bytes.len(),
+            _ => 0,
+        })
+        .sum();
+    let mut builder = FundedBinaryBuilder::with_capacity(credit, values.len(), data_cap)?;
+    for value in values.iter().map(Borrow::borrow) {
+        match value {
+            Value::Binary(v) => builder.append_value(v.as_slice())?,
+            _ => builder.append_null()?,
+        }
+    }
+    builder.finish()
+}
+
+fn require_uris(values: &[impl Borrow<Value>]) -> Result<()> {
+    for value in values.iter().map(Borrow::borrow) {
+        if let Value::Uri(text) = value {
+            rtdb_value::uri::UriParts::parse(text)?;
+        }
+    }
+    Ok(())
 }
 
 fn build_fixed_binary(
@@ -524,6 +483,22 @@ where
     Ok(FundedColumn::from_parts(Arc::new(array), owners))
 }
 
+macro_rules! decimal_cells {
+    ($credit:expr, $values:expr, $builder:ty, $native:ty, $width:literal) => {{
+        let mut builder = <$builder>::with_capacity($credit, $values.len())?;
+        for value in $values.iter().map(Borrow::borrow) {
+            match value {
+                Value::Decimal(value) => {
+                    let bytes: [u8; $width] = value.unscaled.as_slice().try_into().map_err(|_| decimal_width())?;
+                    builder.append_value(<$native>::from_be_bytes(bytes))?;
+                }
+                _ => builder.append_null()?,
+            }
+        }
+        builder
+    }};
+}
+
 fn build_decimal(
     precision: i32,
     scale: i32,
@@ -534,62 +509,20 @@ fn build_decimal(
 ) -> Result<FundedColumn> {
     match bit_width {
         32 => {
-            let mut builder = FundedDecimal32Builder::with_capacity(credit, values.len())?;
-            for value in values.iter().map(Borrow::borrow) {
-                match value {
-                    Value::Decimal(value) => {
-                        let bytes: [u8; 4] = value.unscaled.as_slice().try_into().map_err(|_| decimal_width())?;
-                        builder.append_value(i32::from_be_bytes(bytes))?;
-                    }
-                    _ => builder.append_null()?,
-                }
-            }
-            finish_funded_decimal::<Decimal32Type>(builder, precision, scale, check_precision, i256::from)
+            let cells = decimal_cells!(credit, values, FundedDecimal32Builder, i32, 4);
+            finish_funded_decimal::<Decimal32Type>(cells, precision, scale, check_precision, i256::from)
         }
         64 => {
-            let mut builder = FundedDecimal64Builder::with_capacity(credit, values.len())?;
-            for value in values.iter().map(Borrow::borrow) {
-                match value {
-                    Value::Decimal(value) => {
-                        let bytes: [u8; 8] = value.unscaled.as_slice().try_into().map_err(|_| decimal_width())?;
-                        builder.append_value(i64::from_be_bytes(bytes))?;
-                    }
-                    _ => builder.append_null()?,
-                }
-            }
-            finish_funded_decimal::<Decimal64Type>(builder, precision, scale, check_precision, i256::from)
+            let cells = decimal_cells!(credit, values, FundedDecimal64Builder, i64, 8);
+            finish_funded_decimal::<Decimal64Type>(cells, precision, scale, check_precision, i256::from)
         }
         128 => {
-            let mut builder = FundedDecimal128Builder::with_capacity(credit, values.len())?;
-            for value in values.iter().map(Borrow::borrow) {
-                match value {
-                    Value::Decimal(value) => {
-                        let bytes: [u8; 16] = value.unscaled.as_slice().try_into().map_err(|_| decimal_width())?;
-                        builder.append_value(i128::from_be_bytes(bytes))?;
-                    }
-                    _ => builder.append_null()?,
-                }
-            }
-            finish_funded_decimal::<Decimal128Type>(builder, precision, scale, check_precision, i256::from_i128)
+            let cells = decimal_cells!(credit, values, FundedDecimal128Builder, i128, 16);
+            finish_funded_decimal::<Decimal128Type>(cells, precision, scale, check_precision, i256::from_i128)
         }
         256 => {
-            let mut builder = FundedDecimal256Builder::with_capacity(credit, values.len())?;
-            for value in values.iter().map(Borrow::borrow) {
-                match value {
-                    Value::Decimal(value) => {
-                        let bytes: [u8; 32] = value.unscaled.as_slice().try_into().map_err(|_| decimal_width())?;
-                        builder.append_value(i256::from_be_bytes(bytes))?;
-                    }
-                    _ => builder.append_null()?,
-                }
-            }
-            finish_funded_decimal::<Decimal256Type>(
-                builder,
-                precision,
-                scale,
-                check_precision,
-                std::convert::identity,
-            )
+            let cells = decimal_cells!(credit, values, FundedDecimal256Builder, i256, 32);
+            finish_funded_decimal::<Decimal256Type>(cells, precision, scale, check_precision, std::convert::identity)
         }
         _ => Err(decimal_width()),
     }
@@ -642,17 +575,17 @@ fn build_list(
         _ => None,
     };
     let total_children = values.iter().map(Borrow::borrow).try_fold(0usize, |total, value| {
-        let add = match value {
-            Value::Set(children) => children.len(),
-            Value::List(children) | Value::FixedSizeList(children) => children.len(),
-            Value::TimestampTzRange(_) => 2,
-            Value::Map { entries, .. } => entries.len(),
-            _ => fixed.unwrap_or(0),
+        let holds = match value {
+            Value::Set(children) => Some(children.len()),
+            Value::List(children) | Value::FixedSizeList(children) => Some(children.len()),
+            Value::TimestampTzRange(_) => Some(2),
+            Value::Map { entries, .. } => Some(entries.len()),
+            _ => None,
         };
-        total.checked_add(add).ok_or_else(layout_error)
+        step::summed(total, step::child_count(holds, fixed)).ok_or_else(layout_error)
     })?;
     let mut flat = try_funded_vec_with_capacity(total_children, credit.allocator())?;
-    let mut offsets = FundedBufferBuilder::<i32>::with_capacity(credit, values.len().saturating_add(1))?;
+    let mut offsets = FundedBufferBuilder::<i32>::with_capacity(credit, step::offset_room(false, values.len()))?;
     let mut end = 0;
     offsets.append(end)?;
     for value in values.iter().map(Borrow::borrow) {
@@ -733,7 +666,7 @@ fn build_packed_lists(
     credit: &Credit,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<FundedColumn>> {
-    if width.is_some_and(|width| width <= 0) { return Ok(None); }
+    if step::has_no_child(width) { return Ok(None); }
     // Fall back to the cell writer for mixtures of packed and populated row lists.
     if values.iter().map(Borrow::borrow).any(|value| match value.list_view() {
         Some(ListView::Values(cells)) => !cells.is_empty(),
@@ -748,7 +681,7 @@ fn build_packed_lists(
     let mut scratch = try_funded_vec_with_capacity(values.len(), credit.allocator())?;
     let mut padding = None;
     let mut offsets = FundedBufferBuilder::<i32>::with_capacity(
-        credit, if width.is_none() { values.len().saturating_add(1) } else { 0 },
+        credit, step::offset_room(width.is_some(), values.len()),
     )?;
     let mut end = 0;
     if width.is_none() { offsets.append(end)?; }
@@ -768,7 +701,7 @@ fn build_packed_lists(
                 } else { None }
             }
             Value::List(list) | Value::FixedSizeList(list) => {
-                if width.is_some_and(|width| list.len() != width as usize) { return Ok(None); }
+                if !step::fits_width(width, list.len()) { return Ok(None); }
                 if list.is_empty() {
                     None
                 } else {
@@ -791,7 +724,7 @@ fn build_packed_lists(
             _ => return Ok(None),
         };
         if let Some(child) = child {
-            length = length.checked_add(child.len()).ok_or_else(overflow)?;
+            length = step::summed(length, child.len()).ok_or_else(overflow)?;
             try_push(&mut children, child)?;
         }
         if width.is_none() {
@@ -826,25 +759,25 @@ fn build_funded_float_lists(
     values: &[impl Borrow<Value>],
     credit: &Credit,
 ) -> Result<Option<FundedColumn>> {
-    if width.is_some_and(|width| width <= 0) {
+    if step::has_no_child(width) {
         return Ok(None);
     }
     if !matches!(item.data_type(), DataType::Float32 | DataType::Float64) {
         return Ok(None);
     }
     let total = values.iter().map(Borrow::borrow).try_fold(0usize, |length, value| {
-        let add = match value {
-            Value::List(list) | Value::FixedSizeList(list) => list.len(),
-            _ => width.unwrap_or(0) as usize,
+        let holds = match value {
+            Value::List(list) | Value::FixedSizeList(list) => Some(list.len()),
+            _ => None,
         };
-        length.checked_add(add).ok_or_else(layout_error)
+        step::summed(length, step::child_count(holds, Some(step::padding(width)))).ok_or_else(layout_error)
     })?;
     macro_rules! build_float {
         ($builder_ty:ty, $array_ty:ty) => {{
             let mut builder = <$builder_ty>::with_capacity(credit, total)?;
             let mut offsets = FundedBufferBuilder::<i32>::with_capacity(
                 credit,
-                if width.is_none() { values.len().saturating_add(1) } else { 0 },
+                step::offset_room(width.is_some(), values.len()),
             )?;
             let mut end = 0;
             if width.is_none() {
@@ -852,12 +785,12 @@ fn build_funded_float_lists(
             }
             for value in values.iter().map(Borrow::borrow) {
                 match value {
-                    Value::Null | Value::Undefined => builder.append_nulls(width.unwrap_or(0) as usize)?,
+                    Value::Null | Value::Undefined => builder.append_nulls(step::padding(width))?,
                     Value::List(list) | Value::FixedSizeList(list) => {
                         let Some(array) = list.array().and_then(|array| array.as_any().downcast_ref::<$array_ty>()) else {
                             return Ok(None);
                         };
-                        if width.is_some_and(|width| array.len() != width as usize) {
+                        if !step::fits_width(width, array.len()) {
                             return Ok(None);
                         }
                         builder.append_page(crate::parts::page(array)?)?;
@@ -965,21 +898,21 @@ pub(crate) fn build_run_ends(width: RunEndWidth, ends: &[usize], credit: &Credit
         RunEndWidth::I16 => {
             let mut builder = FundedInt16Builder::with_capacity(credit, ends.len())?;
             for &end in ends {
-                builder.append_value(i16::try_from(end).map_err(|_| run_overflow())?)?;
+                builder.append_value(step::run_end16(end).ok_or_else(run_overflow)?)?;
             }
             builder.finish()
         }
         RunEndWidth::I32 => {
             let mut builder = FundedInt32Builder::with_capacity(credit, ends.len())?;
             for &end in ends {
-                builder.append_value(i32::try_from(end).map_err(|_| run_overflow())?)?;
+                builder.append_value(step::run_end32(end).ok_or_else(run_overflow)?)?;
             }
             builder.finish()
         }
         RunEndWidth::I64 => {
             let mut builder = FundedInt64Builder::with_capacity(credit, ends.len())?;
             for &end in ends {
-                builder.append_value(i64::try_from(end).map_err(|_| run_overflow())?)?;
+                builder.append_value(step::run_end64(end).ok_or_else(run_overflow)?)?;
             }
             builder.finish()
         }

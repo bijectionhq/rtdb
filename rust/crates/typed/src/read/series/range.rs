@@ -9,6 +9,10 @@ use sha2::{Digest, Sha256};
 use super::{Address, Admission, AnswerErasure, PLACE, Reduction, Sample, verdict::{Judged, Run, ends_at, first_end, judged, last_end, stands}};
 use crate::instant::Op;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod range_step;
+use range_step::{Asked, Place};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
     lo: i64,
@@ -17,31 +21,35 @@ pub struct Span {
 
 impl Span {
     pub fn new(lo: i64, hi: i64) -> Option<Self> {
-        (lo <= hi).then_some(Self { lo, hi })
+        range_step::is_range(lo, hi).then_some(Self { lo, hi })
     }
 
     pub fn split(self, right_start: i64) -> Option<(Self, Self)> {
-        if right_start <= self.lo || right_start > self.hi { return None; }
-        Some((Self { hi: right_start - 1, ..self }, Self { lo: right_start, ..self }))
+        let hi = range_step::left_end(self.lo, self.hi, right_start)?;
+        Some((Self { hi, ..self }, Self { lo: right_start, ..self }))
     }
 
     pub fn join(self, right: Self) -> Option<Self> {
-        (self.hi.checked_add(1) == Some(right.lo)).then_some(Self { lo: self.lo, hi: right.hi })
+        range_step::adjoins(self.hi, right.lo).then_some(Self { lo: self.lo, hi: right.hi })
     }
 
-    fn excludes(self, other: Self) -> bool { other.hi < self.lo || self.hi < other.lo }
-    fn contains(self, other: Self) -> bool { self.lo <= other.lo && other.hi <= self.hi }
+    fn excludes(self, other: Self) -> bool { range_step::excludes(self.ends(), other.ends()) }
+    fn contains(self, other: Self) -> bool { range_step::contains(self.ends(), other.ends()) }
+    fn ends(self) -> (i64, i64) { (self.lo, self.hi) }
 
     // A staged neighbour can split this prefix even outside its occupied
     // extrema (e.g. inserting 3 beside the subtree [0, 2]).
     fn intact_in(self, gap: Self, window: Self) -> bool {
         gap.contains(self)
-            && (gap.lo == window.lo || (self.lo ^ (gap.lo - 1)).leading_zeros() < self.depth())
-            && (gap.hi == window.hi || (self.hi ^ (gap.hi + 1)).leading_zeros() < self.depth())
+            && (gap.lo == window.lo || range_step::splits_off(shared(self.lo, gap.lo - 1), self.depth()))
+            && (gap.hi == window.hi || range_step::splits_off(shared(self.hi, gap.hi + 1), self.depth()))
     }
 
-    fn depth(self) -> u32 { (self.lo ^ self.hi).leading_zeros() }
+    fn depth(self) -> u32 { shared(self.lo, self.hi) }
 }
+
+/// The bits that two instants share, from the highest one down.
+fn shared(one: i64, other: i64) -> u32 { (one ^ other).leading_zeros() }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Piece {
@@ -95,9 +103,9 @@ impl Stream {
     fn append(&mut self, piece: Piece) {
         if let Some(mut top) = self.top.take() {
             let last = top.span.hi;
-            assert!(last < piece.span.lo, "series starts must be strictly ordered");
-            let depth = (last ^ piece.span.lo).leading_zeros();
-            while let Some(previous) = self.lower.pop_if(|previous| (previous.span.hi ^ top.span.lo).leading_zeros() >= depth) {
+            assert!(range_step::precedes(last, piece.span.lo), "series starts must be strictly ordered");
+            let depth = shared(last, piece.span.lo);
+            while let Some(previous) = self.lower.pop_if(|previous| !range_step::splits_off(shared(previous.span.hi, top.span.lo), depth)) {
                 top = previous.branch(top);
             }
             self.lower.push(top);
@@ -148,11 +156,14 @@ impl Node {
     fn put(self: &Arc<Self>, leaf: Arc<Self>) -> Arc<Self> {
         let at = leaf.piece.span.lo;
         let span = self.piece.span;
-        if (span.lo ^ at).leading_zeros() < span.depth() {
-            return if at < span.lo { Self::branch(leaf, self.clone()) } else { Self::branch(self.clone(), leaf) };
+        let common = shared(span.lo, at);
+        match range_step::place(common, span.depth(), at, span.lo) {
+            Place::Before => return Self::branch(leaf, self.clone()),
+            Place::After => return Self::branch(self.clone(), leaf),
+            Place::Below => {}
         }
         let Some((left, right)) = &self.children else { return leaf };
-        if (span.lo ^ at).leading_zeros() > span.depth() {
+        if range_step::goes_left(common, span.depth()) {
             Self::branch(left.put(leaf), right.clone())
         } else {
             Self::branch(left.clone(), right.put(leaf))
@@ -227,7 +238,7 @@ impl Index {
         while let Some((first, last)) = overlay.next_gap(lo, window.hi) {
             root.visit(window, Span { lo: first, hi: last }, time, &mut visit)?;
             // A gap that ends inside the window ends before a displaced instant.
-            let Some(next) = last.checked_add(1).filter(|next| *next <= window.hi) else { break };
+            let Some(next) = range_step::behind(last, window.hi) else { break };
             lo = next;
         }
         Ok(())
@@ -246,20 +257,21 @@ impl Index {
         let mut staged = overlay.append.range(lo..=hi).map(|(_, row)| row)
             .filter(|row| super::visible(row, time, access, visibility, place, &closed)).peekable();
         self.gaps(window, overlay, time, |node, units| {
-            let admitted = match (visibility, &node.label) {
-                (None, _) => Some(access.admits(None)),
-                (Some(PLACE), _) => Some(access.admits(Some(place))),
-                (Some(_), None) if matches!(access, RowAccess::Labels(_)) => None,
-                (Some(_), label) => Some(access.admits(label.as_deref())),
+            let listed = matches!(access, RowAccess::Labels(_));
+            let admitted = match range_step::asked(visibility.is_some(), visibility == Some(PLACE), node.label.is_some(), listed) {
+                Asked::Nobody => Some(access.admits(None)),
+                Asked::Place => Some(access.admits(Some(place))),
+                Asked::Each => None,
+                Asked::Run => Some(access.admits(node.label.as_deref())),
             };
             // The units of a withheld run do not matter.
-            let closed = admitted != Some(false) && units.iter().any(|unit| !erasure.contains_unit(unit) && closed(unit));
+            let closed = range_step::asks_units(admitted) && units.iter().any(|unit| !erasure.contains_unit(unit) && closed(unit));
             match judged(Run { admitted, closed: Some(closed), earliest: node.earliest, latest: node.latest }, time.0) {
                 Judged::Unseen => return Ok(Visit::Done),
                 Judged::Mixed => return Ok(Visit::Descend),
                 Judged::Seen => {}
             }
-            while let Some(row) = staged.next_if(|row| row.at_micros < node.piece.span.lo) {
+            while let Some(row) = staged.next_if(|row| range_step::precedes(row.at_micros, node.piece.span.lo)) {
                 stream.push(Version(0), row);
             }
             for &unit in units { erasure.add_unit_digest(unit, budget)?; }

@@ -11,6 +11,7 @@ use logkeeper_contract::{Head, Lsn};
 use rtdb_log::{DatabaseLog, ends::FreshEnd, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart, refused_at};
+use evidence_step::{Delivery, Judged, Witness};
 use kept::{Keeps, Stopped, kept};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result}};
 
@@ -18,6 +19,8 @@ use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evide
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidence_step;
 
 /// Whether `error` says that the log holds another history than the applied one.
 fn contradicts(error: &Anomaly) -> bool {
@@ -113,7 +116,7 @@ impl WriterCore {
         };
         self.erasure_work().refresh_ledgers().await?;
         let epoch = self.require_prefix()?.epoch;
-        if self.seat.phase.writer().is_some_and(|writer| epoch > writer.writer_epoch.epoch) {
+        if evidence_step::is_deposed(epoch.0, self.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0)) {
             self.writes().withdraw_writer();
         }
         Ok(current)
@@ -147,7 +150,7 @@ impl WriterCore {
             };
             let serves = self.seat.phase.serves_now();
             let owed = if serves.is_some() { None } else { seat.writer.owes_no_row_above(state.head) };
-            let ends_here = if serves.is_none() && owed.is_none() { state.verify_unchanged_head(&self.db_log).await? } else { None };
+            let ends_here = if evidence_step::asks_log_end(serves.is_some(), owed.is_some()) { state.verify_unchanged_head(&self.db_log).await? } else { None };
             let head = if writes {
                 seat.owned_head().await.map_err(rtdb_log::log_error)?.ok_or_else(rtdb_log::no_writer)?
             } else {
@@ -190,20 +193,22 @@ impl WriterCore {
     /// refusal then waits for the version it was judged at ([`Unsent::Waiting`]).
     pub(super) async fn open_judged(&self, receipt: rtdb_tx::transact::Receipt) -> Result<Unsent> {
         let current = self.current_receipts().await?;
-        let replayed = receipt.replayed;
-        if replayed && !AcknowledgedEnd::of(self)?.holds(receipt.basis) {
-            return Err(rtdb_log::no_writer().with_prior_use_unknown());
+        let acknowledged = if receipt.replayed { Some(AcknowledgedEnd::of(self)?.holds(receipt.basis)) } else { None };
+        match evidence_step::judged(acknowledged) {
+            Judged::Unknown => Err(rtdb_log::no_writer().with_prior_use_unknown()),
+            Judged::Recorded => Answer::recorded(Recorded::at(self.applied_prefix()?, receipt), &current).map(Unsent::Current),
+            Judged::Waiting => Recorded::at(self.applied_prefix()?, receipt).answer(&current).map(Unsent::Waiting),
         }
-        let judged = Recorded::at(self.applied_prefix()?, receipt);
-        if replayed { Answer::recorded(judged, &current).map(Unsent::Current) } else { judged.answer(&current).map(Unsent::Waiting) }
     }
 
     /// A withdrawn seat keeps the prefix its fence left behind, and a write retry may still read a retained receipt there.
     /// Once the register names another segment, a successor can have undone, redacted or lapsed that receipt unseen.
     pub(super) async fn require_unsucceeded_prefix(&self) -> Result<()> {
-        if self.seat.phase.writer().is_some() { return Ok(()); }
-        let Some(seat) = self.db_log.seat() else { return self.opened_root_receipts().await.map(drop) };
-        self.unsucceeded_head(seat).await.map(drop)
+        match evidence_step::witness_of(self.seat.phase.writer().is_some(), self.db_log.seat()) {
+            Witness::Writer => Ok(()),
+            Witness::Settled => self.opened_root_receipts().await.map(drop),
+            Witness::Segment(seat) => self.unsucceeded_head(seat).await.map(drop),
+        }
     }
 
     async fn unsucceeded_head(&self, seat: &rtdb_log::segment_log::SeatedLog) -> Result<rtdb_log::seat::HeadOwnedNow> {
@@ -242,14 +247,18 @@ impl WriterCore {
     /// Behind a segment the refresh itself finds the log fenced by the end. A reader of a parked database has no segment, and
     /// the end keeps the root and the position it reads at. The one read of the register tells both.
     pub(super) async fn refresh_for_delivery(&mut self) -> Result<()> {
-        if self.db_log.seat().is_some() || self.seat.phase.ready().is_none() || self.seat.phase.recovering() {
+        if evidence_step::follows_log(self.db_log.seat().is_some(), self.seat.phase.ready().is_some(), self.seat.phase.recovering()) {
             return self.refresh_current().await;
         }
         let head = self.settled_head().await?;
-        match &head {
-            Head::Cold(_) | Head::Hot { .. } => {}
-            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => return Err(Anomaly::ended()),
-            Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
+        let split = match &head {
+            Head::Cold(_) | Head::Hot { .. } => None,
+            Head::End { cause, .. } => Some(matches!(cause, logkeeper_contract::EndCause::Split { .. })),
+        };
+        match evidence_step::delivery(split) {
+            Delivery::Leaves => {}
+            Delivery::Split => return Err(Anomaly::ended()),
+            Delivery::Gone => return Err(Anomaly::gone("The database has ended")),
         }
         self.receipts_of_settled(&head)?;
         self.erasure_work().refresh_ledgers().await.map(drop)
@@ -278,7 +287,7 @@ impl WriterCore {
         }
         // A cancelled replay drops the prefix and its writer together.
         let (previous, occupant) = self.seat.phase.take_prefix();
-        let class = if occupant.as_ref().is_some_and(|occupant| occupant.serves()) {
+        let class = if evidence_step::is_foreground(occupant.as_ref().map(|occupant| occupant.serves())) {
             IoClass::Foreground
         } else {
             IoClass::Replay

@@ -8,7 +8,11 @@ use rtdb_cell_records::records::check_receipt_admission;
 use rtdb_value::coord::Version;
 use rtdb_value::error::{AfterApply, ConflictKind, ForbiddenKind, Kind, OutcomeEffect};
 
-pub(crate) const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
+
+use admission_step as step;
+pub(crate) use admission_step::FORK_RESERVATION_MILLIS;
 
 pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
@@ -69,8 +73,8 @@ impl LifecycleDesk {
 
     /// The issue time up to which receipts of `pool` may have been deleted.
     pub(in crate::lifecycle) async fn expired_through(&self, pool: &Pool) -> Result<i64> {
-        Ok(self.records.receipt_watermarks().read(&self.records.receipt_watermark_key(pool)?).await?
-            .map_or(i64::MIN, |watermark| watermark.value))
+        let watermark = self.records.receipt_watermarks().read(&self.records.receipt_watermark_key(pool)?).await?;
+        Ok(step::expired_through(watermark.map(|watermark| watermark.value)))
     }
 
     /// Opens an authenticated scope's original Drop before resolving a fresh name or deadline. A replay keeps the
@@ -428,13 +432,13 @@ impl LifecycleDesk {
                 if target.parent == *db {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database").into());
                 }
-                if target.filtered && target.cut.time_micros.is_none() {
+                if step::filter_lacks_time(target.filtered, target.cut.time_micros.is_some()) {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time").into());
                 }
                 let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, db.0);
                 let expected_source = ForkSource { parent: target.parent, cut: target.cut };
                 if let Some(named) = self.records.named(&self.cell, *db).await?.map(|tagged| tagged.value)
-                    && (named.feed_key != expected_feed_key || named.fork_source != Some(expected_source))
+                    && step::another_reservation(named.feed_key == expected_feed_key, named.fork_source == Some(expected_source))
                 {
                     return Err(Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation").into());
                 }
@@ -583,24 +587,27 @@ impl LifecycleDesk {
         &self, pool: &Pool, db: Db, retry_digest: [u8; 32], kept: Option<Db>, refused: OrderRefused, budget: &DispatchBudget,
     ) -> OrderRefused {
         if refused.is_without_effect() {
-            let unborn = match kept {
-                None => true,
-                // The record of the fork stands before its head, so only the head says that it was born.
-                Some(child) => match self.records.named(&self.cell, child).await {
-                    Ok(None) => true,
-                    Ok(Some(_)) => matches!(
-                        self.dispatcher.read(pool, LifecycleRead::Head { db: child }, budget).await, Ok(LifecycleReadAnswer::Head(None)),
-                    ),
-                    Err(_) => false,
-                },
-            };
-            return if unborn { refused } else { refused.open() };
+            return if self.never_born(pool, kept, budget).await { refused } else { refused.open() };
         }
-        if refused.effect() != OutcomeEffect::NotApplied || refused.is(&Kind::Conflict(ConflictKind::RestoreGivenUp)) { return refused; }
+        let given_up = refused.is(&Kind::Conflict(ConflictKind::RestoreGivenUp));
+        if step::refusal_stands(refused.effect() == OutcomeEffect::NotApplied, given_up) { return refused; }
         match self.dispatcher.read(pool, LifecycleRead::ReplayRestore { db, retry_digest }, budget).await {
             // Another node's answer keeps the kind of its error and not the name.
             Err(error) if error.is(&Kind::Conflict(ConflictKind::RestoreGivenUp)) => OrderRefused::given_up(refused.into()),
             _ => refused,
+        }
+    }
+
+    /// Whether the fork `kept` was not born, as far as its record and its head can be read. The record of the fork stands before
+    /// its head, so only the head says that it was born.
+    async fn never_born(&self, pool: &Pool, kept: Option<Db>, budget: &DispatchBudget) -> bool {
+        let Some(child) = kept else { return true };
+        match self.records.named(&self.cell, child).await {
+            Ok(None) => true,
+            Ok(Some(_)) => matches!(
+                self.dispatcher.read(pool, LifecycleRead::Head { db: child }, budget).await, Ok(LifecycleReadAnswer::Head(None)),
+            ),
+            Err(_) => false,
         }
     }
 
@@ -658,17 +665,21 @@ impl LifecycleDesk {
 
     /// Whether no other pool can hold a receipt of an order at `home`. A route that cannot be read leaves that open.
     async fn keeps_every_receipt(&self, home: ReceiptHome) -> bool {
-        let (database, bears) = match home {
-            ReceiptHome::Pool => return keeps_every_receipt(ReceiptRoute::Pool),
-            ReceiptHome::Birth(database) => (database, true),
-            ReceiptHome::Routed(database) => (database, false),
-        };
-        keeps_every_receipt(match self.records.read_route(&self.cell, database).await {
+        keeps_every_receipt(match home {
+            ReceiptHome::Pool => ReceiptRoute::Pool,
+            ReceiptHome::Birth(database) => self.receipt_route(database, true).await,
+            ReceiptHome::Routed(database) => self.receipt_route(database, false).await,
+        })
+    }
+
+    /// The route by which `database` is served. `bears`: the order bears the database.
+    async fn receipt_route(&self, database: Db, bears: bool) -> ReceiptRoute {
+        match self.records.read_route(&self.cell, database).await {
             Ok(Some(route)) if route.value.generation == RouteGeneration::FIRST => ReceiptRoute::First,
             Ok(Some(_)) => ReceiptRoute::Moved,
             Ok(None) => ReceiptRoute::Unrouted { bears },
             Err(_) => ReceiptRoute::Unread,
-        })
+        }
     }
 
     /// Runs `work` under the receipt of `receipt_key`. The refusal says whether anything was ever recorded under the key
@@ -786,9 +797,8 @@ impl LifecycleDesk {
             // A receipt that is gone, belongs to another request or could not be read does not say that nothing took effect.
             Ok(_) | Err(_) => (false, false),
         };
-        let error = if !created_fresh && ([rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code)
-            || error.moved_to().is_some())
-        {
+        let on_its_way = [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code);
+        let error = if step::prior_use_unknown(created_fresh, on_its_way, error.moved_to().is_some()) {
             error.with_prior_use_unknown()
         } else {
             error
@@ -812,7 +822,7 @@ impl LifecycleDesk {
         if let Some(expires_at) = known.value.fork_expires_at { return Ok(expires_at); }
         let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(pool, LifecycleRead::fork_time(), budget).await?
             else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the fork keeper time")); };
-        let expires_at = lo_micros.div_euclid(1_000).saturating_add(FORK_RESERVATION_MILLIS);
+        let expires_at = step::reservation_end(lo_micros.div_euclid(1_000));
         match self.records.reserve_fork_until(pool, receipt, fingerprint, expires_at).await? {
             UpdateOutcome::Applied(record) | UpdateOutcome::Unchanged(Some(record))
                 if record.value.request_fingerprint == fingerprint => record.value.fork_expires_at.ok_or_else(unsettled),

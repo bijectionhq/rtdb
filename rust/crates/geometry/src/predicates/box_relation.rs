@@ -33,6 +33,11 @@ use crate::{
     },
 };
 
+#[path = "box_relation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod box_relation_step;
+use box_relation_step::{self as step, Ends};
+
 /// Whether `geometry` meets the closed box: a position of it lies in the box,
 /// on its sides included. An empty geometry meets nothing.
 pub fn box_intersects(
@@ -59,11 +64,11 @@ pub fn box_intersects(
         }
         Ok(met)
     })?;
-    if met {
-        return Ok(true);
+    match step::settled(met, areas) {
+        Some(answer) => Ok(answer),
+        // No boundary meets the box, so each area holds all of it or none.
+        None => geometry.holds(lune.middle(), work),
     }
-    // No boundary meets the box, so each area holds all of it or none.
-    Ok(areas && geometry.holds(lune.middle(), work)?)
 }
 
 /// Whether every position of `geometry` lies in the closed box. An empty
@@ -95,16 +100,18 @@ pub fn box_covers(
         }
         Ok(outside)
     })?;
-    if outside {
-        return Ok(false);
+    match step::settled(outside, areas) {
+        Some(reaches_out) => Ok(!reaches_out),
+        None => holds_none(geometry, &lune.outside(work)?, work),
     }
-    // Every boundary lies in the box, so each part of the box's complement
-    // lies wholly inside or wholly outside each area: one point settles it.
-    if areas {
-        for point in lune.outside(work)? {
-            if geometry.holds_at(&point, work)? {
-                return Ok(false);
-            }
+}
+
+/// Whether no area of the geometry holds one of `points`. Every boundary lies in the box, so each part of the box's
+/// complement lies wholly inside or wholly outside each area: one point settles it.
+fn holds_none(geometry: &PreparedGeometry, points: &[Point], work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+    for point in points {
+        if geometry.holds_at(point, work)? {
+            return Ok(false);
         }
     }
     Ok(true)
@@ -138,7 +145,7 @@ impl Lune {
     fn every_longitude(&self) -> bool { every_longitude(self.sides[0], self.sides[1]) }
 
     fn is_globe(&self) -> bool {
-        self.every_longitude() && self.south == -90.0 && self.north == 90.0
+        step::whole_globe(self.every_longitude(), self.south == -90.0, self.north == 90.0)
     }
 
     /// The parts of `[from, to]`, an unwrapped longitude interval, between the
@@ -239,9 +246,8 @@ impl Arc {
             Reach::Vertex { latitude: own } if own > latitude => Ordering::Greater,
             Reach::Vertex { .. } => Ordering::Equal,
             // A position north of an eastward arc is on its left.
-            Reach::Side { longitude } => arcs::exact_sign(self.west, self.east, direction([longitude, latitude]), work)?
-                .cmp(&0)
-                .reverse(),
+            Reach::Side { longitude } =>
+                step::arc_against(arcs::exact_sign(self.west, self.east, direction([longitude, latitude]), work)?),
         })
     }
 
@@ -249,9 +255,9 @@ impl Arc {
     fn highest(&self, ends: [End; 2], latitude: f64, work: &mut GeometryWork) -> Result<Ordering, GeometryRefusal> {
         let [low, high] = ends;
         let reached = higher(self.at(low, latitude, work)?, self.at(high, latitude, work)?);
-        if reached == Ordering::Greater || latitude == 90.0
-            || arcs::descent(self.west, self.east, low.meridian, work)? >= 0
-            || arcs::descent(self.west, self.east, high.meridian, work)? <= 0
+        if !step::may_rise(reached, latitude == 90.0)
+            || !step::climbs(arcs::descent(self.west, self.east, low.meridian, work)?)
+            || !step::falls(arcs::descent(self.west, self.east, high.meridian, work)?)
         {
             return Ok(reached);
         }
@@ -263,13 +269,13 @@ impl Arc {
     fn lowest(&self, ends: [End; 2], latitude: f64, work: &mut GeometryWork) -> Result<Ordering, GeometryRefusal> {
         let [low, high] = ends;
         let reached = lower(self.at(low, latitude, work)?, self.at(high, latitude, work)?);
-        if reached == Ordering::Less || latitude == -90.0
-            || arcs::descent(self.west, self.east, low.meridian, work)? <= 0
-            || arcs::descent(self.west, self.east, high.meridian, work)? >= 0
+        if !step::may_sink(reached, latitude == -90.0)
+            || !step::falls(arcs::descent(self.west, self.east, low.meridian, work)?)
+            || !step::climbs(arcs::descent(self.west, self.east, high.meridian, work)?)
         {
             return Ok(reached);
         }
-        Ok(lower(reached, arcs::summit(self.west, self.east, -height(latitude), work)?.reverse()))
+        Ok(lower(reached, step::mirrored(arcs::summit(self.west, self.east, -height(latitude), work)?)))
     }
 }
 
@@ -296,7 +302,7 @@ impl Run {
             Run::Arc(arc) => {
                 for ends in lune.parts(arc) {
                     let highest = arc.highest(ends, lune.south, work)?;
-                    if highest != Ordering::Less && overlap(highest, arc.lowest(ends, lune.north, work)?) {
+                    if step::reaches(highest) && overlap(highest, arc.lowest(ends, lune.north, work)?) {
                         return Ok(true);
                     }
                 }
@@ -322,16 +328,18 @@ impl Run {
 /// The runs of the great elliptic arc from `p` to `q`.
 fn edge(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<Vec<Run>, GeometryRefusal> {
     let meridian = |longitude: f64, from: f64, to: f64| Run::Meridian { west: longitude, east: longitude, from, to };
-    if p == q {
-        return Ok(vec![meridian(p[0], p[1], p[1])]);
+    match step::ends(p == q, p[1].abs() == 90.0, q[1].abs() == 90.0) {
+        Ends::Same => Ok(vec![meridian(p[0], p[1], p[1])]),
+        // An end at a pole names every meridian: the arc runs along the other end's.
+        Ends::FromPole => Ok(vec![meridian(q[0], p[1], q[1])]),
+        Ends::ToPole => Ok(vec![meridian(p[0], p[1], q[1])]),
+        Ends::Apart => between_poles(p, q, work),
     }
-    // An end at a pole names every meridian: the arc runs along the other end's.
-    if p[1].abs() == 90.0 {
-        return Ok(vec![meridian(q[0], p[1], q[1])]);
-    }
-    if q[1].abs() == 90.0 {
-        return Ok(vec![meridian(p[0], p[1], q[1])]);
-    }
+}
+
+/// The runs of an edge between two positions of which neither is a pole.
+fn between_poles(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<Vec<Run>, GeometryRefusal> {
+    let meridian = |longitude: f64, from: f64, to: f64| Run::Meridian { west: longitude, east: longitude, from, to };
     let (a, b) = (direction(p), direction(q));
     let turn = a[0] * b[1] - a[1] * b[0];
     if box_sides::are_opposite(turn, a[0] * b[0] + a[1] * b[1]) {
@@ -374,61 +382,15 @@ fn each_piece(
     geometry: &Geometry,
     visit: &mut dyn FnMut(Piece) -> Result<bool, GeometryRefusal>,
 ) -> Result<bool, GeometryRefusal> {
-    let line = |points: &[Pos], visit: &mut dyn FnMut(Piece) -> Result<bool, GeometryRefusal>| {
-        if let [only] = points {
-            return visit(Piece::Point(*only));
-        }
-        for pair in points.windows(2) {
-            if let &[from, to] = pair
-                && visit(Piece::Edge(from, to))?
-            {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    };
     match (&geometry.coords, geometry.kind) {
         (Coords::Empty, _) => Ok(false),
         (Coords::Point(p), _) => visit(Piece::Point(*p)),
-        (Coords::MultiPoint(points), _) => {
-            for p in points.iter().flatten() {
-                if visit(Piece::Point(*p))? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        },
-        (Coords::Points(points), Kind::LineString) => line(points, visit),
-        (Coords::Points(points), _) => {
-            for p in points {
-                if visit(Piece::Point(*p))? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        },
-        (Coords::Lines(rings), kind) => {
-            if kind == Kind::Polygon && visit(Piece::Area)? {
-                return Ok(true);
-            }
-            for ring in rings {
-                if line(ring, visit)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        },
-        (Coords::Polygons(polygons), _) => {
-            if visit(Piece::Area)? {
-                return Ok(true);
-            }
-            for ring in polygons.iter().flatten() {
-                if line(ring, visit)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        },
+        (Coords::MultiPoint(points), _) => each_point(points.iter().flatten(), visit),
+        (Coords::Points(points), Kind::LineString) => each_edge(points, visit),
+        (Coords::Points(points), _) => each_point(points, visit),
+        (Coords::Lines(rings), Kind::Polygon) => Ok(visit(Piece::Area)? || each_line(rings, visit)?),
+        (Coords::Lines(lines), _) => each_line(lines, visit),
+        (Coords::Polygons(polygons), _) => Ok(visit(Piece::Area)? || each_line(polygons.iter().flatten(), visit)?),
         (Coords::Collection(members), _) => {
             for member in members {
                 if each_piece(member, visit)? {
@@ -438,6 +400,48 @@ fn each_piece(
             Ok(false)
         },
     }
+}
+
+fn each_point<'g>(
+    points: impl IntoIterator<Item = &'g Pos>,
+    visit: &mut dyn FnMut(Piece) -> Result<bool, GeometryRefusal>,
+) -> Result<bool, GeometryRefusal> {
+    for p in points {
+        if visit(Piece::Point(*p))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn each_line<'g>(
+    lines: impl IntoIterator<Item = &'g Vec<Pos>>,
+    visit: &mut dyn FnMut(Piece) -> Result<bool, GeometryRefusal>,
+) -> Result<bool, GeometryRefusal> {
+    for line in lines {
+        if each_edge(line, visit)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Visits the edges of one line, or its position where it has only one.
+fn each_edge(
+    points: &[Pos],
+    visit: &mut dyn FnMut(Piece) -> Result<bool, GeometryRefusal>,
+) -> Result<bool, GeometryRefusal> {
+    if step::lone_position(points.len()) {
+        return each_point(points, visit);
+    }
+    for pair in points.windows(2) {
+        if let &[from, to] = pair
+            && visit(Piece::Edge(from, to))?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(test)]

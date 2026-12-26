@@ -17,6 +17,9 @@ use rtdb_value::{
     error::{ADAPTER_FENCED, Anomaly, ConflictKind, Kind, Result, RouteRefusal},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submit_step;
+
 pub fn not_seat() -> Anomaly {
     Anomaly::from_code(Kind::Route(RouteRefusal::NotSeat).code(), "The seat publishes no speculative head")
 }
@@ -27,7 +30,7 @@ impl super::WriterCore {
     /// refused Unsupported and a mismatch `EpochMismatch`, and neither takes a position or records a receipt.
     pub(super) fn require_fresh_premises(&self, premises: rtdb_tx::adapter::FreshPremises<'_>) -> Result<()> {
         if let Some(basis) = premises.generation
-            && !self.seat.phase.serving().is_some_and(|writer| writer.pipeline.generation() == basis)
+            && submit_step::generation_ended(told(basis), self.seat.phase.serving().map(|writer| told(writer.pipeline.generation())))
         {
             return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(),
                 "The speculative basis generation ended").with_prior_use_unknown());
@@ -41,8 +44,18 @@ impl super::WriterCore {
         Ok(())
     }
 }
+/// A generation by the number of its incarnation and its count.
+fn told(generation: rtdb_value::coord::SpeculativeGeneration) -> (u128, u64) {
+    (u128::from_be_bytes(generation.incarnation), generation.generation)
+}
 
-
+/// The epoch that this database's writer serves under.
+fn serving_epoch(role: Role) -> Option<u64> {
+    match role {
+        Role::Writer(epoch) => Some(epoch.0),
+        Role::Follower => None,
+    }
+}
 
 use super::{cut_evidence::HomeFrameLookup, writer::{TransactionOrder, Writes, WriteView}, Role, seat::SeatLifecycle};
 
@@ -76,11 +89,8 @@ impl SeatLifecycle<'_> {
     async fn hand_off_epoch(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         self.database.refresh().await?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
-        let epoch = match self.database.role() {
-            Role::Writer(current) => current.0,
-            Role::Follower => return Err(no_writer()),
-        };
-        if let Some(from) = from_epoch.filter(|from| *from != epoch) {
+        let epoch = serving_epoch(self.database.role()).ok_or_else(no_writer)?;
+        if let Some(from) = submit_step::other_epoch(from_epoch, epoch) {
             let refused = fenced(Some(epoch));
             // An epoch below the one in force has ended, and an earlier attempt of this handoff can be what ended it.
             return Err(if from < epoch { refused.with_prior_use_unknown() } else { refused });
@@ -151,7 +161,7 @@ impl WriteView<'_> {
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
         let state = self.database.require_prefix()?;
         let at = state.stream.lsn(rtdb_value::coord::Version(position)).ok_or_else(frame_unavailable)?;
-        if at > state.head { return Err(frame_unavailable()); }
+        if submit_step::past_head(at.0, state.head.0) { return Err(frame_unavailable()); }
         let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position);
         self.original_home_frame(cut, at, HomeFrameLookup::Retained, None).await?.map(|frame| frame.digest()).ok_or_else(frame_unavailable)
     }
@@ -162,7 +172,7 @@ impl WriteView<'_> {
         let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
         let genesis = seat.segment().genesis;
         let head = self.database.require_prefix()?.head;
-        if head < genesis.base {
+        if submit_step::is_unwritten(head.0, genesis.base.0) {
             return Ok(Some(WriterSeal { genesis, seal: None }));
         }
         let seal = seat.writer.committed_seal(head).await
@@ -175,7 +185,7 @@ impl WriteView<'_> {
     /// the keepers or the archive when it opened at it. Before a segment holds a batch, it is the last frame of an earlier one.
     pub async fn committed_tip(&self) -> Result<Option<CommittedTip>> {
         let state = self.database.require_prefix()?;
-        if state.stream.offset != 0 && self.database.db_log.seat().is_some() {
+        if submit_step::needs_frame(state.stream.offset, self.database.db_log.seat().is_some()) {
             let through = state.stream.version(state.head)?;
             let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), through.0);
             if let Some(frame) = self.original_home_frame(cut, state.head, HomeFrameLookup::Acknowledged, None).await? {
@@ -187,8 +197,9 @@ impl WriteView<'_> {
         }
         Ok(self.tip_seal().await?.map(|seal| {
             // A version is never below its log position, so the seal alone reaches at least these versions.
-            let reached = seal.seal.map_or(seal.genesis.predecessor_end(), |batch| batch.last.min(batch.commit));
-            CommittedTip { seal, frame: None, through: rtdb_value::coord::Version(reached.0) }
+            let batch = seal.seal.as_ref().map(|batch| (batch.last.0, batch.commit.0));
+            let reached = submit_step::reached(batch, seal.genesis.predecessor_end().0);
+            CommittedTip { seal, frame: None, through: rtdb_value::coord::Version(reached) }
         }))
     }
 
@@ -196,7 +207,7 @@ impl WriteView<'_> {
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
         let at = self.cut_lsn(rtdb_value::coord::Version(position))?;
         let Some(seat) = self.database.db_log.seat() else { return Ok(self.kept_cut(at).await?.map(|cut| cut.witness)); };
-        if at > self.database.require_prefix()?.head {
+        if submit_step::past_head(at.0, self.database.require_prefix()?.head.0) {
             return Ok(None);
         }
         let stand = seat.stand();
@@ -258,7 +269,7 @@ impl WriteView<'_> {
         if !stored.same_recorded_decision(receipt) {
             return Err(super::missing_receipt().into());
         }
-        if receipt.admission.is_some() && stored.admission != receipt.admission {
+        if submit_step::claims_other_admission(receipt.admission.is_some(), stored.admission != receipt.admission) {
             return Err(super::missing_receipt().into());
         }
         self.adapter_exact_seal(&stored).await
@@ -305,10 +316,9 @@ impl WriteView<'_> {
     }
 
     pub(super) fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {
-        match self.database.role() {
-            Role::Writer(current) if current.0 == epoch => Ok(()),
-            Role::Writer(current) => Err(fenced(Some(current.0))),
-            Role::Follower => Err(fenced(None)),
+        match submit_step::bound_epoch(serving_epoch(self.database.role()), epoch) {
+            submit_step::Binding::InForce => Ok(()),
+            submit_step::Binding::Superseded(current) => Err(fenced(current)),
         }
     }
 }

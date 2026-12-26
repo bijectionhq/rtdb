@@ -20,17 +20,33 @@ use crate::{
     random_key, unwrap_wrapped_key, wrap_with_key,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_step;
+use memory_step::{Refusal, Standing};
+
 #[derive(Clone)]
 enum Slot {
     Live(DataKey),
     Destroyed,
 }
 
+fn standing(slot: Option<&Slot>) -> Standing {
+    memory_step::standing(slot.map(|slot| matches!(slot, Slot::Live(_))))
+}
+
 fn slot_state(slot: Option<&Slot>) -> key_state::KeyState {
-    match slot {
-        None => key_state::KeyState::Absent,
-        Some(Slot::Live(_)) => key_state::KeyState::Live,
-        Some(Slot::Destroyed) => key_state::KeyState::Destroyed,
+    match standing(slot) {
+        Standing::Absent => key_state::KeyState::Absent,
+        Standing::Live => key_state::KeyState::Live,
+        Standing::Destroyed => key_state::KeyState::Destroyed,
+    }
+}
+
+/// Why a generation without a live key opens nothing.
+fn refused(slot: Option<&Slot>) -> KeyFailure {
+    match memory_step::refusal(slot.is_some()) {
+        Refusal::Unknown => KeyFailure::Unknown,
+        Refusal::Destroyed => KeyFailure::Destroyed,
     }
 }
 
@@ -81,8 +97,7 @@ impl LocalKeyService {
     ) -> std::result::Result<T, KeyFailure> {
         match self.keys.lock().get(&generation) {
             Some(Slot::Live(key)) => operation(key),
-            Some(Slot::Destroyed) => Err(KeyFailure::Destroyed),
-            None => Err(KeyFailure::Unknown),
+            slot => Err(refused(slot)),
         }
     }
 
@@ -156,10 +171,10 @@ impl KeyService for LocalKeyService {
     }
 
     async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState> {
-        Ok(match self.keys.lock().get(&generation) {
-            None => GenerationState::Absent,
-            Some(Slot::Live(_)) => GenerationState::Live,
-            Some(Slot::Destroyed) => GenerationState::Destroyed,
+        Ok(match standing(self.keys.lock().get(&generation)) {
+            Standing::Absent => GenerationState::Absent,
+            Standing::Live => GenerationState::Live,
+            Standing::Destroyed => GenerationState::Destroyed,
         })
     }
 }

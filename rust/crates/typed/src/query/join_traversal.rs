@@ -29,7 +29,7 @@ use crate::{
     errors::INVALID_PREDICATE,
     model::{ColumnType, Value},
     planning::{
-        JOIN_SCRATCH_BYTES, JoinMatches, ProbeAccess, ProbeInputs, plan_probe_access,
+        JOIN_SCRATCH_BYTES, JoinMatches, ProbeAccess, ProbeInputs, Run, plan_probe_access,
         run_workspace,
     },
     read::Admission,
@@ -37,6 +37,10 @@ use crate::{
 };
 use rtdb_value::error::{Anomaly, Result};
 use std::collections::BTreeSet;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod traversal_step;
+use traversal_step as decide;
 
 fn invalid(detail: &'static str) -> Anomaly {
     Anomaly::from_code(INVALID_PREDICATE, detail)
@@ -53,6 +57,18 @@ fn distinct_probes(keys: &[Option<JoinKey>], start: usize, admit: impl Fn(&JoinK
         .map(|slot| slot.as_ref().filter(|key| admit(key)))
         .collect();
     Ok(equijoin::probes(&refs)?.into_iter().cloned().collect())
+}
+
+impl WindowConsumer<'_> {
+    /// Whether a partition or an order of the window reads a right row.
+    fn orders_by_right(&self) -> bool {
+        let spec = self.window.spec();
+        spec.partition.iter().chain(spec.order.iter().map(|term| &term.expr)).any(reads_right)
+    }
+}
+
+fn reads_right(expr: &ScalarExpr<Column>) -> bool {
+    expr.columns().into_iter().any(|column| column.side == Side::Right)
 }
 
 /// Sink for surviving terminal `(left_tuple, right_row)` pairs without
@@ -107,25 +123,15 @@ impl JoinConsumer for WindowConsumer<'_> {
         if self.dim_exprs.len() != self.window.spec().output_names.len() {
             return Err(invalid("Window consumer dimension expressions must match output names"));
         }
-        let forbid_right = !last_mode.is_some_and(shows_right);
+        let left_only = !last_mode.is_some_and(shows_right);
         for expr in self.dim_exprs {
             expr.check().map_err(ScalarError::into_anomaly)?;
-            if forbid_right && expr.columns().into_iter().any(|col| col.side == Side::Right) {
+            if left_only && reads_right(expr) {
                 return Err(invalid("Semi, anti, or base-only windows reference left columns only"));
             }
         }
-        if forbid_right {
-            for expr in self
-                .window
-                .spec()
-                .partition
-                .iter()
-                .chain(self.window.spec().order.iter().map(|term| &term.expr))
-            {
-                if expr.columns().into_iter().any(|col| col.side == Side::Right) {
-                    return Err(invalid("Semi, anti, or base-only windows reference left columns only"));
-                }
-            }
+        if left_only && self.orders_by_right() {
+            return Err(invalid("Semi, anti, or base-only windows reference left columns only"));
         }
         Ok(())
     }
@@ -157,6 +163,17 @@ pub struct TablePartner {
     pub disclosure: Disclosure,
     /// Whether cost-based probe-access diagnostics are permitted on this right table.
     pub allow_cost_alternatives: bool,
+}
+
+impl TablePartner {
+    /// Whether a row that the index gives for `probe` may not be a partner of it.
+    fn partial(&self, probe: &JoinKey) -> bool {
+        !self.full_indexed || probe_has_null_prefix(probe, self.indexed_len)
+    }
+
+    fn access(&self, inputs: ProbeInputs) -> ProbeAccess {
+        plan_probe_access(inputs, &self.disclosure, self.allow_cost_alternatives).plan
+    }
 }
 
 /// Where one relationship step reads its right partner rows.
@@ -276,6 +293,132 @@ struct StepCompiled<'a> {
     partner: StepPartner<'a>,
 }
 
+impl StepCompiled<'_> {
+    /// Whether an ON decides which partners match.
+    fn filtered(&self) -> bool { self.on_predicate.is_some() }
+
+    fn can_fail(&self) -> bool { self.on_predicate.as_ref().is_some_and(|on| on.can_fail) }
+
+    fn matches(&self, left: &JoinedRow, right: &JoinedRow) -> Result<bool> {
+        self.on_predicate.as_ref().map_or(Ok(true), |on| eval_on_pair(&on.pred, left, right))
+    }
+
+    /// Whether the join reads only if there is a partner.
+    fn existence(&self) -> bool { decide::existence_only(shows_right(self.mode), self.filtered()) }
+
+    /// Whether `found` partners settle a left row before its run ends. Under an ON its matches tell that.
+    fn decides(&self, found: usize) -> bool {
+        !self.filtered() && decide::found_decides(shows_right(self.mode), found)
+    }
+
+    fn ask_batch<C>(&self, probes: Vec<JoinKey>, awaits: Awaiting<C>) -> Turn<C> {
+        Turn::read(awaits, TraversalAction::ReadBatch {
+            step: self.step,
+            probes,
+            existence: self.existence(),
+            max_rows: SIDE_LIMIT,
+        })
+    }
+}
+
+/// What every level of a traversal reads: the steps of its plan, the predicates behind them, and the account.
+struct Shape<'a> {
+    steps: Vec<StepCompiled<'a>>,
+    stages: &'a [TuplePredicate<TupleColumn>],
+    final_stage: Option<TuplePredicate<Column>>,
+    account: Account,
+}
+
+impl Shape<'_> {
+    fn sink<'s, J, B>(&'s self, consumer: &'s mut J, budget: &'s mut B) -> Sink<'s, J, B> {
+        Sink { stage: self.final_stage.as_ref(), consumer, budget }
+    }
+}
+
+/// Where a level stands: its step, its left rows, and the join key of each.
+#[derive(Clone, Copy)]
+struct Place<'s, 'a> {
+    shape: &'s Shape<'a>,
+    step: &'s StepCompiled<'a>,
+    depth: usize,
+    tuples: &'s Tuples,
+    keys: &'s [Option<JoinKey>],
+}
+
+impl<'s> Place<'s, '_> {
+    fn rows(&self) -> &'s [JoinedRow] { self.tuples.rows() }
+
+    fn slots(&self) -> usize { self.rows().len() }
+
+    /// The tuples that pass the predicate behind this step, for the level behind it, where any is left.
+    fn child(&self, tuples: Tuples, mut admission: HoldAdmission) -> Result<Option<Child>> {
+        let depth = self.depth + 1;
+        let tuples = tuples.retain_checked(entry(self.shape.stages, depth)?, &mut admission)?;
+        Ok((!tuples.rows().is_empty()).then_some(Child { depth, tuples, admission }))
+    }
+
+    /// The materialized partners of a left row, before any ON.
+    fn partners<'m>(&self, partner: &'m MaterializedRight, ordinal: usize) -> Result<&'m [JoinedRow]> {
+        if partner.is_unkeyed() {
+            return Ok(partner.rows());
+        }
+        Ok(match entry(self.keys, ordinal)? {
+            Some(key) => partner.run_for(key),
+            None => &[],
+        })
+    }
+
+    /// The first left row from `from` on whose partners the window does not hold.
+    fn settled_end(&self, window: &BatchWindow, from: usize) -> usize {
+        self.keys
+            .iter()
+            .enumerate()
+            .skip(from)
+            .find(|(_, key)| key.as_ref().is_some_and(|key| !window.settles(key)))
+            .map_or(self.slots(), |(slot, _)| slot)
+    }
+
+    /// How many distinct keys are still to read.
+    fn unsettled(&self, pending: &Frontier<JoinKey>) -> usize {
+        self.keys.iter().flatten().filter(|key| pending.admits(Some(*key))).collect::<BTreeSet<_>>().len()
+    }
+}
+
+/// The level to open next, with what holds its tuples.
+struct Child {
+    depth: usize,
+    tuples: Tuples,
+    admission: HoldAdmission,
+}
+
+/// What a level does in one turn.
+struct Turn<C> {
+    /// What the caller is told or asked for. Without one the traversal goes on.
+    action: Option<TraversalAction<C>>,
+    /// Whether the level has no left row left.
+    finished: bool,
+    child: Option<Child>,
+    awaits: Awaiting<C>,
+}
+
+impl<C> Turn<C> {
+    fn quiet() -> Self { Self { action: None, finished: false, child: None, awaits: Awaiting::None } }
+
+    fn finished() -> Self { Self { finished: true, ..Self::quiet() } }
+
+    fn act(action: TraversalAction<C>) -> Self { Self { action: Some(action), ..Self::quiet() } }
+
+    fn read(awaits: Awaiting<C>, action: TraversalAction<C>) -> Self { Self { awaits, ..Self::act(action) } }
+
+    /// Reports `progress` where the turn did something that the caller records.
+    fn tell(progress: StepProgress) -> Self {
+        let told = decide::is_told(
+            progress.pairs, progress.run_reads, progress.right_slots, progress.run_replayed, progress.window_receipts.len(),
+        );
+        Self { action: told.then_some(TraversalAction::Progress(progress)), ..Self::quiet() }
+    }
+}
+
 struct BatchWindow {
     from: Option<JoinKey>,
     keys: Vec<Option<JoinKey>>,
@@ -307,7 +450,7 @@ struct IntermediateTableState<C> {
     progress: StepProgress,
 }
 
-impl<C> IntermediateTableState<C> {
+impl<C: Clone> IntermediateTableState<C> {
     fn new(account: &Account) -> Self {
         Self {
             ordinal: 0,
@@ -355,6 +498,319 @@ impl<C> IntermediateTableState<C> {
             },
         }
     }
+
+    fn turn(&mut self, place: Place<'_, '_>, table: &TablePartner) -> Result<Turn<C>> {
+        while !decide::slice_ends(self.pairs.len(), SIDE_LIMIT, self.ordinal, place.slots()) {
+            if let Some(turn) = self.pair_row(place, table)? {
+                return Ok(turn);
+            }
+        }
+        self.close_slice(place)
+    }
+
+    /// Pairs the next left row with the partners at hand, or asks for the read that gives them.
+    fn pair_row(&mut self, place: Place<'_, '_>, table: &TablePartner) -> Result<Option<Turn<C>>> {
+        if decide::run_begun(self.run.is_some(), self.run_skip) {
+            let probe = entry(place.keys, self.ordinal)?
+                .as_ref()
+                .ok_or_else(|| invalid("Intermediate run resume missing join key"))?;
+            return Ok(Some(self.ask_run(place.step, table, probe)));
+        }
+        if let Some(probes) = self.first_probes(place)? {
+            return Ok(Some(place.step.ask_batch(probes.clone(), Awaiting::IntermediateBatch { slot: 0, probes })));
+        }
+        let Some(key) = entry(place.keys, self.ordinal)?.as_ref() else {
+            self.pair_unkeyed(place.step.mode);
+            return Ok(None);
+        };
+        if let Some(probes) = self.open_probes(place, table, key)? {
+            return Ok(Some(place.step.ask_batch(probes.clone(), Awaiting::IntermediateBatch { slot: 1, probes })));
+        }
+        let Some(slot) = self.window_of(key) else {
+            return Ok(Some(self.ask_run(place.step, table, key)));
+        };
+        self.pair_window(place, slot)?;
+        Ok(None)
+    }
+
+    /// Asks for the next page of the run of one key.
+    fn ask_run(&mut self, step: &StepCompiled<'_>, table: &TablePartner, probe: &JoinKey) -> Turn<C> {
+        self.slice_started = true;
+        let (want, adaptive) = decide::run_want(
+            self.run_skip, step.filtered(), shows_right(step.mode), table.partial(probe), self.pairs.len(), SIDE_LIMIT,
+        );
+        Turn::read(Awaiting::IntermediateRun { page_anchor: self.run.clone() }, TraversalAction::ReadRun {
+            step: step.step,
+            probe: probe.clone(),
+            want,
+            adaptive,
+            continuation: self.run.take(),
+        })
+    }
+
+    /// The keys that a fresh slice asks for first: those of all left rows still to pair.
+    fn first_probes(&mut self, place: Place<'_, '_>) -> Result<Option<Vec<JoinKey>>> {
+        if self.slice_started {
+            return Ok(None);
+        }
+        self.slice_started = true;
+        let probes = distinct_probes(place.keys, self.ordinal, |_| true)?;
+        if probes.is_empty() {
+            self.frontier = Frontier::Done;
+            return Ok(None);
+        }
+        Ok(Some(probes))
+    }
+
+    /// The keys behind the first batch, where `key` is one of them and another batch costs less than its run.
+    fn open_probes(&mut self, place: Place<'_, '_>, table: &TablePartner, key: &JoinKey) -> Result<Option<Vec<JoinKey>>> {
+        if self.emitted != 0 || !self.frontier.admits(Some(key)) || self.window_of(key).is_some() {
+            return Ok(None);
+        }
+        let probes = distinct_probes(place.keys, self.ordinal, |key| self.frontier.admits(Some(key)))?;
+        self.plan.unsettled = probes.len();
+        self.plan.room = SIDE_LIMIT - self.pairs.len();
+        if table.access(self.plan) != ProbeAccess::Batch || probes.is_empty() {
+            return Ok(None);
+        }
+        self.windows[1] = None;
+        Ok(Some(probes))
+    }
+
+    /// The batch window that holds the partners of `key`.
+    fn window_of(&self, key: &JoinKey) -> Option<usize> {
+        self.windows.iter().position(|window| window.as_ref().is_some_and(|window| window.settles(key)))
+    }
+
+    /// A left row without a key has no partner.
+    fn pair_unkeyed(&mut self, mode: Mode) {
+        if emissions(mode, 0) == 1 {
+            self.pairs.push((self.ordinal, None));
+            self.progress.run_pairs += 1;
+        }
+        self.next_row();
+    }
+
+    /// Pairs the left rows whose partners the window in `slot` holds.
+    fn pair_window(&mut self, place: Place<'_, '_>, slot: usize) -> Result<()> {
+        let missing = || invalid("Missing join window");
+        let window = self.windows.get_mut(slot).and_then(Option::take).ok_or_else(missing)?;
+        let end = place.settled_end(&window, self.ordinal);
+        let keys = place.keys.get(..end).ok_or_else(missing)?;
+        let receipt = if place.step.filtered() {
+            self.match_window(place, &window, keys)?
+        } else {
+            self.page_window(place, &window, keys)?
+        };
+        self.progress.window_receipts.push(receipt);
+        *self.windows.get_mut(slot).ok_or_else(missing)? = Some(window);
+        Ok(())
+    }
+
+    /// Pairs the left rows of `keys` with the partners in `window` that pass the ON, until the slice is full.
+    fn match_window(&mut self, place: Place<'_, '_>, window: &BatchWindow, keys: &[Option<JoinKey>]) -> Result<Receipt> {
+        let mut scratch = place.shape.account.scoped_admission();
+        with_scratch(&mut scratch, run_workspace(window.keys.len()), |_| {
+            let index = JoinMatches::new(keys, &window.keys, JOIN_SCRATCH_BYTES);
+            let mut enumerated = 0usize;
+            while !decide::slice_ends(self.pairs.len(), SIDE_LIMIT, self.ordinal, keys.len()) {
+                self.match_row(place, window, &index.run(self.ordinal), &mut enumerated)?;
+            }
+            Ok(Receipt {
+                strategy: index.strategy(),
+                workspace_bytes: index.workspace_bytes(),
+                enumerated,
+                replayed: 0,
+            })
+        })
+    }
+
+    /// Pairs one left row under the ON, and stands behind it, or within its run where the slice is full before the run ends.
+    fn match_row(&mut self, place: Place<'_, '_>, window: &BatchWindow, run: &Run<'_>, enumerated: &mut usize) -> Result<()> {
+        let before = self.pairs.len();
+        let (matched, cut) = self.match_run(place, window, run, enumerated)?;
+        if let Some(looked) = cut {
+            self.emitted = self.pairs.len() - before;
+            self.run = None;
+            self.run_skip = looked;
+            self.matched_any = true;
+            return Ok(());
+        }
+        if decide::ends_alone(matched, left_alone(place.step.mode, false)) {
+            *enumerated += 1;
+            self.pairs.push((self.ordinal, None));
+        }
+        self.next_row();
+        Ok(())
+    }
+
+    /// Whether a partner in the window matched the left row, and how many were looked at where the full slice cuts the run.
+    fn match_run(
+        &mut self, place: Place<'_, '_>, window: &BatchWindow, run: &Run<'_>, enumerated: &mut usize,
+    ) -> Result<(bool, Option<usize>)> {
+        let mode = place.step.mode;
+        let left = entry(place.rows(), self.ordinal)?;
+        let mut matched = false;
+        for nth in 0..run.len() {
+            let Some(slot) = run.get(nth) else { break };
+            *enumerated += 1;
+            let row = entry(&window.rows, slot)?;
+            if place.step.matches(left, row)? {
+                self.pair_copied(place, row, !std::mem::replace(&mut matched, true))?;
+                let full = decide::slice_full(shows_right(mode), self.pairs.len(), SIDE_LIMIT);
+                if full {
+                    return Ok((true, decide::cuts_run(full, nth + 1, run.len()).then_some(nth + 1)));
+                }
+            }
+            if !reads_on(mode, matched, place.step.can_fail()) { break; }
+        }
+        Ok((matched, None))
+    }
+
+    /// Gives what a match in a batch window gives, with a charged copy of the partner where the join shows it.
+    fn pair_copied(&mut self, place: Place<'_, '_>, row: &JoinedRow, first: bool) -> Result<()> {
+        match place.step.mode {
+            Mode::Inner | Mode::Left => {
+                self.pair_holds.absorb(place.shape.account.hold(checked_fields_bytes(row)?)?);
+                self.pairs.push((self.ordinal, Some(row.clone())));
+            },
+            Mode::Semi if first => self.pairs.push((self.ordinal, None)),
+            Mode::Semi | Mode::Anti => {},
+        }
+        Ok(())
+    }
+
+    /// Pairs the left rows of `keys` with their partners in `window`, where no ON decides.
+    fn page_window(&mut self, place: Place<'_, '_>, window: &BatchWindow, keys: &[Option<JoinKey>]) -> Result<Receipt> {
+        let from = Resume { left: self.ordinal, emitted: self.emitted };
+        let room = SIDE_LIMIT - self.pairs.len();
+        let page = equijoin::page(place.step.mode, keys, &window.keys, from, room, JOIN_SCRATCH_BYTES)?;
+        for pair in page.pairs {
+            let right = pair.right.map(|slot| entry(&window.rows, slot)).transpose()?;
+            if let Some(row) = right {
+                self.pair_holds.absorb(place.shape.account.hold(checked_fields_bytes(row)?)?);
+            }
+            self.pairs.push((pair.left, right.cloned()));
+        }
+        let Resume { left, emitted } = page.resume.unwrap_or(Resume { left: keys.len(), emitted: 0 });
+        self.ordinal = left;
+        self.emitted = emitted;
+        self.run = None;
+        self.run_skip = emitted;
+        self.matched_any = emitted > 0;
+        Ok(page.receipt)
+    }
+
+    /// Gives the pairs of the slice to the next level. The batch windows are released before they are copied there.
+    fn close_slice(&mut self, place: Place<'_, '_>) -> Result<Turn<C>> {
+        self.windows = [None, None];
+        self.slice_started = false;
+        self.frontier = Frontier::All;
+        self.plan = ProbeInputs::fresh(0, SIDE_LIMIT);
+        let pairs = std::mem::take(&mut self.pairs);
+        let pair_holds = self.pair_holds.take();
+        let mut progress = std::mem::take(&mut self.progress);
+        progress.pairs = pairs.len();
+        let finished = self.ordinal >= place.slots();
+        if pairs.is_empty() {
+            return Ok(Turn { finished, ..Turn::tell(progress) });
+        }
+        let mut admission = place.shape.account.scoped_admission();
+        let tuples = place.tuples.extend(place.step.step + 1, pairs, &mut admission)?;
+        drop(pair_holds);
+        let child = place.child(tuples, admission)?;
+        Ok(Turn { finished, child, ..Turn::act(TraversalAction::Progress(progress)) })
+    }
+
+    /// Takes the reply to the batch that `slot` asked for.
+    fn take_batch(&mut self, slot: usize, probes: &[JoinKey], reply: BatchReply) -> Result<()> {
+        validate_batch_keys(probes, &reply.keys, reply.below.as_ref())?;
+        let least = probes.first().ok_or_else(|| invalid("Batch reply supplied for empty probes"))?.clone();
+        let (settled_any, frontier) = Frontier::opened(least.clone(), reply.below.clone());
+        let window = self.windows.get_mut(slot).ok_or_else(|| invalid("Missing join window"))?;
+        self.progress.right_slots += reply.rows.len();
+        self.plan.batched(settled_any);
+        self.frontier = frontier;
+        *window = Some(BatchWindow {
+            from: Some(least),
+            keys: reply.keys,
+            rows: reply.rows,
+            below: reply.below,
+            _hold: reply.hold,
+        });
+        Ok(())
+    }
+
+    /// Takes a page of the run of the left row. `page_anchor` is where the page starts.
+    fn take_page(&mut self, place: Place<'_, '_>, page_anchor: Option<C>, reply: RunReply<C>) -> Result<()> {
+        let RunReply { rows: found, next, hold } = reply;
+        let (skip, len) = (self.run_skip, found.len());
+        self.progress.run_reads += 1;
+        if decide::page_used(skip, len) {
+            drop(found);
+            drop(hold);
+            return self.skip_page(place.step.mode, len, next);
+        }
+        self.progress.run_replayed += skip;
+        self.run_skip = 0;
+        let (looked, decided) = self.match_page(place, found, skip, hold)?;
+        let after = after_page(place.step.mode, self.matched_any, decided, looked, len, next.is_some());
+        self.go_on(after, page_anchor, next);
+        Ok(())
+    }
+
+    /// Passes over a page of `len` rows that were all used before.
+    fn skip_page(&mut self, mode: Mode, len: usize, next: Option<C>) -> Result<()> {
+        let rest = self.run_skip - len;
+        self.progress.run_replayed += len;
+        if decide::stale_skip(next.is_some(), rest) {
+            return Err(invalid("Stale join run skip past end of run"));
+        }
+        let after = after_page(mode, self.matched_any, false, len, len, next.is_some());
+        self.go_on(after, None, next);
+        self.run_skip = rest;
+        Ok(())
+    }
+
+    /// Pairs the left row with the partners of a page behind its first `skip` rows. Gives how many rows of the page are used,
+    /// and whether they decide the left row.
+    fn match_page(&mut self, place: Place<'_, '_>, found: Vec<JoinedRow>, skip: usize, mut hold: Hold) -> Result<(usize, bool)> {
+        let step = place.step;
+        let left = entry(place.rows(), self.ordinal)?;
+        let len = found.len();
+        for (at, row) in found.into_iter().enumerate().skip(skip) {
+            if !step.matches(left, &row)? {
+                continue;
+            }
+            self.pair_found(step.mode, row, &mut hold);
+            if decide::slice_full(shows_right(step.mode), self.pairs.len(), SIDE_LIMIT) {
+                return Ok((at + 1, false));
+            }
+            if !reads_on(step.mode, true, step.can_fail()) {
+                return Ok((len, true));
+            }
+        }
+        Ok((len, false))
+    }
+
+    /// Gives what a match in a page gives. The partner that the join shows keeps its share of the hold of the page.
+    fn pair_found(&mut self, mode: Mode, row: JoinedRow, hold: &mut Hold) {
+        let first = !std::mem::replace(&mut self.matched_any, true);
+        match mode {
+            Mode::Inner | Mode::Left => {
+                let bytes = (fields_bytes(&row) as u64).min(hold.bytes());
+                self.pair_holds.absorb(hold.split(bytes));
+                self.pairs.push((self.ordinal, Some(row)));
+                self.emitted += 1;
+                self.progress.run_pairs += 1;
+            },
+            Mode::Semi if first => {
+                self.pairs.push((self.ordinal, None));
+                self.progress.run_pairs += 1;
+            },
+            Mode::Semi | Mode::Anti => {},
+        }
+    }
 }
 
 struct ActiveTerminalRun<C> {
@@ -363,6 +819,50 @@ struct ActiveTerminalRun<C> {
     before: usize,
     matched: Vec<bool>,
     continuation: Option<C>,
+}
+
+impl<C> ActiveTerminalRun<C> {
+    /// The run of `probe`, before its first page, for every left row with that key.
+    fn of(probe: JoinKey, place: Place<'_, '_>) -> Self {
+        let hot_slots: Vec<usize> = place
+            .keys
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| key.as_ref() == Some(&probe))
+            .map(|(slot, _)| slot)
+            .collect();
+        let matched = vec![false; hot_slots.len()];
+        Self { probe, hot_slots, before: 0, matched, continuation: None }
+    }
+
+    /// Asks for the next page of the run.
+    fn ask(&mut self, step: &StepCompiled<'_>, table: &TablePartner) -> Turn<C> {
+        let want = decide::terminal_want(step.existence(), table.partial(&self.probe), SIDE_LIMIT);
+        Turn::read(Awaiting::TerminalRun, TraversalAction::ReadRun {
+            step: step.step,
+            probe: self.probe.clone(),
+            want,
+            adaptive: want > 1,
+            continuation: self.continuation.take(),
+        })
+    }
+
+    /// Folds a page of the run, and says whether the run ends behind it. `last` says that it has no other page.
+    fn fold<J: JoinConsumer, B: Admission>(
+        &mut self, place: Place<'_, '_>, partners: &[JoinedRow], last: bool, sink: &mut Sink<'_, J, B>,
+    ) -> Result<(Fold<usize>, bool)> {
+        let left: Vec<&JoinedRow> =
+            self.hot_slots.iter().map(|&slot| entry(place.rows(), slot)).collect::<Result<_>>()?;
+        let ended = last || place.step.decides(partners.len());
+        let fold = sink.fold_page(place.step, &left, partners, self.before, &mut self.matched, ended)?;
+        self.before += partners.len();
+        Ok((fold, ended || self.decided(place.step)))
+    }
+
+    /// Whether the matches under the ON settle every left row of the run.
+    fn decided(&self, step: &StepCompiled<'_>) -> bool {
+        step.filtered() && self.matched.iter().all(|&matched| !reads_on(step.mode, matched, step.can_fail()))
+    }
 }
 
 struct TerminalTableState<C> {
@@ -381,6 +881,213 @@ impl<C> TerminalTableState<C> {
             active_run: None,
         }
     }
+
+    fn turn<J: JoinConsumer, B: Admission>(
+        &mut self, place: Place<'_, '_>, table: &TablePartner, sink: &mut Sink<'_, J, B>,
+    ) -> Result<Turn<C>> {
+        if let Some(active) = self.active_run.as_mut() {
+            return Ok(active.ask(place.step, table));
+        }
+        let first = place.keys.iter().flatten().filter(|key| self.pending.admits(Some(*key))).min().cloned();
+        if !matches!(self.pending, Frontier::All) && first.is_none() {
+            return Ok(Turn::finished());
+        }
+        match self.access {
+            ProbeAccess::Batch => self.open_batch(place, sink),
+            ProbeAccess::Run => {
+                let probe = first.ok_or_else(|| invalid("Terminal run missing probe key"))?;
+                Ok(self.active_run.insert(ActiveTerminalRun::of(probe, place)).ask(place.step, table))
+            },
+        }
+    }
+
+    /// Asks for the partners of every key still to read. Where no left row has a key, they are folded without a read.
+    fn open_batch<J: JoinConsumer, B: Admission>(
+        &self, place: Place<'_, '_>, sink: &mut Sink<'_, J, B>,
+    ) -> Result<Turn<C>> {
+        let probes = distinct_probes(place.keys, 0, |key| self.pending.admits(Some(key)))?;
+        if !probes.is_empty() {
+            return Ok(place.step.ask_batch(probes.clone(), Awaiting::TerminalBatch { probes }));
+        }
+        let keys: Vec<Option<&JoinKey>> = place.keys.iter().map(Option::as_ref).collect();
+        let rows: Vec<&JoinedRow> = place.rows().iter().collect();
+        let Fold::Folded(receipt) = sink.fold_window(place.step, (&keys, &rows), (&[], &[]))? else {
+            return Ok(Turn::act(TraversalAction::OverBound));
+        };
+        Ok(Turn {
+            finished: true,
+            ..Turn::act(TraversalAction::Progress(StepProgress {
+                pairs: receipt.enumerated,
+                window_receipts: vec![receipt],
+                ..StepProgress::default()
+            }))
+        })
+    }
+
+    /// Folds the left rows that a batch reply settles, and plans the read behind it.
+    fn fold_batch<J: JoinConsumer, B: Admission>(
+        &mut self, place: Place<'_, '_>, table: &TablePartner, probes: &[JoinKey], reply: BatchReply, sink: &mut Sink<'_, J, B>,
+    ) -> Result<Turn<C>> {
+        validate_batch_keys(probes, &reply.keys, reply.below.as_ref())?;
+        let first = probes.first().ok_or_else(|| invalid("Batch reply supplied for empty probes"))?;
+        let settled = self.settled(place, reply.below.as_ref());
+        let settled_any = settled.iter().any(|(key, _)| key.is_some());
+        if let Some(below) = &reply.below
+            && !decide::goes_on(settled_any, first < below, first == below)
+        {
+            return Err(invalid("Batch reply below bound failed forward progress"));
+        }
+        let fold = sink.fold_settled(place.step, &settled, &reply)?;
+        drop(reply.hold);
+        let Fold::Folded(progress) = fold else {
+            return Ok(Turn::act(TraversalAction::OverBound));
+        };
+        let finished = reply.below.is_none();
+        if let Some(below) = reply.below {
+            self.inputs.batched(settled_any);
+            self.pending = self.pending.behind(Some(below));
+            self.replan(place, table);
+        }
+        Ok(Turn { finished, ..Turn::tell(progress) })
+    }
+
+    /// The left rows that a reply with this bound settles.
+    fn settled<'s>(&self, place: Place<'s, '_>, below: Option<&JoinKey>) -> Vec<(Option<&'s JoinKey>, &'s JoinedRow)> {
+        place.keys.iter().map(Option::as_ref).zip(place.rows()).filter(|&(key, _)| self.pending.settles(below, key)).collect()
+    }
+
+    fn replan(&mut self, place: Place<'_, '_>, table: &TablePartner) {
+        self.inputs.unsettled = place.unsettled(&self.pending);
+        self.access = table.access(self.inputs);
+    }
+
+    fn fold_run<J: JoinConsumer, B: Admission>(
+        &mut self, place: Place<'_, '_>, table: &TablePartner, reply: RunReply<C>, sink: &mut Sink<'_, J, B>,
+    ) -> Result<Turn<C>> {
+        let RunReply { rows, next, hold } = reply;
+        let active = self.active_run.as_mut().ok_or_else(|| invalid("Missing active terminal run"))?;
+        let (fold, ended) = active.fold(place, &rows, next.is_none(), sink)?;
+        drop(hold);
+        let Fold::Folded(pairs) = fold else {
+            return Ok(Turn::act(TraversalAction::OverBound));
+        };
+        active.continuation = next;
+        let finished = ended && self.close_run(place, table)?;
+        Ok(Turn {
+            finished,
+            ..Turn::act(TraversalAction::Progress(StepProgress {
+                pairs,
+                run_reads: 1,
+                run_pairs: pairs,
+                ..StepProgress::default()
+            }))
+        })
+    }
+
+    /// Settles the key of the run, and says whether it was the last one.
+    fn close_run(&mut self, place: Place<'_, '_>, table: &TablePartner) -> Result<bool> {
+        let active = self.active_run.take().ok_or_else(|| invalid("Missing active terminal run"))?;
+        self.inputs.ran();
+        self.pending = Frontier::After(active.probe);
+        self.replan(place, table);
+        Ok(self.inputs.unsettled == 0)
+    }
+}
+
+/// Where the fold of a last step over materialized partners stands.
+#[derive(Default)]
+struct TerminalMaterializedState {
+    next_ordinal: usize,
+    run_offset: usize,
+    matched: bool,
+    reported_right_slots: bool,
+}
+
+impl TerminalMaterializedState {
+    fn turn<C, J: JoinConsumer, B: Admission>(
+        &mut self, place: Place<'_, '_>, partner: &MaterializedRight, sink: &mut Sink<'_, J, B>,
+    ) -> Result<Turn<C>> {
+        let slots = place.slots();
+        if self.next_ordinal >= slots {
+            return Ok(Turn::finished());
+        }
+        let mut pairs = 0usize;
+        while !decide::slice_ends(pairs, SIDE_LIMIT, self.next_ordinal, slots) {
+            let Fold::Folded(folded) = self.fold_chunk(place, partner, sink)? else {
+                return Ok(Turn::act(TraversalAction::OverBound));
+            };
+            pairs += folded;
+        }
+        let told = std::mem::replace(&mut self.reported_right_slots, true);
+        Ok(Turn {
+            finished: self.next_ordinal >= slots,
+            ..Turn::act(TraversalAction::Progress(StepProgress {
+                pairs,
+                run_pairs: pairs,
+                right_slots: if told { 0 } else { partner.len() },
+                ..StepProgress::default()
+            }))
+        })
+    }
+
+    /// Folds the next partners of the left row, and goes to the next row where they are the last or decide it.
+    fn fold_chunk<J: JoinConsumer, B: Admission>(
+        &mut self, place: Place<'_, '_>, partner: &MaterializedRight, sink: &mut Sink<'_, J, B>,
+    ) -> Result<Fold<usize>> {
+        let step = place.step;
+        let left = entry(place.rows(), self.next_ordinal)?;
+        let run = place.partners(partner, self.next_ordinal)?;
+        let end = decide::chunk_end(self.run_offset, run.len(), SIDE_LIMIT);
+        let chunk = run.get(self.run_offset..end).ok_or_else(|| invalid("Stale join position"))?;
+        let ended = end == run.len();
+        let decided = step.decides(chunk.len());
+        let marks = std::slice::from_mut(&mut self.matched);
+        let fold = sink.fold_page(step, &[left], chunk, self.run_offset, marks, ended || decided)?;
+        self.matched |= decided;
+        self.run_offset = end;
+        if ended || !reads_on(step.mode, self.matched, step.can_fail()) {
+            self.next_ordinal += 1;
+            self.run_offset = 0;
+            self.matched = false;
+        }
+        Ok(fold)
+    }
+}
+
+/// Pairs the left rows from `resume` on with their materialized partners, for the next level.
+fn pair_materialized<C>(place: Place<'_, '_>, partner: &MaterializedRight, resume: &mut Resume) -> Result<Turn<C>> {
+    if resume.left >= place.slots() {
+        return Ok(Turn::finished());
+    }
+    let page = page_materialized(place, partner, *resume)?;
+    let finished = page.resume.is_none();
+    *resume = page.resume.unwrap_or(Resume { left: place.slots(), emitted: 0 });
+    let pairs: Vec<(usize, Option<&JoinedRow>)> = page
+        .pairs
+        .iter()
+        .map(|pair| Ok((pair.left, pair.right.map(|slot| entry(partner.rows(), slot)).transpose()?)))
+        .collect::<Result<_>>()?;
+    let mut admission = place.shape.account.scoped_admission();
+    let tuples = place.tuples.extend_refs(place.step.step + 1, &pairs, &mut admission)?;
+    let child = place.child(tuples, admission)?;
+    Ok(Turn {
+        finished,
+        child,
+        ..Turn::act(TraversalAction::Progress(StepProgress {
+            pairs: pairs.len(),
+            window_receipts: vec![page.receipt],
+            ..StepProgress::default()
+        }))
+    })
+}
+
+fn page_materialized(place: Place<'_, '_>, partner: &MaterializedRight, from: Resume) -> Result<equijoin::Page> {
+    let step = place.step;
+    if partner.is_unkeyed() || step.filtered() {
+        let on = step.on_predicate.as_ref().map(|on| &on.pred);
+        return partner.page_pairs_filtered(step.mode, place.keys, place.rows(), on, from, SIDE_LIMIT);
+    }
+    partner.page_pairs(step.mode, place.keys, from, SIDE_LIMIT)
 }
 
 enum LevelState<C> {
@@ -388,12 +1095,7 @@ enum LevelState<C> {
         resume: Resume,
     },
     IntermediateTable(IntermediateTableState<C>),
-    TerminalMaterialized {
-        next_ordinal: usize,
-        run_offset: usize,
-        matched: bool,
-        reported_right_slots: bool,
-    },
+    TerminalMaterialized(TerminalMaterializedState),
     TerminalTable(TerminalTableState<C>),
 }
 
@@ -405,15 +1107,15 @@ struct Level<C> {
     state: LevelState<C>,
 }
 
-impl<C> Level<C> {
+impl<C: Clone> Level<C> {
     fn open(
         depth: usize,
         mut tuples: Tuples,
         mut admission: HoldAdmission,
-        step: &StepCompiled<'_>,
-        is_terminal: bool,
-        account: &Account,
+        shape: &Shape<'_>,
     ) -> Result<Self> {
+        let step = entry(&shape.steps, depth)?;
+        let is_terminal = depth + 1 == shape.steps.len();
         let keys = if step.left_exprs.is_empty() {
             Vec::new()
         } else {
@@ -424,17 +1126,34 @@ impl<C> Level<C> {
                 LevelState::IntermediateMaterialized { resume: Resume::default() }
             },
             (false, StepPartner::Table(_)) => {
-                LevelState::IntermediateTable(IntermediateTableState::new(account))
+                LevelState::IntermediateTable(IntermediateTableState::new(&shape.account))
             },
-            (true, StepPartner::Materialized(_)) => LevelState::TerminalMaterialized {
-                next_ordinal: 0,
-                run_offset: 0,
-                matched: false,
-                reported_right_slots: false,
+            (true, StepPartner::Materialized(_)) => {
+                LevelState::TerminalMaterialized(TerminalMaterializedState::default())
             },
             (true, StepPartner::Table(_)) => LevelState::TerminalTable(TerminalTableState::new()),
         };
         Ok(Self { depth, tuples, keys, _admission: admission, state })
+    }
+
+    fn parts<'s, 'a>(&'s mut self, shape: &'s Shape<'a>) -> Result<(Place<'s, 'a>, &'s mut LevelState<C>)> {
+        let step = entry(&shape.steps, self.depth)?;
+        let place = Place { shape, step, depth: self.depth, tuples: &self.tuples, keys: &self.keys };
+        Ok((place, &mut self.state))
+    }
+
+    /// One turn of the level, up to a read, a bounded piece of work, or its end.
+    fn turn<J: JoinConsumer, B: Admission>(&mut self, shape: &Shape<'_>, sink: &mut Sink<'_, J, B>) -> Result<Turn<C>> {
+        let (place, state) = self.parts(shape)?;
+        match (state, place.step.partner) {
+            (LevelState::IntermediateMaterialized { resume }, StepPartner::Materialized(partner)) => {
+                pair_materialized(place, partner, resume)
+            },
+            (LevelState::IntermediateTable(st), StepPartner::Table(table)) => st.turn(place, &table),
+            (LevelState::TerminalMaterialized(st), StepPartner::Materialized(partner)) => st.turn(place, partner, sink),
+            (LevelState::TerminalTable(st), StepPartner::Table(table)) => st.turn(place, &table, sink),
+            _ => Err(invalid("Join level paired with another kind of partner")),
+        }
     }
 }
 
@@ -459,6 +1178,165 @@ enum TraversalState<C> {
     Done,
 }
 
+/// The relations given before a step, and the steps that the plan named before it.
+struct Named {
+    given: u8,
+    steps: u8,
+}
+
+/// The predicate of the base and those behind each step, all checked. That of the base reads the base alone.
+fn split_stages(
+    steps: usize, stages: &[TuplePredicate<TupleColumn>],
+) -> Result<(&TuplePredicate<TupleColumn>, &[TuplePredicate<TupleColumn>])> {
+    let miscounted = || invalid("Join traversal stages must equal steps.len() + 1");
+    if !decide::stages_fit(steps, stages.len()) {
+        return Err(miscounted());
+    }
+    let (base, behind) = stages.split_first().ok_or_else(miscounted)?;
+    for stage in stages {
+        stage.check()?;
+    }
+    if base.columns().into_iter().any(|column| column.relation != 0) {
+        return Err(invalid("Stage 0 predicate may reference only base relation 0"));
+    }
+    Ok((base, behind))
+}
+
+/// Validates the parents, the order and the partners of the steps, and the columns of every predicate, before any partner is
+/// read.
+fn compile_plan<'a>(
+    plan: &TraversalPlan<'a>, stages: &[TuplePredicate<TupleColumn>], types: &impl Fn(&TupleColumn) -> Option<ColumnType>,
+) -> Result<Vec<StepCompiled<'a>>> {
+    let mut named = Named { given: decide::with_relation(0, 0), steps: 0 };
+    let mut compiled = Vec::with_capacity(plan.steps.len());
+    for (spec, stage) in plan.steps.iter().zip(stages) {
+        name_step(spec.step, plan.steps.len(), &mut named)?;
+        compiled.push(compile_step(spec, named.given, types)?);
+        if shows_right(spec.mode) {
+            named.given = decide::with_relation(named.given, spec.step + 1);
+        }
+        if stage.columns().into_iter().any(|column| !decide::has_relation(named.given, column.relation)) {
+            return Err(invalid("Staged predicate references an unavailable or non-emitting relation"));
+        }
+    }
+    Ok(compiled)
+}
+
+/// Takes the relationship that a step names. No other step names it.
+fn name_step(step: usize, steps: usize, named: &mut Named) -> Result<()> {
+    if !decide::step_in_range(step, steps, MAX_RELATIONSHIPS) {
+        return Err(invalid("Join step index out of range"));
+    }
+    if decide::has_relation(named.steps, step) {
+        return Err(invalid("Duplicate join step index in traversal plan"));
+    }
+    named.steps = decide::with_relation(named.steps, step);
+    Ok(())
+}
+
+fn compile_step<'a>(
+    spec: &TraversalStepSpec<'a>, given: u8, types: &impl Fn(&TupleColumn) -> Option<ColumnType>,
+) -> Result<StepCompiled<'a>> {
+    check_partner(spec)?;
+    for expr in spec.left_exprs {
+        check_left_key(expr, given, types)?;
+    }
+    if spec.require_present.is_some_and(|relation| !decide::has_relation(given, relation)) {
+        return Err(invalid("Join require_present references an unavailable or non-emitting relation"));
+    }
+    Ok(StepCompiled {
+        step: spec.step,
+        mode: spec.mode,
+        left_exprs: spec.left_exprs,
+        equality: spec.equality,
+        require_present: spec.require_present,
+        on_predicate: spec.on_predicate.map(|on| compile_on(on, spec.step + 1, given, types)).transpose()?.flatten(),
+        partner: spec.partner,
+    })
+}
+
+/// Refuses a step whose left keys do not fit its partner.
+fn check_partner(spec: &TraversalStepSpec<'_>) -> Result<()> {
+    let keys = spec.left_exprs.len();
+    match spec.partner {
+        StepPartner::Table(table) if decide::index_fits(keys, table.indexed_len, table.full_indexed, MAX_JOIN_KEYS) => Ok(()),
+        StepPartner::Table(_) => Err(invalid("Invalid table join partner key configuration")),
+        StepPartner::Materialized(partner) => check_materialized(partner.is_unkeyed(), keys),
+    }
+}
+
+fn check_materialized(unkeyed: bool, keys: usize) -> Result<()> {
+    if unkeyed && keys > 0 {
+        return Err(invalid("Unkeyed materialized join must have empty left keys"));
+    }
+    if !unkeyed && !decide::keys_fit(keys, MAX_JOIN_KEYS) {
+        return Err(invalid("Keyed materialized join names 1 to 8 left keys"));
+    }
+    Ok(())
+}
+
+/// Refuses a left key without an order, or one that reads a relation not given before.
+fn check_left_key(
+    expr: &ScalarExpr<TupleColumn>, given: u8, types: &impl Fn(&TupleColumn) -> Option<ColumnType>,
+) -> Result<()> {
+    expr.check().map_err(ScalarError::into_anomaly)?;
+    let look = |named: &TupleColumn| KeyWithoutOrder::of_column(&named.field, &types(named)?);
+    if let Some(refused) = KeyWithoutOrder::of_expr(expr, &look) { return Err(refused.into_anomaly()); }
+    if expr.columns().into_iter().any(|column| !decide::has_relation(given, column.relation)) {
+        return Err(invalid("Join left key expression references an unavailable or non-emitting relation"));
+    }
+    Ok(())
+}
+
+/// The ON of the step that joins `relation`, or `None` where it holds for every pair.
+fn compile_on(
+    on: &TuplePredicate<TupleColumn>, relation: usize, given: u8, types: &impl Fn(&TupleColumn) -> Option<ColumnType>,
+) -> Result<Option<On>> {
+    on.check()?;
+    if on.columns().into_iter().any(|column| !decide::on_may_read(column.relation, relation, given)) {
+        return Err(invalid("Join ON predicate references an unavailable or non-emitting relation"));
+    }
+    let can_fail = on.can_fail(&|named: &TupleColumn| Kind::of_type(types(named).as_ref()));
+    Ok(on_pairs(on, Some(relation))?.map(|pred| On { pred, can_fail }))
+}
+
+/// A predicate over tuples as one over pairs, whose right rows are those of `right`. `None` where it holds for every pair.
+fn on_pairs(predicate: &TuplePredicate<TupleColumn>, right: Option<usize>) -> Result<Option<TuplePredicate<Column>>> {
+    if predicate.is_trivial() {
+        return Ok(None);
+    }
+    let mapped = predicate.clone().map(&|named: TupleColumn| {
+        if right == Some(named.relation) {
+            Column { side: Side::Right, name: named.field }
+        } else {
+            Column { side: Side::Left, name: column(named.relation, &named.field) }
+        }
+    });
+    mapped.check()?;
+    Ok((!mapped.is_trivial()).then_some(mapped))
+}
+
+/// The state before the first step, with the base rows charged to the account of the traversal.
+fn begin<C: Clone>(
+    shape: &Shape<'_>, base_stage: &TuplePredicate<TupleColumn>, base_rows: Vec<JoinedRow>, base_hold: Hold,
+) -> Result<TraversalState<C>> {
+    if base_rows.is_empty() {
+        return Ok(TraversalState::Done);
+    }
+    let mut admission = shape.account.scoped_admission();
+    let tuples = Tuples::base(base_rows, &mut admission)?;
+    drop(base_hold);
+    if shape.steps.is_empty() {
+        return Ok(TraversalState::BaseOnly { tuples, _admission: admission });
+    }
+    let tuples = tuples.retain_checked(base_stage, &mut admission)?;
+    if tuples.rows().is_empty() {
+        return Ok(TraversalState::Done);
+    }
+    let first = Level::open(0, tuples, admission, shape)?;
+    Ok(TraversalState::Running { levels: vec![first], awaiting: Awaiting::None })
+}
+
 /// Passive bounded state machine traversing one base window through
 /// `0..=MAX_RELATIONSHIPS` joined relationships into a [`JoinConsumer`].
 ///
@@ -466,12 +1344,8 @@ enum TraversalState<C> {
 /// cancellation) drops all stacked [`HoldAdmission`]s and in-flight [`Hold`]s,
 /// releasing 100% of charged operator bytes automatically.
 pub struct JoinTraversal<'a, C> {
-    steps: Vec<StepCompiled<'a>>,
-    stages: &'a [TuplePredicate<TupleColumn>],
-    final_stage: Option<TuplePredicate<Column>>,
-    last_mode: Option<Mode>,
+    shape: Shape<'a>,
     consumer_validated: bool,
-    account: Account,
     state: TraversalState<C>,
 }
 
@@ -490,194 +1364,13 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
         if plan.steps.len() > MAX_RELATIONSHIPS {
             return Err(invalid("A join traversal supports at most 7 relationships"));
         }
-        if plan.stages.len() != plan.steps.len() + 1 {
-            return Err(invalid("Join traversal stages must equal steps.len() + 1"));
-        }
-        let [base_stage, step_stages @ ..] = plan.stages else {
-            return Err(invalid("Join traversal stages must equal steps.len() + 1"));
-        };
-        for stage in plan.stages {
-            stage.check()?;
-        }
-
-        // Validate DAG parent/emission ordering, step uniqueness, partner bounds,
-        // and stage column availability fail-closed before reading any partner.
-        let mut emitted_mask: u8 = 1u8 << 0; // relation 0 (base) is always emitted
-        let mut seen_steps: u8 = 0;
-
-        for col in base_stage.columns() {
-            if col.relation != 0 {
-                return Err(invalid("Stage 0 predicate may reference only base relation 0"));
-            }
-        }
-
-        let mut compiled = Vec::with_capacity(plan.steps.len());
-        for (spec, stage) in plan.steps.iter().zip(step_stages) {
-            if spec.step >= plan.steps.len() || spec.step >= MAX_RELATIONSHIPS {
-                return Err(invalid("Join step index out of range"));
-            }
-            let step_bit = 1u8 << spec.step;
-            if (seen_steps & step_bit) != 0 {
-                return Err(invalid("Duplicate join step index in traversal plan"));
-            }
-            seen_steps |= step_bit;
-
-            match spec.partner {
-                StepPartner::Table(table) => {
-                    if !(1..=MAX_JOIN_KEYS).contains(&spec.left_exprs.len())
-                        || !(1..=MAX_JOIN_KEYS).contains(&table.indexed_len)
-                        || table.indexed_len > spec.left_exprs.len()
-                        || (table.full_indexed && table.indexed_len != spec.left_exprs.len())
-                    {
-                        return Err(invalid("Invalid table join partner key configuration"));
-                    }
-                },
-                StepPartner::Materialized(mat) => {
-                    if mat.is_unkeyed() {
-                        if !spec.left_exprs.is_empty() {
-                            return Err(invalid("Unkeyed materialized join must have empty left keys"));
-                        }
-                    } else if !(1..=MAX_JOIN_KEYS).contains(&spec.left_exprs.len()) {
-                        return Err(invalid("Keyed materialized join names 1 to 8 left keys"));
-                    }
-                },
-            }
-
-            for expr in spec.left_exprs {
-                expr.check().map_err(ScalarError::into_anomaly)?;
-                let look = |named: &TupleColumn| KeyWithoutOrder::of_column(&named.field, &types(named)?);
-                if let Some(refused) = KeyWithoutOrder::of_expr(expr, &look) { return Err(refused.into_anomaly()); }
-                for col in expr.columns() {
-                    if col.relation >= 8 || (emitted_mask & (1u8 << col.relation)) == 0 {
-                        return Err(invalid(
-                            "Join left key expression references an unavailable or non-emitting relation",
-                        ));
-                    }
-                }
-            }
-
-            if let Some(req) = spec.require_present
-                && (req >= 8 || (emitted_mask & (1u8 << req)) == 0)
-            {
-                return Err(invalid(
-                    "Join require_present references an unavailable or non-emitting relation",
-                ));
-            }
-
-            let step_rel = spec.step + 1;
-            let on_predicate = match spec.on_predicate {
-                None => None,
-                Some(pred) => {
-                    pred.check()?;
-                    for col in pred.columns() {
-                        let available = col.relation == step_rel
-                            || (col.relation < 8 && (emitted_mask & (1u8 << col.relation)) != 0);
-                        if !available {
-                            return Err(invalid(
-                                "Join ON predicate references an unavailable or non-emitting relation",
-                            ));
-                        }
-                    }
-                    let mapped = pred.clone().map(&|named: TupleColumn| {
-                        if named.relation == step_rel {
-                            Column { side: Side::Right, name: named.field }
-                        } else {
-                            Column { side: Side::Left, name: column(named.relation, &named.field) }
-                        }
-                    });
-                    mapped.check()?;
-                    let can_fail = pred.can_fail(&|named: &TupleColumn| Kind::of_type(types(named).as_ref()));
-                    (!mapped.is_trivial()).then_some(On { pred: mapped, can_fail })
-                },
-            };
-
-            if shows_right(spec.mode) {
-                emitted_mask |= 1u8 << step_rel;
-            }
-
-            for col in stage.columns() {
-                if col.relation >= 8 || (emitted_mask & (1u8 << col.relation)) == 0 {
-                    return Err(invalid(
-                        "Staged predicate references an unavailable or non-emitting relation",
-                    ));
-                }
-            }
-
-            compiled.push(StepCompiled {
-                step: spec.step,
-                mode: spec.mode,
-                left_exprs: spec.left_exprs,
-                equality: spec.equality,
-                require_present: spec.require_present,
-                on_predicate,
-                partner: spec.partner,
-            });
-        }
-
-        let last_rel = compiled.last().map(|s| s.step + 1);
-        let last_mode = compiled.last().map(|s| s.mode);
-        let raw_final = step_stages.last().unwrap_or(base_stage);
-        let final_stage = if raw_final.is_trivial() {
-            None
-        } else {
-            let mapped = raw_final.clone().map(&|named: TupleColumn| {
-                if last_rel == Some(named.relation) {
-                    Column { side: Side::Right, name: named.field }
-                } else {
-                    Column { side: Side::Left, name: column(named.relation, &named.field) }
-                }
-            });
-            mapped.check()?;
-            (!mapped.is_trivial()).then_some(mapped)
-        };
-
-        if base_rows.is_empty() {
-            drop(base_hold);
-            return Ok(Self {
-                steps: compiled,
-                stages: plan.stages,
-                final_stage,
-                last_mode,
-                consumer_validated: false,
-                account,
-                state: TraversalState::Done,
-            });
-        }
-
-        let mut base_admission = account.scoped_admission();
-        let base_tuples = Tuples::base(base_rows, &mut base_admission)?;
-        drop(base_hold);
-
-        let state = if let Some(first_step) = compiled.first() {
-            let base_tuples = base_tuples.retain_checked(base_stage, &mut base_admission)?;
-            if base_tuples.rows().is_empty() {
-                drop(base_tuples);
-                drop(base_admission);
-                TraversalState::Done
-            } else {
-                let first_level = Level::open(
-                    0,
-                    base_tuples,
-                    base_admission,
-                    first_step,
-                    compiled.len() == 1,
-                    &account,
-                )?;
-                TraversalState::Running { levels: vec![first_level], awaiting: Awaiting::None }
-            }
-        } else {
-            TraversalState::BaseOnly { tuples: base_tuples, _admission: base_admission }
-        };
-
-        Ok(Self {
-            steps: compiled,
-            stages: plan.stages,
-            final_stage,
-            last_mode,
-            consumer_validated: false,
-            account,
-            state,
-        })
+        let (base_stage, step_stages) = split_stages(plan.steps.len(), plan.stages)?;
+        let steps = compile_plan(&plan, step_stages, types)?;
+        let last = step_stages.last().unwrap_or(base_stage);
+        let final_stage = on_pairs(last, steps.last().map(|step| step.step + 1))?;
+        let shape = Shape { steps, stages: plan.stages, final_stage, account };
+        let state = begin(&shape, base_stage, base_rows, base_hold)?;
+        Ok(Self { shape, consumer_validated: false, state })
     }
 
     /// Advance the traversal until it requires an authorized read, completes a
@@ -687,60 +1380,47 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
         consumer: &mut impl JoinConsumer,
         consumer_budget: &mut impl Admission,
     ) -> Result<TraversalAction<C>> {
-        if !self.consumer_validated {
-            consumer.validate_for_traversal(self.last_mode)?;
-            self.consumer_validated = true;
-        }
-
+        self.validate(consumer)?;
         loop {
-            match &mut self.state {
+            match &self.state {
                 TraversalState::Done => return Ok(TraversalAction::Done),
                 TraversalState::OverBound => return Ok(TraversalAction::OverBound),
-                TraversalState::BaseOnly { .. } => {
-                    let TraversalState::BaseOnly { tuples, _admission } =
-                        std::mem::replace(&mut self.state, TraversalState::Done)
-                    else {
-                        return Err(invalid("Missing traversal level"));
-                    };
-                    let mut pairs = 0usize;
-                    for row in tuples.rows() {
-                        pairs += 1;
-                        if matches!(
-                            emit_terminal_pair(
-                                self.final_stage.as_ref(),
-                                row,
-                                None,
-                                consumer,
-                                consumer_budget,
-                            )?,
-                            Fold::OverBound
-                        ) {
-                            drop(tuples);
-                            drop(_admission);
-                            self.state = TraversalState::OverBound;
-                            return Ok(TraversalAction::OverBound);
-                        }
-                    }
-                    drop(tuples);
-                    drop(_admission);
-                    return Ok(TraversalAction::Progress(StepProgress {
-                        pairs,
-                        ..StepProgress::default()
-                    }));
-                },
-                TraversalState::Running { awaiting, .. } => {
-                    if !matches!(awaiting, Awaiting::None) {
-                        return Err(invalid("Join traversal is awaiting a read reply"));
-                    }
-                },
+                TraversalState::BaseOnly { .. } => return self.fold_base(consumer, consumer_budget),
+                TraversalState::Running { awaiting: Awaiting::None, .. } => {},
+                TraversalState::Running { .. } => return Err(invalid("Join traversal is awaiting a read reply")),
             }
-
-            // Drive the top level of the stack.
-            let action = self.step_top(consumer, consumer_budget)?;
-            if let Some(action) = action {
+            if let Some(action) = self.step_top(consumer, consumer_budget)? {
                 return Ok(action);
             }
         }
+    }
+
+    /// Checks the consumer against the last step, once.
+    fn validate(&mut self, consumer: &impl JoinConsumer) -> Result<()> {
+        if !self.consumer_validated {
+            consumer.validate_for_traversal(self.shape.steps.last().map(|step| step.mode))?;
+            self.consumer_validated = true;
+        }
+        Ok(())
+    }
+
+    /// Gives every base row to the consumer, where the plan joins nothing.
+    fn fold_base(
+        &mut self,
+        consumer: &mut impl JoinConsumer,
+        consumer_budget: &mut impl Admission,
+    ) -> Result<TraversalAction<C>> {
+        let TraversalState::BaseOnly { tuples, _admission } = std::mem::replace(&mut self.state, TraversalState::Done) else {
+            return Err(invalid("Missing traversal level"));
+        };
+        let mut sink = self.shape.sink(consumer, consumer_budget);
+        for row in tuples.rows() {
+            let Fold::Folded(()) = sink.give(row, None)? else {
+                self.state = TraversalState::OverBound;
+                return Ok(TraversalAction::OverBound);
+            };
+        }
+        Ok(TraversalAction::Progress(StepProgress { pairs: tuples.rows().len(), ..StepProgress::default() }))
     }
 
     /// Supply the authorized result of a requested [`TraversalAction::ReadBatch`]
@@ -751,140 +1431,26 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
         consumer: &mut impl JoinConsumer,
         consumer_budget: &mut impl Admission,
     ) -> Result<TraversalAction<C>> {
-        if reply.keys.len() != reply.rows.len() || reply.rows.len() > SIDE_LIMIT {
+        if !decide::reply_fits(reply.keys.len(), reply.rows.len(), SIDE_LIMIT) {
             return Err(invalid("Invalid batched join reply"));
         }
         let TraversalState::Running { levels, awaiting } = &mut self.state else {
             return Err(invalid("Unexpected batch reply on inactive traversal"));
         };
-        let awaiting_state = std::mem::replace(awaiting, Awaiting::None);
-        match awaiting_state {
-            Awaiting::IntermediateBatch { slot, probes } => {
-                validate_batch_keys(&probes, &reply.keys, reply.below.as_ref())?;
-                let least = probes.first().ok_or_else(|| invalid("Batch reply supplied for empty probes"))?.clone();
-                let (settled_any, next_frontier) = Frontier::opened(least.clone(), reply.below.clone());
-                let level = levels.last_mut().ok_or_else(|| invalid("Missing traversal level"))?;
-                let LevelState::IntermediateTable(st) = &mut level.state else {
-                    return Err(invalid("Batch reply mismatched intermediate table level"));
-                };
-                st.progress.right_slots += reply.rows.len();
-                st.plan.batched(settled_any);
-                st.frontier = next_frontier;
-                *st.windows.get_mut(slot).ok_or_else(|| invalid("Missing join window"))? = Some(BatchWindow {
-                    from: Some(least),
-                    keys: reply.keys,
-                    rows: reply.rows,
-                    below: reply.below,
-                    _hold: reply.hold,
-                });
-                self.advance(consumer, consumer_budget)
+        let awaited = std::mem::replace(awaiting, Awaiting::None);
+        let level = levels.last_mut().ok_or_else(|| invalid("Missing traversal level"))?;
+        let (place, state) = level.parts(&self.shape)?;
+        let turn = match (awaited, state, place.step.partner) {
+            (Awaiting::IntermediateBatch { slot, probes }, LevelState::IntermediateTable(st), _) => {
+                st.take_batch(slot, &probes, reply)?;
+                Turn::quiet()
             },
-            Awaiting::TerminalBatch { probes } => {
-                validate_batch_keys(&probes, &reply.keys, reply.below.as_ref())?;
-                let first = probes.first().ok_or_else(|| invalid("Batch reply supplied for empty probes"))?;
-                let (finished_level, progress) = {
-                    let level = levels.last_mut().ok_or_else(|| invalid("Missing terminal level"))?;
-                    let depth = level.depth;
-                    let step = entry(&self.steps, depth)?;
-                    let StepPartner::Table(table) = step.partner else {
-                        return Err(invalid("Terminal batch reply mismatched table partner"));
-                    };
-                    let LevelState::TerminalTable(st) = &mut level.state else {
-                        return Err(invalid("Batch reply mismatched terminal table level"));
-                    };
-                    let rows = level.tuples.rows();
-                    let keys = &level.keys;
-                    let settled: Vec<(Option<&JoinKey>, &JoinedRow)> = keys
-                        .iter()
-                        .map(Option::as_ref)
-                        .zip(rows)
-                        .filter(|&(key, _)| st.pending.settles(reply.below.as_ref(), key))
-                        .collect();
-                    let settled_any = settled.iter().any(|(key, _)| key.is_some());
-                    if let Some(ref below) = reply.below {
-                        let valid_progress = if settled_any { first < below } else { first == below };
-                        if !valid_progress {
-                            return Err(invalid("Batch reply below bound failed forward progress"));
-                        }
-                    }
-                    let mut progress = StepProgress::default();
-                    let BatchReply { keys: found_keys, rows: right_rows, below, hold } = reply;
-                    if !settled.is_empty() {
-                        let window_keys: Vec<Option<&JoinKey>> =
-                            settled.iter().map(|&(key, _)| key).collect();
-                        let window_rows: Vec<&JoinedRow> =
-                            settled.iter().map(|&(_, row)| row).collect();
-                        let right_keys: Vec<Option<&JoinKey>> =
-                            found_keys.iter().map(Option::as_ref).collect();
-                        let fold = fold_terminal_window(
-                            step.mode,
-                            step.on_predicate.as_ref(),
-                            self.final_stage.as_ref(),
-                            (&window_keys, &window_rows),
-                            (&right_keys, &right_rows),
-                            JOIN_SCRATCH_BYTES,
-                            consumer,
-                            consumer_budget,
-                        )?;
-                        drop(hold);
-                        match fold {
-                            Fold::OverBound => {
-                                self.state = TraversalState::OverBound;
-                                return Ok(TraversalAction::OverBound);
-                            },
-                            Fold::Folded(receipt) => {
-                                progress.pairs = receipt.enumerated;
-                                progress.right_slots = right_keys.len();
-                                progress.window_receipts.push(receipt);
-                            },
-                        }
-                    } else {
-                        drop(hold);
-                    }
-
-                    let finished_level = match below {
-                        None => true,
-                        Some(below) => {
-                            st.inputs.batched(settled_any);
-                            st.pending = st.pending.behind(Some(below));
-                            st.inputs.unsettled = keys
-                                .iter()
-                                .flatten()
-                                .filter(|k| st.pending.admits(Some(*k)))
-                                .collect::<BTreeSet<_>>()
-                                .len();
-                            st.access = plan_probe_access(
-                                st.inputs,
-                                &table.disclosure,
-                                table.allow_cost_alternatives,
-                            )
-                            .plan;
-                            false
-                        },
-                    };
-                    (finished_level, progress)
-                };
-
-                if finished_level {
-                    levels.pop();
-                    if levels.is_empty() {
-                        self.state = TraversalState::Done;
-                    }
-                }
-
-                if progress.pairs > 0
-                    || progress.right_slots > 0
-                    || !progress.window_receipts.is_empty()
-                {
-                    Ok(TraversalAction::Progress(progress))
-                } else {
-                    self.advance(consumer, consumer_budget)
-                }
+            (Awaiting::TerminalBatch { probes }, LevelState::TerminalTable(st), StepPartner::Table(table)) => {
+                st.fold_batch(place, &table, &probes, reply, &mut self.shape.sink(consumer, consumer_budget))?
             },
-            Awaiting::None | Awaiting::IntermediateRun { .. } | Awaiting::TerminalRun => {
-                Err(invalid("Unexpected batch reply"))
-            },
-        }
+            _ => return Err(invalid("Unexpected batch reply")),
+        };
+        self.finish(turn, consumer, consumer_budget)
     }
 
     /// Supply the authorized result of a requested [`TraversalAction::ReadRun`]
@@ -901,210 +1467,23 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
         let TraversalState::Running { levels, awaiting } = &mut self.state else {
             return Err(invalid("Unexpected run reply on inactive traversal"));
         };
-        let awaiting_state = std::mem::replace(awaiting, Awaiting::None);
-        match awaiting_state {
-            Awaiting::IntermediateRun { page_anchor } => {
-                let level = levels.last_mut().ok_or_else(|| invalid("Missing traversal level"))?;
-                let depth = level.depth;
-                let step = entry(&self.steps, depth)?;
-                let LevelState::IntermediateTable(st) = &mut level.state else {
-                    return Err(invalid("Run reply mismatched intermediate table level"));
-                };
-                st.progress.run_reads += 1;
-                let RunReply { rows: found, next, hold: mut page_hold } = reply;
-                let page_len = found.len();
-
-                if st.run_skip > 0 && page_len <= st.run_skip {
-                    st.progress.run_replayed += page_len;
-                    let rest = st.run_skip - page_len;
-                    drop(found);
-                    drop(page_hold);
-                    if next.is_none() && rest > 0 {
-                        return Err(invalid("Stale join run skip past end of run"));
-                    }
-                    let after = after_page(step.mode, st.matched_any, false, page_len, page_len, next.is_some());
-                    st.go_on(after, None, next);
-                    st.run_skip = rest;
-                    return self.advance(consumer, consumer_budget);
-                }
-
-                let skip = st.run_skip;
-                if skip > 0 {
-                    st.progress.run_replayed += skip;
-                    st.run_skip = 0;
-                }
-
-                let left_row = entry(level.tuples.rows(), st.ordinal)?;
-                let can_fail = step.on_predicate.as_ref().is_some_and(|on| on.can_fail);
-                let mut decided = false;
-                let mut looked = page_len;
-
-                for (idx, row) in found.into_iter().enumerate() {
-                    if idx < skip {
-                        continue;
-                    }
-                    let matched = match step.on_predicate.as_ref() {
-                        Some(on) => eval_on_pair(&on.pred, left_row, &row)?,
-                        None => true,
-                    };
-                    if !matched {
-                        continue;
-                    }
-                    let first = !st.matched_any;
-                    st.matched_any = true;
-                    match step.mode {
-                        Mode::Inner | Mode::Left => {
-                            let row_bytes = fields_bytes(&row) as u64;
-                            let row_hold = page_hold.split(row_bytes.min(page_hold.bytes()));
-                            st.pair_holds.absorb(row_hold);
-                            st.pairs.push((st.ordinal, Some(row)));
-                            st.emitted += 1;
-                            st.progress.run_pairs += 1;
-                            if st.pairs.len() == SIDE_LIMIT {
-                                looked = idx + 1;
-                                break;
-                            }
-                        },
-                        Mode::Semi if first => {
-                            st.pairs.push((st.ordinal, None));
-                            st.progress.run_pairs += 1;
-                        },
-                        Mode::Semi | Mode::Anti => {},
-                    }
-                    if !reads_on(step.mode, true, can_fail) {
-                        decided = true;
-                        break;
-                    }
-                }
-                drop(page_hold);
-
-                let after = after_page(step.mode, st.matched_any, decided, looked, page_len, next.is_some());
-                st.go_on(after, page_anchor, next);
-
-                self.advance(consumer, consumer_budget)
+        let awaited = std::mem::replace(awaiting, Awaiting::None);
+        let level = levels.last_mut().ok_or_else(|| invalid("Missing traversal level"))?;
+        let (place, state) = level.parts(&self.shape)?;
+        let turn = match (awaited, state, place.step.partner) {
+            (Awaiting::IntermediateRun { page_anchor }, LevelState::IntermediateTable(st), _) => {
+                st.take_page(place, page_anchor, reply)?;
+                Turn::quiet()
             },
-            Awaiting::TerminalRun => {
-                let (pairs, finished_level, over_bound) = {
-                    let level = levels.last_mut().ok_or_else(|| invalid("Missing terminal level"))?;
-                    let depth = level.depth;
-                    let step = entry(&self.steps, depth)?;
-                    let StepPartner::Table(table) = step.partner else {
-                        return Err(invalid("Terminal run reply mismatched table partner"));
-                    };
-                    let LevelState::TerminalTable(st) = &mut level.state else {
-                        return Err(invalid("Run reply mismatched terminal table level"));
-                    };
-                    let existence = !shows_right(step.mode);
-                    let has_on = step.on_predicate.is_some();
-                    let RunReply { rows: partners, next, hold } = reply;
-                    let found_len = partners.len();
-
-                    let (fold, ended) = {
-                        let active = st
-                            .active_run
-                            .as_mut()
-                            .ok_or_else(|| invalid("Missing active terminal run"))?;
-                        let hot_rows: Vec<&JoinedRow> = active
-                            .hot_slots
-                            .iter()
-                            .map(|&slot| entry(level.tuples.rows(), slot))
-                            .collect::<Result<_>>()?;
-                        let res = if has_on {
-                            let done = next.is_none();
-                            let fold = fold_terminal_run_matched(
-                                step.mode,
-                                step.on_predicate.as_ref(),
-                                self.final_stage.as_ref(),
-                                &hot_rows,
-                                &partners,
-                                &mut active.matched,
-                                done,
-                                consumer,
-                                consumer_budget,
-                            )?;
-                            let can_fail = step.on_predicate.as_ref().is_some_and(|on| on.can_fail);
-                            let ended = done || (existence && active.matched.iter().all(|&m| !reads_on(step.mode, m, can_fail)));
-                            (fold, ended)
-                        } else {
-                            let done = next.is_none() || (existence && found_len > 0);
-                            let fold = fold_terminal_run(
-                                step.mode,
-                                self.final_stage.as_ref(),
-                                &hot_rows,
-                                &partners,
-                                active.before,
-                                done,
-                                consumer,
-                                consumer_budget,
-                            )?;
-                            (fold, done)
-                        };
-                        active.before += found_len;
-                        res
-                    };
-                    drop(hold);
-
-                    match fold {
-                        Fold::OverBound => (0, false, true),
-                        Fold::Folded(pairs) => {
-                            let finished_level = if ended {
-                                let active = st
-                                    .active_run
-                                    .take()
-                                    .ok_or_else(|| invalid("Missing active terminal run"))?;
-                                st.inputs.ran();
-                                st.pending = Frontier::After(active.probe);
-                                st.inputs.unsettled = level
-                                    .keys
-                                    .iter()
-                                    .flatten()
-                                    .filter(|k| st.pending.admits(Some(*k)))
-                                    .collect::<BTreeSet<_>>()
-                                    .len();
-                                st.access = plan_probe_access(
-                                    st.inputs,
-                                    &table.disclosure,
-                                    table.allow_cost_alternatives,
-                                )
-                                .plan;
-                                st.inputs.unsettled == 0
-                            } else {
-                                st.active_run
-                                    .as_mut()
-                                    .ok_or_else(|| invalid("Missing active terminal run"))?
-                                    .continuation = next;
-                                false
-                            };
-                            (pairs, finished_level, false)
-                        },
-                    }
-                };
-
-                if over_bound {
-                    self.state = TraversalState::OverBound;
-                    return Ok(TraversalAction::OverBound);
-                }
-                if finished_level {
-                    levels.pop();
-                    if levels.is_empty() {
-                        self.state = TraversalState::Done;
-                    }
-                }
-
-                Ok(TraversalAction::Progress(StepProgress {
-                    pairs,
-                    run_reads: 1,
-                    run_pairs: pairs,
-                    ..StepProgress::default()
-                }))
+            (Awaiting::TerminalRun, LevelState::TerminalTable(st), StepPartner::Table(table)) => {
+                st.fold_run(place, &table, reply, &mut self.shape.sink(consumer, consumer_budget))?
             },
-            Awaiting::None | Awaiting::IntermediateBatch { .. } | Awaiting::TerminalBatch { .. } => {
-                Err(invalid("Unexpected run reply"))
-            },
-        }
+            _ => return Err(invalid("Unexpected run reply")),
+        };
+        self.finish(turn, consumer, consumer_budget)
     }
 
-    /// Execute one non-blocking transition on the top of `levels`.
+    /// Execute one non-blocking transition on the top level.
     /// Returns `Ok(Some(action))` when yielding to the caller, or `Ok(None)`
     /// to continue stepping immediately.
     fn step_top(
@@ -1112,634 +1491,48 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
         consumer: &mut impl JoinConsumer,
         consumer_budget: &mut impl Admission,
     ) -> Result<Option<TraversalAction<C>>> {
-        let TraversalState::Running { levels, awaiting } = &mut self.state else {
+        let TraversalState::Running { levels, .. } = &mut self.state else {
             return Ok(None);
         };
-        let Some(level) = levels.last_mut() else {
-            self.state = TraversalState::Done;
-            return Ok(Some(TraversalAction::Done));
-        };
-        let depth = level.depth;
-        let step = entry(&self.steps, depth)?;
-        let slots = level.tuples.rows().len();
+        let level = levels.last_mut().ok_or_else(|| invalid("Missing traversal level"))?;
+        let turn = level.turn(&self.shape, &mut self.shape.sink(consumer, consumer_budget))?;
+        self.settle(turn)
+    }
 
-        match &mut level.state {
-            LevelState::IntermediateMaterialized { resume } => {
-                let StepPartner::Materialized(mat) = step.partner else {
-                    return Err(invalid("IntermediateMaterialized paired with non-materialized partner"));
-                };
-                if resume.left >= slots {
-                    levels.pop();
-                    return Ok(None);
-                }
-                let page = if mat.is_unkeyed() || step.on_predicate.is_some() {
-                    mat.page_pairs_filtered(
-                        step.mode,
-                        &level.keys,
-                        level.tuples.rows(),
-                        step.on_predicate.as_ref().map(|on| &on.pred),
-                        *resume,
-                        SIDE_LIMIT,
-                    )?
-                } else {
-                    mat.page_pairs(step.mode, &level.keys, *resume, SIDE_LIMIT)?
-                };
-                let exhausted = match page.resume {
-                    Some(next_resume) => {
-                        *resume = next_resume;
-                        false
-                    },
-                    None => {
-                        *resume = Resume { left: slots, emitted: 0 };
-                        true
-                    },
-                };
-                let pair_refs: Vec<(usize, Option<&JoinedRow>)> = page
-                    .pairs
-                    .iter()
-                    .map(|pair| Ok((pair.left, pair.right.map(|slot| entry(mat.rows(), slot)).transpose()?)))
-                    .collect::<Result<_>>()?;
-                let pairs_count = pair_refs.len();
-                let mut next_admission = self.account.scoped_admission();
-                let child_tuples =
-                    level.tuples.extend_refs(step.step + 1, &pair_refs, &mut next_admission)?;
-                let child_tuples =
-                    child_tuples.retain_checked(entry(self.stages, depth + 1)?, &mut next_admission)?;
-                if exhausted {
-                    levels.pop();
-                }
-                if !child_tuples.rows().is_empty() {
-                    let child = Level::open(
-                        depth + 1,
-                        child_tuples,
-                        next_admission,
-                        entry(&self.steps, depth + 1)?,
-                        depth + 2 == self.steps.len(),
-                        &self.account,
-                    )?;
-                    levels.push(child);
-                }
-                Ok(Some(TraversalAction::Progress(StepProgress {
-                    pairs: pairs_count,
-                    window_receipts: vec![page.receipt],
-                    ..StepProgress::default()
-                })))
-            },
-
-            LevelState::IntermediateTable(st) => {
-                let StepPartner::Table(table) = step.partner else {
-                    return Err(invalid("IntermediateTable paired with non-table partner"));
-                };
-                let existence = !shows_right(step.mode);
-                let has_on = step.on_predicate.is_some();
-
-                loop {
-                    if st.pairs.len() >= SIDE_LIMIT || st.ordinal >= slots {
-                        // Release batch window holds BEFORE extending into the child level.
-                        st.windows = [None, None];
-                        st.slice_started = false;
-                        st.frontier = Frontier::All;
-                        st.plan = ProbeInputs::fresh(0, SIDE_LIMIT);
-
-                        let raw_pairs = std::mem::take(&mut st.pairs);
-                        let pair_holds = st.pair_holds.take();
-                        let mut progress = std::mem::take(&mut st.progress);
-                        let exhausted = st.ordinal >= slots;
-                        let pairs_count = raw_pairs.len();
-                        progress.pairs = pairs_count;
-
-                        if raw_pairs.is_empty() {
-                            drop(pair_holds);
-                            if exhausted {
-                                levels.pop();
-                            }
-                            if progress.run_reads > 0
-                                || progress.right_slots > 0
-                                || progress.run_replayed > 0
-                                || !progress.window_receipts.is_empty()
-                            {
-                                return Ok(Some(TraversalAction::Progress(progress)));
-                            }
-                            return Ok(None);
-                        }
-
-                        let mut next_admission = self.account.scoped_admission();
-                        let child_tuples =
-                            level.tuples.extend(step.step + 1, raw_pairs, &mut next_admission)?;
-                        drop(pair_holds);
-                        let child_tuples = child_tuples
-                            .retain_checked(entry(self.stages, depth + 1)?, &mut next_admission)?;
-                        if exhausted {
-                            levels.pop();
-                        }
-                        if !child_tuples.rows().is_empty() {
-                            let child = Level::open(
-                                depth + 1,
-                                child_tuples,
-                                next_admission,
-                                entry(&self.steps, depth + 1)?,
-                                depth + 2 == self.steps.len(),
-                                &self.account,
-                            )?;
-                            levels.push(child);
-                        }
-                        return Ok(Some(TraversalAction::Progress(progress)));
-                    }
-
-                    // Branch 2a: resuming an anchored single-key run mid-ordinal.
-                    if st.run.is_some() || st.run_skip > 0 {
-                        let probe = entry(&level.keys, st.ordinal)?
-                            .as_ref()
-                            .ok_or_else(|| invalid("Intermediate run resume missing join key"))?
-                            .clone();
-                        st.slice_started = true;
-                        let partial_or_null =
-                            !table.full_indexed || probe_has_null_prefix(&probe, table.indexed_len);
-                        let (want, adaptive) = if st.run_skip > 0 {
-                            (
-                                if partial_or_null {
-                                    SIDE_LIMIT
-                                } else {
-                                    st.run_skip.min(SIDE_LIMIT)
-                                },
-                                false,
-                            )
-                        } else if has_on {
-                            (SIDE_LIMIT, true)
-                        } else {
-                            let w = match step.mode {
-                                Mode::Inner | Mode::Left => {
-                                    (SIDE_LIMIT - st.pairs.len()).min(SIDE_LIMIT)
-                                },
-                                Mode::Semi | Mode::Anti => {
-                                    if partial_or_null { SIDE_LIMIT } else { 1 }
-                                },
-                            };
-                            (w, w > 1)
-                        };
-                        let page_anchor = st.run.clone();
-                        let continuation = st.run.take();
-                        *awaiting = Awaiting::IntermediateRun { page_anchor };
-                        return Ok(Some(TraversalAction::ReadRun {
-                            step: step.step,
-                            probe,
-                            want,
-                            adaptive,
-                            continuation,
-                        }));
-                    }
-
-                    // Branch 2b: fresh slice opens an initial batch over remaining non-null keys.
-                    if !st.slice_started {
-                        st.slice_started = true;
-                        let probes = distinct_probes(&level.keys, st.ordinal, |_| true)?;
-                        if !probes.is_empty() {
-                            *awaiting = Awaiting::IntermediateBatch {
-                                slot: 0,
-                                probes: probes.clone(),
-                            };
-                            return Ok(Some(TraversalAction::ReadBatch {
-                                step: step.step,
-                                probes,
-                                existence: existence && !has_on,
-                                max_rows: SIDE_LIMIT,
-                            }));
-                        }
-                        st.frontier = Frontier::Done;
-                    }
-
-                    // Branch 2c: null left key emits unmatched Left/Anti directly.
-                    let Some(probe_key) = entry(&level.keys, st.ordinal)?.as_ref() else {
-                        if emissions(step.mode, 0) == 1 {
-                            st.pairs.push((st.ordinal, None));
-                            st.progress.run_pairs += 1;
-                        }
-                        st.next_row();
-                        continue;
-                    };
-
-                    // Branch 2d: if probe is unsettled and within frontier, consult ProbeAccess.
-                    if st.emitted == 0
-                        && st.frontier.admits(Some(probe_key))
-                        && !st.windows.iter().flatten().any(|w| w.settles(probe_key))
-                    {
-                        let unsettled_probes =
-                            distinct_probes(&level.keys, st.ordinal, |k| st.frontier.admits(Some(k)))?;
-                        st.plan.unsettled = unsettled_probes.len();
-                        st.plan.room = SIDE_LIMIT - st.pairs.len();
-                        let probe_choice = plan_probe_access(
-                            st.plan,
-                            &table.disclosure,
-                            table.allow_cost_alternatives,
-                        );
-                        if probe_choice.plan == ProbeAccess::Batch && !unsettled_probes.is_empty() {
-                            st.windows[1] = None;
-                            *awaiting = Awaiting::IntermediateBatch {
-                                slot: 1,
-                                probes: unsettled_probes.clone(),
-                            };
-                            return Ok(Some(TraversalAction::ReadBatch {
-                                step: step.step,
-                                probes: unsettled_probes,
-                                existence: existence && !has_on,
-                                max_rows: SIDE_LIMIT,
-                            }));
-                        }
-                    }
-
-                    // Branch 2e: key is settled in an open batch window.
-                    if let Some(batch_idx) = st
-                        .windows
-                        .iter()
-                        .position(|w| w.as_ref().is_some_and(|w| w.settles(probe_key)))
-                    {
-                        let account = &self.account;
-                        let IntermediateTableState {
-                            ordinal,
-                            emitted,
-                            run,
-                            run_skip,
-                            matched_any,
-                            windows,
-                            pairs,
-                            pair_holds,
-                            progress,
-                            ..
-                        } = st;
-                        let batch = entry(windows, batch_idx)?
-                            .as_ref()
-                            .ok_or_else(|| invalid("Missing join window"))?;
-                        let end = level
-                            .keys
-                            .iter()
-                            .enumerate()
-                            .skip(*ordinal)
-                            .find(|(_, key)| key.as_ref().is_some_and(|k| !batch.settles(k)))
-                            .map_or(slots, |(slot, _)| slot);
-                        let left_keys =
-                            level.keys.get(..end).ok_or_else(|| invalid("Missing join window"))?;
-
-                        if let Some(On { pred: on_pred, can_fail }) = step.on_predicate.as_ref() {
-                            let mut scratch_admission = account.scoped_admission();
-                            let left_rows = level.tuples.rows();
-                            let receipt = with_scratch(
-                                &mut scratch_admission,
-                                run_workspace(batch.keys.len()),
-                                |_| {
-                                    let index = JoinMatches::new(
-                                        left_keys,
-                                        &batch.keys,
-                                        JOIN_SCRATCH_BYTES,
-                                    );
-                                    let mut enumerated = 0usize;
-                                    let mut ord = *ordinal;
-                                    while ord < end && pairs.len() < SIDE_LIMIT {
-                                        let key_run = index.run(ord);
-                                        let mut matched_here = false;
-                                        let mut emitted_here = 0usize;
-                                        let mut split_raw: Option<usize> = None;
-                                        for nth in 0..key_run.len() {
-                                            let Some(r_slot) = key_run.get(nth) else { break };
-                                            enumerated += 1;
-                                            let row = entry(&batch.rows, r_slot)?;
-                                            if eval_on_pair(on_pred, entry(left_rows, ord)?, row)? {
-                                                let first = !matched_here;
-                                                matched_here = true;
-                                                match step.mode {
-                                                    Mode::Inner | Mode::Left => {
-                                                        let row_hold = account
-                                                            .hold(checked_fields_bytes(row)?)?;
-                                                        pair_holds.absorb(row_hold);
-                                                        pairs.push((ord, Some(row.clone())));
-                                                        emitted_here += 1;
-                                                        if pairs.len() == SIDE_LIMIT {
-                                                            if nth + 1 < key_run.len() {
-                                                                split_raw = Some(nth + 1);
-                                                            }
-                                                            break;
-                                                        }
-                                                    },
-                                                    Mode::Semi if first => pairs.push((ord, None)),
-                                                    Mode::Semi | Mode::Anti => {},
-                                                }
-                                            }
-                                            if !reads_on(step.mode, matched_here, *can_fail) { break; }
-                                        }
-                                        if let Some(raw_skip) = split_raw {
-                                            *ordinal = ord;
-                                            *emitted = emitted_here;
-                                            *run = None;
-                                            *run_skip = raw_skip;
-                                            *matched_any = true;
-                                            break;
-                                        }
-                                        if !matched_here
-                                            && left_alone(step.mode, false)
-                                        {
-                                            enumerated += 1;
-                                            pairs.push((ord, None));
-                                        }
-                                        ord += 1;
-                                        *ordinal = ord;
-                                        *emitted = 0;
-                                        *run = None;
-                                        *run_skip = 0;
-                                        *matched_any = false;
-                                    }
-                                    Ok(Receipt {
-                                        strategy: index.strategy(),
-                                        workspace_bytes: index.workspace_bytes(),
-                                        enumerated,
-                                        replayed: 0,
-                                    })
-                                },
-                            )?;
-                            drop(scratch_admission);
-                            progress.window_receipts.push(receipt);
-                        } else {
-                            let from = Resume { left: *ordinal, emitted: *emitted };
-                            let page = equijoin::page(
-                                step.mode,
-                                left_keys,
-                                &batch.keys,
-                                from,
-                                SIDE_LIMIT - pairs.len(),
-                                JOIN_SCRATCH_BYTES,
-                            )?;
-                            progress.window_receipts.push(page.receipt);
-                            for pair in page.pairs {
-                                match pair.right {
-                                    Some(r_slot) => {
-                                        let row = entry(&batch.rows, r_slot)?;
-                                        let row_hold =
-                                            account.hold(checked_fields_bytes(row)?)?;
-                                        pair_holds.absorb(row_hold);
-                                        pairs.push((pair.left, Some(row.clone())));
-                                    },
-                                    None => {
-                                        pairs.push((pair.left, None));
-                                    },
-                                }
-                            }
-                            match page.resume {
-                                Some(Resume { left: next_ord, emitted: next_emitted }) => {
-                                    *ordinal = next_ord;
-                                    *emitted = next_emitted;
-                                    *run = None;
-                                    *run_skip = next_emitted;
-                                    *matched_any = next_emitted > 0;
-                                },
-                                None => {
-                                    *ordinal = end;
-                                    *emitted = 0;
-                                    *run = None;
-                                    *run_skip = 0;
-                                    *matched_any = false;
-                                },
-                            }
-                        }
-                        continue;
-                    }
-
-                    // Branch 2f: start a fresh single-key run for this unsettled key.
-                    let probe = probe_key.clone();
-                    let partial_or_null =
-                        !table.full_indexed || probe_has_null_prefix(&probe, table.indexed_len);
-                    let (want, adaptive) = if has_on {
-                        (SIDE_LIMIT, true)
-                    } else {
-                        let w = match step.mode {
-                            Mode::Inner | Mode::Left => {
-                                (SIDE_LIMIT - st.pairs.len()).min(SIDE_LIMIT)
-                            },
-                            Mode::Semi | Mode::Anti => {
-                                if partial_or_null { SIDE_LIMIT } else { 1 }
-                            },
-                        };
-                        (w, w > 1)
-                    };
-                    *awaiting = Awaiting::IntermediateRun { page_anchor: None };
-                    return Ok(Some(TraversalAction::ReadRun {
-                        step: step.step,
-                        probe,
-                        want,
-                        adaptive,
-                        continuation: None,
-                    }));
-                }
-            },
-
-            LevelState::TerminalMaterialized {
-                next_ordinal,
-                run_offset,
-                matched,
-                reported_right_slots,
-            } => {
-                let StepPartner::Materialized(mat) = step.partner else {
-                    return Err(invalid("TerminalMaterialized paired with non-materialized partner"));
-                };
-                if *next_ordinal >= slots {
-                    levels.pop();
-                    return Ok(None);
-                }
-                let existence = !shows_right(step.mode);
-                let can_fail = step.on_predicate.as_ref().is_some_and(|on| on.can_fail);
-                let mut pairs_this_step = 0usize;
-
-                while *next_ordinal < slots && pairs_this_step < SIDE_LIMIT {
-                    let left_row = entry(level.tuples.rows(), *next_ordinal)?;
-                    let slice: &[JoinedRow] = if mat.is_unkeyed() {
-                        mat.rows()
-                    } else {
-                        match entry(&level.keys, *next_ordinal)? {
-                            Some(key) => mat.run_for(key),
-                            None => &[],
-                        }
-                    };
-                    let end = (*run_offset).saturating_add(SIDE_LIMIT).min(slice.len());
-                    let chunk = slice
-                        .get(*run_offset..end)
-                        .ok_or_else(|| invalid("Stale join position"))?;
-                    let ended = end == slice.len();
-
-                    let fold = if step.on_predicate.is_some() {
-                        let mut matched_arr = [*matched];
-                        let fold = fold_terminal_run_matched(
-                            step.mode,
-                            step.on_predicate.as_ref(),
-                            self.final_stage.as_ref(),
-                            &[left_row],
-                            chunk,
-                            &mut matched_arr,
-                            ended,
-                            consumer,
-                            consumer_budget,
-                        )?;
-                        *matched = matched_arr[0];
-                        fold
-                    } else {
-                        let done = ended || (existence && !chunk.is_empty());
-                        let fold = fold_terminal_run(
-                            step.mode,
-                            self.final_stage.as_ref(),
-                            &[left_row],
-                            chunk,
-                            *run_offset,
-                            done,
-                            consumer,
-                            consumer_budget,
-                        )?;
-                        if existence && !chunk.is_empty() {
-                            *matched = true;
-                        }
-                        fold
-                    };
-
-                    let Fold::Folded(pairs) = fold else {
-                        self.state = TraversalState::OverBound;
-                        return Ok(Some(TraversalAction::OverBound));
-                    };
-                    pairs_this_step += pairs;
-                    *run_offset = end;
-                    if ended || !reads_on(step.mode, *matched, can_fail) {
-                        *next_ordinal += 1;
-                        *run_offset = 0;
-                        *matched = false;
-                    }
-                }
-
-                let right_slots = if !*reported_right_slots {
-                    *reported_right_slots = true;
-                    mat.len()
-                } else {
-                    0
-                };
-                if *next_ordinal >= slots {
-                    levels.pop();
-                    if levels.is_empty() {
-                        self.state = TraversalState::Done;
-                    }
-                }
-                Ok(Some(TraversalAction::Progress(StepProgress {
-                    pairs: pairs_this_step,
-                    run_pairs: pairs_this_step,
-                    right_slots,
-                    ..StepProgress::default()
-                })))
-            },
-
-            LevelState::TerminalTable(st) => {
-                let StepPartner::Table(table) = step.partner else {
-                    return Err(invalid("TerminalTable paired with non-table partner"));
-                };
-                let existence = !shows_right(step.mode);
-                let has_on = step.on_predicate.is_some();
-
-                loop {
-                    if let Some(active) = st.active_run.as_mut() {
-                        let want = if existence
-                            && !has_on
-                            && table.full_indexed
-                            && !probe_has_null_prefix(&active.probe, table.indexed_len)
-                        {
-                            1
-                        } else {
-                            SIDE_LIMIT
-                        };
-                        let probe = active.probe.clone();
-                        let continuation = active.continuation.take();
-                        *awaiting = Awaiting::TerminalRun;
-                        return Ok(Some(TraversalAction::ReadRun {
-                            step: step.step,
-                            probe,
-                            want,
-                            adaptive: want > 1,
-                            continuation,
-                        }));
-                    }
-
-                    let first = level
-                        .keys
-                        .iter()
-                        .flatten()
-                        .filter(|k| st.pending.admits(Some(*k)))
-                        .min()
-                        .cloned();
-                    if !matches!(st.pending, Frontier::All) && first.is_none() {
-                        levels.pop();
-                        return Ok(None);
-                    }
-
-                    match st.access {
-                        ProbeAccess::Batch => {
-                            let probes =
-                                distinct_probes(&level.keys, 0, |k| st.pending.admits(Some(k)))?;
-                            if probes.is_empty() {
-                                // Every slot in this terminal level has a None key; fold without any Store read.
-                                let window_keys: Vec<Option<&JoinKey>> =
-                                    level.keys.iter().map(Option::as_ref).collect();
-                                let window_rows: Vec<&JoinedRow> =
-                                    level.tuples.rows().iter().collect();
-                                let empty_keys: [Option<&JoinKey>; 0] = [];
-                                let fold = fold_terminal_window(
-                                    step.mode,
-                                    step.on_predicate.as_ref(),
-                                    self.final_stage.as_ref(),
-                                    (&window_keys, &window_rows),
-                                    (&empty_keys, &[]),
-                                    JOIN_SCRATCH_BYTES,
-                                    consumer,
-                                    consumer_budget,
-                                )?;
-                                let Fold::Folded(receipt) = fold else {
-                                    self.state = TraversalState::OverBound;
-                                    return Ok(Some(TraversalAction::OverBound));
-                                };
-                                levels.pop();
-                                if levels.is_empty() {
-                                    self.state = TraversalState::Done;
-                                }
-                                return Ok(Some(TraversalAction::Progress(StepProgress {
-                                    pairs: receipt.enumerated,
-                                    window_receipts: vec![receipt],
-                                    ..StepProgress::default()
-                                })));
-                            }
-                            *awaiting = Awaiting::TerminalBatch { probes: probes.clone() };
-                            return Ok(Some(TraversalAction::ReadBatch {
-                                step: step.step,
-                                probes,
-                                existence: existence && !has_on,
-                                max_rows: SIDE_LIMIT,
-                            }));
-                        },
-                        ProbeAccess::Run => {
-                            let probe = first
-                                .ok_or_else(|| invalid("Terminal run missing probe key"))?;
-                            let hot_slots: Vec<usize> = level
-                                .keys
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, key)| key.as_ref() == Some(&probe))
-                                .map(|(slot, _)| slot)
-                                .collect();
-                            let matched = if has_on {
-                                vec![false; hot_slots.len()]
-                            } else {
-                                Vec::new()
-                            };
-                            st.active_run = Some(ActiveTerminalRun {
-                                probe,
-                                hot_slots,
-                                before: 0,
-                                matched,
-                                continuation: None,
-                            });
-                        },
-                    }
-                }
-            },
+    /// Settles the turn that a reply gave, and goes on where it has nothing to report.
+    fn finish(
+        &mut self,
+        turn: Turn<C>,
+        consumer: &mut impl JoinConsumer,
+        consumer_budget: &mut impl Admission,
+    ) -> Result<TraversalAction<C>> {
+        match self.settle(turn)? {
+            Some(action) => Ok(action),
+            None => self.advance(consumer, consumer_budget),
         }
+    }
+
+    /// Puts a turn of the top level into effect. A finished level is released before the next one takes its keys.
+    fn settle(&mut self, turn: Turn<C>) -> Result<Option<TraversalAction<C>>> {
+        let Turn { action, finished, child, awaits } = turn;
+        if matches!(action, Some(TraversalAction::OverBound)) {
+            self.state = TraversalState::OverBound;
+            return Ok(action);
+        }
+        let TraversalState::Running { levels, awaiting } = &mut self.state else {
+            return Err(invalid("Missing traversal level"));
+        };
+        *awaiting = awaits;
+        if finished {
+            levels.pop();
+        }
+        if let Some(Child { depth, tuples, admission }) = child {
+            levels.push(Level::open(depth, tuples, admission, &self.shape)?);
+        }
+        if levels.is_empty() {
+            self.state = TraversalState::Done;
+        }
+        Ok(action)
     }
 }
 
@@ -1755,257 +1548,198 @@ pub(super) fn validate_batch_keys<K: Ord, P: std::borrow::Borrow<K>>(
     if below.is_some_and(|bound| bound < least) {
         return Err(invalid("Batch reply below bound precedes least requested probe"));
     }
-    for key in keys {
-        let Some(key) = key else {
-            return Err(invalid("Batch reply contains a null key"));
-        };
-        if probes.binary_search_by(|probe| probe.borrow().cmp(key)).is_err() {
-            return Err(invalid("Batch reply key was not requested"));
-        }
-        if below.is_some_and(|bound| key >= bound) {
-            return Err(invalid("Batch reply key is not strictly below its settled bound"));
-        }
+    keys.iter().try_for_each(|key| check_batch_key(probes, key.as_ref(), below))
+}
+
+/// Refuses a key of a batch reply that was not asked for, or that the reply does not settle.
+fn check_batch_key<K: Ord, P: std::borrow::Borrow<K>>(probes: &[P], key: Option<&K>, below: Option<&K>) -> Result<()> {
+    let Some(key) = key else {
+        return Err(invalid("Batch reply contains a null key"));
+    };
+    if probes.binary_search_by(|probe| probe.borrow().cmp(key)).is_err() {
+        return Err(invalid("Batch reply key was not requested"));
+    }
+    if below.is_some_and(|bound| key >= bound) {
+        return Err(invalid("Batch reply key is not strictly below its settled bound"));
     }
     Ok(())
 }
 
-/// Evaluate `final_stage` on one surviving terminal pair and forward passing pairs
-/// to `consumer`. Caller has already counted this pair as folded work.
-fn emit_terminal_pair(
-    final_stage: Option<&TuplePredicate<Column>>,
-    left: &JoinedRow,
-    right: Option<&JoinedRow>,
-    consumer: &mut impl JoinConsumer,
-    budget: &mut impl Admission,
-) -> Result<Fold<()>> {
-    if let Some(predicate) = final_stage {
-        let read = |column: &Column| column.of(left, right);
-        if !predicate.holds_checked(&read).map_err(ScalarError::into_anomaly)? {
+/// Where the pairs of a last step go: through the last predicate to the consumer.
+struct Sink<'s, J, B> {
+    stage: Option<&'s TuplePredicate<Column>>,
+    consumer: &'s mut J,
+    budget: &'s mut B,
+}
+
+impl<J: JoinConsumer, B: Admission> Sink<'_, J, B> {
+    /// Evaluate the final stage on one surviving terminal pair and forward passing pairs
+    /// to the consumer. The caller has already counted this pair as folded work.
+    fn give(&mut self, left: &JoinedRow, right: Option<&JoinedRow>) -> Result<Fold<()>> {
+        if let Some(predicate) = self.stage {
+            let read = |column: &Column| column.of(left, right);
+            if !predicate.holds_checked(&read).map_err(ScalarError::into_anomaly)? {
+                return Ok(Fold::Folded(()));
+            }
+        }
+        self.consumer.accept(left, right, self.budget)
+    }
+
+    /// Gives what a match of a left row gives: the pair where the join shows its partner, and the row itself, once, where the
+    /// join asks only for a match.
+    fn give_match(&mut self, mode: Mode, left: &JoinedRow, right: &JoinedRow, first: bool) -> Result<Fold<()>> {
+        match mode {
+            Mode::Inner | Mode::Left => self.give(left, Some(right)),
+            Mode::Semi if first => self.give(left, None),
+            Mode::Semi | Mode::Anti => Ok(Fold::Folded(())),
+        }
+    }
+
+    /// Folds the partners of a left row up to the one that decides it, and counts each in `folded`.
+    fn fold_matches<'r>(
+        &mut self, step: &StepCompiled<'_>, left: &JoinedRow, partners: impl Iterator<Item = Result<&'r JoinedRow>>,
+        matched: &mut bool, folded: &mut usize,
+    ) -> Result<Fold<()>> {
+        for partner in partners {
+            if !reads_on(step.mode, *matched, step.can_fail()) { break; }
+            let partner = partner?;
+            *folded += 1;
+            if step.matches(left, partner)? {
+                let first = !std::mem::replace(matched, true);
+                let Fold::Folded(()) = self.give_match(step.mode, left, partner, first)? else {
+                    return Ok(Fold::OverBound);
+                };
+            }
+        }
+        Ok(Fold::Folded(()))
+    }
+
+    /// Gives a left row alone at the end of its run, where no partner matched and the join gives such a row.
+    fn fold_alone(&mut self, mode: Mode, left: &JoinedRow, matched: bool, ended: bool, folded: &mut usize) -> Result<Fold<()>> {
+        if !ended || !decide::ends_alone(matched, left_alone(mode, false)) {
             return Ok(Fold::Folded(()));
         }
+        *folded += 1;
+        self.give(left, None)
     }
-    consumer.accept(left, right, budget)
-}
 
-#[allow(clippy::too_many_arguments)]
-fn fold_terminal_window<K: Ord>(
-    mode: Mode,
-    on: Option<&On>,
-    final_stage: Option<&TuplePredicate<Column>>,
-    left: (&[Option<K>], &[&JoinedRow]),
-    right: (&[Option<K>], &[JoinedRow]),
-    scratch_bytes: usize,
-    consumer: &mut impl JoinConsumer,
-    budget: &mut impl Admission,
-) -> Result<Fold<Receipt>> {
-    let ((left_keys, left_rows), (right_keys, right_rows)) = (left, right);
-    if left_keys.len() > SIDE_LIMIT
-        || right_keys.len() > SIDE_LIMIT
-        || left_keys.len() != left_rows.len()
-        || right_keys.len() != right_rows.len()
-    {
-        return Err(invalid("Invalid terminal equality join window"));
-    }
-    with_scratch(budget, run_workspace(right_keys.len()), |budget| {
-        let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
-        let mut enumerated = 0usize;
-        if let Some(On { pred: on_pred, can_fail }) = on {
-            for (ordinal, &left_row) in left_rows.iter().enumerate() {
-                let run = index.run(ordinal);
-                let mut matched_any = false;
-                for nth in 0..run.len() {
-                    let Some(right_ord) = run.get(nth) else { break };
-                    enumerated += 1;
-                    let right_row = entry(right_rows, right_ord)?;
-                    if eval_on_pair(on_pred, left_row, right_row)? {
-                        let first = !matched_any;
-                        matched_any = true;
-                        match mode {
-                            Mode::Inner | Mode::Left => {
-                                if matches!(
-                                    emit_terminal_pair(
-                                        final_stage,
-                                        left_row,
-                                        Some(right_row),
-                                        consumer,
-                                        budget,
-                                    )?,
-                                    Fold::OverBound
-                                ) {
-                                    return Ok(Fold::OverBound);
-                                }
-                            },
-                            Mode::Semi if first => {
-                                if matches!(
-                                    emit_terminal_pair(
-                                        final_stage,
-                                        left_row,
-                                        None,
-                                        consumer,
-                                        budget,
-                                    )?,
-                                    Fold::OverBound
-                                ) {
-                                    return Ok(Fold::OverBound);
-                                }
-                            },
-                            Mode::Semi | Mode::Anti => {},
-                        }
-                    }
-                    if !reads_on(mode, matched_any, *can_fail) { break; }
-                }
-                if !matched_any && left_alone(mode, false) {
-                    enumerated += 1;
-                    if matches!(
-                        emit_terminal_pair(
-                            final_stage,
-                            left_row,
-                            None,
-                            consumer,
-                            budget,
-                        )?,
-                        Fold::OverBound
-                    ) {
-                        return Ok(Fold::OverBound);
-                    }
-                }
-            }
-        } else {
-            for (ordinal, &left_row) in left_rows.iter().enumerate() {
-                let run = index.run(ordinal);
-                let count = emissions(mode, run.len());
-                for nth in 0..count {
-                    enumerated += 1;
-                    let partner = match mode {
-                        Mode::Inner | Mode::Left => run
-                            .get(nth)
-                            .map(|slot| entry(right_rows, slot))
-                            .transpose()?,
-                        Mode::Semi | Mode::Anti => None,
-                    };
-                    if matches!(
-                        emit_terminal_pair(
-                            final_stage,
-                            left_row,
-                            partner,
-                            consumer,
-                            budget,
-                        )?,
-                        Fold::OverBound
-                    ) {
-                        return Ok(Fold::OverBound);
-                    }
-                }
-            }
+    /// Folds left rows with all their partners in `right`.
+    fn fold_window<K: Ord>(
+        &mut self, step: &StepCompiled<'_>, left: (&[Option<K>], &[&JoinedRow]), right: (&[Option<K>], &[JoinedRow]),
+    ) -> Result<Fold<Receipt>> {
+        let ((left_keys, left_rows), (right_keys, right_rows)) = (left, right);
+        if !decide::reply_fits(left_keys.len(), left_rows.len(), SIDE_LIMIT)
+            || !decide::reply_fits(right_keys.len(), right_rows.len(), SIDE_LIMIT)
+        {
+            return Err(invalid("Invalid terminal equality join window"));
         }
-        Ok(Fold::Folded(Receipt {
-            strategy: index.strategy(),
-            workspace_bytes: index.workspace_bytes(),
-            enumerated,
-            replayed: 0,
-        }))
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn fold_terminal_run(
-    mode: Mode,
-    final_stage: Option<&TuplePredicate<Column>>,
-    left: &[&JoinedRow],
-    partners: &[JoinedRow],
-    before: usize,
-    ended: bool,
-    consumer: &mut impl JoinConsumer,
-    budget: &mut impl Admission,
-) -> Result<Fold<usize>> {
-    if left.len() > SIDE_LIMIT || partners.len() > SIDE_LIMIT {
-        return Err(invalid("Invalid terminal equality join run"));
-    }
-    let alone = alone_on_page(mode, before, partners.len(), ended);
-    let matched = if shows_right(mode) { partners } else { &[] };
-    let mut folded = 0usize;
-    for &row in left {
-        for partner in alone.then_some(None).into_iter().chain(matched.iter().map(Some)) {
-            folded += 1;
-            if matches!(
-                emit_terminal_pair(final_stage, row, partner, consumer, budget)?,
-                Fold::OverBound
-            ) {
-                return Ok(Fold::OverBound);
-            }
-        }
-    }
-    Ok(Fold::Folded(folded))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn fold_terminal_run_matched(
-    mode: Mode,
-    on: Option<&On>,
-    final_stage: Option<&TuplePredicate<Column>>,
-    left: &[&JoinedRow],
-    partners: &[JoinedRow],
-    matched: &mut [bool],
-    ended: bool,
-    consumer: &mut impl JoinConsumer,
-    budget: &mut impl Admission,
-) -> Result<Fold<usize>> {
-    if left.len() > SIDE_LIMIT || partners.len() > SIDE_LIMIT || matched.len() != left.len() {
-        return Err(invalid("Invalid terminal filtered equality join run"));
-    }
-    let mut folded = 0usize;
-    let can_fail = on.is_some_and(|on| on.can_fail);
-    for (&row, matched) in left.iter().zip(matched) {
-        if reads_on(mode, *matched, can_fail) {
-            for partner in partners {
-                folded += 1;
-                let ok = match on {
-                    Some(on) => eval_on_pair(&on.pred, row, partner)?,
-                    None => true,
+        let (stage, consumer) = (self.stage, &mut *self.consumer);
+        with_scratch(&mut *self.budget, run_workspace(right_keys.len()), |budget| {
+            let index = JoinMatches::new(left_keys, right_keys, JOIN_SCRATCH_BYTES);
+            let mut sink = Sink { stage, consumer, budget };
+            let mut enumerated = 0usize;
+            for (ordinal, &row) in left_rows.iter().enumerate() {
+                let Fold::Folded(()) = sink.fold_slot(step, row, &index.run(ordinal), right_rows, &mut enumerated)? else {
+                    return Ok(Fold::OverBound);
                 };
-                if ok {
-                    let first = !*matched;
-                    *matched = true;
-                    match mode {
-                        Mode::Inner | Mode::Left => {
-                            if matches!(
-                                emit_terminal_pair(
-                                    final_stage,
-                                    row,
-                                    Some(partner),
-                                    consumer,
-                                    budget,
-                                )?,
-                                Fold::OverBound
-                            ) {
-                                return Ok(Fold::OverBound);
-                            }
-                        },
-                        Mode::Semi if first => {
-                            if matches!(
-                                emit_terminal_pair(final_stage, row, None, consumer, budget)?,
-                                Fold::OverBound
-                            ) {
-                                return Ok(Fold::OverBound);
-                            }
-                        },
-                        Mode::Semi | Mode::Anti => {},
-                    }
-                }
-                if !reads_on(mode, *matched, can_fail) { break; }
             }
-        }
-        if ended && !*matched && left_alone(mode, false) {
-            folded += 1;
-            if matches!(
-                emit_terminal_pair(final_stage, row, None, consumer, budget)?,
-                Fold::OverBound
-            ) {
-                return Ok(Fold::OverBound);
-            }
-        }
+            Ok(Fold::Folded(Receipt {
+                strategy: index.strategy(),
+                workspace_bytes: index.workspace_bytes(),
+                enumerated,
+                replayed: 0,
+            }))
+        })
     }
-    Ok(Fold::Folded(folded))
+
+    /// Folds one left row with its whole run of partners in `rows`.
+    fn fold_slot(
+        &mut self, step: &StepCompiled<'_>, left: &JoinedRow, run: &Run<'_>, rows: &[JoinedRow], folded: &mut usize,
+    ) -> Result<Fold<()>> {
+        if !step.filtered() {
+            return self.fold_known(step.mode, left, run, rows, folded);
+        }
+        let mut matched = false;
+        let partners = (0..run.len()).map_while(|nth| run.get(nth)).map(|slot| entry(rows, slot));
+        let Fold::Folded(()) = self.fold_matches(step, left, partners, &mut matched, folded)? else {
+            return Ok(Fold::OverBound);
+        };
+        self.fold_alone(step.mode, left, matched, true, folded)
+    }
+
+    /// Folds one left row with its run, where each partner matches.
+    fn fold_known(
+        &mut self, mode: Mode, left: &JoinedRow, run: &Run<'_>, rows: &[JoinedRow], folded: &mut usize,
+    ) -> Result<Fold<()>> {
+        for nth in 0..emissions(mode, run.len()) {
+            *folded += 1;
+            let slot = if shows_right(mode) { run.get(nth) } else { None };
+            let partner = slot.map(|slot| entry(rows, slot)).transpose()?;
+            let Fold::Folded(()) = self.give(left, partner)? else {
+                return Ok(Fold::OverBound);
+            };
+        }
+        Ok(Fold::Folded(()))
+    }
+
+    /// Folds one page of the run that the `left` rows share, `before` rows into it. `matched` tells for each left row whether
+    /// a partner passed the ON.
+    fn fold_page(
+        &mut self, step: &StepCompiled<'_>, left: &[&JoinedRow], partners: &[JoinedRow], before: usize, matched: &mut [bool],
+        ended: bool,
+    ) -> Result<Fold<usize>> {
+        if !decide::run_fits(left.len(), partners.len(), matched.len(), SIDE_LIMIT) {
+            return Err(invalid("Invalid terminal equality join run"));
+        }
+        if !step.filtered() {
+            return self.fold_shared(step.mode, left, partners, alone_on_page(step.mode, before, partners.len(), ended));
+        }
+        let mut folded = 0usize;
+        for (&row, matched) in left.iter().zip(matched) {
+            let Fold::Folded(()) = self.fold_matches(step, row, partners.iter().map(Ok), matched, &mut folded)? else {
+                return Ok(Fold::OverBound);
+            };
+            let Fold::Folded(()) = self.fold_alone(step.mode, row, *matched, ended, &mut folded)? else {
+                return Ok(Fold::OverBound);
+            };
+        }
+        Ok(Fold::Folded(folded))
+    }
+
+    /// Folds each left row with every partner of a page that the join shows, and before them `alone`.
+    fn fold_shared(&mut self, mode: Mode, left: &[&JoinedRow], partners: &[JoinedRow], alone: bool) -> Result<Fold<usize>> {
+        let shown = if shows_right(mode) { partners } else { &[] };
+        let mut folded = 0usize;
+        for &row in left {
+            for partner in alone.then_some(None).into_iter().chain(shown.iter().map(Some)) {
+                folded += 1;
+                let Fold::Folded(()) = self.give(row, partner)? else {
+                    return Ok(Fold::OverBound);
+                };
+            }
+        }
+        Ok(Fold::Folded(folded))
+    }
+
+    /// Folds the left rows that a batch reply settles.
+    fn fold_settled(
+        &mut self, step: &StepCompiled<'_>, settled: &[(Option<&JoinKey>, &JoinedRow)], reply: &BatchReply,
+    ) -> Result<Fold<StepProgress>> {
+        if settled.is_empty() {
+            return Ok(Fold::Folded(StepProgress::default()));
+        }
+        let (keys, rows): (Vec<Option<&JoinKey>>, Vec<&JoinedRow>) = settled.iter().copied().unzip();
+        let found: Vec<Option<&JoinKey>> = reply.keys.iter().map(Option::as_ref).collect();
+        let Fold::Folded(receipt) = self.fold_window(step, (&keys, &rows), (&found, &reply.rows))? else {
+            return Ok(Fold::OverBound);
+        };
+        Ok(Fold::Folded(StepProgress {
+            pairs: receipt.enumerated,
+            right_slots: found.len(),
+            window_receipts: vec![receipt],
+            ..StepProgress::default()
+        }))
+    }
 }
 
 #[cfg(test)]

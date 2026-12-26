@@ -1,0 +1,838 @@
+{
+  "summary": "Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores.",
+  "caller_sources": [
+    "rust/crates/geometry/src/wkb.rs",
+    "rust/crates/cell/src/lifecycle/seats/birth.rs",
+    "rust/crates/value/src/keyed.rs",
+    "rust/crates/cell-records/src/timing.rs",
+    "rust/crates/native-api/src/grpc/session_service.rs",
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::wkb_step::dimensions": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::position_bytes": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::wire_code": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::kind_code": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::names_order": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::admits_kind": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::body_of": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::bare_part": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::count_fits": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::run_bytes": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::descend": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::shown_axes": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::empty_bytes": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::listed_bytes": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::header_bytes": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::wkb_step::too_long": "rust/crates/geometry/src/wkb_step.rs",
+    "proof::birth_step::bound_micros": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+    "proof::birth_step::expires_at": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+    "proof::birth_step::since_epoch": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+    "proof::birth_step::records_loss_cut": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+    "proof::birth_step::collects_parent": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+    "proof::birth_step::succeeds_loss": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+    "proof::keyed_step::leaves_room": "rust/crates/value/src/keyed_step.rs",
+    "proof::keyed_step::lower_edge": "rust/crates/value/src/keyed_step.rs",
+    "proof::keyed_step::upper_edge": "rust/crates/value/src/keyed_step.rs",
+    "proof::keyed_step::is_new": "rust/crates/value/src/keyed_step.rs",
+    "proof::timing_step::held_millis": "rust/crates/cell-records/src/timing_step.rs",
+    "proof::timing_step::since_epoch": "rust/crates/cell-records/src/timing_step.rs",
+    "proof::timing_step::fault": "rust/crates/cell-records/src/timing_step.rs",
+    "proof::timing_step::is_ahead": "rust/crates/cell-records/src/timing_step.rs",
+    "proof::timing_step::lower_with": "rust/crates/cell-records/src/timing_step.rs",
+    "proof::timing_step::upper_with": "rust/crates/cell-records/src/timing_step.rs",
+    "proof::timing_step::margin": "rust/crates/cell-records/src/timing_step.rs",
+    "proof::timing_step::cutoff": "rust/crates/cell-records/src/timing_step.rs",
+    "proof::session_service_step::request_charge": "rust/crates/native-api/src/grpc/session_service_step.rs",
+    "proof::session_service_step::right_asked": "rust/crates/native-api/src/grpc/session_service_step.rs",
+    "proof::session_service_step::plan_answers": "rust/crates/native-api/src/grpc/session_service_step.rs",
+    "proof::session_service_step::plans_full": "rust/crates/native-api/src/grpc/session_service_step.rs",
+    "proof::session_service_step::is_query": "rust/crates/native-api/src/grpc/session_service_step.rs",
+    "proof::session_service_step::sees_every_row": "rust/crates/native-api/src/grpc/session_service_step.rs",
+    "proof::session_service_step::is_served": "rust/crates/native-api/src/grpc/session_service_step.rs",
+    "proof::session_service_step::runs_statement": "rust/crates/native-api/src/grpc/session_service_step.rs",
+    "proof::admit_step::seat_stands": "rust/crates/writer/src/pipeline/restore/admit_step.rs",
+    "proof::admit_step::awaits_register": "rust/crates/writer/src/pipeline/restore/admit_step.rs",
+    "proof::admit_step::looks_up_time": "rust/crates/writer/src/pipeline/restore/admit_step.rs",
+    "proof::laws::a_type_word_reads_back_under_its_own_heights": "verification/verus/w16_c04_steps/laws.rs",
+    "proof::laws::a_run_is_made_of_its_positions": "verification/verus/w16_c04_steps/laws.rs",
+    "proof::laws::a_later_attempt_ends_no_earlier": "verification/verus/w16_c04_steps/laws.rs",
+    "proof::laws::searches_that_meet_share_no_key": "verification/verus/w16_c04_steps/laws.rs",
+    "proof::laws::a_widened_witness_stays_true": "verification/verus/w16_c04_steps/laws.rs",
+    "proof::laws::a_charge_grows_with_its_request": "verification/verus/w16_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w16_c04_wkb_dimensions": {
+      "defect": "Writes no height for a position that has one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "    if z { 3 } else { 2 }\n",
+          "replace": "    if z { 2 } else { 2 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "dimensions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_position_bytes": {
+      "defect": "Skips two coordinates of a position that has three.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "if z { 24 } else { 16 }",
+          "replace": "if z { 16 } else { 16 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "position_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_wire_code": {
+      "defect": "Writes the type word of a flat geometry for one with heights.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "if z { code as u32 + 1_000 }",
+          "replace": "if z { code as u32 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "wire_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_kind_code": {
+      "defect": "Reads a geometry with heights as one of no kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "if z { word as i64 - 1_000 }",
+          "replace": "if z { word as i64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "kind_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_names_order": {
+      "defect": "Takes a third byte order.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "    order <= 1\n",
+          "replace": "    order <= 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "names_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_admits_kind": {
+      "defect": "Admits a member of any kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "Some(kind) => kind == code,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "admits_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_body_of": {
+      "defect": "Reads a polygon as a list of geometries with headers.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "        Body::Rings\n",
+          "replace": "        Body::Members\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "body_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_bare_part": {
+      "defect": "Reads a header in front of the rings of a polygon.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "        Some(2)\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "bare_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_count_fits": {
+      "defect": "Refuses an array of just the size that the tier admits.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "    count <= limit\n",
+          "replace": "    count < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "count_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_run_bytes": {
+      "defect": "Asks for no bytes for a run that no input can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "count * 24 } else { usize::MAX }",
+          "replace": "count * 24 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "run_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_descend": {
+      "defect": "Lets collections nest without end.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "if depth < 16 { Some(depth + 1) }",
+          "replace": "if depth < 16 { Some(depth) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "descend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_shown_axes": {
+      "defect": "Shows the NaNs of an empty point as coordinates.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "if empty { 0 }",
+          "replace": "if empty { 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "shown_axes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_empty_bytes": {
+      "defect": "Makes no room for the NaNs of an empty point.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "if point { position_bytes(z) }",
+          "replace": "if point { 4 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "empty_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_listed_bytes": {
+      "defect": "Forgets the headers of the members.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "{ 4 + count * 29 }",
+          "replace": "{ 4 + count * 24 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "listed_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_header_bytes": {
+      "defect": "Forgets the byte order in front of a member.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "if members { 5 }",
+          "replace": "if members { 4 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "header_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_wkb_too_long": {
+      "defect": "Refuses an input of just the length that the tier admits.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "find": "    bytes > limit\n",
+          "replace": "    bytes >= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/wkb_step.rs",
+          "function": "too_long",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_birth_bound_micros": {
+      "defect": "Ends an attempt with an endless bound at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "find": "micros as i64 } else { i64::MAX }",
+          "replace": "micros as i64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "function": "bound_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_birth_expires_at": {
+      "defect": "Ends an attempt when it begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "find": "{ latest + bound }",
+          "replace": "{ latest }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "function": "expires_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_birth_since_epoch": {
+      "defect": "Sets a timer before the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "find": "if millis < 0 { 0 }",
+          "replace": "if millis < 0 { millis }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "function": "since_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_birth_records_loss_cut": {
+      "defect": "Names a cut that a fork shares with a lost database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "find": "BirthKind::Created | BirthKind::Forked => false",
+          "replace": "BirthKind::Created | BirthKind::Forked => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "function": "records_loss_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_birth_collects_parent": {
+      "defect": "Collects a parent that was declared lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "find": "BirthKind::Created | BirthKind::LossSuccessor => false",
+          "replace": "BirthKind::Created | BirthKind::LossSuccessor => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "function": "collects_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_birth_succeeds_loss": {
+      "defect": "Takes a fork for the successor of a loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "find": "Descent::Fork | Descent::BitemporalFork => false",
+          "replace": "Descent::Fork | Descent::BitemporalFork => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
+          "function": "succeeds_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_keyed_leaves_room": {
+      "defect": "Searches between bounds that have crossed, where a standard map stops the program.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "find": "Some(crossed) => !crossed,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "function": "leaves_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_keyed_lower_edge": {
+      "defect": "Finds the lower bound itself once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "find": "Edge::Past } else",
+          "replace": "Edge::Upto } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "function": "lower_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_keyed_upper_edge": {
+      "defect": "Passes over the upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "find": "Edge::Upto } else",
+          "replace": "Edge::Past } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "function": "upper_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_keyed_is_new": {
+      "defect": "Calls an item new that the set held.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "find": "    !replaced\n",
+          "replace": "    replaced\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "function": "is_new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_timing_held_millis": {
+      "defect": "Takes an endless length for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "find": "millis as i64 } else { i64::MAX }",
+          "replace": "millis as i64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "function": "held_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_timing_since_epoch": {
+      "defect": "Gives a register a time before the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "find": "if millis < 0 { 0 }",
+          "replace": "if millis < 0 { millis }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "function": "since_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_timing_fault": {
+      "defect": "Takes a round that covers less than its policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "find": "Some(Fault::Uncovered)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "function": "fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_timing_is_ahead": {
+      "defect": "Refuses a bound just as far ahead as a slow clock explains.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "find": "lo as i128 > wall",
+          "replace": "lo as i128 >= wall"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "function": "is_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_timing_lower_with": {
+      "defect": "Lets a wait begin after the clock of Control.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "find": "if clock < lo { clock }",
+          "replace": "if clock < lo { lo }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "function": "lower_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_timing_upper_with": {
+      "defect": "Ends a wait before the clock of Control has passed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "find": "if clock > hi { clock }",
+          "replace": "if clock > hi { hi }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "function": "upper_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_timing_margin": {
+      "defect": "Reserves the smaller of the two errors of a stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "find": "if behind >= ahead { behind }",
+          "replace": "if behind >= ahead { ahead }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "function": "margin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_timing_cutoff": {
+      "defect": "Forgets receipts by a witness that does not cover the policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "find": "return Cutoff::Uncovered;",
+          "replace": "return Cutoff::BeforeEpoch;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "function": "cutoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_native_request_charge": {
+      "defect": "Charges a request that no memory could hold nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "bytes * 32 + 512 } else { usize::MAX }",
+          "replace": "bytes * 32 + 512 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "request_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_native_right_asked": {
+      "defect": "Lets a transaction that also writes pass with the right to erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "if any_erases && every_erases {",
+          "replace": "if any_erases {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "right_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_native_plan_answers": {
+      "defect": "Answers with a plan that was made for other types.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "    scope && text && types\n",
+          "replace": "    let _ = types;\n    scope && text\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "plan_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_native_plans_full": {
+      "defect": "Never lets an old plan go.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "    kept == room\n",
+          "replace": "    kept != room\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "plans_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_native_is_query": {
+      "defect": "Runs a statement that writes as a query.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "    !writes && !selects_settings\n",
+          "replace": "    let _ = writes;\n    !selects_settings\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "is_query",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_native_sees_every_row": {
+      "defect": "Serves a caller who may read only some rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "    all_labels && unrestricted\n",
+          "replace": "    all_labels || unrestricted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "sees_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_native_is_served": {
+      "defect": "Serves a method that the service does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "Method::Unknown => false,\n    }\n}\n\n",
+          "replace": "Method::Unknown => true,\n    }\n}\n\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "is_served",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_native_runs_statement": {
+      "defect": "Leaves a transaction without the default time.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "        Method::Query | Method::Transact => true,\n        Method::Capabilities |",
+          "replace": "        Method::Query => true,\n        Method::Transact | Method::Capabilities |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "runs_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_restore_seat_stands": {
+      "defect": "Restores under an epoch that another writer has.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/admit_step.rs",
+          "find": "seat_epoch == granted_epoch && over_head\n}",
+          "replace": "{ let _ = (seat_epoch, granted_epoch); over_head }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/admit_step.rs",
+          "function": "seat_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_restore_awaits_register": {
+      "defect": "Leaves the root of a parked head out of an empty register.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/admit_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/admit_step.rs",
+          "function": "awaits_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c04_restore_looks_up_time": {
+      "defect": "Looks up a time that the cut names itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/admit_step.rs",
+          "find": "    at_birth && !timed\n",
+          "replace": "    let _ = timed;\n    at_birth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/admit_step.rs",
+          "function": "looks_up_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

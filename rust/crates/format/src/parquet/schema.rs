@@ -21,7 +21,7 @@ use arrow_array::{
     NullArray, RecordBatch, RecordBatchOptions, RunArray, StructArray, UnionArray,
     builder::FixedSizeBinaryBuilder,
     new_empty_array, new_null_array,
-    types::{Int16Type, Int32Type, Int64Type, IntervalDayTime, IntervalMonthDayNano},
+    types::{Int16Type, Int32Type, Int64Type, IntervalDayTime, IntervalMonthDayNano, RunEndIndexType},
 };
 use arrow_buffer::{NullBuffer, ScalarBuffer};
 use arrow_schema::{
@@ -34,7 +34,7 @@ use parquet::{
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::IidView;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::batch::EventBatch;
 use rtdb_value::field;
@@ -43,6 +43,10 @@ use super::{
     decimals, OP_DELETE, OP_ERASE, OP_PUT, OP_REDACTED, PHYSICAL_EMPTY_STRUCT_FIELD, PHYSICAL_OP_FIELD,
     PHYSICAL_PUT_FIELD, PHYSICAL_TAG_FIELD, RTDB_LOGICAL_SCHEMA_META_KEY, damaged, invalid,
 };
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod schema_step;
+use schema_step::{self as step, LegRow, LegSource};
 
 /// Bidirectional schema plan between an `EventBatch` logical schema and its Parquet physical schema.
 #[derive(Clone, Debug)]
@@ -72,29 +76,8 @@ impl EventParquetSchema {
         };
         let (put_logical_field, has_redacted) = validate_op_legs(op_legs)?;
 
-        let mut physical_fields: Vec<FieldRef> =
-            Vec::with_capacity(logical_schema.fields().len() + usize::from(put_logical_field.is_some()));
-        for field in logical_schema.fields() {
-            if field.name() == "op" {
-                physical_fields.push(Arc::new(Field::new(PHYSICAL_OP_FIELD, DataType::Int8, false)));
-                if let Some(put_field) = &put_logical_field {
-                    let phys_put = logical_field_to_physical(put_field)?
-                        .with_name(PHYSICAL_PUT_FIELD)
-                        .with_nullable(true);
-                    physical_fields.push(Arc::new(phys_put));
-                }
-            } else if field.name() == "_iid" {
-                physical_fields.push(Arc::new(Field::new(
-                    "_iid",
-                    DataType::FixedSizeBinary(16),
-                    false,
-                )));
-            } else {
-                physical_fields.push(Arc::new(logical_field_to_physical(field)?));
-            }
-        }
         let physical_schema = Arc::new(Schema::new_with_metadata(
-            physical_fields,
+            physical_fields(&logical_schema, put_logical_field.as_ref())?,
             logical_schema.metadata().clone(),
         ));
         Ok(Self {
@@ -140,7 +123,7 @@ impl EventParquetSchema {
         };
         let retained: Vec<FieldRef> = children
             .iter()
-            .filter(|child| (include_id && child.name() == "_id") || put_columns.contains(child.name()))
+            .filter(|child| reads_child(child.name(), put_columns, include_id))
             .cloned()
             .collect();
         if retained.len() == children.len() {
@@ -152,14 +135,14 @@ impl EventParquetSchema {
                 .clone()
                 .with_data_type(DataType::Struct(Fields::from(retained))),
         );
-        let projected_op_legs = build_op_union_fields(Some(projected_put), self.has_redacted)?;
+        self.with_op_legs(build_op_union_fields(Some(projected_put), self.has_redacted)?)
+    }
+
+    /// The logical schema with other legs in its op column.
+    fn with_op_legs(&self, legs: UnionFields) -> Result<SchemaRef> {
         let op_field = self.logical_schema.field(self.op_column_index);
-        let projected_op = Arc::new(
-            op_field
-                .as_ref()
-                .clone()
-                .with_data_type(DataType::Union(projected_op_legs, UnionMode::Dense)),
-        );
+        let projected_op =
+            Arc::new(op_field.as_ref().clone().with_data_type(DataType::Union(legs, UnionMode::Dense)));
         let mut fields = self.logical_schema.fields().to_vec();
         *fields.get_mut(self.op_column_index).ok_or_else(|| invalid("Event schema has no op column"))? = projected_op;
         Ok(Arc::new(Schema::new_with_metadata(
@@ -182,17 +165,13 @@ impl EventParquetSchema {
         if self.put_logical_field.is_none() {
             return ProjectionMask::all();
         }
-        let mut leaves = Vec::with_capacity(parquet_schema.num_columns());
-        for (leaf_idx, col) in parquet_schema.columns().iter().enumerate() {
-            let parts = col.path().parts();
-            if parts.first().map(String::as_str) != Some(PHYSICAL_PUT_FIELD) {
-                leaves.push(leaf_idx);
-            } else if let Some(child_name) = parts.get(1)
-                && ((include_id && child_name == "_id") || put_columns.contains(child_name))
-            {
-                leaves.push(leaf_idx);
-            }
-        }
+        let leaves = parquet_schema
+            .columns()
+            .iter()
+            .enumerate()
+            .filter(|(_, column)| reads_leaf(column.path().parts(), put_columns, include_id))
+            .map(|(leaf, _)| leaf)
+            .collect::<Vec<_>>();
         ProjectionMask::leaves(parquet_schema, leaves)
     }
 
@@ -221,18 +200,7 @@ impl EventParquetSchema {
                     logical_field.name()
                 )));
             }
-            let column = batch.column(index);
-            if logical_field.name() == "_iid" {
-                phys_columns.push(expand_iid_array(column)?);
-            } else if logical_field.name() == "op" {
-                let (op_col, put_col) = self.encode_op_column(column, num_rows)?;
-                phys_columns.push(op_col);
-                if let Some(put_col) = put_col {
-                    phys_columns.push(put_col);
-                }
-            } else {
-                phys_columns.push(logical_array_to_physical(logical_field, column)?);
-            }
+            self.encode_column(logical_field, batch.column(index), num_rows, &mut phys_columns)?;
         }
         phys_columns.iter().try_for_each(|column| decimals::refuse_cut(column, None))?;
 
@@ -244,6 +212,22 @@ impl EventParquetSchema {
         )
         .map_err(invalid)?;
         Ok((physical, charges))
+    }
+
+    /// Adds the physical columns of one logical column: two for an op column with a put leg, and else one.
+    fn encode_column(
+        &self, logical_field: &Field, column: &ArrayRef, num_rows: usize, physical: &mut Vec<ArrayRef>,
+    ) -> Result<()> {
+        match logical_field.name().as_str() {
+            "_iid" => physical.push(expand_iid_array(column)?),
+            "op" => {
+                let (op_codes, put) = self.encode_op_column(column, num_rows)?;
+                physical.push(op_codes);
+                physical.extend(put);
+            }
+            _ => physical.push(logical_array_to_physical(logical_field, column)?),
+        }
+        Ok(())
     }
 
     /// Reconstructs a logical `EventBatch` `RecordBatch` from a decoded physical Parquet `RecordBatch`.
@@ -296,155 +280,209 @@ impl EventParquetSchema {
         column: &ArrayRef,
         num_rows: usize,
     ) -> Result<(ArrayRef, Option<ArrayRef>)> {
-        let union = column
-            .as_any()
-            .downcast_ref::<UnionArray>()
-            .ok_or_else(|| invalid("Event op column must be a UnionArray"))?;
-        let DataType::Union(legs, UnionMode::Dense) = union.data_type() else {
-            return Err(invalid("Event op column must be a dense union"));
-        };
-        let offsets = union
-            .offsets()
-            .ok_or_else(|| invalid("Dense event op union is missing offsets"))?;
-
-        let mut tag_map = [None::<i8>; 128];
-        let mut put_tag = None;
-        for (id, field) in legs.iter() {
-            let canonical = match field.name().as_str() {
-                "delete" => OP_DELETE,
-                "erase" => OP_ERASE,
-                "put" => {
-                    put_tag = Some(id);
-                    OP_PUT
-                }
-                "redacted" => OP_REDACTED,
-                other => return Err(invalid(format!("Unknown event operation leg: {other}"))),
-            };
-            let idx = usize::try_from(id).map_err(invalid)?;
-            *tag_map.get_mut(idx).ok_or_else(|| invalid("Event operation type id out of range"))? = Some(canonical);
-        }
-
+        let (union, legs, offsets) = dense_op_union(column)?;
+        let tags = OpTags::of(legs)?;
         if union.len() != num_rows { return Err(invalid("Event op column length disagrees with its batch")); }
-        let type_ids = union.type_ids();
-        let mut op_codes = Vec::with_capacity(num_rows);
-        let mut all_puts_identity = self.put_logical_field.is_some();
-        for (row, (&raw_id, &offset)) in type_ids.iter().zip(offsets.iter()).enumerate() {
-            let canonical = usize::try_from(raw_id)
-                .ok()
-                .and_then(|idx| tag_map.get(idx).copied().flatten())
-                .ok_or_else(|| invalid(format!("Invalid event operation type id {raw_id}")))?;
-            if canonical != OP_PUT || i32::try_from(row).ok() != Some(offset) {
-                all_puts_identity = false;
-            }
-            op_codes.push(canonical);
-        }
-
+        let (op_codes, in_place) = tags.codes(union.type_ids(), offsets)?;
         let op_array: ArrayRef = Arc::new(Int8Array::from(op_codes));
 
         let Some(put_logical_field) = &self.put_logical_field else {
             return Ok((op_array, None));
         };
-        let put_tag = put_tag.ok_or_else(|| {
+        let put_tag = tags.put.ok_or_else(|| {
             invalid("Event batch is missing put leg declared by Parquet writer schema")
         })?;
-        let put_child = union.child(put_tag);
-        let phys_put_dense = logical_array_to_physical(put_logical_field, put_child)?;
-        let phys_put_struct = phys_put_dense
-            .as_any()
-            .downcast_ref::<StructArray>()
-            .ok_or_else(|| invalid("Physical put leg must be a StructArray"))?;
-
-        if all_puts_identity && phys_put_struct.len() == num_rows && phys_put_struct.null_count() == 0 {
-            // Fast path: every row is a put with identity offsets — zero payload copy.
-            return Ok((op_array, Some(phys_put_dense)));
-        }
-
-        let phys_fields = phys_put_struct.fields().clone();
-        let mut put_indices: Vec<Option<i32>> = Vec::with_capacity(num_rows);
-        let mut put_validity: Vec<bool> = Vec::with_capacity(num_rows);
-        let mut put_count = 0usize;
-        for (&type_id, &offset) in type_ids.iter().zip(offsets.iter()) {
-            if type_id == put_tag {
-                if offset < 0 || (offset as usize) >= phys_put_struct.len() {
-                    return Err(invalid("Put union offset exceeds put struct length"));
-                }
-                put_indices.push(Some(offset));
-                put_validity.push(true);
-                put_count += 1;
-            } else {
-                put_indices.push(None);
-                put_validity.push(false);
-            }
-        }
-
-        let scattered_cols: Vec<ArrayRef> = if put_count == 0 {
-            phys_fields
-                .iter()
-                .map(|field| new_null_array(field.data_type(), num_rows))
-                .collect()
-        } else {
-            let indices = Int32Array::from(put_indices);
-            phys_put_struct
-                .columns()
-                .iter()
-                .map(|col| arrow_select::take::take(col.as_ref(), &indices, None).map_err(invalid))
-                .collect::<Result<Vec<_>>>()?
-        };
-
-        let nulls = (put_count < num_rows).then(|| NullBuffer::from(put_validity));
-        let scattered =
-            StructArray::try_new_with_length(phys_fields, scattered_cols, nulls, num_rows)
-                .map_err(invalid)?;
-        Ok((op_array, Some(Arc::new(scattered))))
+        let payload = logical_array_to_physical(put_logical_field, union.child(put_tag))?;
+        let put = scatter_put(payload, in_place, union.type_ids(), offsets, put_tag)?;
+        Ok((op_array, Some(put)))
     }
+}
+
+/// The physical fields of an event schema: `op` gives its codes and, where it has a put leg, the nullable payload.
+fn physical_fields(logical_schema: &Schema, put: Option<&FieldRef>) -> Result<Vec<FieldRef>> {
+    let mut fields: Vec<FieldRef> =
+        Vec::with_capacity(logical_schema.fields().len() + usize::from(put.is_some()));
+    for field in logical_schema.fields() {
+        match field.name().as_str() {
+            "op" => {
+                fields.push(Arc::new(Field::new(PHYSICAL_OP_FIELD, DataType::Int8, false)));
+                if let Some(put) = put {
+                    let put = logical_field_to_physical(put)?.with_name(PHYSICAL_PUT_FIELD).with_nullable(true);
+                    fields.push(Arc::new(put));
+                }
+            }
+            "_iid" => fields.push(Arc::new(Field::new("_iid", DataType::FixedSizeBinary(16), false))),
+            _ => fields.push(Arc::new(logical_field_to_physical(field)?)),
+        }
+    }
+    Ok(fields)
+}
+
+/// Whether a projection to `put_columns` reads the child `name` of the put leg.
+fn reads_child(name: &String, put_columns: &[String], include_id: bool) -> bool {
+    step::reads_child(include_id, name == "_id", put_columns.contains(name))
+}
+
+/// Whether a projection to `put_columns` reads the Parquet leaf at `path`.
+fn reads_leaf(path: &[String], put_columns: &[String], include_id: bool) -> bool {
+    let in_put = path.first().map(String::as_str) == Some(PHYSICAL_PUT_FIELD);
+    step::reads_leaf(in_put, path.get(1).map(|child| reads_child(child, put_columns, include_id)))
+}
+
+fn dense_op_union(column: &ArrayRef) -> Result<(&UnionArray, &UnionFields, &ScalarBuffer<i32>)> {
+    let union = column
+        .as_any()
+        .downcast_ref::<UnionArray>()
+        .ok_or_else(|| invalid("Event op column must be a UnionArray"))?;
+    let DataType::Union(legs, UnionMode::Dense) = union.data_type() else {
+        return Err(invalid("Event op column must be a dense union"));
+    };
+    let offsets = union
+        .offsets()
+        .ok_or_else(|| invalid("Dense event op union is missing offsets"))?;
+    Ok((union, legs, offsets))
+}
+
+/// The stored op code of each type id of an op union, and the type id of its put leg.
+struct OpTags {
+    codes: [Option<i8>; 128],
+    put: Option<i8>,
+}
+
+impl OpTags {
+    fn of(legs: &UnionFields) -> Result<Self> {
+        let mut tags = Self { codes: [None; 128], put: None };
+        for (id, field) in legs.iter() {
+            let code = match field.name().as_str() {
+                "delete" => OP_DELETE,
+                "erase" => OP_ERASE,
+                "put" => {
+                    tags.put = Some(id);
+                    OP_PUT
+                }
+                "redacted" => OP_REDACTED,
+                other => return Err(invalid(format!("Unknown event operation leg: {other}"))),
+            };
+            let slot = usize::try_from(id).map_err(invalid)?;
+            *tags.codes.get_mut(slot).ok_or_else(|| invalid("Event operation type id out of range"))? = Some(code);
+        }
+        Ok(tags)
+    }
+
+    fn code(&self, type_id: i8) -> Result<i8> {
+        usize::try_from(type_id)
+            .ok()
+            .and_then(|slot| self.codes.get(slot).copied().flatten())
+            .ok_or_else(|| invalid(format!("Invalid event operation type id {type_id}")))
+    }
+
+    /// The op code of each row, and whether each row is a put whose payload stands at the row itself.
+    fn codes(&self, type_ids: &[i8], offsets: &[i32]) -> Result<(Vec<i8>, bool)> {
+        let mut codes = Vec::with_capacity(type_ids.len());
+        let mut in_place = true;
+        for (row, (&type_id, &offset)) in type_ids.iter().zip(offsets).enumerate() {
+            let code = self.code(type_id)?;
+            in_place &= step::is_put_in_place(code, row, offset);
+            codes.push(code);
+        }
+        Ok((codes, in_place))
+    }
+}
+
+/// The row of a leg that each row of a dense union takes, `None` for a row of another leg, and how many rows take the leg.
+fn leg_rows(
+    type_ids: &[i8], offsets: &[i32], tag: i8, length: usize, outside: &'static str,
+) -> Result<(Vec<Option<i32>>, usize)> {
+    let mut rows = Vec::with_capacity(type_ids.len());
+    let mut count = 0usize;
+    for (&type_id, &offset) in type_ids.iter().zip(offsets) {
+        match step::leg_row(type_id == tag, offset, length) {
+            LegRow::Other => rows.push(None),
+            LegRow::Held => {
+                rows.push(Some(offset));
+                count += 1;
+            }
+            LegRow::Outside => return Err(invalid(outside)),
+        }
+    }
+    Ok((rows, count))
+}
+
+/// The put payload of each row, which is null where the row is no put.
+fn scatter_put(payload: ArrayRef, in_place: bool, type_ids: &[i8], offsets: &[i32], tag: i8) -> Result<ArrayRef> {
+    let num_rows = type_ids.len();
+    let values = payload
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .ok_or_else(|| invalid("Physical put leg must be a StructArray"))?;
+    if step::is_put_column(in_place, values.len(), values.null_count(), num_rows) {
+        // Fast path: every row is a put with identity offsets — zero payload copy.
+        return Ok(payload);
+    }
+    let (rows, count) = leg_rows(type_ids, offsets, tag, values.len(), "Put union offset exceeds put struct length")?;
+    let nulls = (count < num_rows)
+        .then(|| NullBuffer::from(rows.iter().map(Option::is_some).collect::<Vec<bool>>()));
+    let columns = scatter_columns(values, rows, count)?;
+    let scattered = StructArray::try_new_with_length(values.fields().clone(), columns, nulls, num_rows)
+        .map_err(invalid)?;
+    Ok(Arc::new(scattered))
+}
+
+fn scatter_columns(values: &StructArray, rows: Vec<Option<i32>>, count: usize) -> Result<Vec<ArrayRef>> {
+    if count == 0 {
+        return Ok(values.fields().iter().map(|field| new_null_array(field.data_type(), rows.len())).collect());
+    }
+    let indices = Int32Array::from(rows);
+    values
+        .columns()
+        .iter()
+        .map(|column| arrow_select::take::take(column.as_ref(), &indices, None).map_err(invalid))
+        .collect()
+}
+
+fn is_null_leg(id: i8, field: &Field, tag: i8, name: &str) -> bool {
+    step::is_leg(id, tag, field.name() == name, field.data_type() == &DataType::Null)
+}
+
+fn put_leg(id: i8, field: &FieldRef) -> Result<FieldRef> {
+    if !step::is_leg(id, OP_PUT, field.name() == "put", matches!(field.data_type(), DataType::Struct(_))) {
+        return Err(invalid("Put leg must use tag 2 with a Struct data type"));
+    }
+    Ok(Arc::clone(field))
 }
 
 fn validate_op_legs(legs: &UnionFields) -> Result<(Option<FieldRef>, bool)> {
     let mut iter = legs.iter().peekable();
     for (tag, name) in [(0, "delete"), (1, "erase")] {
-        if !iter
-            .next()
-            .is_some_and(|(id, field)| id == tag && field.name() == name && field.data_type() == &DataType::Null)
-        {
+        if !iter.next().is_some_and(|(id, field)| is_null_leg(id, field, tag, name)) {
             return Err(invalid("Event op union must start with delete(0) and erase(1)"));
         }
     }
-    let mut next_tag = 2i8;
-    let put = if let Some((id, field)) = iter.next_if(|(_, field)| field.name() == "put") {
-        if id != next_tag || !matches!(field.data_type(), DataType::Struct(_)) {
-            return Err(invalid("Put leg must use tag 2 with a Struct data type"));
-        }
-        next_tag += 1;
-        Some(Arc::clone(field))
-    } else {
-        None
-    };
-    let has_redacted = match iter.next() {
-        Some((id, field)) => {
-            if id != next_tag || field.name() != "redacted" || field.data_type() != &DataType::Null || iter.next().is_some() {
-                return Err(invalid("Final event op leg must be redacted with Null payload"));
-            }
-            true
-        }
-        None => false,
-    };
-    Ok((put, has_redacted))
+    let put = iter
+        .next_if(|(_, field)| field.name() == "put")
+        .map(|(id, field)| put_leg(id, field))
+        .transpose()?;
+    let tag = step::redacted_tag(put.is_some());
+    let redacted = iter.next();
+    if iter.next().is_some() || !redacted.is_none_or(|(id, field)| is_null_leg(id, field, tag, "redacted")) {
+        return Err(invalid("Final event op leg must be redacted with Null payload"));
+    }
+    Ok((put, redacted.is_some()))
 }
 
 fn build_op_union_fields(put_leg: Option<FieldRef>, has_redacted: bool) -> Result<UnionFields> {
+    let redacted = step::redacted_tag(put_leg.is_some());
     let mut ids = vec![0i8, 1];
     let mut fields: Vec<FieldRef> = vec![
         Arc::new(Field::new("delete", DataType::Null, true)),
         Arc::new(Field::new("erase", DataType::Null, true)),
     ];
-    let mut next_tag = 2i8;
     if let Some(put) = put_leg {
-        ids.push(next_tag);
+        ids.push(OP_PUT);
         fields.push(put);
-        next_tag += 1;
     }
     if has_redacted {
-        ids.push(next_tag);
+        ids.push(redacted);
         fields.push(Arc::new(Field::new("redacted", DataType::Null, true)));
     }
     UnionFields::try_new(ids, fields).map_err(invalid)
@@ -488,41 +526,39 @@ fn normalize_field(field: &Field) -> Result<Field> {
                 .with_nullable(field.is_nullable() || values.is_nullable())
                 .with_metadata(metadata))
         }
-        DataType::Struct(children) => {
-            let children = children
-                .iter()
-                .map(|c| normalize_field(c).map(Arc::new))
-                .collect::<Result<Vec<_>>>()?;
-            Ok(field
-                .clone()
-                .with_data_type(DataType::Struct(Fields::from(children))))
-        }
-        DataType::List(child) => Ok(field
-            .clone()
-            .with_data_type(DataType::List(Arc::new(normalize_field(child)?)))),
-        DataType::FixedSizeList(child, size) => Ok(field
-            .clone()
-            .with_data_type(DataType::FixedSizeList(Arc::new(normalize_field(child)?), *size))),
-        DataType::Map(entries, sorted) => Ok(field
-            .clone()
-            .with_data_type(DataType::Map(Arc::new(normalize_field(entries)?), *sorted))),
-        DataType::Union(legs, UnionMode::Dense) => {
-            let mut ids = Vec::with_capacity(legs.len());
-            let mut fields = Vec::with_capacity(legs.len());
-            for (id, leg) in legs.iter() {
-                ids.push(id);
-                fields.push(Arc::new(normalize_field(leg)?));
-            }
-            let normalized_legs = UnionFields::try_new(ids, fields).map_err(invalid)?;
-            Ok(field
-                .clone()
-                .with_data_type(DataType::Union(normalized_legs, UnionMode::Dense)))
-        }
-        DataType::Union(_, UnionMode::Sparse) => {
-            Err(invalid("RTDB event batches only support dense Arrow unions"))
-        }
-        _ => Ok(field.clone()),
+        data_type => Ok(field.clone().with_data_type(normalize_type(data_type)?)),
     }
+}
+
+fn normalize_child(child: &FieldRef) -> Result<FieldRef> { normalize_field(child).map(Arc::new) }
+
+fn normalize_type(data_type: &DataType) -> Result<DataType> {
+    Ok(match data_type {
+        DataType::Struct(children) => DataType::Struct(children.iter().map(normalize_child).collect::<Result<_>>()?),
+        DataType::List(child) => DataType::List(normalize_child(child)?),
+        DataType::FixedSizeList(child, size) => DataType::FixedSizeList(normalize_child(child)?, *size),
+        DataType::Map(entries, sorted) => DataType::Map(normalize_child(entries)?, *sorted),
+        DataType::Union(legs, mode) => DataType::Union(normalize_legs(legs, *mode)?, UnionMode::Dense),
+        other => other.clone(),
+    })
+}
+
+fn refuse_sparse(mode: UnionMode) -> Result<()> {
+    match mode {
+        UnionMode::Dense => Ok(()),
+        UnionMode::Sparse => Err(invalid("RTDB event batches only support dense Arrow unions")),
+    }
+}
+
+fn normalize_legs(legs: &UnionFields, mode: UnionMode) -> Result<UnionFields> {
+    refuse_sparse(mode)?;
+    let mut ids = Vec::with_capacity(legs.len());
+    let mut fields = Vec::with_capacity(legs.len());
+    for (id, leg) in legs.iter() {
+        ids.push(id);
+        fields.push(normalize_child(leg)?);
+    }
+    UnionFields::try_new(ids, fields).map_err(invalid)
 }
 
 fn logical_field_to_physical(field: &Field) -> Result<Field> {
@@ -538,60 +574,59 @@ fn logical_field_to_physical(field: &Field) -> Result<Field> {
                 .with_nullable(field.is_nullable() || values.is_nullable())
                 .with_metadata(field.metadata().clone()))
         }
-        DataType::Interval(IntervalUnit::YearMonth) => {
-            Ok(field.clone().with_data_type(DataType::Int32))
-        }
-        DataType::Interval(IntervalUnit::DayTime) => {
-            Ok(field.clone().with_data_type(DataType::FixedSizeBinary(8)))
-        }
-        DataType::Interval(IntervalUnit::MonthDayNano) => {
-            Ok(field.clone().with_data_type(DataType::FixedSizeBinary(16)))
-        }
-        DataType::Struct(children) => {
-            if children.is_empty() {
-                let placeholder =
-                    Arc::new(Field::new(PHYSICAL_EMPTY_STRUCT_FIELD, DataType::Null, true));
-                Ok(field
-                    .clone()
-                    .with_data_type(DataType::Struct(Fields::from(vec![placeholder]))))
-            } else {
-                let phys_children = children
-                    .iter()
-                    .map(|c| logical_field_to_physical(c).map(Arc::new))
-                    .collect::<Result<Vec<_>>>()?;
-                Ok(field
-                    .clone()
-                    .with_data_type(DataType::Struct(Fields::from(phys_children))))
-            }
-        }
-        DataType::List(child) => Ok(field
-            .clone()
-            .with_data_type(DataType::List(Arc::new(logical_field_to_physical(child)?)))),
-        DataType::FixedSizeList(child, size) => Ok(field.clone().with_data_type(
-            DataType::FixedSizeList(Arc::new(logical_field_to_physical(child)?), *size),
-        )),
-        DataType::Map(entries, sorted) => Ok(field.clone().with_data_type(DataType::Map(
-            Arc::new(logical_field_to_physical(entries)?),
-            *sorted,
-        ))),
-        DataType::Union(legs, UnionMode::Dense) => {
-            let mut tagged_fields: Vec<FieldRef> = Vec::with_capacity(legs.len() + 1);
-            tagged_fields.push(Arc::new(Field::new(PHYSICAL_TAG_FIELD, DataType::Int8, true)));
-            for (idx, (_id, leg_field)) in legs.iter().enumerate() {
-                let phys_leg = logical_field_to_physical(leg_field)?
-                    .with_name(format!("v{idx}"))
-                    .with_nullable(true);
-                tagged_fields.push(Arc::new(phys_leg));
-            }
-            Ok(field
-                .clone()
-                .with_data_type(DataType::Struct(Fields::from(tagged_fields))))
-        }
-        DataType::Union(_, UnionMode::Sparse) => {
-            Err(invalid("RTDB event batches only support dense Arrow unions"))
-        }
-        _ => Ok(field.clone()),
+        data_type => Ok(field.clone().with_data_type(physical_type(data_type)?)),
     }
+}
+
+fn physical_child(child: &FieldRef) -> Result<FieldRef> { logical_field_to_physical(child).map(Arc::new) }
+
+fn physical_type(data_type: &DataType) -> Result<DataType> {
+    Ok(match data_type {
+        DataType::Interval(unit) => interval_storage(*unit),
+        DataType::Struct(children) => DataType::Struct(physical_children(children)?),
+        DataType::List(child) => DataType::List(physical_child(child)?),
+        DataType::FixedSizeList(child, size) => DataType::FixedSizeList(physical_child(child)?, *size),
+        DataType::Map(entries, sorted) => DataType::Map(physical_child(entries)?, *sorted),
+        DataType::Union(legs, mode) => DataType::Struct(tagged_fields(legs, *mode)?),
+        other => other.clone(),
+    })
+}
+
+/// The fixed-width type that stores an interval.
+fn interval_storage(unit: IntervalUnit) -> DataType {
+    match unit {
+        IntervalUnit::YearMonth => DataType::Int32,
+        IntervalUnit::DayTime => DataType::FixedSizeBinary(DAY_TIME_BYTES),
+        IntervalUnit::MonthDayNano => DataType::FixedSizeBinary(MONTH_DAY_NANO_BYTES),
+    }
+}
+
+const DAY_TIME_BYTES: i32 = 8;
+const MONTH_DAY_NANO_BYTES: i32 = 16;
+
+/// The one child of an empty struct, which Parquet cannot store without a leaf.
+fn placeholder_field() -> FieldRef { Arc::new(Field::new(PHYSICAL_EMPTY_STRUCT_FIELD, DataType::Null, true)) }
+
+fn physical_children(children: &Fields) -> Result<Fields> {
+    if children.is_empty() {
+        return Ok(Fields::from(vec![placeholder_field()]));
+    }
+    children.iter().map(physical_child).collect()
+}
+
+fn tag_field() -> FieldRef { Arc::new(Field::new(PHYSICAL_TAG_FIELD, DataType::Int8, true)) }
+
+/// The nullable column that stores the leg at `position` of a union.
+fn leg_field(position: usize, leg: &Field) -> Result<FieldRef> {
+    let field = logical_field_to_physical(leg)?.with_name(format!("v{position}")).with_nullable(true);
+    Ok(Arc::new(field))
+}
+
+fn tagged_fields(legs: &UnionFields, mode: UnionMode) -> Result<Fields> {
+    refuse_sparse(mode)?;
+    std::iter::once(Ok(tag_field()))
+        .chain(legs.iter().enumerate().map(|(position, (_, leg))| leg_field(position, leg)))
+        .collect()
 }
 
 /// Whether an array of this type holds runs at any depth, which the normalized field no longer names.
@@ -607,7 +642,7 @@ fn holds_runs(data_type: &DataType) -> bool {
 
 fn needs_array_transform(field: &Field) -> bool {
     let child_needs = |child: &FieldRef| {
-        needs_array_transform(child) || (!child.is_nullable() && child.data_type() == &DataType::Null)
+        step::child_changes(needs_array_transform(child), child.is_nullable(), child.data_type() == &DataType::Null)
     };
     match field.data_type() {
         DataType::Union(_, _)
@@ -631,41 +666,28 @@ fn expand_iid_array(column: &ArrayRef) -> Result<ArrayRef> {
     Ok(Arc::new(builder.finish()))
 }
 
+/// The values of a run array, and which of them each row holds.
+fn run_indices<'a, R: RunEndIndexType>(
+    array: &'a ArrayRef, mismatch: &'static str,
+) -> Result<(&'a ArrayRef, Vec<i32>)> {
+    let run = array
+        .as_any()
+        .downcast_ref::<RunArray<R>>()
+        .ok_or_else(|| invalid(mismatch))?;
+    let indices = (0..run.len())
+        .map(|row| i32::try_from(run.get_physical_index(row)).map_err(invalid))
+        .collect::<Result<Vec<_>>>()?;
+    Ok((run.values(), indices))
+}
+
 fn expand_run_end_array(array: &ArrayRef) -> Result<ArrayRef> {
     let DataType::RunEndEncoded(ends_field, _) = array.data_type() else {
         return Ok(Arc::clone(array));
     };
-    let (values, indices): (&ArrayRef, Vec<i32>) = match ends_field.data_type() {
-        DataType::Int16 => {
-            let run = array
-                .as_any()
-                .downcast_ref::<RunArray<Int16Type>>()
-                .ok_or_else(|| invalid("RunArray<Int16Type> downcast failed"))?;
-            let indices = (0..run.len())
-                .map(|row| i32::try_from(run.get_physical_index(row)).map_err(invalid))
-                .collect::<Result<Vec<_>>>()?;
-            (run.values(), indices)
-        }
-        DataType::Int32 => {
-            let run = array
-                .as_any()
-                .downcast_ref::<RunArray<Int32Type>>()
-                .ok_or_else(|| invalid("RunArray<Int32Type> downcast failed"))?;
-            let indices = (0..run.len())
-                .map(|row| i32::try_from(run.get_physical_index(row)).map_err(invalid))
-                .collect::<Result<Vec<_>>>()?;
-            (run.values(), indices)
-        }
-        DataType::Int64 => {
-            let run = array
-                .as_any()
-                .downcast_ref::<RunArray<Int64Type>>()
-                .ok_or_else(|| invalid("RunArray<Int64Type> downcast failed"))?;
-            let indices = (0..run.len())
-                .map(|row| i32::try_from(run.get_physical_index(row)).map_err(invalid))
-                .collect::<Result<Vec<_>>>()?;
-            (run.values(), indices)
-        }
+    let (values, indices) = match ends_field.data_type() {
+        DataType::Int16 => run_indices::<Int16Type>(array, "RunArray<Int16Type> downcast failed")?,
+        DataType::Int32 => run_indices::<Int32Type>(array, "RunArray<Int32Type> downcast failed")?,
+        DataType::Int64 => run_indices::<Int64Type>(array, "RunArray<Int64Type> downcast failed")?,
         other => {
             return Err(invalid(format!("Unsupported run-end index type: {other:?}")));
         }
@@ -689,199 +711,166 @@ fn logical_array_to_physical(logical_field: &Field, array: &ArrayRef) -> Result<
     if !needs_array_transform(logical_field) && !holds_runs(array.data_type()) {
         return Ok(Arc::clone(array));
     }
+    stored_array(logical_field, array)
+}
+
+/// The physical array of a type that Parquet stores in another layout, or whose values hold runs.
+fn stored_array(logical_field: &Field, array: &ArrayRef) -> Result<ArrayRef> {
     match logical_field.data_type() {
         DataType::Decimal32(_, _) | DataType::Decimal64(_, _) | DataType::Decimal128(_, _) | DataType::Decimal256(_, _) => {
             decimals::to_binary(array)
         }
-        DataType::Interval(IntervalUnit::YearMonth) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<IntervalYearMonthArray>()
-                .ok_or_else(|| invalid("Expected IntervalYearMonthArray"))?;
-            Ok(Arc::new(Int32Array::new(
-                src.values().clone(),
-                src.nulls().cloned(),
-            )))
-        }
-        DataType::Interval(IntervalUnit::DayTime) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<IntervalDayTimeArray>()
-                .ok_or_else(|| invalid("Expected IntervalDayTimeArray"))?;
-            let mut raw = Vec::with_capacity(src.len() * 8);
-            for value in src.values().iter() {
-                raw.extend_from_slice(&value.days.to_le_bytes());
-                raw.extend_from_slice(&value.milliseconds.to_le_bytes());
-            }
-            let out = FixedSizeBinaryArray::try_new(8, raw.into(), src.nulls().cloned())
-                .map_err(invalid)?;
-            Ok(Arc::new(out))
-        }
-        DataType::Interval(IntervalUnit::MonthDayNano) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<IntervalMonthDayNanoArray>()
-                .ok_or_else(|| invalid("Expected IntervalMonthDayNanoArray"))?;
-            let mut raw = Vec::with_capacity(src.len() * 16);
-            for value in src.values().iter() {
-                raw.extend_from_slice(&value.months.to_le_bytes());
-                raw.extend_from_slice(&value.days.to_le_bytes());
-                raw.extend_from_slice(&value.nanoseconds.to_le_bytes());
-            }
-            let out = FixedSizeBinaryArray::try_new(16, raw.into(), src.nulls().cloned())
-                .map_err(invalid)?;
-            Ok(Arc::new(out))
-        }
-        DataType::Struct(children) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<StructArray>()
-                .ok_or_else(|| invalid("Expected StructArray"))?;
-            if children.is_empty() {
-                let placeholder_field =
-                    Arc::new(Field::new(PHYSICAL_EMPTY_STRUCT_FIELD, DataType::Null, true));
-                let placeholder_array: ArrayRef = Arc::new(NullArray::new(src.len()));
-                let out = StructArray::try_new_with_length(
-                    Fields::from(vec![placeholder_field]),
-                    vec![placeholder_array],
-                    src.nulls().cloned(),
-                    src.len(),
-                )
-                .map_err(invalid)?;
-                return Ok(Arc::new(out));
-            }
-            let mut phys_fields = Vec::with_capacity(children.len());
-            let mut phys_cols = Vec::with_capacity(children.len());
-            for (child_field, child_array) in children.iter().zip(src.columns()) {
-                phys_fields.push(Arc::new(logical_field_to_physical(child_field)?));
-                phys_cols.push(logical_array_to_physical(child_field, child_array)?);
-            }
-            let out = StructArray::try_new_with_length(
-                Fields::from(phys_fields),
-                phys_cols,
-                src.nulls().cloned(),
-                src.len(),
-            )
-            .map_err(invalid)?;
-            Ok(Arc::new(out))
-        }
-        DataType::List(child_field) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<ListArray>()
-                .ok_or_else(|| invalid("Expected ListArray"))?;
-            let phys_child_field = Arc::new(logical_field_to_physical(child_field)?);
-            let phys_values = logical_array_to_physical(child_field, src.values())?;
-            let out = ListArray::try_new(
-                phys_child_field,
-                src.offsets().clone(),
-                phys_values,
-                src.nulls().cloned(),
-            )
-            .map_err(invalid)?;
-            Ok(Arc::new(out))
-        }
-        DataType::FixedSizeList(child_field, size) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<FixedSizeListArray>()
-                .ok_or_else(|| invalid("Expected FixedSizeListArray"))?;
-            let phys_child_field = Arc::new(logical_field_to_physical(child_field)?);
-            let phys_values = logical_array_to_physical(child_field, src.values())?;
-            let out = FixedSizeListArray::try_new_with_length(
-                phys_child_field,
-                *size,
-                phys_values,
-                src.nulls().cloned(),
-                src.len(),
-            )
-            .map_err(invalid)?;
-            Ok(Arc::new(out))
-        }
-        DataType::Map(entries_field, sorted) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<MapArray>()
-                .ok_or_else(|| invalid("Expected MapArray"))?;
-            let phys_entries_field = Arc::new(logical_field_to_physical(entries_field)?);
-            let entries_arc: ArrayRef = Arc::new(src.entries().clone());
-            let phys_entries = logical_array_to_physical(entries_field, &entries_arc)?;
-            let phys_entries_struct = phys_entries
-                .as_any()
-                .downcast_ref::<StructArray>()
-                .ok_or_else(|| invalid("Map entries must remain a StructArray"))?
-                .clone();
-            let out = MapArray::try_new(
-                phys_entries_field,
-                src.offsets().clone(),
-                phys_entries_struct,
-                src.nulls().cloned(),
-                *sorted,
-            )
-            .map_err(invalid)?;
-            Ok(Arc::new(out))
-        }
-        DataType::Union(legs, UnionMode::Dense) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<UnionArray>()
-                .ok_or_else(|| invalid("Expected UnionArray"))?;
-            let offsets = src
-                .offsets()
-                .ok_or_else(|| invalid("Dense UnionArray is missing offsets"))?;
-            let type_ids = src.type_ids();
-            let len = src.len();
-
-            let mut tagged_fields: Vec<FieldRef> = Vec::with_capacity(legs.len() + 1);
-            let mut tagged_cols: Vec<ArrayRef> = Vec::with_capacity(legs.len() + 1);
-            tagged_fields.push(Arc::new(Field::new(PHYSICAL_TAG_FIELD, DataType::Int8, true)));
-            tagged_cols.push(Arc::new(Int8Array::new(type_ids.clone(), None)));
-
-            for (idx, (type_id, leg_field)) in legs.iter().enumerate() {
-                let phys_leg_field = logical_field_to_physical(leg_field)?
-                    .with_name(format!("v{idx}"))
-                    .with_nullable(true);
-                let phys_child = logical_array_to_physical(leg_field, src.child(type_id))?;
-
-                let mut take_indices: Vec<Option<i32>> = Vec::with_capacity(len);
-                let mut count = 0usize;
-                for (&row_id, &offset) in type_ids.iter().zip(offsets.iter()) {
-                    if row_id == type_id {
-                        if offset < 0 || (offset as usize) >= phys_child.len() {
-                            return Err(invalid("Dense union offset exceeds child length"));
-                        }
-                        take_indices.push(Some(offset));
-                        count += 1;
-                    } else {
-                        take_indices.push(None);
-                    }
-                }
-
-                let scattered: ArrayRef = if count == 0 {
-                    new_null_array(phys_leg_field.data_type(), len)
-                } else {
-                    let indices = Int32Array::from(take_indices);
-                    arrow_select::take::take(phys_child.as_ref(), &indices, None)
-                        .map_err(invalid)?
-                };
-                tagged_fields.push(Arc::new(phys_leg_field));
-                tagged_cols.push(scattered);
-            }
-
-            let out = StructArray::try_new_with_length(
-                Fields::from(tagged_fields),
-                tagged_cols,
-                None,
-                len,
-            )
-            .map_err(invalid)?;
-            Ok(Arc::new(out))
-        }
-        DataType::Union(_, UnionMode::Sparse) => {
-            Err(invalid("RTDB event batches only support dense Arrow unions"))
-        }
+        DataType::Interval(unit) => store_interval(*unit, array),
+        DataType::Struct(children) => store_struct(children, array),
+        DataType::List(child) => store_list(child, array),
+        DataType::FixedSizeList(child, size) => store_fixed_list(child, *size, array),
+        DataType::Map(entries, sorted) => store_map(entries, *sorted, array),
+        DataType::Union(legs, mode) => store_union(legs, *mode, array),
         _ => Ok(Arc::clone(array)),
     }
+}
+
+fn store_interval(unit: IntervalUnit, array: &ArrayRef) -> Result<ArrayRef> {
+    match unit {
+        IntervalUnit::YearMonth => store_year_months(array),
+        IntervalUnit::DayTime => store_day_times(array),
+        IntervalUnit::MonthDayNano => store_month_day_nanos(array),
+    }
+}
+
+fn store_year_months(array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<IntervalYearMonthArray>()
+        .ok_or_else(|| invalid("Expected IntervalYearMonthArray"))?;
+    Ok(Arc::new(Int32Array::new(src.values().clone(), src.nulls().cloned())))
+}
+
+fn store_day_times(array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<IntervalDayTimeArray>()
+        .ok_or_else(|| invalid("Expected IntervalDayTimeArray"))?;
+    let mut raw = Vec::with_capacity(src.len() * 8);
+    for value in src.values().iter() {
+        raw.extend_from_slice(&value.days.to_le_bytes());
+        raw.extend_from_slice(&value.milliseconds.to_le_bytes());
+    }
+    let out = FixedSizeBinaryArray::try_new(DAY_TIME_BYTES, raw.into(), src.nulls().cloned()).map_err(invalid)?;
+    Ok(Arc::new(out))
+}
+
+fn store_month_day_nanos(array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<IntervalMonthDayNanoArray>()
+        .ok_or_else(|| invalid("Expected IntervalMonthDayNanoArray"))?;
+    let mut raw = Vec::with_capacity(src.len() * 16);
+    for value in src.values().iter() {
+        raw.extend_from_slice(&value.months.to_le_bytes());
+        raw.extend_from_slice(&value.days.to_le_bytes());
+        raw.extend_from_slice(&value.nanoseconds.to_le_bytes());
+    }
+    let out = FixedSizeBinaryArray::try_new(MONTH_DAY_NANO_BYTES, raw.into(), src.nulls().cloned()).map_err(invalid)?;
+    Ok(Arc::new(out))
+}
+
+fn store_struct(children: &Fields, array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .ok_or_else(|| invalid("Expected StructArray"))?;
+    let columns = if children.is_empty() {
+        vec![Arc::new(NullArray::new(src.len())) as ArrayRef]
+    } else {
+        children
+            .iter()
+            .zip(src.columns())
+            .map(|(child, column)| logical_array_to_physical(child, column))
+            .collect::<Result<Vec<_>>>()?
+    };
+    let out = StructArray::try_new_with_length(physical_children(children)?, columns, src.nulls().cloned(), src.len())
+        .map_err(invalid)?;
+    Ok(Arc::new(out))
+}
+
+fn store_list(child: &FieldRef, array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<ListArray>()
+        .ok_or_else(|| invalid("Expected ListArray"))?;
+    let values = logical_array_to_physical(child, src.values())?;
+    let out = ListArray::try_new(physical_child(child)?, src.offsets().clone(), values, src.nulls().cloned())
+        .map_err(invalid)?;
+    Ok(Arc::new(out))
+}
+
+fn store_fixed_list(child: &FieldRef, size: i32, array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<FixedSizeListArray>()
+        .ok_or_else(|| invalid("Expected FixedSizeListArray"))?;
+    let values = logical_array_to_physical(child, src.values())?;
+    let out = FixedSizeListArray::try_new_with_length(
+        physical_child(child)?,
+        size,
+        values,
+        src.nulls().cloned(),
+        src.len(),
+    )
+    .map_err(invalid)?;
+    Ok(Arc::new(out))
+}
+
+fn store_map(entries_field: &FieldRef, sorted: bool, array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<MapArray>()
+        .ok_or_else(|| invalid("Expected MapArray"))?;
+    let entries: ArrayRef = Arc::new(src.entries().clone());
+    let stored = logical_array_to_physical(entries_field, &entries)?;
+    let stored = stored
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .ok_or_else(|| invalid("Map entries must remain a StructArray"))?
+        .clone();
+    let out = MapArray::try_new(
+        physical_child(entries_field)?,
+        src.offsets().clone(),
+        stored,
+        src.nulls().cloned(),
+        sorted,
+    )
+    .map_err(invalid)?;
+    Ok(Arc::new(out))
+}
+
+fn store_union(legs: &UnionFields, mode: UnionMode, array: &ArrayRef) -> Result<ArrayRef> {
+    refuse_sparse(mode)?;
+    let src = array
+        .as_any()
+        .downcast_ref::<UnionArray>()
+        .ok_or_else(|| invalid("Expected UnionArray"))?;
+    let offsets = src
+        .offsets()
+        .ok_or_else(|| invalid("Dense UnionArray is missing offsets"))?;
+    let mut columns: Vec<ArrayRef> = Vec::with_capacity(legs.len() + 1);
+    columns.push(Arc::new(Int8Array::new(src.type_ids().clone(), None)));
+    for (type_id, leg) in legs.iter() {
+        let values = logical_array_to_physical(leg, src.child(type_id))?;
+        columns.push(scatter_leg(&values, leg, src.type_ids(), offsets, type_id)?);
+    }
+    let out = StructArray::try_new_with_length(tagged_fields(legs, mode)?, columns, None, src.len()).map_err(invalid)?;
+    Ok(Arc::new(out))
+}
+
+/// The stored column of one leg, which is null in the rows of the others.
+fn scatter_leg(values: &ArrayRef, leg: &Field, type_ids: &[i8], offsets: &[i32], type_id: i8) -> Result<ArrayRef> {
+    let (rows, count) = leg_rows(type_ids, offsets, type_id, values.len(), "Dense union offset exceeds child length")?;
+    if count == 0 {
+        return Ok(new_null_array(logical_field_to_physical(leg)?.data_type(), rows.len()));
+    }
+    arrow_select::take::take(values.as_ref(), &Int32Array::from(rows), None).map_err(invalid)
 }
 
 fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<ArrayRef> {
@@ -894,245 +883,18 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
         data_type @ (DataType::Decimal32(_, _) | DataType::Decimal64(_, _) | DataType::Decimal128(_, _) | DataType::Decimal256(_, _)) => {
             decimals::from_stored(data_type, array)
         }
-        DataType::Interval(IntervalUnit::YearMonth) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<Int32Array>()
-                .ok_or_else(|| damaged("Expected Int32Array for IntervalYearMonth"))?;
-            Ok(Arc::new(IntervalYearMonthArray::new(
-                src.values().clone(),
-                src.nulls().cloned(),
-            )))
-        }
-        DataType::Interval(IntervalUnit::DayTime) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<FixedSizeBinaryArray>()
-                .ok_or_else(|| damaged("Expected FixedSizeBinary(8) for IntervalDayTime"))?;
-            if src.value_length() != 8 {
-                return Err(damaged("IntervalDayTime binary column must have width 8"));
-            }
-            let mut values = Vec::with_capacity(src.len());
-            for row in 0..src.len() {
-                if src.is_null(row) {
-                    values.push(IntervalDayTime::ZERO);
-                } else {
-                    let mut bytes = src.value(row);
-                    let days = interval_field(&mut bytes).map(i32::from_le_bytes)?;
-                    let milliseconds = interval_field(&mut bytes).map(i32::from_le_bytes)?;
-                    values.push(IntervalDayTime::new(days, milliseconds));
-                }
-            }
-            Ok(Arc::new(IntervalDayTimeArray::new(
-                ScalarBuffer::from(values),
-                src.nulls().cloned(),
-            )))
-        }
-        DataType::Interval(IntervalUnit::MonthDayNano) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<FixedSizeBinaryArray>()
-                .ok_or_else(|| damaged("Expected FixedSizeBinary(16) for IntervalMonthDayNano"))?;
-            if src.value_length() != 16 {
-                return Err(damaged("IntervalMonthDayNano binary column must have width 16"));
-            }
-            let mut values = Vec::with_capacity(src.len());
-            for row in 0..src.len() {
-                if src.is_null(row) {
-                    values.push(IntervalMonthDayNano::ZERO);
-                } else {
-                    let mut bytes = src.value(row);
-                    let months = interval_field(&mut bytes).map(i32::from_le_bytes)?;
-                    let days = interval_field(&mut bytes).map(i32::from_le_bytes)?;
-                    let nanoseconds = interval_field(&mut bytes).map(i64::from_le_bytes)?;
-                    values.push(IntervalMonthDayNano::new(months, days, nanoseconds));
-                }
-            }
-            Ok(Arc::new(IntervalMonthDayNanoArray::new(
-                ScalarBuffer::from(values),
-                src.nulls().cloned(),
-            )))
-        }
-        DataType::Struct(logical_children) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<StructArray>()
-                .ok_or_else(|| damaged("Expected StructArray"))?;
-            if logical_children.is_empty() {
-                return Ok(Arc::new(StructArray::new_empty_fields(
-                    src.len(),
-                    src.nulls().cloned(),
-                )));
-            }
-            if src.num_columns() != logical_children.len() {
-                return Err(damaged("Physical struct column count disagrees with logical schema"));
-            }
-            let cols = logical_children
-                .iter()
-                .zip(src.columns())
-                .map(|(child_field, child_array)| physical_array_to_logical(child_field, child_array))
-                .collect::<Result<Vec<_>>>()?;
-            let out = StructArray::try_new_with_length(
-                logical_children.clone(),
-                cols,
-                src.nulls().cloned(),
-                src.len(),
-            )
-            .map_err(damaged)?;
-            Ok(Arc::new(out))
-        }
-        DataType::List(child_field) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<ListArray>()
-                .ok_or_else(|| damaged("Expected ListArray"))?;
-            let logical_values = physical_array_to_logical(child_field, src.values())?;
-            let out = ListArray::try_new(
-                Arc::clone(child_field),
-                src.offsets().clone(),
-                logical_values,
-                src.nulls().cloned(),
-            )
-            .map_err(damaged)?;
-            Ok(Arc::new(out))
-        }
-        DataType::FixedSizeList(child_field, size) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<FixedSizeListArray>()
-                .ok_or_else(|| damaged("Expected FixedSizeListArray"))?;
-            let logical_values = physical_array_to_logical(child_field, src.values())?;
-            let out = FixedSizeListArray::try_new_with_length(
-                Arc::clone(child_field),
-                *size,
-                logical_values,
-                src.nulls().cloned(),
-                src.len(),
-            )
-            .map_err(damaged)?;
-            Ok(Arc::new(out))
-        }
-        DataType::Map(entries_field, sorted) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<MapArray>()
-                .ok_or_else(|| damaged("Expected MapArray"))?;
-            let entries_arc: ArrayRef = Arc::new(src.entries().clone());
-            let logical_entries = physical_array_to_logical(entries_field, &entries_arc)?;
-            let logical_entries_struct = logical_entries
-                .as_any()
-                .downcast_ref::<StructArray>()
-                .ok_or_else(|| damaged("Decoded map entries must be a StructArray"))?
-                .clone();
-            let out = MapArray::try_new(
-                Arc::clone(entries_field),
-                src.offsets().clone(),
-                logical_entries_struct,
-                src.nulls().cloned(),
-                *sorted,
-            )
-            .map_err(damaged)?;
-            Ok(Arc::new(out))
-        }
-        DataType::Union(legs, UnionMode::Dense) => {
-            let src = array
-                .as_any()
-                .downcast_ref::<StructArray>()
-                .ok_or_else(|| damaged("Expected tagged StructArray for polymorphic union"))?;
-            if src.num_columns() != legs.len() + 1 {
-                return Err(damaged("Tagged union struct column count disagrees with union legs"));
-            }
-            let tags = src
-                .column(0)
-                .as_any()
-                .downcast_ref::<Int8Array>()
-                .ok_or_else(|| damaged("Tagged union _tag column must be Int8"))?;
-            let len = src.len();
+        DataType::Interval(unit) => read_interval(*unit, array),
+        data_type => read_nested(data_type, array),
+    }
+}
 
-            let leg_entries: Vec<(i8, FieldRef)> = legs
-                .iter()
-                .map(|(id, field)| (id, Arc::clone(field)))
-                .collect();
-            let fallback_leg_pos = leg_entries
-                .iter()
-                .position(|(_, field)| field.data_type() == &DataType::Null)
-                .unwrap_or(0);
-            let no_legs = || damaged("Polymorphic union has no legs");
-            let (fallback_type_id, fallback_is_null) = leg_entries
-                .get(fallback_leg_pos)
-                .map(|(id, field)| (*id, field.data_type() == &DataType::Null))
-                .ok_or_else(no_legs)?;
-
-            let mut leg_pos_by_id = [None::<usize>; 128];
-            for (pos, (id, _)) in leg_entries.iter().enumerate() {
-                let idx = usize::try_from(*id).map_err(damaged)?;
-                *leg_pos_by_id.get_mut(idx).ok_or_else(|| damaged("Polymorphic union type id out of range"))? = Some(pos);
-            }
-
-            let mut type_ids = Vec::with_capacity(len);
-            let mut offsets = Vec::with_capacity(len);
-            // How many rows each leg holds, and which.
-            let mut held: Vec<(usize, Vec<bool>)> = vec![(0, vec![false; len]); leg_entries.len()];
-            let mut masked_null_rows: Vec<usize> = Vec::new();
-
-            for row in 0..len {
-                if src.is_null(row) || tags.is_null(row) {
-                    type_ids.push(fallback_type_id);
-                    if fallback_is_null {
-                        let (count, _) = held.get_mut(fallback_leg_pos).ok_or_else(no_legs)?;
-                        let offset = i32::try_from(*count).map_err(damaged)?;
-                        *count += 1;
-                        offsets.push(offset);
-                    } else {
-                        masked_null_rows.push(row);
-                        offsets.push(0);
-                    }
-                } else {
-                    let id = tags.value(row);
-                    let (count, mask) = usize::try_from(id)
-                        .ok()
-                        .and_then(|idx| leg_pos_by_id.get(idx).copied().flatten())
-                        .and_then(|pos| held.get_mut(pos))
-                        .ok_or_else(|| damaged(format!("Unknown polymorphic union tag {id}")))?;
-                    let offset = i32::try_from(*count).map_err(damaged)?;
-                    *count += 1;
-                    *mask.get_mut(row).ok_or_else(|| damaged("Tagged union struct is shorter than its rows"))? = true;
-                    type_ids.push(id);
-                    offsets.push(offset);
-                }
-            }
-
-            let mut children: Vec<ArrayRef> = Vec::with_capacity(leg_entries.len());
-            for (pos, ((_id, leg_field), (count, mask))) in leg_entries.iter().zip(held).enumerate() {
-                let child: ArrayRef = if leg_field.data_type() == &DataType::Null {
-                    Arc::new(NullArray::new(count))
-                } else if count == 0 {
-                    if pos == fallback_leg_pos && !masked_null_rows.is_empty() {
-                        new_null_array(leg_field.data_type(), 1)
-                    } else {
-                        new_empty_array(leg_field.data_type())
-                    }
-                } else if count == len {
-                    physical_array_to_logical(leg_field, src.column(pos + 1))?
-                } else {
-                    let mask = BooleanArray::from(mask);
-                    let filtered =
-                        arrow_select::filter::filter(src.column(pos + 1).as_ref(), &mask)
-                            .map_err(damaged)?;
-                    physical_array_to_logical(leg_field, &filtered)?
-                };
-                children.push(child);
-            }
-
-            let out = UnionArray::try_new(
-                legs.clone(),
-                ScalarBuffer::from(type_ids),
-                Some(ScalarBuffer::from(offsets)),
-                children,
-            )
-            .map_err(damaged)?;
-            Ok(Arc::new(out))
-        }
+fn read_nested(data_type: &DataType, array: &ArrayRef) -> Result<ArrayRef> {
+    match data_type {
+        DataType::Struct(children) => read_struct(children, array),
+        DataType::List(child) => read_list(child, array),
+        DataType::FixedSizeList(child, size) => read_fixed_list(child, *size, array),
+        DataType::Map(entries, sorted) => read_map(entries, *sorted, array),
+        DataType::Union(legs, UnionMode::Dense) => read_union(legs, array),
         DataType::Union(_, UnionMode::Sparse) => {
             Err(damaged("RTDB event batches only support dense Arrow unions"))
         }
@@ -1140,107 +902,304 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
     }
 }
 
+fn read_interval(unit: IntervalUnit, array: &ArrayRef) -> Result<ArrayRef> {
+    match unit {
+        IntervalUnit::YearMonth => read_year_months(array),
+        IntervalUnit::DayTime => read_day_times(array),
+        IntervalUnit::MonthDayNano => read_month_day_nanos(array),
+    }
+}
+
+fn read_year_months(array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<Int32Array>()
+        .ok_or_else(|| damaged("Expected Int32Array for IntervalYearMonth"))?;
+    Ok(Arc::new(IntervalYearMonthArray::new(src.values().clone(), src.nulls().cloned())))
+}
+
+/// The value that `read` finds in the bytes of each row, and `zero` in a null row.
+fn read_rows<T: Copy>(src: &FixedSizeBinaryArray, zero: T, read: impl Fn(&[u8]) -> Result<T>) -> Result<Vec<T>> {
+    (0..src.len())
+        .map(|row| if src.is_null(row) { Ok(zero) } else { read(src.value(row)) })
+        .collect()
+}
+
+fn read_day_time(mut bytes: &[u8]) -> Result<IntervalDayTime> {
+    let days = interval_field(&mut bytes).map(i32::from_le_bytes)?;
+    let milliseconds = interval_field(&mut bytes).map(i32::from_le_bytes)?;
+    Ok(IntervalDayTime::new(days, milliseconds))
+}
+
+fn read_day_times(array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<FixedSizeBinaryArray>()
+        .ok_or_else(|| damaged("Expected FixedSizeBinary(8) for IntervalDayTime"))?;
+    if src.value_length() != DAY_TIME_BYTES {
+        return Err(damaged("IntervalDayTime binary column must have width 8"));
+    }
+    let values = read_rows(src, IntervalDayTime::ZERO, read_day_time)?;
+    Ok(Arc::new(IntervalDayTimeArray::new(ScalarBuffer::from(values), src.nulls().cloned())))
+}
+
+fn read_month_day_nano(mut bytes: &[u8]) -> Result<IntervalMonthDayNano> {
+    let months = interval_field(&mut bytes).map(i32::from_le_bytes)?;
+    let days = interval_field(&mut bytes).map(i32::from_le_bytes)?;
+    let nanoseconds = interval_field(&mut bytes).map(i64::from_le_bytes)?;
+    Ok(IntervalMonthDayNano::new(months, days, nanoseconds))
+}
+
+fn read_month_day_nanos(array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<FixedSizeBinaryArray>()
+        .ok_or_else(|| damaged("Expected FixedSizeBinary(16) for IntervalMonthDayNano"))?;
+    if src.value_length() != MONTH_DAY_NANO_BYTES {
+        return Err(damaged("IntervalMonthDayNano binary column must have width 16"));
+    }
+    let values = read_rows(src, IntervalMonthDayNano::ZERO, read_month_day_nano)?;
+    Ok(Arc::new(IntervalMonthDayNanoArray::new(ScalarBuffer::from(values), src.nulls().cloned())))
+}
+
+fn read_struct(children: &Fields, array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .ok_or_else(|| damaged("Expected StructArray"))?;
+    if children.is_empty() {
+        return Ok(Arc::new(StructArray::new_empty_fields(src.len(), src.nulls().cloned())));
+    }
+    if src.num_columns() != children.len() {
+        return Err(damaged("Physical struct column count disagrees with logical schema"));
+    }
+    let columns = children
+        .iter()
+        .zip(src.columns())
+        .map(|(child, column)| physical_array_to_logical(child, column))
+        .collect::<Result<Vec<_>>>()?;
+    let out = StructArray::try_new_with_length(children.clone(), columns, src.nulls().cloned(), src.len())
+        .map_err(damaged)?;
+    Ok(Arc::new(out))
+}
+
+fn read_list(child: &FieldRef, array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<ListArray>()
+        .ok_or_else(|| damaged("Expected ListArray"))?;
+    let values = physical_array_to_logical(child, src.values())?;
+    let out = ListArray::try_new(Arc::clone(child), src.offsets().clone(), values, src.nulls().cloned())
+        .map_err(damaged)?;
+    Ok(Arc::new(out))
+}
+
+fn read_fixed_list(child: &FieldRef, size: i32, array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<FixedSizeListArray>()
+        .ok_or_else(|| damaged("Expected FixedSizeListArray"))?;
+    let values = physical_array_to_logical(child, src.values())?;
+    let out = FixedSizeListArray::try_new_with_length(
+        Arc::clone(child),
+        size,
+        values,
+        src.nulls().cloned(),
+        src.len(),
+    )
+    .map_err(damaged)?;
+    Ok(Arc::new(out))
+}
+
+fn read_map(entries_field: &FieldRef, sorted: bool, array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<MapArray>()
+        .ok_or_else(|| damaged("Expected MapArray"))?;
+    let entries: ArrayRef = Arc::new(src.entries().clone());
+    let decoded = physical_array_to_logical(entries_field, &entries)?;
+    let decoded = decoded
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .ok_or_else(|| damaged("Decoded map entries must be a StructArray"))?
+        .clone();
+    let out = MapArray::try_new(
+        Arc::clone(entries_field),
+        src.offsets().clone(),
+        decoded,
+        src.nulls().cloned(),
+        sorted,
+    )
+    .map_err(damaged)?;
+    Ok(Arc::new(out))
+}
+
+fn no_legs() -> Anomaly { damaged("Polymorphic union has no legs") }
+
+fn next_offset(count: usize) -> Result<i32> {
+    step::next_offset(count).ok_or_else(|| damaged("out of range integral type conversion attempted"))
+}
+
+/// The legs of a polymorphic union, by position and by type id.
+struct UnionLegs {
+    legs: Vec<(i8, FieldRef)>,
+    position_by_id: [Option<usize>; 128],
+    /// The leg that a row without a tag takes: the null one, or the first where no leg is null.
+    fallback: usize,
+}
+
+impl UnionLegs {
+    fn of(fields: &UnionFields) -> Result<Self> {
+        let legs: Vec<(i8, FieldRef)> = fields.iter().map(|(id, field)| (id, Arc::clone(field))).collect();
+        let fallback = legs.iter().position(|(_, field)| is_null(field)).unwrap_or(0);
+        let mut position_by_id = [None; 128];
+        for (position, (id, _)) in legs.iter().enumerate() {
+            let slot = usize::try_from(*id).map_err(damaged)?;
+            *position_by_id.get_mut(slot).ok_or_else(|| damaged("Polymorphic union type id out of range"))? = Some(position);
+        }
+        Ok(Self { legs, position_by_id, fallback })
+    }
+
+    fn position(&self, tag: i8) -> Result<usize> {
+        usize::try_from(tag)
+            .ok()
+            .and_then(|slot| self.position_by_id.get(slot).copied().flatten())
+            .ok_or_else(|| damaged(format!("Unknown polymorphic union tag {tag}")))
+    }
+}
+
+fn is_null(field: &Field) -> bool { field.data_type() == &DataType::Null }
+
+/// Which rows of a stored union take a leg.
+#[derive(Clone)]
+struct LegRows {
+    count: usize,
+    taken: Vec<bool>,
+}
+
+/// The type ids and offsets of a union as its rows are read, and the rows of each leg.
+struct UnionRows<'a> {
+    legs: &'a UnionLegs,
+    type_ids: Vec<i8>,
+    offsets: Vec<i32>,
+    held: Vec<LegRows>,
+    /// Whether a row without a tag points at the first row of a fallback leg that is not null.
+    masked: bool,
+}
+
+impl<'a> UnionRows<'a> {
+    fn new(legs: &'a UnionLegs, rows: usize) -> Self {
+        Self {
+            legs,
+            type_ids: Vec::with_capacity(rows),
+            offsets: Vec::with_capacity(rows),
+            held: vec![LegRows { count: 0, taken: vec![false; rows] }; legs.legs.len()],
+            masked: false,
+        }
+    }
+
+    /// Reads a row with the tag `type_id`.
+    fn tagged(&mut self, row: usize, type_id: i8) -> Result<()> {
+        let leg = self.held.get_mut(self.legs.position(type_id)?).ok_or_else(no_legs)?;
+        self.offsets.push(next_offset(leg.count)?);
+        leg.count += 1;
+        *leg.taken.get_mut(row).ok_or_else(|| damaged("Tagged union struct is shorter than its rows"))? = true;
+        self.type_ids.push(type_id);
+        Ok(())
+    }
+
+    /// Reads a row without a tag, which takes the fallback leg.
+    fn untagged(&mut self) -> Result<()> {
+        let (type_id, field) = self.legs.legs.get(self.legs.fallback).ok_or_else(no_legs)?;
+        self.type_ids.push(*type_id);
+        if !is_null(field) {
+            self.masked = true;
+            self.offsets.push(0);
+            return Ok(());
+        }
+        let leg = self.held.get_mut(self.legs.fallback).ok_or_else(no_legs)?;
+        self.offsets.push(next_offset(leg.count)?);
+        leg.count += 1;
+        Ok(())
+    }
+
+    fn into_array(self, src: &StructArray, fields: &UnionFields) -> Result<ArrayRef> {
+        let mut children: Vec<ArrayRef> = Vec::with_capacity(self.held.len());
+        for (position, ((_, leg), rows)) in self.legs.legs.iter().zip(self.held).enumerate() {
+            let stands_in = position == self.legs.fallback && self.masked;
+            children.push(read_leg(leg, rows, src.column(position + 1), stands_in)?);
+        }
+        let out = UnionArray::try_new(
+            fields.clone(),
+            ScalarBuffer::from(self.type_ids),
+            Some(ScalarBuffer::from(self.offsets)),
+            children,
+        )
+        .map_err(damaged)?;
+        Ok(Arc::new(out))
+    }
+}
+
+/// The values of one leg from its stored column, with one null where rows without a tag point at a leg without rows.
+fn read_leg(leg: &Field, rows: LegRows, stored: &ArrayRef, stands_in: bool) -> Result<ArrayRef> {
+    match step::leg_source(is_null(leg), rows.count, stored.len(), stands_in) {
+        LegSource::Nulls => Ok(Arc::new(NullArray::new(rows.count))),
+        LegSource::Empty => Ok(new_empty_array(leg.data_type())),
+        LegSource::OneNull => Ok(new_null_array(leg.data_type(), 1)),
+        LegSource::Whole => physical_array_to_logical(leg, stored),
+        LegSource::Taken => {
+            let taken = arrow_select::filter::filter(stored.as_ref(), &BooleanArray::from(rows.taken)).map_err(damaged)?;
+            physical_array_to_logical(leg, &taken)
+        }
+    }
+}
+
+fn read_union(fields: &UnionFields, array: &ArrayRef) -> Result<ArrayRef> {
+    let src = array
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .ok_or_else(|| damaged("Expected tagged StructArray for polymorphic union"))?;
+    if !step::is_tagged_width(src.num_columns(), fields.len()) {
+        return Err(damaged("Tagged union struct column count disagrees with union legs"));
+    }
+    let tags = src
+        .column(0)
+        .as_any()
+        .downcast_ref::<Int8Array>()
+        .ok_or_else(|| damaged("Tagged union _tag column must be Int8"))?;
+    if fields.is_empty() {
+        return Err(no_legs());
+    }
+    let legs = UnionLegs::of(fields)?;
+    let mut rows = UnionRows::new(&legs, src.len());
+    for row in 0..src.len() {
+        if src.is_null(row) || tags.is_null(row) {
+            rows.untagged()?;
+        } else {
+            rows.tagged(row, tags.value(row))?;
+        }
+    }
+    rows.into_array(src, fields)
+}
+
+/// The type ids, offsets and legs of a decoded op union.
+type OpUnion = (Vec<i8>, Vec<i32>, Vec<ArrayRef>);
+
 fn decode_op_column(
     op_codes: &Int8Array,
     phys_put: Option<&ArrayRef>,
     op_legs: &UnionFields,
     num_rows: usize,
 ) -> Result<ArrayRef> {
-    if op_codes.len() != num_rows || op_codes.null_count() != 0 {
+    if !step::is_op_column(op_codes.len(), op_codes.null_count(), num_rows) {
         return Err(damaged("Parquet _op column must be non-null and match row count"));
     }
-    let (put_leg_field, has_redacted) = validate_op_legs(op_legs).map_err(damaged)?;
-    let redacted_tag = if put_leg_field.is_some() { 3i8 } else { 2i8 };
-
-    // Fast path: all rows are puts (`_op == 2`).
-    let values = op_codes.values();
-    if let Some(put_field) = &put_leg_field
-        && values.iter().all(|&code| code == OP_PUT)
-    {
-        let type_ids = ScalarBuffer::from(vec![2i8; num_rows]);
-        let offsets = ScalarBuffer::from(
-            (0..num_rows)
-                .map(|row| i32::try_from(row).map_err(damaged))
-                .collect::<Result<Vec<_>>>()?,
-        );
-        let put_child = decode_put_struct(put_field, phys_put, None, num_rows)?;
-        let mut children: Vec<ArrayRef> = vec![
-            Arc::new(NullArray::new(0)),
-            Arc::new(NullArray::new(0)),
-            put_child,
-        ];
-        if has_redacted {
-            children.push(Arc::new(NullArray::new(0)));
-        }
-        let union = UnionArray::try_new(op_legs.clone(), type_ids, Some(offsets), children)
-            .map_err(damaged)?;
-        return Ok(Arc::new(union));
-    }
-
-    let mut type_ids = Vec::with_capacity(num_rows);
-    let mut offsets = Vec::with_capacity(num_rows);
-    let mut deletes = 0usize;
-    let mut erases = 0usize;
-    let mut puts = 0usize;
-    let mut redacted = 0usize;
-    let mut put_mask = Vec::with_capacity(if put_leg_field.is_some() { num_rows } else { 0 });
-
-    for &code in values.iter() {
-        match code {
-            OP_DELETE => {
-                type_ids.push(0i8);
-                offsets.push(i32::try_from(deletes).map_err(damaged)?);
-                deletes += 1;
-                if put_leg_field.is_some() {
-                    put_mask.push(false);
-                }
-            }
-            OP_ERASE => {
-                type_ids.push(1i8);
-                offsets.push(i32::try_from(erases).map_err(damaged)?);
-                erases += 1;
-                if put_leg_field.is_some() {
-                    put_mask.push(false);
-                }
-            }
-            OP_PUT => {
-                if put_leg_field.is_none() {
-                    return Err(damaged("Parquet row has _op=put but schema has no put leg"));
-                }
-                type_ids.push(2i8);
-                offsets.push(i32::try_from(puts).map_err(damaged)?);
-                puts += 1;
-                put_mask.push(true);
-            }
-            OP_REDACTED => {
-                if !has_redacted {
-                    return Err(damaged("Parquet row has _op=redacted but schema has no redacted leg"));
-                }
-                type_ids.push(redacted_tag);
-                offsets.push(i32::try_from(redacted).map_err(damaged)?);
-                redacted += 1;
-                if put_leg_field.is_some() {
-                    put_mask.push(false);
-                }
-            }
-            other => {
-                return Err(damaged(format!("Unknown Parquet _op code: {other}")));
-            }
-        }
-    }
-
-    let mut children: Vec<ArrayRef> = vec![
-        Arc::new(NullArray::new(deletes)),
-        Arc::new(NullArray::new(erases)),
-    ];
-    if let Some(put_field) = &put_leg_field {
-        let mask = BooleanArray::from(put_mask);
-        let put_child = decode_put_struct(put_field, phys_put, Some(&mask), puts)?;
-        children.push(put_child);
-    }
-    if has_redacted {
-        children.push(Arc::new(NullArray::new(redacted)));
-    }
+    let (put_leg, has_redacted) = validate_op_legs(op_legs).map_err(damaged)?;
+    let codes = op_codes.values();
+    let (type_ids, offsets, children) = match &put_leg {
+        Some(put) if codes.iter().all(|&code| code == OP_PUT) => only_puts(put, phys_put, has_redacted, num_rows)?,
+        put => mixed_ops(codes, put.as_ref(), phys_put, has_redacted)?,
+    };
     let union = UnionArray::try_new(
         op_legs.clone(),
         ScalarBuffer::from(type_ids),
@@ -1249,6 +1208,54 @@ fn decode_op_column(
     )
     .map_err(damaged)?;
     Ok(Arc::new(union))
+}
+
+/// Fast path: every row is a put (`_op == 2`).
+fn only_puts(put: &FieldRef, phys_put: Option<&ArrayRef>, has_redacted: bool, num_rows: usize) -> Result<OpUnion> {
+    let offsets = (0..num_rows).map(next_offset).collect::<Result<Vec<_>>>()?;
+    let mut children: Vec<ArrayRef> = vec![
+        Arc::new(NullArray::new(0)),
+        Arc::new(NullArray::new(0)),
+        decode_put_struct(put, phys_put, None, num_rows)?,
+    ];
+    if has_redacted {
+        children.push(Arc::new(NullArray::new(0)));
+    }
+    Ok((vec![OP_PUT; num_rows], offsets, children))
+}
+
+fn mixed_ops(
+    codes: &[i8], put: Option<&FieldRef>, phys_put: Option<&ArrayRef>, has_redacted: bool,
+) -> Result<OpUnion> {
+    let mut type_ids = Vec::with_capacity(codes.len());
+    let mut offsets = Vec::with_capacity(codes.len());
+    let mut held = [0usize; 4];
+    for &code in codes {
+        let type_id = step::leg_of(code, put.is_some(), has_redacted).ok_or_else(|| unknown_op(code))?;
+        let count = usize::try_from(type_id).ok().and_then(|leg| held.get_mut(leg)).ok_or_else(|| unknown_op(code))?;
+        type_ids.push(type_id);
+        offsets.push(next_offset(*count)?);
+        *count += 1;
+    }
+    let [deletes, erases, third, last] = held;
+    let mut children: Vec<ArrayRef> = vec![Arc::new(NullArray::new(deletes)), Arc::new(NullArray::new(erases))];
+    if let Some(put) = put {
+        let mask = codes.iter().map(|&code| code == OP_PUT).collect::<Vec<bool>>();
+        children.push(decode_put_struct(put, phys_put, Some(&BooleanArray::from(mask)), third)?);
+    }
+    if has_redacted {
+        children.push(Arc::new(NullArray::new(if put.is_some() { last } else { third })));
+    }
+    Ok((type_ids, offsets, children))
+}
+
+/// Why a stored op code names no leg of the schema.
+fn unknown_op(code: i8) -> Anomaly {
+    match code {
+        OP_PUT => damaged("Parquet row has _op=put but schema has no put leg"),
+        OP_REDACTED => damaged("Parquet row has _op=redacted but schema has no redacted leg"),
+        other => damaged(format!("Unknown Parquet _op code: {other}")),
+    }
 }
 
 fn decode_put_struct(
@@ -1278,31 +1285,28 @@ fn decode_put_struct(
     if phys_struct.null_count() != 0 {
         return Err(damaged("A put row in Parquet has a null _put payload"));
     }
-    // Zero-copy fast path when no child requires logical reconstruction and the struct has no null bitmap.
-    if !needs_array_transform(put_field)
-        && phys_struct.nulls().is_none()
-        && phys_struct.fields() == logical_children
-    {
+    let same_fields = phys_struct.fields() == logical_children;
+    if step::is_logical_put(needs_array_transform(put_field), phys_struct.nulls().is_some(), same_fields) {
+        // Zero-copy fast path: no child requires logical reconstruction and the struct has no null bitmap.
         return Ok(filtered);
     }
-    let mut logical_cols = Vec::with_capacity(logical_children.len());
-    for logical_child in logical_children {
-        let phys_col = phys_struct
-            .column_by_name(logical_child.name())
-            .ok_or_else(|| {
+    let columns = put_columns(logical_children, phys_struct)?;
+    let out = StructArray::try_new_with_length(logical_children.clone(), columns, None, put_count).map_err(damaged)?;
+    Ok(Arc::new(out))
+}
+
+/// The logical column of each child, which the stored struct holds under its name.
+fn put_columns(logical_children: &Fields, stored: &StructArray) -> Result<Vec<ArrayRef>> {
+    logical_children
+        .iter()
+        .map(|child| {
+            let column = stored.column_by_name(child.name()).ok_or_else(|| {
                 damaged(format!(
                     "Decoded Parquet _put struct is missing projected column {}",
-                    logical_child.name()
+                    child.name()
                 ))
             })?;
-        logical_cols.push(physical_array_to_logical(logical_child, phys_col)?);
-    }
-    let out = StructArray::try_new_with_length(
-        logical_children.clone(),
-        logical_cols,
-        None,
-        put_count,
-    )
-    .map_err(damaged)?;
-    Ok(Arc::new(out))
+            physical_array_to_logical(child, column)
+        })
+        .collect()
 }

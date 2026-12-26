@@ -1,0 +1,166 @@
+//! Which Arrow storage writes which PostgreSQL type directly, what an encoding is funded with, and the punctuation of its text.
+//!
+//! `verification/verus/w16_c08_steps` mounts this file.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What a column stores, as far as a cell of it is written without a logical type.
+#[derive(Clone, Copy)]
+pub(super) enum Stored {
+    Null,
+    Integer,
+    Float,
+    Boolean,
+    Text,
+    Bytes,
+    FixedBytes,
+    /// Sixteen bytes that their field names a UUID.
+    Uuid,
+    Other,
+}
+
+/// The PostgreSQL types that a cell is written as directly.
+#[derive(Clone, Copy)]
+pub(super) enum Wanted {
+    Integer,
+    Float,
+    Boolean,
+    Text,
+    Bytes,
+    Uuid,
+    Other,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `out` is `total` where a `usize` holds it, and none otherwise.
+pub open spec fn held(out: Option<usize>, total: int) -> bool {
+    match out {
+        Some(bytes) => bytes == total,
+        None => total > usize::MAX,
+    }
+}
+
+/// The one type that a storage is written as, apart from null.
+pub(super) open spec fn written_as(stored: Stored) -> Wanted {
+    match stored {
+        Stored::Integer => Wanted::Integer,
+        Stored::Float => Wanted::Float,
+        Stored::Boolean => Wanted::Boolean,
+        Stored::Text => Wanted::Text,
+        Stored::Bytes | Stored::FixedBytes => Wanted::Bytes,
+        Stored::Uuid => Wanted::Uuid,
+        Stored::Null | Stored::Other => Wanted::Other,
+    }
+}
+
+/// The lowercase hexadecimal digit of `nibble`, in ASCII.
+pub open spec fn digit_of(nibble: int) -> int { if nibble < 10 { 48 + nibble } else { 87 + nibble } }
+
+}
+
+/// Whether a cell of `stored` is written as `wanted` directly. A null column is, for each type, where its field admits null.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        stored is Null ==> out == nullable,
+        stored is Other ==> !out,
+        !(stored is Null) && !(stored is Other) ==> (out <==> wanted == written_as(stored)),
+))]
+pub(super) fn fits(stored: Stored, wanted: Wanted, nullable: bool) -> bool {
+    match (stored, wanted) {
+        (Stored::Null, _) => nullable,
+        (Stored::Integer, Wanted::Integer) => true,
+        (Stored::Float, Wanted::Float) => true,
+        (Stored::Boolean, Wanted::Boolean) => true,
+        (Stored::Text, Wanted::Text) => true,
+        (Stored::Bytes, Wanted::Bytes) => true,
+        (Stored::FixedBytes, Wanted::Bytes) => true,
+        (Stored::Uuid, Wanted::Uuid) => true,
+        _ => false,
+    }
+}
+
+/// Whether metadata gives a field a meaning that its storage does not show. A UUID is read as one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!metadata || uuid)))]
+pub(super) fn is_annotated(metadata: bool, uuid: bool) -> bool { metadata && !uuid }
+
+/// The hexadecimal digit of the high or the low half of `byte`, in ASCII.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        high ==> out == digit_of(byte as int / 16),
+        !high ==> out == digit_of(byte as int % 16),
+))]
+pub(super) fn hex_digit(byte: u8, high: bool) -> u8 {
+    let nibble = if high { byte / 16 } else { byte % 16 };
+    if nibble < 10 { 48 + nibble } else { 87 + nibble }
+}
+
+/// Where a coefficient of `bits` bits begins in its buffer, at whose end it lies. `None` where the buffer is too short.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(start) => start + bits as int / 8 == buffer,
+        None => buffer < bits as int / 8,
+    },
+))]
+pub(super) fn coefficient_start(buffer: usize, bits: u16) -> Option<usize> {
+    let width = (bits / 8) as usize;
+    if width <= buffer { Some(buffer - width) } else { None }
+}
+
+/// The byte that extends a big-endian signed number whose first byte is `first`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == 0 || out == 255,
+        out == 255 <==> first is Some && first->0 >= 128,
+))]
+pub(super) fn sign_byte(first: Option<u8>) -> u8 {
+    match first { Some(byte) if byte >= 128 => 255, _ => 0 }
+}
+
+/// What a numeric is funded with: its scratch space, and the bytes of its binary form.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures held(out, 8192 + binary)))]
+pub(super) fn numeric_bytes(binary: usize) -> Option<usize> { binary.checked_add(8192) }
+
+/// What an array is funded with, by the bytes that it stores and its number of elements. The text of a float can be longer than
+/// its storage is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures held(out, 16 * payload + (if floats { 64 * elements } else { 0 }) + 8192),
+))]
+pub(super) fn array_bytes(payload: usize, elements: usize, floats: bool) -> Option<usize> {
+    let Some(stored) = payload.checked_mul(16) else { return None; };
+    let printed = if floats {
+        let Some(bytes) = elements.checked_mul(64) else { return None; };
+        bytes
+    } else {
+        0
+    };
+    let Some(both) = stored.checked_add(printed) else { return None; };
+    both.checked_add(8192)
+}
+
+/// Whether the budget that was reserved covers all that a buffer allocated.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> allocated > reserved))]
+pub(super) fn is_funded(allocated: usize, reserved: usize) -> bool { allocated <= reserved }
+
+/// Whether a value nested in `depth` others is written.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> depth < 129))]
+pub(super) fn admits_depth(depth: usize) -> bool { depth <= 128 }
+
+/// Whether a comma goes before the member at `index`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> index == 0))]
+pub(super) fn needs_comma(index: usize) -> bool { index > 0 }
+
+/// Whether an array is written with the tag that tells a set from a list. Only linked JSON has tags.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(!linked || !set)))]
+pub(super) fn tags_set(linked: bool, set: bool) -> bool { linked && set }
+
+/// Whether the text of a time goes without the name of its zone, which only linked JSON keeps.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures linked ==> !out, !linked ==> out == zoned,
+))]
+pub(super) fn drops_zone(linked: bool, zoned: bool) -> bool { !linked && zoned }

@@ -11,6 +11,9 @@ use uuid::Uuid;
 
 use super::{Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey, cut_step::{HeldCut, activating, beginning}, witness_step::{Disposed, disposes}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cut_rule_step;
+
 const SCAN_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-scan/v1\0";
 const GRANT_ROOT_OWNER_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-owner/grant-roots/v1\0";
 const EMPTY_PREDECESSOR_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-predecessor/empty/v1\0";
@@ -129,17 +132,22 @@ pub(super) struct CutPlan {
 
 impl CutPlan {
     fn validate(&self, cell: &Cell) -> Result<()> {
+        let named = self.cell.as_str() == cell.as_str() && !self.successor.is_nil();
+        let unscanned = !Family::ALL.iter().all(|family| self.complete_scans.get(family).is_some_and(nonzero));
+        if cut_rule_step::plan_stands(named, unscanned, self.inventory_stands(), self.owners_stand()) { Ok(()) } else { Err(unavailable()) }
+    }
+
+    /// Whether the inventory names each item once, in order and with its evidence.
+    fn inventory_stands(&self) -> bool {
         let address = |item: &InventoryItem| (item.family, item.owner, item.resource);
-        if self.cell.as_str() != cell.as_str() || self.successor.is_nil()
-            || !Family::ALL.iter().all(|family| self.complete_scans.get(family).is_some_and(nonzero))
-            || !self.legacy.is_sorted_by(|left, right| address(left) < address(right))
-            || self.legacy.iter().any(|item| !nonzero(&item.owner) || !nonzero(&item.resource) || !nonzero(&item.predecessor))
-            || self.successor_owners.is_empty() || !self.successor_owners.is_sorted_by(|left, right| left < right)
-            || !self.successor_owners.iter().all(nonzero)
-        {
-            return Err(unavailable());
-        }
-        Ok(())
+        self.legacy.is_sorted_by(|left, right| address(left) < address(right))
+            && self.legacy.iter().all(|item| nonzero(&item.owner) && nonzero(&item.resource) && nonzero(&item.predecessor))
+    }
+
+    /// Whether some owner succeeds, and each is named once and in order.
+    fn owners_stand(&self) -> bool {
+        !self.successor_owners.is_empty() && self.successor_owners.is_sorted_by(|left, right| left < right)
+            && self.successor_owners.iter().all(nonzero)
     }
 }
 
@@ -324,12 +332,8 @@ impl ControlRecords {
                 }
                 ScopeKind::Pool => {
                     let (head, tail) = RegisterNamespace::Family(declaration).path_parts();
-                    found.extend(pool_keys.iter().filter(|key| {
-                        key.strip_prefix(head.as_str())
-                            .and_then(|scoped| scoped.split_once('/'))
-                            .and_then(|(_, rest)| rest.strip_prefix(tail.trim_start_matches('/')))
-                            .is_some_and(|rest| rest.starts_with('/'))
-                    }).cloned());
+                    let tail = tail.trim_start_matches('/');
+                    found.extend(pool_keys.iter().filter(|key| in_pool_family(key, &head, tail)).cloned());
                 }
                 ScopeKind::Domain => return Err(unavailable()),
             }
@@ -412,7 +416,14 @@ fn frame(digest: &mut Sha256, bytes: &[u8]) {
     digest.update(bytes);
 }
 
-fn nonzero(digest: &Digest) -> bool { *digest != [0; 32] }
+fn nonzero(digest: &Digest) -> bool { cut_rule_step::any_set(digest) }
+
+/// Whether `key` lies in the family `tail` of some scope under `head`.
+fn in_pool_family(key: &str, head: &str, tail: &str) -> bool {
+    let key = key.as_bytes();
+    cut_rule_step::stands_at(key, 0, head.as_bytes())
+        && cut_rule_step::holds_family(key, cut_rule_step::next_separator(key, head.len()), tail.as_bytes())
+}
 
 fn unavailable() -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::STORE, "The requested authority epoch is unavailable")

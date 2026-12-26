@@ -8,6 +8,11 @@ use rtdb_database::serving::AttachmentAccess;
 use std::num::NonZeroU64;
 use rtdb_trust::{capability::{AccessTarget, LabelCoverage, RootRef}, rights::Right};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod footprint_step;
+
+use footprint_step::{self as step, Caller, Reach};
+
 use super::*;
 use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
 
@@ -35,15 +40,6 @@ impl FootprintGrant<'_> {
             }
         }
     }
-}
-
-/// Whose databases one read may name.
-#[derive(Clone, Copy)]
-enum Reach {
-    /// Only those that name the caller in their audience.
-    Audience,
-    /// Also the others, for a chain under a root that the configuration of this process names as a census client.
-    CensusClient,
 }
 
 /// What a caller with the right to footprints hears of a database outside its reach, and of one that does not exist.
@@ -93,55 +89,54 @@ impl BoundHeads {
 
     /// The reach of the four footprint reads under `grant`. The caller can neither state nor widen it.
     fn footprint_reach(&self, grant: FootprintGrant<'_>) -> Reach {
-        match grant {
+        step::reach(match grant {
             FootprintGrant::Capability { capability, .. } => match capability.root() {
-                RootRef::Operator(root) if self.heads.census_client_roots.contains(root) => Reach::CensusClient,
-                RootRef::Operator(_) | RootRef::PoolSigner { .. } => Reach::Audience,
+                RootRef::Operator(root) => Caller::Operator { census: self.heads.census_client_roots.contains(root) },
+                RootRef::PoolSigner { .. } => Caller::PoolSigner,
             },
-            FootprintGrant::Configured => Reach::Audience,
-        }
+            FootprintGrant::Configured => Caller::Configured,
+        })
     }
 
     async fn footprint_access(&self, database: uuid::Uuid, grant: FootprintGrant<'_>, reach: Reach) -> Reply<Binding> {
-        let node = &self.heads;
         if let FootprintGrant::Capability { capability, watch } = grant {
-            let pool = capability.pool().as_str();
-            let covers = |_: &Pool, birth_key: &[u8]| {
-                let target = AccessTarget::Database { id: *database.as_bytes(), birth_key, labels: &LabelCoverage::All };
-                Ok(capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::ReadFootprint)))
-            };
-            let audience = match reach {
-                Reach::Audience => FootprintAudience::Member(self.principal.tenant_member()),
-                Reach::CensusClient => FootprintAudience::CensusClient,
-            };
-            // A chain names no pool: it covers the database in whichever pool of the cell binds it. A covered database
-            // another pool binds, whether it moved there or was born there, is redirected to the route's pool and
-            // generation (round 28 G3: the route says where a database lives).
-            match node.access.footprint_binding(database, audience, covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
-                Ok((binding, _)) if in_pool(&binding.pool, pool) => Ok(binding),
-                Ok((binding, generation)) => {
-                    let placed = Pool::new(binding.pool);
-                    node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
-                        pool: placed.clone(), generation,
-                    }).await.map_err(|error| refusal(&error))?.map_err(crate::cell::heads::name_gone)?;
-                    Err(crate::cell::heads::moved(placed, generation))
-                }
-                Err(_) => {
-                    let Some(route) = node.access.moved_from(pool, database, |access: &AttachmentAccess| audience.admits(access), covers)
-                        .await.map_err(|_| Reason::Unavailable(Empty {}))? else {
-                        return Err(outside_reach());
-                    };
-                    node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
-                        pool: route.pool.clone(), generation: route.generation,
-                    }).await.map_err(|error| refusal(&error))?.map_err(crate::cell::heads::name_gone)?;
-                    Err(crate::cell::heads::moved(route.pool, route.generation))
-                }
-            }
-        } else {
-            node.access.binding(database, self.principal.tenant_member(), |name| {
-                authorize_whole_name(&self.principal, name, Right::ReadFootprint)
-            }).await.map_err(|error| refusal(&error))?.map_err(|_| outside_reach())
+            return self.covered_binding(database, capability, watch, self.footprint_audience(reach)).await;
         }
+        self.heads.access.binding(database, self.principal.tenant_member(), |name| {
+            authorize_whole_name(&self.principal, name, Right::ReadFootprint)
+        }).await.map_err(|error| refusal(&error))?.map_err(|_| outside_reach())
+    }
+
+    fn footprint_audience(&self, reach: Reach) -> FootprintAudience<'_> {
+        match reach {
+            Reach::Audience => FootprintAudience::Member(self.principal.tenant_member()),
+            Reach::CensusClient => FootprintAudience::CensusClient,
+        }
+    }
+
+    /// The binding of a database that a chain covers.
+    /// A chain names no pool: it covers the database in whichever pool of the cell binds it. A covered database
+    /// another pool binds, whether it moved there or was born there, is redirected to the route's pool and
+    /// generation (round 28 G3: the route says where a database lives).
+    async fn covered_binding(
+        &self, database: uuid::Uuid, capability: &AdmittedCapability, watch: &PoolWatch, audience: FootprintAudience<'_>,
+    ) -> Reply<Binding> {
+        let access = &self.heads.access;
+        let pool = capability.pool().as_str();
+        let covers = |_: &Pool, birth_key: &[u8]| {
+            let target = AccessTarget::Database { id: *database.as_bytes(), birth_key, labels: &LabelCoverage::All };
+            Ok(capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::ReadFootprint)))
+        };
+        let (pool, generation) = match access.footprint_binding(database, audience, covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
+            Ok((binding, _)) if in_pool(&binding.pool, pool) => return Ok(binding),
+            Ok((binding, generation)) => (Pool::new(binding.pool), generation),
+            Err(_) => access.moved_from(pool, database, |held: &AttachmentAccess| audience.admits(held), covers)
+                .await.map_err(|_| Reason::Unavailable(Empty {}))?
+                .map(|route| (route.pool, route.generation)).ok_or_else(outside_reach)?,
+        };
+        access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute { pool: pool.clone(), generation })
+            .await.map_err(|error| refusal(&error))?.map_err(crate::cell::heads::name_gone)?;
+        Err(crate::cell::heads::moved(pool, generation))
     }
 
     async fn footprint(
@@ -154,16 +149,7 @@ impl BoundHeads {
         let footprint = node.access.retained_footprint(pool, *database, node.footprint_inventory.as_ref()).await;
         let release = grant.release(self.renewed().await?, &binding)?;
         let footprint = footprint.map_err(|error| refusal(&error))?;
-        let (bound, reason) = match footprint.bytes {
-            FootprintBound::Exact(size) => (Bound::Exact(size), BoundReason::Unspecified),
-            FootprintBound::Lower(size) => (Bound::LowerBound(size), BoundReason::IncompleteInventory),
-            FootprintBound::Unknown(reason) => (Bound::Unknown(Empty {}), match reason {
-                FootprintUnknown::WriterQuarantined => BoundReason::WriterQuarantined,
-                FootprintUnknown::Awake => BoundReason::Awake,
-                FootprintUnknown::InventoryUnavailable => BoundReason::InventoryUnavailable,
-                FootprintUnknown::HeadChanged => BoundReason::HeadChanged,
-            }),
-        };
+        let (bound, reason) = told_bound(footprint.bytes);
         let cut = |position, time_micros| Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros });
         Ok((proto::RetainedFootprint {
             head_version: footprint.head_version,
@@ -233,7 +219,7 @@ impl BoundHeads {
     async fn census(
         &self, query: CensusQuery, database_id: &Bytes, grant: &Reply<FootprintGrant<'_>>,
     ) -> Reply<(Cleared<proto::logical_census_entry::Outcome>, AnswerRelease)> {
-        use proto::{SuspensionIdentity, logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, NotFinal, Outcome}};
+        use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, NotFinal, Outcome}};
 
         let grant = *grant.as_ref().map_err(Clone::clone)?;
         let binding = self.footprint_access(uuid::Uuid::from_bytes(query.database.0), grant, self.footprint_reach(grant)).await?;
@@ -271,20 +257,6 @@ impl BoundHeads {
                 head_version: version, cut: Some(cut_message(cut)), as_of_micros: as_of.0,
             }),
             Census::At(CensusAt { version, cut, register, as_of, contents }) => {
-                let contents = match contents {
-                    CensusContents::WriterQuarantined => Contents::Unknown(proto::CensusUnknown::WriterQuarantined.into()),
-                    CensusContents::Exact(aggregate) => Contents::Groups(Groups {
-                        groups: aggregate.group_moments().map(|(name, group)| Group {
-                            name: name.to_owned(), totals: Some(census_totals(group)),
-                        }).collect(),
-                        ungrouped: Some(census_totals(aggregate.ungrouped_moments())),
-                        counters: aggregate.counters().map(|(name, total)| proto::logical_census::Counter {
-                            name: name.to_owned(),
-                            value: Some(total.value),
-                            moment: total.moment.to_be_bytes().to_vec().into(),
-                        }).collect(),
-                    }),
-                };
                 Outcome::Census(proto::LogicalCensus {
                     head_version: version,
                     cut: Some(cut_message(cut)),
@@ -292,11 +264,44 @@ impl BoundHeads {
                     register_version: register.version(),
                     register_digest: register.digest().to_vec().into(),
                     as_of_micros: as_of.0,
-                    contents: Some(contents),
+                    contents: Some(census_contents(contents)),
                 })
             }
         };
         Ok((closure.over(outcome), release))
+    }
+}
+
+/// The wire form of the retained bytes, with the reason of a bound that is not exact.
+fn told_bound(bytes: FootprintBound) -> (Bound, BoundReason) {
+    match bytes {
+        FootprintBound::Exact(size) => (Bound::Exact(size), BoundReason::Unspecified),
+        FootprintBound::Lower(size) => (Bound::LowerBound(size), BoundReason::IncompleteInventory),
+        FootprintBound::Unknown(reason) => (Bound::Unknown(Empty {}), match reason {
+            FootprintUnknown::WriterQuarantined => BoundReason::WriterQuarantined,
+            FootprintUnknown::Awake => BoundReason::Awake,
+            FootprintUnknown::InventoryUnavailable => BoundReason::InventoryUnavailable,
+            FootprintUnknown::HeadChanged => BoundReason::HeadChanged,
+        }),
+    }
+}
+
+fn census_contents(contents: CensusContents) -> proto::logical_census::Contents {
+    use proto::logical_census::{Contents, Counter, Group, Groups};
+
+    match contents {
+        CensusContents::WriterQuarantined => Contents::Unknown(proto::CensusUnknown::WriterQuarantined.into()),
+        CensusContents::Exact(aggregate) => Contents::Groups(Groups {
+            groups: aggregate.group_moments().map(|(name, group)| Group {
+                name: name.to_owned(), totals: Some(census_totals(group)),
+            }).collect(),
+            ungrouped: Some(census_totals(aggregate.ungrouped_moments())),
+            counters: aggregate.counters().map(|(name, total)| Counter {
+                name: name.to_owned(),
+                value: Some(total.value),
+                moment: total.moment.to_be_bytes().to_vec().into(),
+            }).collect(),
+        }),
     }
 }
 
@@ -409,7 +414,7 @@ pub(crate) fn restorable_floors(database_id: &Bytes, read: &IncarnationFloors) -
             }),
             retired: entry.retired.map(|retired| proto::Retirement {
                 marker: retired.marker.0,
-                marker_version: (retired.marker_version.0 != retired.marker.0).then_some(retired.marker_version.0),
+                marker_version: step::marker_version(retired.marker.0, retired.marker_version.0),
                 cap: cut(retired.cap.0, retired.cap_time_micros),
             }),
             floor: floor(entry.floor),

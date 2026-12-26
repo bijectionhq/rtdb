@@ -18,6 +18,10 @@ use super::drain_step::{Gates, ReadMark, drained, gates};
 use crate::lineage::{lost_holds::LostHolds, owed_erase::OwedErase};
 use logkeeper_contract::Lsn as KeeperLsn;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod gate_step;
+use gate_step::Lease;
+
 /// L: the lease interval, one setting everywhere (H.15.11).
 pub const HOLD_LEASE: Duration = Duration::from_secs(1);
 
@@ -96,6 +100,15 @@ enum LeaseStand {
 }
 
 impl LeaseStand {
+    fn lease(&self) -> Lease {
+        match self {
+            Self::Absent => Lease::Absent,
+            Self::Held(HoldLease { state: HoldLeaseState::Ended { .. }, .. }, _) => Lease::Ended,
+            Self::Held(..) => Lease::Standing,
+            Self::Unanswered => Lease::Unanswered,
+        }
+    }
+
     fn held(&self) -> Option<(&HoldLease, &Tag)> {
         match self {
             Self::Held(lease, tag) => Some((lease, tag)),
@@ -106,7 +119,7 @@ impl LeaseStand {
 
 impl GateState {
     fn gating(&self) -> Gating {
-        let mut gating = Gating { all: !self.draining.is_empty(), units: BTreeSet::new() };
+        let mut gating = Gating { all: gate_step::stops_all(self.draining.len()), units: BTreeSet::new() };
         for fence in &self.view.applicable {
             match &fence.held {
                 HeldUnits::All | HeldUnits::AllFor(_) => gating.all = true,
@@ -173,7 +186,7 @@ impl HoldGate {
         store: Arc<UnitStore>, family: Uuid, member: Uuid, ancestors: Vec<Uuid>, stream: Uuid, epoch: u64, head: KeeperLsn,
         interval: Duration, marks: Arc<dyn HoldMarks>, monotonic: Arc<dyn Monotonic>,
     ) -> Option<Arc<Self>> {
-        (member != family && !ancestors.is_empty()).then(|| Arc::new(Self {
+        gate_step::is_gated(member.as_u128(), family.as_u128(), ancestors.len()).then(|| Arc::new(Self {
             store, family, ancestors, stream, epoch, interval, marks,
             state: Arc::new(RwLock::new(GateState {
                 view: SlotView::default(), draining: BTreeMap::new(), masks: BTreeMap::new(), final_holds: BTreeSet::new(), read_at: None, lease: LeaseStand::Absent,
@@ -196,12 +209,7 @@ impl HoldGate {
     /// whose last write has no answer may be open, so it is due like an open one.
     pub async fn idle_deadline(&self) -> Option<Tick> {
         let state = self.state.read().await;
-        let ended = match &state.lease {
-            LeaseStand::Absent => true,
-            LeaseStand::Held(lease, _) => matches!(lease.state, HoldLeaseState::Ended { .. }),
-            LeaseStand::Unanswered => false,
-        };
-        if ended || self.has_unsettled_tail() {
+        if !gate_step::is_due(state.lease.lease(), self.has_unsettled_tail()) {
             return None;
         }
         Some(*self.last_gated.lock().unwrap_or_else(std::sync::PoisonError::into_inner) + self.interval)
@@ -222,7 +230,9 @@ impl HoldGate {
     pub async fn long_standing(&self) -> Option<(Uuid, Duration)> {
         let now = self.monotonic.now();
         let mut state = self.state.write().await;
-        let fence = state.view.applicable.iter_mut().find(|fence| !fence.told && now - fence.since >= FENCE_STANDS_LONG)?;
+        let fence = state.view.applicable.iter_mut().find(|fence| {
+            gate_step::is_told_now(fence.told, (now - fence.since).as_nanos(), FENCE_STANDS_LONG.as_nanos())
+        })?;
         fence.told = true;
         Some((fence.identity.issuer, now - fence.since))
     }
@@ -278,7 +288,7 @@ impl HoldGate {
     }
 
     pub fn has_unsettled_tail(&self) -> bool {
-        *self.settled.borrow() < self.sent_through()
+        gate_step::is_unsettled(self.settled.borrow().0, self.sent_through().0)
     }
 
     /// The writer's wake to recover an unknown tail after a renewal saw a new instance (H.15.1); recovery itself
@@ -290,7 +300,7 @@ impl HoldGate {
     /// The keeper acknowledged every append through `through`.
     pub fn acknowledge(&self, through: KeeperLsn) {
         self.settled.send_if_modified(|settled| {
-            if through <= *settled { return false; }
+            if !gate_step::settles_more(settled.0, through.0) { return false; }
             *settled = through;
             true
         });
@@ -380,7 +390,7 @@ impl HoldGate {
         for ancestor in &self.ancestors {
             let mark = self.marks.mark(*ancestor).await?;
             let closes = match state.masks.get(ancestor) {
-                Some(held) if held.mark == mark.erase => Arc::clone(&held.closes),
+                Some(held) if gate_step::keeps_closures(held.mark, mark.erase) => Arc::clone(&held.closes),
                 _ => self.marks.closes(*ancestor, mark.erase).await?,
             };
             masks.insert(*ancestor, AncestorMask { mark: mark.erase, closes });
@@ -402,10 +412,10 @@ impl HoldGate {
         let mut draining = state.draining.clone();
         for SeenFence { identity, phase, .. } in &state.view.applicable {
             if let FencePhase::Publishing { mark } = phase
-                && !view.applicable.iter().any(|standing| standing.identity == *identity && !standing.phase.is_hold())
+                && !view.applicable.iter().any(|standing| gate_step::is_still_published(standing.identity == *identity, standing.phase.is_hold()))
             {
-                let held = draining.entry(identity.issuer).or_insert(*mark);
-                *held = (*held).max(*mark);
+                let owed = gate_step::owed_mark(draining.get(&identity.issuer).copied(), *mark);
+                draining.insert(identity.issuer, owed);
             }
         }
         let mut waiting = BTreeMap::new();
@@ -427,7 +437,7 @@ impl HoldGate {
         if let Some(open) = open {
             self.replace_lease(state, open).await?;
         }
-        if unseen && self.has_unsettled_tail() {
+        if gate_step::wakes_recovery(unseen, self.has_unsettled_tail()) {
             self.recovery_due.send_replace(true);
         }
         state.view = view;
@@ -451,7 +461,7 @@ impl HoldGate {
         for (&issuer, &mark) in read.iter().filter(|(_, mark)| mark.closed) {
             let (own, others): (Vec<_>, Vec<_>) = std::mem::take(standing).into_iter().partition(|instance| instance.identity.issuer == issuer);
             *standing = others;
-            if own.is_empty() && state.final_holds.contains(&issuer) { continue; }
+            if gate_step::is_judged(own.len(), state.final_holds.contains(&issuer)) { continue; }
             let record = match LostHolds::hand_over(&self.store, issuer, own.iter().filter(|instance| instance.is_of_hold())).await {
                 Ok(record) => Some(record),
                 // It takes no more, or it can not be read. In the first case it still says what it keeps.

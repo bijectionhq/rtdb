@@ -14,6 +14,9 @@ use rtdb_value::outcome::Turn;
 
 use super::{*, hold_fence::{FenceIdentity, FenceInstance, FencePhase, HoldRecord, HoldRuling, hold_over, leaves_slot, releases}, unread::read_record};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lost_holds_step;
+
 const RECORD_FORMAT: u8 = 1;
 
 /// The largest record. A unit takes about 120 bytes, so this holds about 280,000. One more instance is refused with
@@ -57,7 +60,7 @@ impl SeenHolds {
     pub fn is_final(&self) -> bool { self.record.is_final() }
 
     /// Whether a hold that it names waits for a decision, or nobody knows which ones it named.
-    pub fn waits(&self) -> bool { self.failed || self.record.kept().next().is_some() }
+    pub fn waits(&self) -> bool { lost_holds_step::waits(self.failed, self.record.kept().next().is_some()) }
 }
 
 /// The custodian's decision about the legal holds of one ended database, bound to the version of the record that was read
@@ -100,13 +103,14 @@ impl LostHolds {
 
     fn encoded(&self) -> Result<Bytes> {
         let bytes = framed(RECORD_FORMAT, &serde_json::to_vec(self).map_err(|_| malformed())?);
-        if bytes.len() > MAX_LOST_HOLDS_BYTES { return Err(full(self.database)); }
+        if !lost_holds_step::fits(bytes.len(), MAX_LOST_HOLDS_BYTES) { return Err(full(self.database)); }
         Ok(bytes)
     }
 
     async fn read(store: &UnitStore, database: Uuid) -> Result<Option<(Self, Tag)>> {
         let read = read_record::<Self>(store, &record_key(database)?, RECORD_FORMAT).await?;
-        if read.as_ref().is_some_and(|(record, _)| record.database != database) { return Err(malformed()); }
+        let recorded = read.as_ref().map(|(record, _)| record.database.as_u128());
+        if lost_holds_step::is_foreign(recorded, database.as_u128()) { return Err(malformed()); }
         Ok(read)
     }
 
@@ -142,7 +146,7 @@ impl LostHolds {
                     published: match instance.phase { FencePhase::Publishing { mark } => Some(mark), _ => None },
                 });
             }
-            if record.holds.len() == before || record.stored(store, Some(&tag)).await? { return Ok(record); }
+            if !lost_holds_step::grew(before, record.holds.len()) || record.stored(store, Some(&tag)).await? { return Ok(record); }
         }
     }
 
@@ -210,7 +214,7 @@ impl LostHolds {
     }
 
     /// Whether no hold of the ended database, handed over or still to come, waits for a decision.
-    pub fn is_final(&self) -> bool { !self.told || self.decided }
+    pub fn is_final(&self) -> bool { lost_holds_step::is_final(self.told, self.decided) }
 }
 
 #[cfg(test)]

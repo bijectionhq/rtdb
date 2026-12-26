@@ -12,6 +12,11 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
+#[path = "timing_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod timing_step;
+use timing_step::{Cutoff, Fault};
+
 pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
 pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -45,11 +50,11 @@ impl<'a> ReadBefore<'a> {
 }
 
 pub fn wall_millis(wall: &dyn logkeeper_contract::effects::WallClock) -> i64 {
-    wall.now().as_millis().max(0)
+    timing_step::since_epoch(wall.now().as_millis())
 }
 
 pub fn millis(duration: Duration) -> Millis {
-    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+    timing_step::held_millis(duration.as_millis())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,18 +150,17 @@ impl TryFrom<WireForkTimeWitness> for ForkTimeWitness {
     type Error = &'static str;
 
     fn try_from(wire: WireForkTimeWitness) -> std::result::Result<Self, Self::Error> {
-        if wire.lo_micros > wire.hi_micros {
-            return Err("ForkTimeWitness lower bound exceeds upper bound");
+        let covered = wire.effective_bounds.covers(wire.policy_floor);
+        match timing_step::fault(wire.lo_micros, wire.hi_micros, covered) {
+            Some(Fault::Inverted) => Err("ForkTimeWitness lower bound exceeds upper bound"),
+            Some(Fault::Uncovered) => Err("ForkTimeWitness effective_bounds must cover policy_floor"),
+            None => Ok(Self {
+                lo_micros: wire.lo_micros,
+                hi_micros: wire.hi_micros,
+                policy_floor: wire.policy_floor,
+                effective_bounds: wire.effective_bounds,
+            }),
         }
-        if !wire.effective_bounds.covers(wire.policy_floor) {
-            return Err("ForkTimeWitness effective_bounds must cover policy_floor");
-        }
-        Ok(Self {
-            lo_micros: wire.lo_micros,
-            hi_micros: wire.hi_micros,
-            policy_floor: wire.policy_floor,
-            effective_bounds: wire.effective_bounds,
-        })
     }
 }
 
@@ -194,13 +198,17 @@ impl ForkTimeWitness {
     /// Whether this lower bound lies further ahead of `wall` than a true one can, where `wall` lies at most `behind` behind
     /// true time. A node states its keeper round in its own words, so Control compares the round with its own clock.
     pub fn is_ahead_of(&self, wall: Timestamp, behind: Duration) -> bool {
-        i128::from(self.lo_micros) > i128::from(wall.0) + behind.as_micros() as i128
+        timing_step::is_ahead(self.lo_micros, wall.0, behind.as_micros())
     }
 
     /// This witness widened to hold `clock`, the latest instant that Control's own clock allows for now. Widening keeps a true
     /// witness true. What a node states can then neither open a wait early nor end it before Control's clock has passed it.
     pub fn holding(self, clock: Timestamp) -> Self {
-        Self { lo_micros: self.lo_micros.min(clock.0), hi_micros: self.hi_micros.max(clock.0), ..self }
+        Self {
+            lo_micros: timing_step::lower_with(self.lo_micros, clock.0),
+            hi_micros: timing_step::upper_with(self.hi_micros, clock.0),
+            ..self
+        }
     }
 
     /// Constructs a validated witness from verified bounds components.
@@ -222,7 +230,7 @@ impl ForkTimeWitness {
         policy_floor: ValidatedClockBounds,
         effective_bounds: ValidatedClockBounds,
     ) -> Result<Self> {
-        if lo_micros > hi_micros || !effective_bounds.covers(policy_floor) {
+        if timing_step::fault(lo_micros, hi_micros, effective_bounds.covers(policy_floor)).is_some() {
             return Err(Anomaly::from_code(
                 rtdb_log::errors::UNWITNESSED,
                 "Invalid ForkTimeWitness interval or policy/effective bounds",
@@ -339,18 +347,19 @@ pub fn receipt_watermark_cutoff(
     max_future_skew_millis: i64,
 ) -> ReceiptCutoff {
     let required = target_policy.bounds();
-    if !witness.covers(required.into_inner()) {
-        return ReceiptCutoff::UncoveredPolicy {
+    let target = required.into_inner();
+    let margin_us = timing_step::margin(target.max_behind_us, target.max_ahead_us);
+    let expired = crate::receipt_expiry_step::expired_through(
+        witness.lo_micros(), retry_for.as_secs(), retry_for.subsec_nanos(), max_future_skew_millis, margin_us,
+    );
+    match timing_step::cutoff(witness.covers(target), expired) {
+        Cutoff::Uncovered => ReceiptCutoff::UncoveredPolicy {
             witness_policy: witness.policy_floor(),
             target_policy: required,
-        };
+        },
+        Cutoff::BeforeEpoch => ReceiptCutoff::BeforeEpoch,
+        Cutoff::Through(through) => ReceiptCutoff::AdvanceTo(through),
     }
-
-    let target = required.into_inner();
-    let margin_us = target.max_behind_us.max(target.max_ahead_us);
-    crate::receipt_expiry_step::expired_through(
-        witness.lo_micros(), retry_for.as_secs(), retry_for.subsec_nanos(), max_future_skew_millis, margin_us,
-    ).map_or(ReceiptCutoff::BeforeEpoch, ReceiptCutoff::AdvanceTo)
 }
 
 #[cfg(test)]

@@ -17,6 +17,11 @@ use rtdb_unit_store::{collection_kind::{CollectionKind, OnDisposal}, scoped_path
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
+#[path = "disposal_evidence_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod disposal_evidence_step;
+use disposal_evidence_step::{self as step, Fork, Import};
+
 #[derive(Clone, Copy)]
 pub(in crate::passes) enum Ending {
     Terminal(LogEnded),
@@ -259,10 +264,13 @@ pub(in crate::passes) async fn relatives(store: &UnitStore, records: &Collection
             lineage::Forks::UnderWay => return Ok(Relatives::UnderWay),
         };
         for fork in forks {
-            if !records.disposal_admitted(fork).await? {
-                living.insert(fork);
-            } else if ended.insert(fork) {
-                pending.push(fork);
+            match step::fork(records.disposal_admitted(fork).await?, ended.contains(&fork)) {
+                Fork::Living => { living.insert(fork); }
+                Fork::Ended => {
+                    ended.insert(fork);
+                    pending.push(fork);
+                }
+                Fork::Known => {}
             }
         }
     }
@@ -285,17 +293,17 @@ pub(in crate::passes) async fn relatives(store: &UnitStore, records: &Collection
         if recorded.birth_refused() { continue; }
         // An import that is not born yet, or never will be. It is born from the image of the lost region, not through a
         // database of this one. One that has a root lost its birth record, and is a relative like any other.
-        if imported && recorded.parent().is_none() {
+        if step::may_be_unborn(imported, recorded.parent().is_some()) {
             let seen = lineage::member_seen(store, member).await?;
-            if !seen.recorded && !seen.rooted {
-                // It began here, and nothing says whether it was born.
-                if seen.begun && !seen.spent { return Ok(Relatives::UnderWay); }
-                continue;
+            match step::import(seen.recorded, seen.rooted, seen.begun, seen.spent) {
+                Import::Relative => {}
+                Import::UnderWay => return Ok(Relatives::UnderWay),
+                Import::Absent => continue,
             }
         }
         // An attempt that stopped before its link, on a parent that now takes none. Its id is spent, so that no retry waits
         // on it and no list names it as a reader.
-        if recorded.parent().is_some_and(|parent| ended.contains(&parent)) {
+        if step::stopped(recorded.parent().map(|parent| ended.contains(&parent))) {
             if !lineage::forget_unborn(store, member).await? { return Ok(Relatives::UnderWay); }
             continue;
         }
@@ -355,7 +363,7 @@ pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadIn
     let database = inquiry.ended.db();
     if inquiry.ended.kind() != EndKind::Dropped { return Ok(hold_fence::HoldRuling::NeverOpened); }
     if CollectionRecords::new(store).disposal_admitted(database).await?
-        && DisposedUnread::of(store, database).await?.is_some_and(|record| record.end == inquiry.ended.end().0)
+        && step::of_end(DisposedUnread::of(store, database).await?.map(|record| record.end), inquiry.ended.end().0)
     {
         return Ok(hold_fence::HoldRuling::Decided { current: true });
     }
@@ -402,7 +410,7 @@ impl Reader<'_, '_> {
             DisposalAdmission::Pending(_) => {}
             // Admission already judged this record, and nothing it rests on can change after it.
             DisposalAdmission::Retired(RecordedEnding::Terminal { end }) | DisposalAdmission::Tombstoned(RecordedEnding::Terminal { end }) =>
-                return Ok(match stored.filter(|record| record.end == *end) {
+                return Ok(match stored.filter(|record| step::of_end(Some(record.end), *end)) {
                     Some(record) => UnreadEvidence {
                         recorded: true, holds: OrderedHolds::Clear { decision: record.holds, listed: None, ended: None, writer_epoch: None, ruling: None },
                         later_holds: LaterHolds::SettledAtAdmission, mark_closed: true, readers: readers(&record.relatives), accounted: true,
@@ -431,10 +439,10 @@ impl Reader<'_, '_> {
         let mut evidence = UnreadEvidence {
             recorded: false, holds: inquiry.holds.clone(), later_holds, mark_closed: true, readers: readers(&relatives), accounted: false,
         };
-        evidence.recorded = stored.as_ref().is_some_and(|record| record.covers(end, &uncovered, &relatives)
-            && record.holds == *decision && record.erased_through == mark.erase());
+        evidence.recorded = stored.as_ref().is_some_and(|record| step::incident_stands(
+            record.covers(end, &uncovered, &relatives), record.holds == *decision, record.erased_through == mark.erase()));
         // A keeper whose store was stated to be destroyed may have come back since, so it is asked again.
-        if evidence.recorded && !stored.is_some_and(|record| record.rests_on_a_statement()) {
+        if step::accounted_before(evidence.recorded, stored.map(|record| record.rests_on_a_statement())) {
             evidence.accounted = true;
             return Ok(evidence);
         }
@@ -445,7 +453,7 @@ impl Reader<'_, '_> {
         let accounting = inquiry.log.account_uncovered(inquiry.ended, &uncovered, asked, mark.erase(), inquiry.destroyed).await;
         let wait = match accounting {
             Ok(Accounting::Whole(history)) if history.last_segment_opens() => UnreadWait::LastSegment,
-            Ok(Accounting::Whole(history)) if owed && !flagged && history.owes_erase() =>
+            Ok(Accounting::Whole(history)) if step::owes_erase(owed, flagged, history.owes_erase()) =>
                 UnreadWait::OwedErase { code: rtdb_erase_ledger::errors::MASKING_MARK_CLOSED.name.to_string() },
             Ok(Accounting::Whole(history)) => {
                 evidence.accounted = true;
@@ -465,8 +473,8 @@ impl Reader<'_, '_> {
     /// Whether a fence instance the ended database issued still stands. A lost database is not asked: its slot is freed
     /// before its release is admitted (`settle_lost_issuer`), and one without a masking mark can never free it.
     async fn issued_instance(&self, database: Uuid, admission: &DisposalAdmission) -> Result<bool> {
-        let lost = matches!(self.ending, Ending::Loss { .. })
-            || matches!(admission, DisposalAdmission::Retired(RecordedEnding::DeclaredLoss) | DisposalAdmission::Tombstoned(RecordedEnding::DeclaredLoss));
+        let lost = step::declared_lost(matches!(self.ending, Ending::Loss { .. }),
+            matches!(admission, DisposalAdmission::Retired(RecordedEnding::DeclaredLoss) | DisposalAdmission::Tombstoned(RecordedEnding::DeclaredLoss)));
         let store = self.reclamation.storage.store().as_ref();
         if lost || !lineage_secrets::has_birth(store, database).await? { return Ok(false); }
         HoldFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await
@@ -474,7 +482,7 @@ impl Reader<'_, '_> {
 }
 
 pub(in crate::passes) fn readers(relatives: &BTreeSet<Uuid>) -> FamilyReaders {
-    if relatives.is_empty() { FamilyReaders::Nobody } else { FamilyReaders::Living }
+    if step::is_read(relatives.len()) { FamilyReaders::Living } else { FamilyReaders::Nobody }
 }
 
 fn recorded(end: DisposalEnd) -> RecordedEnding {
@@ -513,8 +521,8 @@ impl DisposalRead for Reader<'_, '_> {
                 EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
                 EndKind::Unborn => DisposalEnd::Unborn,
             };
-            if ended.db() != database || retirement.as_ref().is_some_and(|r| r.ending != expected)
-                || tombstones.iter().any(|t| t.ending() != expected)
+            if step::ending_differs(ended.db() != database, retirement.as_ref().is_none_or(|r| r.ending == expected),
+                tombstones.iter().all(|t| t.ending() == expected))
             {
                 return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST,
                     "The stored disposal admission differs from the selected ending"));

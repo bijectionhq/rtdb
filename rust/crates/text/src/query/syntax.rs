@@ -7,6 +7,10 @@ use rtdb_value::error::{Anomaly, Result};
 use super::expr::Expr;
 use crate::{Analyzer, errors::INVALID_SEARCH_QUERY, letters};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod syntax_step;
+use syntax_step::Kind;
+
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(INVALID_SEARCH_QUERY, message)
 }
@@ -152,11 +156,8 @@ pub(super) struct Wildcard {
 impl Wildcard {
     fn new(pattern: &[Symbol]) -> Self {
         let (lead, pattern) = pattern.split_at(pattern.iter().position(|symbol| symbol.is_operator()).unwrap_or(pattern.len()));
-        let lead_with = |sigma: char| lead.iter().map(|&symbol| if symbol == Symbol::Sigma { sigma } else { symbol.name() }).collect::<String>();
-        let mut leads: Vec<_> = SIGMAS.map(lead_with).into();
-        leads.dedup();
         let mut wildcard = Self {
-            leads,
+            leads: lead_forms(lead),
             literals: BTreeMap::new(),
             stars: 0,
             single: 0,
@@ -174,14 +175,15 @@ impl Wildcard {
         wildcard
     }
 
+    /// The positions that take exactly `character`.
+    fn taken(&self, character: char) -> u128 { self.single | self.literals.get(&character).copied().unwrap_or_default() }
+
     // The bit at i marks a match through the first i pattern characters after the lead.
     // The parser collapses adjacent stars, so a star closure is one step.
     fn matches(&self, rest: &str) -> bool {
-        let mut states = 1 | ((self.stars & 1) << 1);
+        let mut states = syntax_step::first_states(self.stars);
         for character in rest.chars() {
-            let literals = self.literals.get(&character).copied().unwrap_or_default();
-            let next = (states & self.stars) | ((states & (self.single | literals)) << 1);
-            states = next | ((next & self.stars) << 1);
+            states = syntax_step::next_states(states, self.stars, self.taken(character));
             if states == 0 {
                 return false;
             }
@@ -190,46 +192,68 @@ impl Wildcard {
     }
 }
 
-// Only cells within the edit-distance band can produce an admitted match.
-#[allow(clippy::indexing_slicing, reason = "The parser admits at most `MAX_PATTERN_CHARS` characters, and every column stays within the word.")]
+/// What stands before the first operator, once with each form of an undecided sigma.
+fn lead_forms(lead: &[Symbol]) -> Vec<String> {
+    let lead_with = |sigma: char| lead.iter().map(|&symbol| if symbol == Symbol::Sigma { sigma } else { symbol.name() }).collect::<String>();
+    let mut leads: Vec<_> = SIGMAS.map(lead_with).into();
+    leads.dedup();
+    leads
+}
+
+#[allow(clippy::indexing_slicing, reason = "The parser admits at most `MAX_PATTERN_CHARS` characters.")]
 fn fuzzy(word: &[char], distance: usize, token: &str) -> bool {
-    if token.len() > (word.len() + distance) * 4 {
+    if syntax_step::bytes_beyond(token.len(), word.len(), distance) {
         return false;
     }
-    let outside = distance + 1;
-    let mut previous = [outside; MAX_PATTERN_CHARS + 1];
-    let mut current = previous;
-    for (column, cell) in previous
-        .iter_mut()
-        .take(distance.min(word.len()) + 1)
-        .enumerate()
-    {
-        *cell = column;
-    }
-    let mut length = 0;
+    let mut edits = Edits::new(word, distance);
     for character in token.chars() {
-        length += 1;
-        if length > word.len() + distance {
+        if !edits.take(character) {
             return false;
         }
-        let start = length.saturating_sub(distance);
-        let end = (length + distance).min(word.len());
-        if start == 0 {
-            current[0] = length;
-        } else {
-            current[start - 1] = outside;
-        }
-        for column in start.max(1)..=end {
-            current[column] = (previous[column] + 1)
-                .min(current[column - 1] + 1)
-                .min(previous[column - 1] + usize::from(word[column - 1] != character));
-        }
-        if end < word.len() {
-            current[end + 1] = outside;
-        }
-        std::mem::swap(&mut previous, &mut current);
     }
-    length.abs_diff(word.len()) <= distance && previous[word.len()] <= distance
+    syntax_step::is_near(edits.length, word.len(), edits.previous[word.len()], distance)
+}
+
+/// The edits between the first `length` characters of a token and each start of `word`, exact up to `distance`.
+struct Edits<'a> {
+    word: &'a [char],
+    distance: usize,
+    length: usize,
+    previous: [usize; MAX_PATTERN_CHARS + 1],
+    current: [usize; MAX_PATTERN_CHARS + 1],
+}
+
+impl<'a> Edits<'a> {
+    fn new(word: &'a [char], distance: usize) -> Self {
+        let mut previous = [distance + 1; MAX_PATTERN_CHARS + 1];
+        let current = previous;
+        for (column, cell) in previous.iter_mut().take(distance.min(word.len()) + 1).enumerate() {
+            *cell = column;
+        }
+        Self { word, distance, length: 0, previous, current }
+    }
+
+    /// `false` once the token is too long for any match. Only cells within the band can produce an admitted match.
+    #[allow(clippy::indexing_slicing, reason = "The parser admits at most `MAX_PATTERN_CHARS` characters, and every column stays within the word.")]
+    fn take(&mut self, character: char) -> bool {
+        self.length += 1;
+        let Some(band) = syntax_step::band_of(self.length, self.word.len(), self.distance) else { return false };
+        let outside = self.distance + 1;
+        if band.start == 0 {
+            self.current[0] = self.length;
+        } else {
+            self.current[band.start - 1] = outside;
+        }
+        for column in band.start.max(1)..=band.end {
+            let differs = self.word[column - 1] != character;
+            self.current[column] = syntax_step::cheapest(self.previous[column], self.current[column - 1], self.previous[column - 1], differs);
+        }
+        if band.end < self.word.len() {
+            self.current[band.end + 1] = outside;
+        }
+        std::mem::swap(&mut self.previous, &mut self.current);
+        true
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,6 +267,20 @@ enum Lexeme<'a> {
     Close,
 }
 
+impl Lexeme<'_> {
+    fn kind(&self) -> Kind {
+        match self {
+            Self::Word(_) => Kind::Word,
+            Self::Phrase(_) => Kind::Phrase,
+            Self::And => Kind::And,
+            Self::Or => Kind::Or,
+            Self::Not => Kind::Not,
+            Self::Open => Kind::Open,
+            Self::Close => Kind::Close,
+        }
+    }
+}
+
 fn lex(mut text: &str) -> Result<Vec<Lexeme<'_>>> {
     let mut tokens = Vec::new();
     loop {
@@ -251,34 +289,36 @@ fn lex(mut text: &str) -> Result<Vec<Lexeme<'_>>> {
         let Some(first) = characters.next() else {
             return Ok(tokens);
         };
-        let after = characters.as_str();
-        require(tokens.len() < MAX_CLAUSES * 2, "Search query has too many clauses")?;
-        let (token, rest) = match first {
-            '(' => (Lexeme::Open, after),
-            ')' => (Lexeme::Close, after),
-            '"' => {
-                let (phrase, rest) = after.split_once('"').ok_or_else(|| invalid("Unclosed search phrase"))?;
-                (Lexeme::Phrase(phrase), rest)
-            },
-            _ => {
-                let end = text
-                    .find(|character: char| {
-                        character.is_whitespace() || matches!(character, '(' | ')' | '"')
-                    })
-                    .unwrap_or(text.len());
-                let (word, rest) = text.split_at(end);
-                let token = match word {
-                    "AND" => Lexeme::And,
-                    "OR" => Lexeme::Or,
-                    "NOT" => Lexeme::Not,
-                    _ => Lexeme::Word(word),
-                };
-                (token, rest)
-            },
-        };
+        require(syntax_step::has_room(tokens.len(), MAX_CLAUSES * 2), "Search query has too many clauses")?;
+        let (token, rest) = lexeme(first, characters.as_str(), text)?;
         tokens.push(token);
         text = rest;
     }
+}
+
+/// The lexeme that `text` starts with, and what stands behind it. `text` is `first` and then `after`.
+fn lexeme<'a>(first: char, after: &'a str, text: &'a str) -> Result<(Lexeme<'a>, &'a str)> {
+    Ok(match first {
+        '(' => (Lexeme::Open, after),
+        ')' => (Lexeme::Close, after),
+        '"' => {
+            let (phrase, rest) = after.split_once('"').ok_or_else(|| invalid("Unclosed search phrase"))?;
+            (Lexeme::Phrase(phrase), rest)
+        },
+        _ => word_lexeme(text),
+    })
+}
+
+fn word_lexeme(text: &str) -> (Lexeme<'_>, &str) {
+    let end = text.find(|character: char| syntax_step::ends_word(character.into(), character.is_whitespace())).unwrap_or(text.len());
+    let (word, rest) = text.split_at(end);
+    let token = match word {
+        "AND" => Lexeme::And,
+        "OR" => Lexeme::Or,
+        "NOT" => Lexeme::Not,
+        _ => Lexeme::Word(word),
+    };
+    (token, rest)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -342,19 +382,14 @@ impl Parser<'_> {
 
     fn and(&mut self, depth: usize) -> Result<Option<Expr>> {
         let mut expr = self.operand(depth)?;
-        while self.take(Lexeme::And)
-            || matches!(
-                self.tokens.peek(),
-                Some(Lexeme::Word(_) | Lexeme::Phrase(_) | Lexeme::Open | Lexeme::Not)
-            )
-        {
+        while self.take(Lexeme::And) || self.tokens.peek().is_some_and(|next| syntax_step::starts_operand(next.kind())) {
             expr = Expr::join(expr, self.operand(depth)?, Expr::And);
         }
         Ok(expr)
     }
 
     fn operand(&mut self, depth: usize) -> Result<Option<Expr>> {
-        require(depth <= MAX_DEPTH, "Search query is nested too deeply")?;
+        require(syntax_step::within(depth, MAX_DEPTH), "Search query is nested too deeply")?;
         match self
             .tokens
             .next()
@@ -363,45 +398,51 @@ impl Parser<'_> {
             Lexeme::Not => Ok(self
                 .operand(depth + 1)?
                 .map(|expr| Expr::Not(Box::new(expr)))),
-            Lexeme::Open => {
-                let expr = self.or(depth + 1)?;
-                require(self.take(Lexeme::Close), "Unclosed search group")?;
-                Ok(expr)
-            },
+            Lexeme::Open => self.group(depth + 1),
             Lexeme::Word(word) if word.contains(['*', '?', '~']) => self.pattern(word).map(Some),
-            Lexeme::Word(word) => {
-                let mut expr = None;
-                for word in self.analyzer.tokens(word) {
-                    let term = self.term(word, None)?;
-                    expr = Expr::join(expr, Some(Expr::Term(term)), Expr::And);
-                }
-                Ok(expr)
-            },
-            Lexeme::Phrase(phrase) => {
-                let words = self.analyzer.tokens(phrase);
-                let terms = words
-                    .into_iter()
-                    .map(|word| self.term(word, None))
-                    .collect::<Result<Vec<_>>>()?;
-                Ok(match terms.as_slice() {
-                    [] => None,
-                    [term] => Some(Expr::Term(*term)),
-                    _ => {
-                        let index = self.syntax.phrases.len();
-                        self.syntax.phrases.push(terms);
-                        Some(Expr::Phrase(index))
-                    },
-                })
-            },
+            Lexeme::Word(word) => self.words(word),
+            Lexeme::Phrase(phrase) => self.phrase(phrase),
             Lexeme::And | Lexeme::Or | Lexeme::Close => {
                 Err(invalid("Expected a search term or group"))
             },
         }
     }
 
+    fn group(&mut self, depth: usize) -> Result<Option<Expr>> {
+        let expr = self.or(depth)?;
+        require(self.take(Lexeme::Close), "Unclosed search group")?;
+        Ok(expr)
+    }
+
+    fn words(&mut self, word: &str) -> Result<Option<Expr>> {
+        let mut expr = None;
+        for word in self.analyzer.tokens(word) {
+            let term = self.term(word, None)?;
+            expr = Expr::join(expr, Some(Expr::Term(term)), Expr::And);
+        }
+        Ok(expr)
+    }
+
+    fn phrase(&mut self, phrase: &str) -> Result<Option<Expr>> {
+        let words = self.analyzer.tokens(phrase);
+        let terms = words
+            .into_iter()
+            .map(|word| self.term(word, None))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(match terms.as_slice() {
+            [] => None,
+            [term] => Some(Expr::Term(*term)),
+            _ => {
+                let index = self.syntax.phrases.len();
+                self.syntax.phrases.push(terms);
+                Some(Expr::Phrase(index))
+            },
+        })
+    }
+
     fn term(&mut self, word: String, pattern: Option<Pattern>) -> Result<usize> {
         self.clauses += 1;
-        require(self.clauses <= MAX_CLAUSES, format!("Search query has more than {MAX_CLAUSES} analyzed terms"))?;
+        require(syntax_step::within(self.clauses, MAX_CLAUSES), format!("Search query has more than {MAX_CLAUSES} analyzed terms"))?;
         let index = self.syntax.terms.len();
         if let Some(&existing) = self.term_ids.get(&word) {
             return Ok(existing);
@@ -415,60 +456,73 @@ impl Parser<'_> {
     }
 
     fn pattern(&mut self, word: &str) -> Result<Expr> {
-        if let Some((word, suffix)) = word.split_once('~') {
-            let distance = match suffix {
-                "" | "1" => 1,
-                "2" => 2,
-                _ => return Err(invalid("A fuzzy term takes ~, ~1 or ~2")),
-            };
-            require(!word.contains(['*', '?']), "A fuzzy term cannot contain wildcards")?;
-            let words = self.analyzer.tokens(word);
-            let [normalized] = words.as_slice() else {
-                return Err(invalid("A fuzzy term requires one analyzed word"))
-            };
-            let characters = normalized.chars().collect::<Vec<_>>();
-            require((distance + 1..=MAX_PATTERN_CHARS).contains(&characters.len()), format!("A fuzzy term must be longer than its edit distance and at most \
-                 {MAX_PATTERN_CHARS} characters"))?;
-            return Ok(Expr::Term(self.term(
-                format!("{normalized}~{distance}"),
-                Some(Pattern::Fuzzy(characters, distance)),
-            )?));
+        match word.split_once('~') {
+            Some((word, suffix)) => self.fuzzy_term(word, suffix),
+            None => self.wildcard_term(word),
         }
+    }
+
+    fn fuzzy_term(&mut self, word: &str, suffix: &str) -> Result<Expr> {
+        let distance = syntax_step::edit_distance(suffix.as_bytes()).ok_or_else(|| invalid("A fuzzy term takes ~, ~1 or ~2"))?;
+        require(!word.contains(['*', '?']), "A fuzzy term cannot contain wildcards")?;
+        let words = self.analyzer.tokens(word);
+        let [normalized] = words.as_slice() else {
+            return Err(invalid("A fuzzy term requires one analyzed word"))
+        };
+        let characters = normalized.chars().collect::<Vec<_>>();
+        require(syntax_step::fuzzy_fits(characters.len(), distance, MAX_PATTERN_CHARS), format!("A fuzzy term must be longer than its edit distance and at most \
+             {MAX_PATTERN_CHARS} characters"))?;
+        Ok(Expr::Term(self.term(
+            format!("{normalized}~{distance}"),
+            Some(Pattern::Fuzzy(characters, distance)),
+        )?))
+    }
+
+    fn wildcard_term(&mut self, word: &str) -> Result<Expr> {
         // Normalize literal fragments without stemming incomplete words.
         let normalize = if self.analyzer == Analyzer::Simple {
             Analyzer::Simple
         } else {
             Analyzer::Standard
         };
-        let mut pattern = Vec::new();
-        let mut literal = false;
-        let mut rest = word;
-        while !rest.is_empty() {
-            let end = rest.find(['*', '?']).unwrap_or(rest.len());
-            let (fragment, tail) = rest.split_at(end);
-            if !fragment.is_empty() {
-                let Some(letters) = letters_of(normalize, fragment, pattern.is_empty(), tail.is_empty()) else {
-                    return Err(invalid("A wildcard fragment requires one normalized word"))
-                };
-                literal = true;
-                pattern.extend(letters);
-            }
-            let mut tail = tail.chars();
-            if let Some(operator) = tail.next() {
-                let operator = if operator == '*' { Symbol::Many } else { Symbol::One };
-                if operator != Symbol::Many || pattern.last() != Some(&Symbol::Many) {
-                    pattern.push(operator);
-                }
-                rest = tail.as_str();
-            } else {
-                break;
-            }
-        }
-        require(literal && pattern.len() <= MAX_PATTERN_CHARS, format!("A wildcard requires a literal and at most {MAX_PATTERN_CHARS} characters"))?;
+        let (pattern, literal) = symbols_of(normalize, word)?;
+        require(syntax_step::wildcard_fits(literal, pattern.len(), MAX_PATTERN_CHARS), format!("A wildcard requires a literal and at most {MAX_PATTERN_CHARS} characters"))?;
         Ok(Expr::Term(self.term(
             pattern.iter().map(|symbol| symbol.name()).collect(),
             Some(Pattern::Wildcard(Wildcard::new(&pattern))),
         )?))
+    }
+}
+
+/// The symbols of a wildcard, and whether one of its fragments is a literal.
+fn symbols_of(normalize: Analyzer, word: &str) -> Result<(Vec<Symbol>, bool)> {
+    let mut pattern = Vec::new();
+    let mut literal = false;
+    let mut rest = word;
+    while !rest.is_empty() {
+        let (fragment, tail) = rest.split_at(rest.find(['*', '?']).unwrap_or(rest.len()));
+        literal |= push_fragment(&mut pattern, normalize, fragment, tail.is_empty())?;
+        let mut tail = tail.chars();
+        let Some(operator) = tail.next() else { break };
+        push_operator(&mut pattern, operator);
+        rest = tail.as_str();
+    }
+    Ok((pattern, literal))
+}
+
+/// Adds the letters of `fragment`, which `ends` its word or not. Whether there was one.
+fn push_fragment(pattern: &mut Vec<Symbol>, normalize: Analyzer, fragment: &str, ends: bool) -> Result<bool> {
+    if fragment.is_empty() { return Ok(false); }
+    let letters = letters_of(normalize, fragment, pattern.is_empty(), ends)
+        .ok_or_else(|| invalid("A wildcard fragment requires one normalized word"))?;
+    pattern.extend(letters);
+    Ok(true)
+}
+
+fn push_operator(pattern: &mut Vec<Symbol>, operator: char) {
+    let operator = if operator == '*' { Symbol::Many } else { Symbol::One };
+    if syntax_step::keeps_operator(operator == Symbol::Many, pattern.last() == Some(&Symbol::Many)) {
+        pattern.push(operator);
     }
 }
 

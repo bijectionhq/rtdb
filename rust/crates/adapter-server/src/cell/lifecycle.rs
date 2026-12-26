@@ -1,6 +1,8 @@
 mod hosted;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hosted_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lifecycle_step;
 mod loss_holds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
@@ -330,7 +332,7 @@ impl InstallationLifecycle for PoolLifecycle {
     async fn delete_installation(&self, request: admin::DeleteInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::ErasureProof> {
         self.api.require_current_installation_actor(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::installation_principal(actor), pool: self.pool.clone() };
-        if request.writer_epoch == 0 { return Err(rtdb_cell_records::records::DropOrigin::without_writer()); }
+        if !lifecycle_step::names_writer(request.writer_epoch) { return Err(rtdb_cell_records::records::DropOrigin::without_writer()); }
         let holds = hold_decision(request.holds.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Default::default())))?;
         let response = match self.api.delete_installation(&caller, &request, holds).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.installation, &dropped)),
@@ -344,7 +346,7 @@ impl InstallationLifecycle for PoolLifecycle {
 
 /// The `Installation` a create answers: the database it created, which is the request's id when it named one.
 fn installation(request: admin::CreateInstallationRequest, created: proto::Created) -> Result<admin::Installation> {
-    if request.database_id.as_deref().is_some_and(|id| id != created.database_id.as_ref()) {
+    if !lifecycle_step::made_as_asked(request.database_id.as_deref(), &created.database_id) {
         return Err(Anomaly::from_code(crate::protocol::errors::CREATED_DATABASE_ID, "The pool created another database than the id asked"));
     }
     let scope = created.scope.ok_or_else(|| Anomaly::from_code(crate::protocol::errors::CREATE_SCOPE, "The created installation has no serving scope"))?;
@@ -368,16 +370,39 @@ fn erasure_proof(installation: String, dropped: &proto::Dropped) -> admin::Erasu
 
 /// The anomaly an admin call answers for the control process's refusal.
 fn admin_refusal(reason: &Reason) -> Anomaly {
-    let busy = |kind| Anomaly::from_code(Kind::Busy(kind).code(), "The pool is busy");
-    match reason {
+    binding_refusal(reason)
+        .or_else(|| founder_refusal(reason))
+        .or_else(|| grant_refusal(reason))
+        .or_else(|| request_refusal(reason))
+        .or_else(|| busy_refusal(reason))
+        .unwrap_or_else(|| Anomaly::from_code(crate::protocol::errors::ADMIN_UNAVAILABLE, "The pool did not decide the request; retry"))
+}
+
+/// What the name or the id of the request binds instead.
+fn binding_refusal(reason: &Reason) -> Option<Anomaly> {
+    Some(match reason {
         Reason::NameTaken(taken) => Anomaly::from_code(crate::protocol::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
             .with_taken_name(&taken.name),
         Reason::KeyConflict(_) => Anomaly::from_code(crate::protocol::errors::RETRY_KEY_REUSED, "The database id was asked for another installation"),
         Reason::Moved(moved) => Anomaly::moved(moved.pool.clone(), moved.route_generation),
         Reason::Gone(_) => Anomaly::from_code(crate::protocol::errors::INSTALLATION_GONE, "The installation, or the database its id names, no longer exists"),
+        _ => return None,
+    })
+}
+
+/// What is wrong with the founder that the request names.
+fn founder_refusal(reason: &Reason) -> Option<Anomaly> {
+    Some(match reason {
         Reason::FounderUndeclared(_) => Anomaly::from_code(Kind::NotFound(NotFoundKind::FounderUndeclared).code(), "The founder has no committed declaration entry"),
         Reason::FounderAuthorityIntegrity(_) => Anomaly::from_code(Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity).code(), "The founder entry could not be authenticated"),
         Reason::NotAFounder(_) => Anomaly::from_code(Kind::Incorrect(IncorrectKind::NotAFounder).code(), "The targeted database inherits its family founder"),
+        _ => return None,
+    })
+}
+
+/// What this node, its pool or its key may not do.
+fn grant_refusal(reason: &Reason) -> Option<Anomaly> {
+    Some(match reason {
         Reason::Unauthorized(_) => Anomaly::from_code(crate::protocol::errors::UNAUTHORIZED, "This node's authority does not cover the request"),
         Reason::Forbidden(_) => Anomaly::from_code(crate::protocol::errors::INSTALLATION_FORBIDDEN, "The database id is another installation's, or the installation is in a pool this node may not administer"),
         Reason::Unsupported(unsupported) => Anomaly::from_code(crate::protocol::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
@@ -385,24 +410,40 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
         Reason::KeyMissing(_) => Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing).code(), "Missing unit key"),
         Reason::ReplicationDiffers(_) => Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS,
             "Another replication policy than that of the pool's node wrote the log of the database"),
+        _ => return None,
+    })
+}
+
+/// What the request asks for that no pool grants.
+fn request_refusal(reason: &Reason) -> Option<Anomaly> {
+    Some(match reason {
         Reason::GenerationBelowFloor(_) => Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::GenerationBelowFloor).code(), "Generation closed"),
-        Reason::LimitExceeded(limit) => match proto::refusal::LimitKind::try_from(limit.kind) {
-            Ok(class) if class != proto::refusal::LimitKind::Unspecified => {
-                let code = rtdb_wire::error_codec::table::refused_limit_of(limit.kind).map_or(crate::protocol::errors::LIMIT_EXCEEDED,
-                    |native| Kind::Incorrect(IncorrectKind::LimitExceeded(native)).code());
-                Anomaly::from_code(code, format!("The pool refused limit {class:?}"))
-            }
-            _ => Anomaly::from_code(crate::protocol::errors::ADMIN_UNAVAILABLE, "The pool omitted the limit class"),
-        },
+        Reason::LimitExceeded(limit) => limit_refusal(limit.kind),
         Reason::InvalidRequest(_) => Anomaly::from_code(crate::protocol::errors::INVALID_REQUEST, "The pool refused an invalid request"),
+        _ => return None,
+    })
+}
+
+fn limit_refusal(kind: i32) -> Anomaly {
+    let class = proto::refusal::LimitKind::try_from(kind).ok().filter(|_| lifecycle_step::names_limit(kind));
+    let Some(class) = class else { return Anomaly::from_code(crate::protocol::errors::ADMIN_UNAVAILABLE, "The pool omitted the limit class") };
+    let code = rtdb_wire::error_codec::table::refused_limit_of(kind).map_or(crate::protocol::errors::LIMIT_EXCEEDED,
+        |native| Kind::Incorrect(IncorrectKind::LimitExceeded(native)).code());
+    Anomaly::from_code(code, format!("The pool refused limit {class:?}"))
+}
+
+/// What holds the pool up for now.
+fn busy_refusal(reason: &Reason) -> Option<Anomaly> {
+    let busy = |kind| Anomaly::from_code(Kind::Busy(kind).code(), "The pool is busy");
+    Some(match reason {
         Reason::Busy(refusal) => busy(BusyKind::Busy).with_busy_code(refusal.code.clone()),
         Reason::SpanBusy(_) => busy(BusyKind::SpanBusy),
         Reason::StagingExhausted(_) => busy(BusyKind::StagingExhausted),
         Reason::ErasureBehind(_) => busy(BusyKind::ErasureBehind),
         Reason::EraseStagingHeld(_) => busy(BusyKind::EraseStagingHeld),
         Reason::ErasureFenced(_) => busy(BusyKind::ErasureFenced),
-        _ => Anomaly::from_code(crate::protocol::errors::ADMIN_UNAVAILABLE, "The pool did not decide the request; retry"),
-    }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

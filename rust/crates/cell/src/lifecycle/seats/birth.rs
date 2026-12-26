@@ -8,6 +8,11 @@ use rtdb_history::succession::Succession;
 use super::*;
 use crate::lifecycle::OwnWrite;
 
+#[path = "birth_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod birth_step;
+use birth_step::{BirthKind, Descent};
+
 /// One attempt of [`Seats::birth`].
 #[derive(Clone, Copy)]
 struct Bearing<'a> {
@@ -16,6 +21,39 @@ struct Bearing<'a> {
     terms: rtdb_history::lineage::BirthTerms,
     admission: crate::lifecycle::acts::BirthAdmission,
     succession: Option<Succession>,
+}
+
+/// The fork edge of an attempt. A database that starts empty has none.
+type Edge = Option<super::fork::ArmedForkEdge>;
+type BearAct = bear_run::Act<Edge, (Bytes, RootBasis)>;
+type BearTold = bear_run::Told<Edge, (Bytes, RootBasis), HeadObservation, Anomaly>;
+
+/// What the birth of `plan` starts from.
+fn kind_of(plan: &crate::lifecycle::acts::BirthPlan) -> BirthKind {
+    use crate::lifecycle::acts::BirthPlan;
+    match plan {
+        BirthPlan::Created { .. } => BirthKind::Created,
+        BirthPlan::Forked { .. } => BirthKind::Forked,
+        BirthPlan::LossSuccessor { .. } => BirthKind::LossSuccessor,
+    }
+}
+
+/// How the lineage says that a database came from its parent.
+fn descent_of(birth: &rtdb_lineage::lineage::Birth) -> Descent {
+    use rtdb_lineage::lineage::Birth;
+    match birth {
+        Birth::Fork { .. } => Descent::Fork,
+        Birth::BitemporalFork { .. } => Descent::BitemporalFork,
+        Birth::DeclaredLoss => Descent::DeclaredLoss,
+    }
+}
+
+/// What an act behind the open edge told: `said` of its answer, or why it goes no further.
+fn told<T>(edge: Edge, answer: Result<T>, said: impl FnOnce(Edge, T) -> BearTold) -> BearTold {
+    match answer {
+        Ok(answer) => said(edge, answer),
+        Err(why) => bear_run::Told::Refused { edge, why },
+    }
 }
 
 /// What a caller hears of an attempt that bore nothing.
@@ -31,15 +69,13 @@ pub(super) fn bore_nothing(db: Db, why: bear_run::Unborn<Anomaly>) -> Anomaly {
 impl Seats {
     pub(super) async fn birth_origin(&self, db: Db) -> Result<Option<rtdb_log::scoped_head::BirthOrigin>> {
         use rtdb_log::scoped_head::BirthOrigin;
-        use rtdb_lineage::{lineage::Birth, lineage::lineage};
+        use rtdb_lineage::lineage::lineage;
 
         let buffers = self.databases.opener().buffers();
         let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;
         if let Some(parent) = manifest.born_of {
-            return Ok(Some(match parent.birth {
-                Birth::Fork { .. } | Birth::BitemporalFork { .. } => BirthOrigin::Fork(parent.database),
-                Birth::DeclaredLoss => BirthOrigin::DeclaredLoss(parent.database),
-            }));
+            let lost = birth_step::succeeds_loss(descent_of(&parent.birth));
+            return Ok(Some(if lost { BirthOrigin::DeclaredLoss(parent.database) } else { BirthOrigin::Fork(parent.database) }));
         }
         // A regional replacement's source was never born in this storage domain, so no manifest names it: its imported
         // birth root does.
@@ -91,38 +127,20 @@ impl Seats {
         let Ok(end) = drive(bear_run::begin(false), port).await;
         let born = end.map_err(|why| bore_nothing(db, why))?;
         let born = self.born(db, born, succession).await?;
-        Ok(match plan {
-            BirthPlan::LossSuccessor { .. } => {
-                let surviving = self.surviving_cut(db).await?;
-                crate::lifecycle::acts::Born { loss_cut: Some(rtdb_cell_records::records::LossRecord::decided(db, surviving)), ..born }
-            }
-            BirthPlan::Created { .. } | BirthPlan::Forked { .. } => born,
-        })
+        if !birth_step::records_loss_cut(kind_of(plan)) { return Ok(born); }
+        let surviving = self.surviving_cut(db).await?;
+        Ok(crate::lifecycle::acts::Born { loss_cut: Some(rtdb_cell_records::records::LossRecord::decided(db, surviving)), ..born })
     }
 
     /// Carries out one act of [`Self::birth`]. An error says that a head can stand, and the edge stays with its timer.
-    async fn bear_act(
-        &self, bearing: Bearing<'_>, act: bear_run::Act<Option<super::fork::ArmedForkEdge>, (Bytes, RootBasis)>,
-    ) -> Result<bear_run::Told<Option<super::fork::ArmedForkEdge>, (Bytes, RootBasis), HeadObservation, Anomaly>> {
+    async fn bear_act(&self, bearing: Bearing<'_>, act: BearAct) -> Result<BearTold> {
         use bear_run::{Act, Told};
-        use crate::lifecycle::acts::BirthPlan;
-        let Bearing { db, plan, .. } = bearing;
         Ok(match act {
-            Act::Open => Told::Opened(match plan {
-                BirthPlan::Created { .. } => None,
-                BirthPlan::Forked { parent, .. } => Some(self.arm_fork_edge(parent.db(), db, false).await?),
-                BirthPlan::LossSuccessor { lost, .. } => Some(self.arm_fork_edge(lost.db(), db, true).await?),
-            }),
-            Act::Write(edge) => match self.write_birth(bearing).await {
-                Ok(image) => Told::Written(edge, image),
-                Err(why) => Told::Refused { edge, why },
-            },
-            Act::Found(edge, image) => match self.found_birth(bearing, image).await? {
-                Ok(head) => Told::Founded(edge, head),
-                Err(why) => Told::Refused { edge, why },
-            },
+            Act::Open => Told::Opened(self.open_edge(bearing).await?),
+            Act::Write(edge) => told(edge, self.write_birth(bearing).await, Told::Written),
+            Act::Found(edge, image) => told(edge, self.found_birth(bearing, image).await?, Told::Founded),
             Act::Settle(edge) => {
-                if let Some(edge) = &edge { self.settle_fork_edge(edge, matches!(plan, BirthPlan::Forked { .. })).await; }
+                if let Some(edge) = &edge { self.settle_fork_edge(edge, birth_step::collects_parent(kind_of(bearing.plan))).await; }
                 Told::Settled
             }
             Act::GiveUp(edge) => {
@@ -131,6 +149,16 @@ impl Seats {
             }
             // The caller has the record and the timer of this birth. The write of the image judges its parent.
             Act::Arm | Act::AskPool | Act::Judge(_) | Act::Record(_) => Told::Odd,
+        })
+    }
+
+    /// Opens the edge on the parent that the birth of `bearing` names.
+    async fn open_edge(&self, Bearing { db, plan, .. }: Bearing<'_>) -> Result<Edge> {
+        use crate::lifecycle::acts::BirthPlan;
+        Ok(match plan {
+            BirthPlan::Created { .. } => None,
+            BirthPlan::Forked { parent, .. } => Some(self.arm_fork_edge(parent.db(), db, false).await?),
+            BirthPlan::LossSuccessor { lost, .. } => Some(self.arm_fork_edge(lost.db(), db, true).await?),
         })
     }
 
@@ -157,16 +185,12 @@ impl Seats {
     /// Creates the cold head over the birth image. A replay finds the head that stands. The inner error says that this
     /// attempt bears nothing, and the outer one that the head was not read.
     async fn found_birth(&self, bearing: Bearing<'_>, (root, basis): (Bytes, RootBasis)) -> Result<Result<HeadObservation>> {
-        use crate::lifecycle::acts::{BirthAdmission, BirthPlan};
-        let Bearing { db, plan, admission, succession, .. } = bearing;
+        let Bearing { db, succession, .. } = bearing;
         let log = self.log(db);
         let created = async {
             match basis {
                 RootBasis::Empty => {
-                    let deadlines = match plan {
-                        BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, &root).await?,
-                        _ => rtdb_log::deadline::RowDeadlineRoots::default(),
-                    };
+                    let deadlines = self.empty_birth_deadlines(bearing, root.clone()).await?;
                     Ok(log.create_with_deadlines(root, unpublished(&log, deadlines)?).ours().await)
                 }
                 basis => {
@@ -183,6 +207,25 @@ impl Seats {
                 }
             }
         }.await;
+        self.founded(bearing, created).await
+    }
+
+    /// The deadlines of a birth over no files. The successor of a loss takes those that its lost database had not flushed.
+    async fn empty_birth_deadlines(
+        &self, Bearing { db, plan, .. }: Bearing<'_>, root: Bytes,
+    ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
+        use crate::lifecycle::acts::BirthPlan;
+        Ok(match plan {
+            BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, &root).await?,
+            BirthPlan::Created { .. } | BirthPlan::Forked { .. } => rtdb_log::deadline::RowDeadlineRoots::default(),
+        })
+    }
+
+    /// The head that stands once the log answered `created`. The errors are those of [`Self::found_birth`].
+    async fn founded<T>(
+        &self, Bearing { db, admission, .. }: Bearing<'_>, created: Result<std::result::Result<T, WriteError>>,
+    ) -> Result<Result<HeadObservation>> {
+        use crate::lifecycle::acts::BirthAdmission;
         Ok(match created {
             Err(why) => Err(why),
             Ok(Ok(_)) => Ok(self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?),
@@ -206,9 +249,8 @@ impl Seats {
         const UNBOUND_BIRTH_BOUND: std::time::Duration = super::BIRTH_BOUND;
 
         let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
-        let bound_micros = i64::try_from(UNBOUND_BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX);
-        let expires_at = hi.saturating_add(bound_micros);
-        let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
+        let expires_at = birth_step::expires_at(hi, birth_step::bound_micros(UNBOUND_BIRTH_BOUND.as_micros()));
+        let wall = birth_step::since_epoch(self.databases.opener().settings().wall.now().as_millis());
         let at = super::fork::cleanup_at(wall, hi, UNBOUND_BIRTH_BOUND);
         self.registers.timers().arm_unbound(&self.pool, at, db, self.node.as_str(), &expires_at.to_string()).await
     }
@@ -276,7 +318,7 @@ impl Seats {
         let store = buffers.object_store();
         let manifest = rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await?;
         Ok(manifest.born_of
-            .filter(|parent| parent.birth == rtdb_lineage::lineage::Birth::DeclaredLoss)
+            .filter(|parent| birth_step::succeeds_loss(descent_of(&parent.birth)))
             .map(|parent| Db(parent.database)))
     }
 
@@ -354,9 +396,9 @@ pub(crate) async fn arm_late_birth(
     registers: &DueStore, log: &PoolLog, opener: &rtdb_writer::DatabaseOpener, pool: &Pool, node: &str, db: Db,
 ) -> Result<()> {
     let hi = fork_time(log, rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
-    let expires_at = hi.saturating_add(i64::try_from(BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX));
+    let expires_at = birth_step::expires_at(hi, birth_step::bound_micros(BIRTH_BOUND.as_micros()));
     let attempt = crate::fresh_uuid(opener.store().keys().entropy().as_ref())?;
-    let wall = opener.settings().wall.now().as_millis().max(0);
+    let wall = birth_step::since_epoch(opener.settings().wall.now().as_millis());
     let mut marker = DueMarker::of_db(
         pool.clone(), super::fork::cleanup_at(wall, hi, BIRTH_BOUND), DueKind::LateBirth, db,
     );

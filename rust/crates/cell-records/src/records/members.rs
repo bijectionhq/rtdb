@@ -2,6 +2,10 @@
 
 use super::{*, life_step::takes_work};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod members_step;
+use members_step::{Role, Stated};
+
 /// Sealed member role derived from the process's certificate (Pass C §2, §3.3, T24a, I13-02).
 /// Writer keys exist ONLY on `Node` — workers carry no empty `key_digest` string.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -72,6 +76,26 @@ impl MemberRole {
             Self::Control { .. } => rtdb_identity::ProcessKind::Control,
             Self::Follower { .. } => rtdb_identity::ProcessKind::Follower,
             Self::AnalyticalReader { .. } => rtdb_identity::ProcessKind::AnalyticalReader,
+        }
+    }
+
+    fn role(&self) -> Role {
+        match self {
+            Self::Node { .. } => Role::Node,
+            Self::Worker { .. } => Role::Worker,
+            Self::Control { .. } => Role::Control,
+            Self::Follower { .. } => Role::Follower,
+            Self::AnalyticalReader { .. } => Role::AnalyticalReader,
+        }
+    }
+
+    fn stated(&self) -> Stated {
+        let role = self.role();
+        match self {
+            Self::Node { draining, serves_cache, .. } | Self::Worker { draining, serves_cache, .. } =>
+                Stated { role, draining: *draining, serves_cache: *serves_cache },
+            Self::Follower { draining, .. } | Self::AnalyticalReader { draining, .. } => Stated { role, draining: *draining, serves_cache: false },
+            Self::Control { .. } => Stated { role, draining: false, serves_cache: false },
         }
     }
 
@@ -148,7 +172,8 @@ impl EndEvidence {
     pub const MAX_BECAUSE_BYTES: usize = 1024;
 
     pub fn stated(because: String, by: String, at: Millis) -> Result<Self> {
-        if because.trim().is_empty() || because.len() > Self::MAX_BECAUSE_BYTES || because.chars().any(char::is_control) {
+        let controls = because.chars().any(char::is_control);
+        if !members_step::statement_fits(because.trim().is_empty(), because.len(), Self::MAX_BECAUSE_BYTES, controls) {
             return Err(Anomaly::from_code(crate::errors::MEMBER_EVIDENCE, format!(
                 "The statement says in one line of at most {} bytes how the end of the process is known", Self::MAX_BECAUSE_BYTES,
             )));
@@ -223,16 +248,22 @@ impl MemberRecord {
         now_millis: i64,
         required_schemas: Option<&rtdb_history::admission::AdmittedSchemas>,
     ) -> bool {
-        matches!(
-            &self.role,
-            MemberRole::Node { schemas, draining, .. }
-                if takes_work(*draining, self.expires_at_millis, now_millis,
-                    required_schemas.is_none_or(|admitted| schemas.reads_admitted(admitted)))
-        )
+        self.takes_work_of(Role::Node, now_millis, required_schemas)
     }
 
-    pub fn is_worker(&self, now_millis: i64) -> bool {
-        matches!(&self.role, MemberRole::Worker { draining, .. } if takes_work(*draining, self.expires_at_millis, now_millis, true))
+    pub fn is_worker(&self, now_millis: i64) -> bool { self.takes_work_of(Role::Worker, now_millis, None) }
+
+    /// Whether this member may be given the work of `role`, which needs `required_schemas`.
+    fn takes_work_of(
+        &self, role: Role, now_millis: i64, required_schemas: Option<&rtdb_history::admission::AdmittedSchemas>,
+    ) -> bool {
+        members_step::same_role(self.role.role(), role)
+            && takes_work(self.draining(), self.expires_at_millis, now_millis, self.reads_needed(required_schemas))
+    }
+
+    fn reads_needed(&self, required: Option<&rtdb_history::admission::AdmittedSchemas>) -> bool {
+        let reads = |admitted| self.schemas().is_some_and(|schemas| schemas.reads_admitted(admitted));
+        members_step::reads_needed(required.map(reads))
     }
 
     /// Whether this member is a live, undrained follower that reads `required_schemas`: a read may be relayed to it.
@@ -241,12 +272,7 @@ impl MemberRecord {
         now_millis: i64,
         required_schemas: Option<&rtdb_history::admission::AdmittedSchemas>,
     ) -> bool {
-        matches!(
-            &self.role,
-            MemberRole::Follower { schemas, draining, .. }
-                if takes_work(*draining, self.expires_at_millis, now_millis,
-                    required_schemas.is_none_or(|admitted| schemas.reads_admitted(admitted)))
-        )
+        self.takes_work_of(Role::Follower, now_millis, required_schemas)
     }
 
     pub fn writer_key(&self) -> Option<[u8; 32]> {
@@ -278,37 +304,19 @@ impl MemberRecord {
         }
     }
 
-    pub fn draining(&self) -> bool {
-        match &self.role {
-            MemberRole::Node { draining, .. }
-            | MemberRole::Worker { draining, .. }
-            | MemberRole::Follower { draining, .. }
-            | MemberRole::AnalyticalReader { draining, .. } => *draining,
-            MemberRole::Control { .. } => false,
-        }
-    }
+    pub fn draining(&self) -> bool { members_step::drains(self.role.stated()) }
 
     /// The load placement weighs: a node's, a follower's or an analytical reader's advertised utilization; a worker or
     /// control member takes no placement. An analytical reader's load weighs only Flight slice planning, never a
     /// database's placement or a relay.
     pub fn utilization(&self) -> f64 {
-        match &self.role {
-            MemberRole::Node { .. } | MemberRole::Follower { .. } | MemberRole::AnalyticalReader { .. } => self.utilization,
-            MemberRole::Worker { .. } | MemberRole::Control { .. } => 0.0,
-        }
+        if members_step::weighs_load(self.role.role()) { self.utilization } else { 0.0 }
     }
 
     /// Whether this member serves its zone peer cache on its peer listener.
-    pub fn serves_cache(&self) -> bool {
-        match &self.role {
-            MemberRole::Node { serves_cache, .. } | MemberRole::Worker { serves_cache, .. } => *serves_cache,
-            MemberRole::Control { .. } | MemberRole::Follower { .. } | MemberRole::AnalyticalReader { .. } => false,
-        }
-    }
+    pub fn serves_cache(&self) -> bool { members_step::serves_cache(self.role.stated()) }
 
-    pub fn is_node(&self) -> bool {
-        matches!(self.role, MemberRole::Node { .. })
-    }
+    pub fn is_node(&self) -> bool { members_step::same_role(self.role.role(), Role::Node) }
 }
 
 impl MemberRecord {
@@ -406,7 +414,7 @@ pub const MEMBERSHIP_VIEW_BUCKETS: u16 = 16;
 /// The checkpoint shard a member's advertisement belongs to.
 pub fn membership_view_bucket(node: &NodeId) -> u16 {
     let [first, ..]: [u8; 32] = Sha256::digest(node.as_str().as_bytes()).into();
-    u16::from(first) % MEMBERSHIP_VIEW_BUCKETS
+    members_step::shard_of(first, MEMBERSHIP_VIEW_BUCKETS)
 }
 
 /// One shard of a pool's advertised membership at log version `version` (`ControlFamily::MembershipHistory(MembershipHistory::Checkpoint)`).
@@ -426,7 +434,12 @@ pub enum CensusCoverage {
 }
 
 impl CensusCoverage {
-    pub fn is_complete(self) -> bool { self == Self::Enumerated(0) }
+    pub fn is_complete(self) -> bool { members_step::is_whole(self.missing()) }
+
+    /// How many members the census missed, where it could count them.
+    fn missing(self) -> Option<u64> {
+        match self { Self::Enumerated(missing) => Some(missing), Self::Incomplete => None }
+    }
 }
 
 /// A pool's membership summary (`ControlFamily::MembershipSummary`), rewritten by CAS at every refresher publish.

@@ -1,0 +1,742 @@
+{
+  "summary": "Pure decisions for certificate keys, flush bases, funded columns, series ranges, move fences and lost holds.",
+  "caller_sources": [
+    "rust/crates/identity/src/node.rs",
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/columnar/src/values_funded.rs",
+    "rust/crates/typed/src/read/series/range.rs",
+    "rust/crates/cell/src/lifecycle/acts.rs",
+    "rust/crates/lineage/src/lineage/lost_holds.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::node_step::certifies": "rust/crates/identity/src/node/node_step.rs",
+    "proof::node_step::seconds": "rust/crates/identity/src/node/node_step.rs",
+    "proof::flush_step::asks_claims": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+    "proof::flush_step::masked_through": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+    "proof::flush_step::waited": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+    "proof::flush_step::settles_fork": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+    "proof::flush_step::owes_barrier": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+    "proof::flush_step::floor_rose": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+    "proof::flush_step::seals_segment": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+    "proof::values_funded_step::group_end": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::child_count": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::summed": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::has_no_child": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::fits_width": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::padding": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::offset_room": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::has_parts": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::time32": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::run_end16": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::run_end32": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::run_end64": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::range_step::is_range": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::left_end": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::adjoins": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::excludes": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::contains": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::splits_off": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::goes_left": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::place": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::precedes": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::behind": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::asked": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::asks_units": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::acts_step::settles_first": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
+    "proof::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
+    "proof::lost_holds_step::is_final": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+    "proof::lost_holds_step::waits": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+    "proof::lost_holds_step::fits": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+    "proof::lost_holds_step::is_foreign": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+    "proof::lost_holds_step::grew": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs"
+  },
+  "controls": {
+    "w16_c05_node_certifies": {
+      "defect": "A key of another length counts as the process's own.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/node/node_step.rs",
+          "find": "        return false;\n    }\n    let mut next = 0;",
+          "replace": "        return true;\n    }\n    let mut next = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/node/node_step.rs",
+          "function": "certifies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_node_seconds": {
+      "defect": "An instant before the epoch gets a second of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/node/node_step.rs",
+          "find": "None => 0 }",
+          "replace": "None => 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/node/node_step.rs",
+          "function": "seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_flush_asks_claims": {
+      "defect": "A job that adds nothing asks for claims.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "    expires != 0 && !adds_nothing\n",
+          "replace": "    expires != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "asks_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_flush_masked_through": {
+      "defect": "A root names a masking position above itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "{ masking } else { through }",
+          "replace": "{ through } else { masking }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "masked_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_flush_waited": {
+      "defect": "A wait that the clock cannot tell counts as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "        i64::MAX as u64\n",
+          "replace": "        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "waited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_flush_settles_fork": {
+      "defect": "A head that still caps what it inherits counts as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "    !uncapped || edged\n",
+          "replace": "    edged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "settles_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_flush_owes_barrier": {
+      "defect": "A segment that ends at the limit is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "    end <= limit && !tiled\n",
+          "replace": "    end < limit && !tiled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "owes_barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_flush_floor_rose": {
+      "defect": "A log that begins where it began counts as trimmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "Some(now) => now > before,",
+          "replace": "Some(now) => now >= before,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "floor_rose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_flush_seals_segment": {
+      "defect": "A seal of another segment counts as this one's.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "find": "    sealed == segment && through == end\n",
+          "replace": "    through == end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
+          "function": "seals_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_group_end": {
+      "defect": "A group ends where it begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "{ start + most } else { rows }",
+          "replace": "{ start } else { rows }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "group_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_child_count": {
+      "defect": "A cell without children takes one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "(None, None) => 0,",
+          "replace": "(None, None) => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "child_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_summed": {
+      "defect": "The largest sum that an index reaches is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "if more > usize::MAX - total {",
+          "replace": "if more >= usize::MAX - total {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "summed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_has_no_child": {
+      "defect": "A width of zero counts as one with children.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "Some(width) => width <= 0, None",
+          "replace": "Some(width) => width < 0, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "has_no_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_fits_width": {
+      "defect": "A list of a layout without a width is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "fits_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_padding": {
+      "defect": "An absent list of a fixed width gets no children.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "if width > 0 => width as usize,",
+          "replace": "if width > 0 => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "padding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_offset_room": {
+      "defect": "The offset before the first list has no room.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "        rows + 1\n",
+          "replace": "        rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "offset_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_has_parts": {
+      "defect": "One part is put together.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "    groups > 1\n",
+          "replace": "    groups >= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "has_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_time32": {
+      "defect": "The last time that fits is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "value > i32::MAX as i64 {",
+          "replace": "value >= i32::MAX as i64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "time32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_run_end16": {
+      "defect": "The last end that fits is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "if end <= i16::MAX as usize {",
+          "replace": "if end < i16::MAX as usize {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "run_end16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_run_end32": {
+      "defect": "The last end that fits is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "if end <= i32::MAX as usize {",
+          "replace": "if end < i32::MAX as usize {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "run_end32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_values_funded_run_end64": {
+      "defect": "The last end that fits is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "if end as u64 <= i64::MAX as u64 {",
+          "replace": "if (end as u64) < i64::MAX as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "function": "run_end64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_is_range": {
+      "defect": "A range of one instant is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "    lo <= hi\n",
+          "replace": "    lo < hi\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "is_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_left_end": {
+      "defect": "A range is not split before its last instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "right > hi { return None; }",
+          "replace": "right >= hi { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "left_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_adjoins": {
+      "defect": "A range behind a hole counts as one that goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "    hi < next && next - 1 == hi\n",
+          "replace": "    hi < next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "adjoins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_excludes": {
+      "defect": "A range behind another one counts as one that meets it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "    other.1 < one.0 || one.1 < other.0\n",
+          "replace": "    other.1 < one.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "excludes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_contains": {
+      "defect": "A range that ends behind another one counts as inside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "    outer.0 <= inner.0 && inner.1 <= outer.1\n",
+          "replace": "    outer.0 <= inner.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_splits_off": {
+      "defect": "An instant that shares all bits of a node splits off.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "    shared < depth\n",
+          "replace": "    shared <= depth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "splits_off",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_goes_left": {
+      "defect": "An instant of the right child goes to the left one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "    shared > depth\n",
+          "replace": "    shared >= depth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "goes_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_place": {
+      "defect": "The first instant of a node lies before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "} else if at < lo {",
+          "replace": "} else if at <= lo {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_precedes": {
+      "defect": "An instant comes before itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "    at < start\n",
+          "replace": "    at <= start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_behind": {
+      "defect": "The walk goes on at the end of the gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "{ Some(last + 1) }",
+          "replace": "{ Some(last) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_asked": {
+      "defect": "Each sample is asked where the access lists no labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "} else if !uniform && listed {",
+          "replace": "} else if !uniform {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_range_asks_units": {
+      "defect": "The units of a mixed run do not matter.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "find": "Some(admitted) => admitted, None => true }",
+          "replace": "Some(admitted) => admitted, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_step.rs",
+          "function": "asks_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_acts_settles_first": {
+      "defect": "A writer settles on records that its node cannot read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
+          "find": "Fence::Unread => false,",
+          "replace": "Fence::Unread => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
+          "function": "settles_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_acts_asks_report": {
+      "defect": "A seat that is not held is asked for a report.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
+          "find": "Some(handed_off) => handed_off, None => false }",
+          "replace": "Some(handed_off) => handed_off, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
+          "function": "asks_report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_lost_holds_is_final": {
+      "defect": "A record on which nobody was told waits for a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "find": "    !told || decided\n",
+          "replace": "    decided\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "function": "is_final",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_lost_holds_waits": {
+      "defect": "A record that could not be read waits for nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "find": "    failed || keeps\n",
+          "replace": "    keeps\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "function": "waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_lost_holds_fits": {
+      "defect": "A record of the largest size is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "find": "    bytes <= most\n",
+          "replace": "    bytes < most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_lost_holds_is_foreign": {
+      "defect": "A missing record counts as damaged.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "find": "recorded != asked, None => false }",
+          "replace": "recorded != asked, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "function": "is_foreign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c05_lost_holds_grew": {
+      "defect": "A hand-over that added nothing is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "find": "    now > before\n",
+          "replace": "    now >= before\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "function": "grew",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

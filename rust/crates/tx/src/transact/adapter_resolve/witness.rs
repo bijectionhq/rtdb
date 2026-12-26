@@ -4,7 +4,11 @@ use super::*;
 use super::{basis_held, live_verdict::{self, Observed, Verdict}, witness_line};
 use rtdb_index_witness::{touch::{Asked, touches}, witness::{KeptCount as KeptSummaryCount, ReadPlaces}};
 use rtdb_typed::{changes::{may_hold_erased, prior_images}, judge::woken::{self, first_woken}, model::ValidTime};
+use rtdb_fold_core::erasure::{ErasedIids, RowBoundaries};
 use crate::transact::ended_labels::slice;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witness_step;
 
 /// What the head observed of a witness since its cut: the complete signed commits that touched its places, with whether each
 /// wrote a new family member, router and epoch changes, and expiration evidence at the captured cut.
@@ -24,7 +28,9 @@ pub(super) struct WitnessPart {
 impl WitnessPart {
     /// The earliest row expiry the part observed at its captured cut, `None` where it saw a conflict: a part that conflicted
     /// invalidates the witness, so no expiry of it is judged.
-    pub(super) fn expiry(&self) -> Option<Timestamp> { if self.conflict.is_some() { None } else { self.expiry } }
+    pub(super) fn expiry(&self) -> Option<Timestamp> {
+        witness_step::unconflicted(self.conflict.is_some(), self.expiry.map(|at| at.0)).map(Timestamp)
+    }
 }
 
 impl WitnessCheck {
@@ -43,22 +49,33 @@ fn row_images(
     let mut older = events;
     while let Some((event, rest)) = older.split_first() {
         older = rest;
-        if !event_after(event, at) { continue; }
-        let commit = event_version(event).unwrap_or(unplaced);
-        let mut push = |shown: ValidTime, version: &StoredEvent| images.push(woken::Image {
-            at: commit, asked: valid.admits(&shown), read: reads(version),
-        });
-        let edit = if matches!(event.operation, StoredOperation::Erase) { ValidTime::ALWAYS } else { slice(event.valid_time) };
-        if matches!(event.operation, StoredOperation::Put(_)) { push(edit, event); }
-        let standing = rest.iter().take_while(|version| !matches!(version.operation, StoredOperation::Erase)).map(|version| {
-            (slice(version.valid_time), matches!(version.operation, StoredOperation::Put(_)).then_some(version))
-        });
-        for (shown, version) in prior_images(standing, ValidTime::ALWAYS) {
-            if shown.intersection(edit).is_some() { push(shown, version); }
+        if event_after(event, at) {
+            commit_images(&mut images, event, rest, witness_step::commit_at(event_version(event), unplaced), valid, &reads);
         }
     }
     images
 }
+
+/// Adds the images that `event`, at `commit`, ended or put, over the older versions `rest` of its row.
+fn commit_images(
+    images: &mut Vec<woken::Image>, event: &StoredEvent, rest: &[Cow<'_, StoredEvent>], commit: u64,
+    valid: rtdb_typed::filter::ValidSelect, reads: &impl Fn(&StoredEvent) -> bool,
+) {
+    let mut push = |shown: ValidTime, version: &StoredEvent| images.push(woken::Image {
+        at: commit, asked: valid.admits(&shown), read: reads(version),
+    });
+    let edit = if is_erase(event) { ValidTime::ALWAYS } else { slice(event.valid_time) };
+    if is_put(event) { push(edit, event); }
+    let standing = rest.iter().take_while(|version| !is_erase(version))
+        .map(|version| (slice(version.valid_time), is_put(version).then_some(version)));
+    for (shown, version) in prior_images(standing, ValidTime::ALWAYS) {
+        if shown.intersection(edit).is_some() { push(shown, version); }
+    }
+}
+
+fn is_erase(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperation::Erase) }
+
+fn is_put(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperation::Put(_)) }
 
 #[test]
 fn a_row_shows_its_reader_the_images_that_each_commit_ended_or_put() {
@@ -142,13 +159,22 @@ pub(super) fn indexed_guard_selection(
         Ok(basis) => basis,
         Err(error) => return Ok(Err(error)),
     };
-    let registry_changed = if let Some(since) = since {
-        match witnessed_changes(view, definitions, &basis.registry, scope, None)? {
-            WitnessCheck::Checked { first, .. } => first,
-            WitnessCheck::Invalid | WitnessCheck::TooOld { .. } => return Ok(Err(History(ChangeError::untold(since, view.cut.basis.version())))),
-        }
-    } else { None };
-    Ok(Ok(IndexedGuardSelection { data: basis.data, registry_changed }))
+    guard_since(view, definitions, basis, since, scope)
+}
+
+/// The selection of a guard at its `basis`, with the first change of its registry after `since`.
+fn guard_since(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, basis: IndexedGuardBasis, since: Option<Version>,
+    scope: &rtdb_value::labels::ReaderScope,
+) -> Result<std::result::Result<IndexedGuardSelection, IndexedGuardError>> {
+    let Some(since) = since else {
+        return Ok(Ok(IndexedGuardSelection { data: basis.data, registry_changed: None }));
+    };
+    Ok(match witnessed_changes(view, definitions, &basis.registry, scope, None)? {
+        WitnessCheck::Checked { first, .. } => Ok(IndexedGuardSelection { data: basis.data, registry_changed: first }),
+        WitnessCheck::Invalid | WitnessCheck::TooOld { .. } =>
+            Err(IndexedGuardError::History(ChangeError::untold(since, view.cut.basis.version()))),
+    })
 }
 
 /// The members of an indexed guard's registry at its basis `cut`, replayed under the registry's own visibility, generation and
@@ -432,10 +458,8 @@ fn witness_part_at(
     let conflict = Version(latest);
     // A guard keeps the judged head as its competitor. A feed names the earliest commit that ended the answer, so that a page
     // through that commit delivers the news.
-    let named = |causes: &[Option<u64>]| match use_as {
-        Use::Unchanged => conflict,
-        Use::Live => Version(live_verdict::cause(causes, latest)),
-    };
+    let guard = use_as == Use::Unchanged;
+    let named = |causes: &[Option<u64>]| Version(witness_step::named_at(guard, live_verdict::cause(causes, latest), latest));
     let mut causes = definition_changes(view, definition_id, at)?;
     causes.extend(meta.defined_after(&table, at.basis.version()).map(|version| Some(version.0)));
     // A table that was defined again is read under the definition of the witness, for the commits before the new one.
@@ -469,7 +493,7 @@ fn witness_part_at(
     if let Some(admitted_places) = &admitted_places {
         causes.extend(inherited_erases(view, &table, admitted_places, at.basis.version()));
         let unresolved = erasures.has_unresolved() && !rtdb_fold_persisted::erasure::unit_mask_columns(erasures, &table).is_empty();
-        if unresolved || use_as == Use::Unchanged && !causes.is_empty() {
+        if witness_step::ends_now(unresolved, guard, !causes.is_empty()) {
             return stale(named(&causes));
         }
     }
@@ -488,7 +512,7 @@ fn witness_part_at(
     let reached = if place_selection {
         let images: Vec<_> = histories.iter()
             .filter(|(key, _)| rtdb_value::place::split_key(key).is_some())
-            .flat_map(|(_, events)| row_images(&unmasked_generation(view, &table, generation, events), at, latest.max(since + 1), predicate.valid, reads))
+            .flat_map(|(_, events)| row_images(&unmasked_generation(view, &table, generation, events), at, witness_step::unplaced_at(latest, since), predicate.valid, reads))
             .collect();
         first_woken(&images, since)
     } else {
@@ -505,7 +529,7 @@ fn witness_part_at(
         BTreeMap::new()
     } else {
         let histories: Vec<_> = histories.into_iter().flat_map(|(_, events)| unmasked_generation(view, &table, generation, events))
-            .filter(|event| until.is_none_or(|until| event_version(event).is_none_or(|version| version < until))).collect();
+            .filter(|event| witness_step::is_judged(event_version(event), until)).collect();
         let folded_group = (use_as == Use::Live).then(|| witness.footprint().summary_section()).flatten().filter(|section| {
             matches!(sections.get(*section), Some(rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::ExpiryFoldedTotal { .. })))
                 && !rtdb_index::projection::Projection::is_expiry_folded_count(&section.identity)
@@ -675,7 +699,7 @@ fn witness_part_at(
     } else {
         None
     };
-    let expiry = expiry.into_iter().chain(corpus_expiry).min();
+    let expiry = earlier(expiry, corpus_expiry);
     // Held copies stored at or below the witness's cut, and shown only after it: no commit since names one.
     let held = witness.selection().table.is_legal_hold()
         || witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold());
@@ -713,18 +737,28 @@ fn inherited_erases(view: &View<'_>, table: &TableRef, selection: &Predicate, si
         Ok(None) => return Vec::new(),
         Err(left) => return vec![erase_position(meta, left.issuer, left.position)],
     };
-    let class = snapshot.placement(table);
-    let places = selection.closed_places().filter(|_| class.placed_by_key_place()).map(|places| places.iter().map(|place| {
-        crate::typed::placer::place_in(snapshot.lineage_keys(), class, place)
-    }).collect::<BTreeSet<_>>());
-    let pinned = selection.pinned_keys().and_then(|keys| {
-        keys.iter().map(|key| view.reads.entity_iid(table, &entity_id(key))).collect::<Result<BTreeSet<_>>>().ok()
-    });
+    let places = named_cells(view, table, selection);
+    let pinned = pinned_rows(view, table, selection);
     rows.iter().filter(|(iid, _)| {
-        pinned.as_ref().is_none_or(|pinned| pinned.contains(*iid))
-            && places.as_ref().is_none_or(|places| places.contains(&rtdb_value::cell::Cell::At(iid.cell()).place()))
+        witness_step::in_selection(
+            pinned.as_ref().map(|pinned| pinned.contains(*iid)),
+            places.as_ref().map(|places| places.contains(&rtdb_value::cell::Cell::At(iid.cell()).place())),
+        )
     }).flat_map(|(_, boundaries)| boundaries.iter()).filter(|boundary| inherited(boundary.issuer, boundary.version.0))
         .map(|boundary| erase_position(meta, boundary.issuer, boundary.version.0)).collect()
+}
+
+/// Where the places that `selection` names lie. `None` where it names not all of them, or where another column places the rows.
+fn named_cells(view: &View<'_>, table: &TableRef, selection: &Predicate) -> Option<BTreeSet<rtdb_value::id::Place>> {
+    let snapshot = view.head.snapshot();
+    let class = snapshot.placement(table);
+    let places = selection.closed_places().filter(|_| class.placed_by_key_place())?;
+    Some(places.iter().map(|place| crate::typed::placer::place_in(snapshot.lineage_keys(), class, place)).collect())
+}
+
+/// The rows that `selection` pins. `None` where it pins none, or where the id of one cannot be read.
+fn pinned_rows(view: &View<'_>, table: &TableRef, selection: &Predicate) -> Option<BTreeSet<rtdb_value::id::Iid>> {
+    selection.pinned_keys()?.iter().map(|key| view.reads.entity_iid(table, &entity_id(key))).collect::<Result<_>>().ok()
 }
 
 fn erase_position(meta: &rtdb_fold_persisted::history::DbHead, issuer: [u8; 16], position: u64) -> Option<u64> {
@@ -746,37 +780,64 @@ fn history_erases<'a>(
         Ok(boundaries) => boundaries,
         Err(left) => return Ok(vec![erase_position(meta, left.issuer, left.position)]),
     };
-    let mut recorded = BTreeMap::<u64, Option<bool>>::new();
-    // The commit of an erase of this history names the labels that it took from readers. Another's erase names none here.
-    let mut told = |place: Option<&[u8]>, own: Option<u64>| -> Result<bool> {
-        let Some(place) = place else { return Ok(true) };
-        if !may_hold_erased(scope, visibility, place, None) { return Ok(false); }
-        let (rtdb_value::labels::ReaderScope::Scoped { labels }, Some(at)) = (scope, own) else { return Ok(true) };
-        let names = match recorded.get(&at) {
-            Some(names) => *names,
-            None => *recorded.entry(at).or_insert(view.reads.batch_names(at, &labels.read)?),
-        };
-        Ok(may_hold_erased(scope, visibility, place, names))
-    };
+    let mut told = ToldErases { view, scope, visibility, recorded: BTreeMap::new() };
     let mut erases = Vec::new();
     for key in keys {
         let iid = view.reads.entity_iid(table, &entity_id(key))?;
         let place = rtdb_value::place::split_key(key).map(|(place, _)| place);
-        if let Some(boundaries) = boundaries.and_then(|rows| rows.get(&iid)) {
-            for boundary in boundaries.iter().filter(|boundary| ledger_erase_after(meta, boundary.issuer, boundary.version.0, since)) {
-                let at = erase_position(meta, boundary.issuer, boundary.version.0);
-                if told(place, at.filter(|_| boundary.issuer == meta.head().basis.database_id()))? { erases.push(at); }
-            }
-        } else if let Some(masks) = masks {
-            // Locally staged marks are already on this history and have no ledger entry yet.
-            let whole = masks.mark(iid).map(|mark| mark.version);
-            let exact = masks.exact().filter(|(erased, ..)| *erased == iid).map(|(_, _, (_, at))| at);
-            for at in whole.into_iter().chain(exact).filter(|at| *at > since.0) {
-                if told(place, Some(at))? { erases.push(Some(at)); }
-            }
+        let found = match (boundaries.and_then(|rows| rows.get(&iid)), masks) {
+            (Some(boundaries), _) => entry_erases(meta, boundaries, since),
+            (None, Some(masks)) => mask_erases(masks, iid, since),
+            (None, None) => Vec::new(),
+        };
+        for (at, own) in found {
+            if told.tells(place, own)? { erases.push(at); }
         }
     }
     Ok(erases)
+}
+
+/// The erases of one row that ledger entries after `since` hold: where each lies on this history, and its commit where this
+/// history issued it.
+fn entry_erases(
+    meta: &rtdb_fold_persisted::history::DbHead, boundaries: &RowBoundaries, since: Version,
+) -> Vec<(Option<u64>, Option<u64>)> {
+    let database = meta.head().basis.database_id();
+    boundaries.iter().filter(|boundary| ledger_erase_after(meta, boundary.issuer, boundary.version.0, since)).map(|boundary| {
+        let at = erase_position(meta, boundary.issuer, boundary.version.0);
+        (at, witness_step::own_commit(boundary.issuer == database, at))
+    }).collect()
+}
+
+/// The erases of one row after `since` that only the masks hold. Locally staged marks are already on this history and have no
+/// ledger entry yet.
+fn mask_erases(masks: &ErasedIids, iid: rtdb_value::id::Iid, since: Version) -> Vec<(Option<u64>, Option<u64>)> {
+    let whole = masks.mark(iid).map(|mark| mark.version);
+    let exact = masks.exact().filter(|(erased, ..)| *erased == iid).map(|(_, _, (_, at))| at);
+    whole.into_iter().chain(exact).filter(|at| witness_step::is_later(*at, since.0)).map(|at| (Some(at), Some(at))).collect()
+}
+
+/// Which erases a reader is told of, with the labels that each commit is known to have taken from readers.
+struct ToldErases<'a, 'v> {
+    view: &'a View<'v>,
+    scope: &'a rtdb_value::labels::ReaderScope,
+    visibility: Option<&'a rtdb_value::labels::Visibility>,
+    recorded: BTreeMap<u64, Option<bool>>,
+}
+
+impl ToldErases<'_, '_> {
+    /// Whether the reader may hold a version at `place` that an erase hid. The commit `own` of an erase of this history names
+    /// the labels that it took from readers. Another's erase names none here.
+    fn tells(&mut self, place: Option<&[u8]>, own: Option<u64>) -> Result<bool> {
+        let Some(place) = place else { return Ok(true) };
+        if !may_hold_erased(self.scope, self.visibility, place, None) { return Ok(false); }
+        let (rtdb_value::labels::ReaderScope::Scoped { labels }, Some(at)) = (self.scope, own) else { return Ok(true) };
+        let names = match self.recorded.get(&at) {
+            Some(names) => *names,
+            None => *self.recorded.entry(at).or_insert(self.view.reads.batch_names(at, &labels.read)?),
+        };
+        Ok(may_hold_erased(self.scope, self.visibility, place, names))
+    }
 }
 
 /// The commits that changed the registry places of `memberships` since the witness's cut. Where the registry was defined again
@@ -793,9 +854,8 @@ fn membership_commits(
     let redefined = definition_changes(view, definition_id, at)?;
     if !redefined.is_empty() { return ended(redefined); }
     let Some(defined) = definitions.get(&name) else { return ended(vec![None]); };
-    let generation = view.meta().table(table).map_or(0, |current| current.generation);
-    let sections: BTreeSet<_> = rtdb_typed::index_projection::section_keys(&defined.def, generation).map(|(_, _, key)| key).collect();
-    if memberships.iter().any(|membership| !sections.contains(&membership.section)) { return ended(vec![None]); }
+    let generation = standing_generation(view, table);
+    if !has_sections(defined, generation, memberships) { return ended(vec![None]); }
     let predicate = Predicate {
         table: name.clone(), places: memberships.iter().map(|membership| membership.place.clone()).collect(), families: BTreeSet::new(),
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
@@ -814,12 +874,29 @@ fn membership_commits(
         .map(|commits| (commits, Vec::new()))
 }
 
+/// The generation of the definition that `table` has now, zero for a table without one.
+fn standing_generation(view: &View<'_>, table: &TableRef) -> u64 {
+    view.meta().table(table).map_or(0, |current| current.generation)
+}
+
+/// Whether `defined` still has the section of each of `memberships`.
+fn has_sections(
+    defined: &Defined, generation: u64, memberships: &[&rtdb_index_witness::witness::MembershipRange],
+) -> bool {
+    let sections: BTreeSet<_> = rtdb_typed::index_projection::section_keys(&defined.def, generation).map(|(_, _, key)| key).collect();
+    memberships.iter().all(|membership| sections.contains(&membership.section))
+}
+
 fn require_witness_through(parts: &[WitnessPart], witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, through: Version) -> Result<()> {
     if parts.is_empty() || witness.cut().basis.position() > through.0 {
         use rtdb_index::read_token::TokenPayload;
         return Err(rtdb_index::read_token::DerivedReadToken::invalid());
     }
     Ok(())
+}
+
+fn earlier(held: Option<Timestamp>, next: Option<Timestamp>) -> Option<Timestamp> {
+    witness_step::earlier(held.map(|at| at.0), next.map(|at| at.0)).map(Timestamp)
 }
 
 fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart {
@@ -841,7 +918,7 @@ fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart
             }
             slot.1 |= new_member;
         }
-        expiry = expiry.into_iter().chain(part.expiry).min();
+        expiry = earlier(expiry, part.expiry);
         summary_slices.extend(part.summary_slices);
         summary_kept.extend(part.summary_kept);
         for (position, counts) in part.kept_commits.into_iter().take_while(|(at, _)| needed(at)) {
@@ -870,14 +947,8 @@ pub(super) fn judge_witness_parts(
     require_witness_through(&parts, witness, through)?;
     let WitnessPart { commits: merged, first_change, expiry, summary_slices, summary_kept, mut kept_commits, conflict } = merge_witness_parts(parts, through);
     let judge = |change: Option<Version>, lapsed: bool, due: Option<Timestamp>| {
-        let seen = Observed {
-            conflict: conflict.map(|at| at.0), change: change.map(|at| at.0), lapsed,
-            expiry: expiry.map(|at| at.0), due: due.map(|at| at.0),
-        };
-        match live_verdict::judged(seen, now.0, through.0) {
-            Verdict::Invalidated(at) => super::LiveWitness::Invalidated { at: Version(at) },
-            Verdict::Stable(expiry) => super::LiveWitness::Stable { expiry: expiry.map(Timestamp) },
-        }
+        let seen = observed(conflict, change, lapsed, expiry, due);
+        told_live(live_verdict::judged(seen, now.0, through.0))
     };
     if let Some(mut clock) = witness.footprint().summary_clock(witness.cut(), witness.selection().valid.section_window(), summary_slices, summary_kept) {
         let mut matcher = witness.footprint().matcher(Use::Live);
@@ -891,6 +962,22 @@ pub(super) fn judge_witness_parts(
         return Ok(judge(change, lapsed, clock.next()));
     }
     Ok(judge(first_recheck(witness, Use::Live, merged).or(first_change), false, None))
+}
+
+fn observed(
+    conflict: Option<Version>, change: Option<Version>, lapsed: bool, expiry: Option<Timestamp>, due: Option<Timestamp>,
+) -> Observed {
+    Observed {
+        conflict: conflict.map(|at| at.0), change: change.map(|at| at.0), lapsed,
+        expiry: expiry.map(|at| at.0), due: due.map(|at| at.0),
+    }
+}
+
+fn told_live(verdict: Verdict) -> super::LiveWitness {
+    match verdict {
+        Verdict::Invalidated(at) => super::LiveWitness::Invalidated { at: Version(at) },
+        Verdict::Stable(expiry) => super::LiveWitness::Stable { expiry: expiry.map(Timestamp) },
+    }
 }
 
 /// Evaluate an already redeemed live witness at one held head, using the

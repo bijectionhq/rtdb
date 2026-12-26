@@ -11,11 +11,13 @@ mod offsets;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod yearly;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod zone_step;
 #[cfg(verus_keep_ghost)]
 pub use offsets::{Zone, a_later_reading_never_resolves_earlier, changes, in_gap, resolves, steady, unchanged, whole};
 
-const MIN_INSTANT_SECOND: i64 = -31_557_014_167_219_200;
-const MAX_INSTANT_SECOND: i64 = 31_556_889_864_403_199;
+use zone_step::{Part, Place, Suffix};
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_TIMEZONE)))]
 fn invalid(message: impl crate::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TIMEZONE, message) }
@@ -61,56 +63,69 @@ impl FixedOffset {
     pub fn parse(text: &str) -> Result<Self> {
         if text == "Z" { return Ok(Self::UTC); }
         let invalid_format = || invalid(format!("Invalid ID for ZoneOffset, invalid format: {text}"));
-        let mut units = [0u16; 9];
-        let mut len = 0;
-        for unit in text.encode_utf16() {
-            *units.get_mut(len).ok_or_else(invalid_format)? = unit;
-            len += 1;
+        let spelling = Spelling::read(text).ok_or_else(invalid_format)?;
+        let form = zone_step::form_of(spelling.length).ok_or_else(invalid_format)?;
+        let hours = spelling.number(Some(Place { colon: None, digits: 1 }))?;
+        let (minutes, seconds) = (spelling.number(form.minutes)?, spelling.number(form.seconds)?);
+        let sign = zone_step::sign_of(spelling.unit(0)).ok_or_else(|| spelling.refused("plus/minus not found when expected"))?;
+        if let Some(part) = zone_step::first_excess(hours, minutes, seconds) {
+            return Err(match part {
+                Part::Hours => beyond("hours", sign * hours, 18),
+                Part::Minutes => beyond("minutes", sign * minutes, 59),
+                Part::Seconds => beyond("seconds", sign * seconds, 59),
+            });
         }
-        if len == 2 {
+        Self::from_seconds(zone_step::total_seconds(sign, hours, minutes, seconds))
+    }
+}
+
+fn beyond(name: &str, value: i32, limit: i32) -> Anomaly {
+    invalid(format!("Zone offset {name} not in valid range: value {value} is not in the range -{limit} to {limit}"))
+}
+
+/// The UTF-16 units of an offset, with an hour of one digit padded to two.
+struct Spelling { units: [u16; 9], length: usize }
+
+impl Spelling {
+    /// `None` for a text longer than every spelling.
+    fn read(text: &str) -> Option<Self> {
+        let mut units = [0u16; 9];
+        let mut length = 0;
+        for unit in text.encode_utf16() {
+            *units.get_mut(length)? = unit;
+            length += 1;
+        }
+        if length == 2 {
             units[2] = units[1];
             units[1] = u16::from(b'0');
-            len = 3;
+            length = 3;
         }
-        let shown = || char::decode_utf16(units.iter().copied().take(len))
+        Some(Self { units, length })
+    }
+
+    /// The unit at `at`, which is zero behind the end.
+    fn unit(&self, at: usize) -> u16 { self.units.get(at).copied().unwrap_or_default() }
+
+    /// The number at `place`, zero for a part that the spelling leaves out.
+    fn number(&self, place: Option<Place>) -> Result<i32> {
+        let Some(place) = place else { return Ok(0) };
+        if !zone_step::colon_stands(place.colon.map(|at| self.unit(at))) { return Err(self.refused("colon not found when expected")); }
+        zone_step::pair_value(self.unit(place.digits), self.unit(place.digits + 1)).ok_or_else(|| self.refused("non numeric characters found"))
+    }
+
+    fn refused(&self, reason: &str) -> Anomaly {
+        let shown = char::decode_utf16(self.units.iter().copied().take(self.length))
             .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER)).collect::<String>();
-        let fail = |reason| invalid(format!("Invalid ID for ZoneOffset, {reason}: {}", shown()));
-        let pair = |colon: Option<u16>, first: u16, second: u16| {
-            if colon.is_some_and(|unit| unit != u16::from(b':')) {
-                return Err(fail("colon not found when expected"));
-            }
-            let digit = |value| (u16::from(b'0')..=u16::from(b'9')).contains(&value);
-            if !digit(first) || !digit(second) { return Err(fail("non numeric characters found")); }
-            Ok(i32::from(first - u16::from(b'0')) * 10 + i32::from(second - u16::from(b'0')))
-        };
-        let (hours, minutes, seconds) = match len {
-            3 => (pair(None, units[1], units[2])?, 0, 0),
-            5 => (pair(None, units[1], units[2])?, pair(None, units[3], units[4])?, 0),
-            6 => (pair(None, units[1], units[2])?, pair(Some(units[3]), units[4], units[5])?, 0),
-            7 => (pair(None, units[1], units[2])?, pair(None, units[3], units[4])?, pair(None, units[5], units[6])?),
-            9 => (pair(None, units[1], units[2])?, pair(Some(units[3]), units[4], units[5])?, pair(Some(units[6]), units[7], units[8])?),
-            _ => return Err(invalid_format()),
-        };
-        let sign = match units[0] {
-            value if value == u16::from(b'+') => 1,
-            value if value == u16::from(b'-') => -1,
-            _ => return Err(fail("plus/minus not found when expected")),
-        };
-        for (name, offset, limit) in [("hours", hours, 18), ("minutes", minutes, 59), ("seconds", seconds, 59)] {
-            if offset > limit {
-                return Err(invalid(format!("Zone offset {name} not in valid range: value {} is not in the range -{limit} to {limit}", sign * offset)));
-            }
-        }
-        Self::from_seconds(sign * (hours * 3600 + minutes * 60 + seconds))
+        invalid(format!("Invalid ID for ZoneOffset, {reason}: {shown}"))
     }
 }
 
 impl fmt::Display for FixedOffset {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.0 == 0 { return out.write_str("Z"); }
-        let value = self.0.abs();
-        write!(out, "{}{:02}:{:02}", if self.0 < 0 { '-' } else { '+' }, value / 3600, value / 60 % 60)?;
-        if value % 60 != 0 { write!(out, ":{:02}", value % 60)?; }
+        let clock = zone_step::clock_of(self.0);
+        write!(out, "{}{:02}:{:02}", if clock.negative { '-' } else { '+' }, clock.hours, clock.minutes)?;
+        if clock.seconds != 0 { write!(out, ":{:02}", clock.seconds)?; }
         Ok(())
     }
 }
@@ -140,27 +155,28 @@ impl ZoneId {
     /// Unknown names and invalid offset spellings return `rtdb.value/invalid-timezone`; a region name, when the zone database cannot be loaded, `rtdb/tzdb-unavailable`.
     pub fn parse(name: &str) -> Result<Self> {
         for (text, prefix) in [("UTC", Prefix::Utc), ("GMT", Prefix::Gmt), ("UT", Prefix::Ut)] {
-            if let Some(suffix) = name.strip_prefix(text) {
-                if suffix.is_empty() { return Ok(Self { kind: ZoneKind::Fixed { offset: FixedOffset::UTC, prefix } }); }
-                if suffix.starts_with(['+', '-']) {
-                    let offset = FixedOffset::parse(suffix).map_err(|_| invalid(format!("Invalid ID for offset-based ZoneId: {name}")))?;
-                    return Ok(Self { kind: ZoneKind::Fixed { offset, prefix } });
-                }
-            }
+            if let Some(zone) = Self::prefixed(name, text, prefix)? { return Ok(zone); }
         }
         if name.encode_utf16().nth(1).is_none() || name.starts_with(['+', '-']) {
             return Ok(Self { kind: ZoneKind::Fixed { offset: FixedOffset::parse(name)?, prefix: Prefix::None } });
         }
+        Self::region(name)
+    }
+
+    /// The zone of `name` if it is `text` alone or `text` and an offset.
+    fn prefixed(name: &str, text: &str, prefix: Prefix) -> Result<Option<Self>> {
+        let Some(suffix) = name.strip_prefix(text) else { return Ok(None) };
+        let offset = match zone_step::suffix_of(suffix.is_empty(), suffix.starts_with(['+', '-'])) {
+            Suffix::Nothing => FixedOffset::UTC,
+            Suffix::Offset => FixedOffset::parse(suffix).map_err(|_| invalid(format!("Invalid ID for offset-based ZoneId: {name}")))?,
+            Suffix::Other => return Ok(None),
+        };
+        Ok(Some(Self { kind: ZoneKind::Fixed { offset, prefix } }))
+    }
+
+    fn region(name: &str) -> Result<Self> {
         let database = database()?;
-        let index = database.zones.binary_search_by(|zone| zone.name.as_str().cmp(name)).map_err(|_| {
-            let mut bytes = name.bytes();
-            if bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
-                && bytes.all(|byte| byte.is_ascii_alphanumeric() || b"/~._+-".contains(&byte)) {
-                invalid(format!("Unknown time-zone ID: {name}"))
-            } else {
-                invalid(format!("Invalid ID for region-based ZoneId, invalid format: {name}"))
-            }
-        })?;
+        let index = database.zones.binary_search_by(|zone| zone.name.as_str().cmp(name)).map_err(|_| unknown_region(name))?;
         let (name, rules) = database.zones.get(index).and_then(|zone| Some((zone.name.as_str(), database.rules.get(zone.rules)?)))
             .ok_or_else(|| Anomaly::from_code(crate::errors::TZDB_UNAVAILABLE, format!("The time-zone database holds no rules for {name}")))?;
         Ok(Self { kind: ZoneKind::Region(Region { name, rules }) })
@@ -183,7 +199,7 @@ impl ZoneId {
             ZoneKind::Fixed { offset, .. } => Ok(offset),
             ZoneKind::Region(Region { rules, .. }) => {
                 if self.fixed_offset().is_some() { return Ok(FixedOffset(rules.initial)); }
-                if !(MIN_INSTANT_SECOND..=MAX_INSTANT_SECOND).contains(&epoch_second) { return Err(overflow()); }
+                if !zone_step::is_instant(epoch_second) { return Err(overflow()); }
                 yearly::offset_at(rules.initial, &rules.transitions, &rules.recurring, epoch_second).map(FixedOffset)
             }
         }
@@ -213,13 +229,13 @@ impl ZoneId {
     /// Nanoseconds are preserved; an overlap honors a valid preferred offset.
     pub fn resolve_local(self, local: CivilDateTime, preferred: Option<FixedOffset>) -> Result<Instant> {
         let offset = self.offset_for_local(local.epoch_second(), preferred)?;
-        Instant::new(local.epoch_second().checked_sub(i64::from(offset.0)).ok_or_else(overflow)?, local.nano())
+        Instant::new(zone_step::instant_of(local.epoch_second(), offset.0).ok_or_else(overflow)?, local.nano())
     }
 
     /// Converts an instant to the zone's local date-time, failing beyond the calendar range.
     pub fn local_datetime(self, instant: Instant) -> Result<CivilDateTime> {
         let offset = self.offset_at(instant.seconds())?;
-        CivilDateTime::from_epoch_second(instant.seconds().checked_add(i64::from(offset.0)).ok_or_else(overflow)?, instant.nanos())
+        CivilDateTime::from_epoch_second(zone_step::clock_at(instant.seconds(), offset.0).ok_or_else(overflow)?, instant.nanos())
     }
 
     /// The offset at which a local-clock second resolves and, if no clock in the zone showed it, the transition that skipped it.
@@ -234,7 +250,15 @@ impl ZoneId {
     pub fn start_of_day(self, date: CivilDate) -> Result<i64> {
         let midnight = date.epoch_day() * 86_400;
         let (offset, skipped) = self.locate(midnight)?;
-        Ok(skipped.unwrap_or(midnight - i64::from(offset.0)))
+        Ok(zone_step::day_start(midnight, offset.0, skipped))
+    }
+}
+
+fn unknown_region(name: &str) -> Anomaly {
+    if name.as_bytes().split_first().is_some_and(|(first, rest)| zone_step::is_region_name(*first, rest)) {
+        invalid(format!("Unknown time-zone ID: {name}"))
+    } else {
+        invalid(format!("Invalid ID for region-based ZoneId, invalid format: {name}"))
     }
 }
 
@@ -244,7 +268,7 @@ impl fmt::Display for ZoneId {
             ZoneKind::Region(Region { name, .. }) => out.write_str(name),
             ZoneKind::Fixed { offset, prefix } => {
                 out.write_str(prefix.text())?;
-                if offset != FixedOffset::UTC || prefix == Prefix::None { write!(out, "{offset}")?; }
+                if zone_step::shows_offset(offset == FixedOffset::UTC, prefix != Prefix::None) { write!(out, "{offset}")?; }
                 Ok(())
             }
         }

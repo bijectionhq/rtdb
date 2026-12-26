@@ -1,0 +1,1274 @@
+{
+  "summary": "Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets.",
+  "caller_sources": [
+    "rust/crates/log/src/refusal.rs",
+    "rust/crates/query-operators/src/join_spill.rs",
+    "rust/crates/eval/src/run/column/selection.rs",
+    "rust/crates/cell/src/pool_reads.rs",
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs",
+    "rust/crates/typed/src/query/join_traversal.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::refusal_step::same_name": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::refusal_step::said_by_groups": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::refusal_step::carried": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::refusal_step::beside_record": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::refusal_step::judged": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::refusal_step::naming": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::refusal_step::told_as_damaged": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::join_spill_step::charge_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::schema_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::record_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::deal_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::block_after": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::open_block": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::blocks_with": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::passes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::writes_first": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::frame_full": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::nulls_fit": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::same_layout": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::holds_record": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::join_spill_step::spilled_total": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+    "proof::selection_step::needs_both": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::keeps_unknown": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::whole_page": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::leaves_gap": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::gathered_columns": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::none_ask": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::many_rows": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::replays": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::looks_up": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::unknown_equality": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::has_unknown": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::selection_step::true_words": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+    "proof::pool_reads_step::hyphen_at": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+    "proof::pool_reads_step::is_digit": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+    "proof::pool_reads_step::is_spelled": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+    "proof::pool_reads_step::is_id_text": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+    "proof::pool_reads_step::addresses": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+    "proof::pool_reads_step::opens": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+    "proof::pool_reads_step::not_held_back": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+    "proof::pool_reads_step::leads_away": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+    "proof::pool_reads_step::opens_again": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+    "proof::lineage_secrets_step::own_buckets": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::drifts_with": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::is_attested": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::bound_to": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+    "proof::traversal_step::stages_fit": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::step_in_range": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::has_relation": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::with_relation": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::on_may_read": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::keys_fit": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::index_fits": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::reply_fits": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::run_fits": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::existence_only": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::run_want": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::terminal_want": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::slice_ends": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::slice_full": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::run_begun": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::page_used": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::stale_skip": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::cuts_run": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::ends_alone": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::chunk_end": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::found_decides": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::goes_on": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::is_told": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::laws::a_given_relation_stays_given": "verification/verus/w16_c07_steps/laws.rs",
+    "proof::laws::the_base_alone_is_given_first": "verification/verus/w16_c07_steps/laws.rs",
+    "proof::laws::an_open_slice_wants_a_row": "verification/verus/w16_c07_steps/laws.rs",
+    "proof::laws::a_smaller_batch_charges_no_more": "verification/verus/w16_c07_steps/laws.rs",
+    "proof::laws::a_lost_database_says_lost": "verification/verus/w16_c07_steps/laws.rs",
+    "proof::laws::a_predicate_tells_no_unknown": "verification/verus/w16_c07_steps/laws.rs",
+    "proof::laws::a_hyphen_is_no_digit": "verification/verus/w16_c07_steps/laws.rs",
+    "proof::laws::another_bucket_is_never_attested": "verification/verus/w16_c07_steps/laws.rs",
+    "proof::word::may_tell": "rust/crates/log/src/refusal/word.rs",
+    "proof::word::unopened": "rust/crates/log/src/refusal/word.rs"
+  },
+  "controls": {
+    "w16_c07_refusal_same_name": {
+      "defect": "same_name answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "pub(crate) fn same_name(left: &[u8], right: &[u8]) -> bool {\n    if left.len() != right.len() {\n        return false;",
+          "replace": "pub(crate) fn same_name(left: &[u8], right: &[u8]) -> bool {\n    if left.len() != right.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_refusal_said_by_groups": {
+      "defect": "said_by_groups answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "        Word::Lost",
+          "replace": "        Word::Damaged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "said_by_groups",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_refusal_carried": {
+      "defect": "carried answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "if gone { Word::Ended }",
+          "replace": "if !gone { Word::Ended }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_refusal_beside_record": {
+      "defect": "beside_record answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "key_home || inventory || task\n}",
+          "replace": "key_home || inventory\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "beside_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_refusal_judged": {
+      "defect": "judged answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "    if moving {",
+          "replace": "    if moving && !known {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_refusal_naming": {
+      "defect": "naming answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "    if object {",
+          "replace": "    if object && !key {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "naming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_refusal_told_as_damaged": {
+      "defect": "told_as_damaged answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "    !read_elsewhere\n}",
+          "replace": "    read_elsewhere\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "told_as_damaged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_charge_bytes": {
+      "defect": "charge_bytes answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "pub(super) fn charge_bytes(count: usize, size: usize, beside: usize) -> Option<usize> {\n    match count.checked_mul(size) {\n        Some(bytes) => bytes.checked_add(beside),\n        None => None,",
+          "replace": "pub(super) fn charge_bytes(count: usize, size: usize, beside: usize) -> Option<usize> {\n    match count.checked_mul(size) {\n        Some(bytes) => bytes.checked_add(beside),\n        None => Some(beside),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "charge_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_schema_bytes": {
+      "defect": "schema_bytes answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "charge_bytes(logical, 16, 4096)",
+          "replace": "charge_bytes(logical, 16, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "schema_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_record_bytes": {
+      "defect": "record_bytes answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "charge_bytes(columns, 192, 512)",
+          "replace": "charge_bytes(columns, 192, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "record_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_deal_bytes": {
+      "defect": "deal_bytes answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "charge_bytes(parts, list, places)",
+          "replace": "charge_bytes(parts, list, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "deal_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_block_after": {
+      "defect": "block_after answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "if rows > threshold { Some((0, true)) }",
+          "replace": "if rows >= threshold { Some((0, true)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "block_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_open_block": {
+      "defect": "open_block answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "    rows != 0\n",
+          "replace": "    rows > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "open_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_blocks_with": {
+      "defect": "blocks_with answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "        Some(blocks + 1)",
+          "replace": "        Some(blocks)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "blocks_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_passes": {
+      "defect": "passes answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "held > most || more > most - held",
+          "replace": "held > most || more >= most - held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_writes_first": {
+      "defect": "writes_first answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "    queued > 0 && (too_long || too_large)\n",
+          "replace": "    queued > 0 && too_long\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "writes_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_frame_full": {
+      "defect": "frame_full answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "    rows >= most\n",
+          "replace": "    rows > most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "frame_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_nulls_fit": {
+      "defect": "nulls_fit answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "    nullable || nulls == 0\n",
+          "replace": "    nullable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "nulls_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_same_layout": {
+      "defect": "same_layout answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "    storage && metadata && logical\n",
+          "replace": "    storage && logical\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "same_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_holds_record": {
+      "defect": "holds_record answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "pub(super) fn holds_record(marker: &[u8]) -> bool {\n    marker.len() == 1 && marker[0] == 3\n}",
+          "replace": "pub(super) fn holds_record(marker: &[u8]) -> bool {\n    marker.len() == 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "holds_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_spill_spilled_total": {
+      "defect": "spilled_total answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "find": "{ total + bytes } else { u64::MAX }",
+          "replace": "{ total + bytes } else { total }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
+          "function": "spilled_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_needs_both": {
+      "defect": "needs_both answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "        Connective::Or => false,",
+          "replace": "        Connective::Or => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "needs_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_keeps_unknown": {
+      "defect": "keeps_unknown answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "        Some(Connective::Every) | None => false,",
+          "replace": "        Some(Connective::Every) | None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "keeps_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_whole_page": {
+      "defect": "whole_page answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    asking == len\n",
+          "replace": "    asking <= len\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "whole_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_leaves_gap": {
+      "defect": "leaves_gap answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    covered < len\n",
+          "replace": "    covered <= len\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "leaves_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_gathered_columns": {
+      "defect": "gathered_columns answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "{ pieces + 1 } else { pieces }",
+          "replace": "{ pieces } else { pieces }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "gathered_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_none_ask": {
+      "defect": "none_ask answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    asking == 0\n",
+          "replace": "    asking <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "none_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_many_rows": {
+      "defect": "many_rows answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    len > 1\n",
+          "replace": "    len > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "many_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_replays": {
+      "defect": "replays answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    len > 1 && of_a_row\n",
+          "replace": "    of_a_row\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "replays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_looks_up": {
+      "defect": "looks_up answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    row % 1024 == 0\n",
+          "replace": "    row % 1024 == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "looks_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_unknown_equality": {
+      "defect": "unknown_equality answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    left_null || right_null\n",
+          "replace": "    left_null && right_null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "unknown_equality",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_has_unknown": {
+      "defect": "has_unknown answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    unknown > 0\n",
+          "replace": "    unknown > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "has_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_selection_true_words": {
+      "defect": "true_words answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    out\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "function": "true_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_pool_hyphen_at": {
+      "defect": "hyphen_at answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "find": "    at == 8 || at == 13 || at == 18 || at == 23\n",
+          "replace": "    at == 8 || at == 13 || at == 18\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "function": "hyphen_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_pool_is_digit": {
+      "defect": "is_digit answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "find": "byte <= 102)\n}",
+          "replace": "byte <= 103)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "function": "is_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_pool_is_spelled": {
+      "defect": "is_spelled answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "find": "pub(super) fn is_spelled(at: usize, byte: u8) -> bool {\n    if hyphen_at(at) { byte == 45 }",
+          "replace": "pub(super) fn is_spelled(at: usize, byte: u8) -> bool {\n    if hyphen_at(at) { byte == 95 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "function": "is_spelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_pool_is_id_text": {
+      "defect": "is_id_text answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "find": "    if name.len() != 36 {\n        return false;",
+          "replace": "    if name.len() != 36 {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "function": "is_id_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_pool_addresses": {
+      "defect": "addresses answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "find": "    !nil && canonical\n",
+          "replace": "    canonical\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "function": "addresses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_pool_opens": {
+      "defect": "opens answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "find": "    same_pool && reached\n",
+          "replace": "    reached\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_pool_not_held_back": {
+      "defect": "not_held_back answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "function": "not_held_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_pool_leads_away": {
+      "defect": "leads_away answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "find": "    !same_pool\n",
+          "replace": "    same_pool\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "function": "leads_away",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_pool_opens_again": {
+      "defect": "opens_again answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "find": "    !answered && ended\n",
+          "replace": "    ended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
+          "function": "opens_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_lineage_own_buckets": {
+      "defect": "own_buckets answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+          "find": "    primary && replica\n}",
+          "replace": "    primary || replica\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+          "function": "own_buckets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_lineage_drifts_with": {
+      "defect": "drifts_with answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+          "find": "{ drifts } else { drifts + 1 }",
+          "replace": "{ drifts } else { drifts }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+          "function": "drifts_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_lineage_is_attested": {
+      "defect": "is_attested answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+          "find": "    drifts == 0\n}",
+          "replace": "    drifts <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+          "function": "is_attested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_lineage_bound_to": {
+      "defect": "bound_to answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+          "find": "    bytes\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
+          "function": "bound_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_stages_fit": {
+      "defect": "stages_fit answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    stages > 0 && stages - 1 == steps\n",
+          "replace": "    stages == steps\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "stages_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_step_in_range": {
+      "defect": "step_in_range answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    step < steps && step < most\n",
+          "replace": "    step < steps\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "step_in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_has_relation": {
+      "defect": "has_relation answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "pub(super) fn has_relation(mask: u8, relation: usize) -> bool {\n    relation < 8 && (mask & (1u8 << (relation as u8))) != 0",
+          "replace": "pub(super) fn has_relation(mask: u8, relation: usize) -> bool {\n    relation < 8 && (mask & (1u8 << (relation as u8))) == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "has_relation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_with_relation": {
+      "defect": "with_relation answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "{ mask | (1u8 << (relation as u8)) } else { mask }",
+          "replace": "{ mask } else { mask }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "with_relation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_on_may_read": {
+      "defect": "on_may_read answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    relation == own || has_relation(given, relation)\n",
+          "replace": "    has_relation(given, relation)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "on_may_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_keys_fit": {
+      "defect": "keys_fit answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    keys > 0 && keys <= most\n",
+          "replace": "    keys <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "keys_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_index_fits": {
+      "defect": "index_fits answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "&& (!full || indexed == keys)\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "index_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_reply_fits": {
+      "defect": "reply_fits answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    keys == rows && rows <= most\n",
+          "replace": "    rows <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "reply_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_run_fits": {
+      "defect": "run_fits answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    left <= most && partners <= most && marks == left\n",
+          "replace": "    left <= most && partners <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "run_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_existence_only": {
+      "defect": "existence_only answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    !shown && !filtered\n",
+          "replace": "    !shown\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "existence_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_run_want": {
+      "defect": "run_want answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    (want, want > 1)\n",
+          "replace": "    (want, true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "run_want",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_terminal_want": {
+      "defect": "terminal_want answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "if existence && !partial { 1 }",
+          "replace": "if existence { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "terminal_want",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_slice_ends": {
+      "defect": "slice_ends answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    paired >= limit || ordinal >= slots\n",
+          "replace": "    paired >= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "slice_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_slice_full": {
+      "defect": "slice_full answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    shown && paired >= limit\n",
+          "replace": "    paired >= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "slice_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_run_begun": {
+      "defect": "run_begun answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    continues || skip > 0\n",
+          "replace": "    continues\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "run_begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_page_used": {
+      "defect": "page_used answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    skip > 0 && page <= skip\n",
+          "replace": "    page <= skip\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "page_used",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_stale_skip": {
+      "defect": "stale_skip answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    !more && rest > 0\n",
+          "replace": "    rest > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "stale_skip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_cuts_run": {
+      "defect": "cuts_run answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    full && looked < candidates\n",
+          "replace": "    full && looked <= candidates\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "cuts_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_ends_alone": {
+      "defect": "ends_alone answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    !matched && alone\n",
+          "replace": "    alone\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "ends_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_chunk_end": {
+      "defect": "chunk_end answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "{ offset + limit } else { len }",
+          "replace": "{ len } else { len }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "chunk_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_found_decides": {
+      "defect": "found_decides answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    !shown && found > 0\n",
+          "replace": "    found > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "found_decides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_goes_on": {
+      "defect": "goes_on answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "{ behind } else { there }",
+          "replace": "{ there } else { behind }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_traversal_is_told": {
+      "defect": "is_told answers otherwise than its contract says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "find": "    work > 0 || reads > 0 || slots > 0 || replayed > 0 || receipts > 0\n",
+          "replace": "    work > 0 || reads > 0 || slots > 0 || receipts > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "function": "is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
