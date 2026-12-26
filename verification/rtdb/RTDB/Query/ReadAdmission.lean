@@ -28,4 +28,16 @@ theorem a_scan_omits_versions_covered_by_an_admitted_erase [DecidableEq Key]
   have unmasked := ((captured_non_erase_iff events scan.basis version ordinary).mp kept.1).2 marker recorded
   simp [admittedMask, seen, covered] at unmasked
 
+def readsEnded (defaultTime includesExpired : Bool) : Bool :=
+  !(defaultTime && !includesExpired)
+
+def standingClaim (atCut ended : Bool) : Bool :=
+  atCut && !ended
+
+/-- All scans of a table contribute to its row claim, even scans with different point restrictions. -/
+theorem standing_iff_all_current (atCut : Bool) (scans : List (Bool × Bool)) :
+    standingClaim atCut (scans.any fun s => readsEnded s.1 s.2) = true ↔
+      atCut = true ∧ ∀ s ∈ scans, s.1 = true ∧ s.2 = false := by
+  simp [standingClaim, readsEnded, List.any_eq_false]
+
 end RTDB.Query.ReadAdmission

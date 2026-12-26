@@ -1,0 +1,16 @@
+[
+  {
+    "name": "ignore_expired_versions",
+    "file": "rust/crates/plan/src/access_step.rs",
+    "find": "out == (!default_time || includes_expired)",
+    "replace": "out == (!default_time)",
+    "theorem": "link_reads_ended"
+  },
+  {
+    "name": "claim_an_earlier_snapshot_as_standing",
+    "file": "rust/crates/plan/src/access_step.rs",
+    "find": "out == (at_cut && !reads_ended_versions)",
+    "replace": "out == (!reads_ended_versions)",
+    "theorem": "link_standing_claim"
+  }
+]

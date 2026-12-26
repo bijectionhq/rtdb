@@ -68,15 +68,17 @@ pub(crate) fn coverage<T>(places: usize, ids: Option<(usize, T)>) -> Coverage<T>
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (!default_time || includes_expired),
+    out == (!default_time || includes_expired),
 ))]
+// lean-link: plan_access = RTDB.Query.ReadAdmission.readsEnded
 pub(crate) fn reads_ended(default_time: bool, includes_expired: bool) -> bool {
     !default_time || includes_expired
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (at_cut && !reads_ended_versions),
+    out == (at_cut && !reads_ended_versions),
 ))]
+// lean-link: plan_access = RTDB.Query.ReadAdmission.standingClaim
 pub(crate) fn standing_claim(at_cut: bool, reads_ended_versions: bool) -> bool {
     at_cut && !reads_ended_versions
 }
