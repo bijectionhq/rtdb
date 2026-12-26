@@ -4,6 +4,7 @@
 use vstd::prelude::*;
 
 /// Maximum keys or places materialized by one table selection.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const SELECTION_LIMIT: usize = 4096;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -28,7 +29,8 @@ pub(crate) fn disjunction_fits(rows: usize) -> bool {
 }
 
 /// A large row set can retain its place restriction even after it loses point precision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Coverage<T> { Unbounded, Places, Rows(T) }
 
