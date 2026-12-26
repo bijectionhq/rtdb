@@ -61,6 +61,8 @@
         "rtdb_adapter_api::evidence::recovery_certificate_step::uuid_bytes_valid": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::witnessed_moment_valid": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::writer_fence_loss_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+        "rtdb_adapter_api::message_step::admit_during_walk": "rust/crates/adapter-api/src/message_step.rs",
+        "rtdb_adapter_api::message_step::unread_effect_unknown": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::conditions": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::request_charge": "rust/crates/adapter-api/src/message_step.rs",
@@ -1065,6 +1067,20 @@
           "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
           "find": "{ Some(components as u16) }",
           "replace": "{ Some(0) }"
+        },
+        "w17_c05_message_admit_during_walk": {
+          "function": "rtdb_adapter_api::message_step::admit_during_walk",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "Check::Reply => true,",
+          "replace": "Check::Reply => false,",
+          "defect": "Skips evidence admission before returning a reply."
+        },
+        "w17_c05_message_unread_effect_unknown": {
+          "function": "rtdb_adapter_api::message_step::unread_effect_unknown",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "Check::Reply | Check::Refusal => true,",
+          "replace": "Check::Reply => true, Check::Refusal => false,",
+          "defect": "Treats an unread refusal as proof of nonexecution."
         },
         "w17_c05_message_conditions": {
           "function": "rtdb_adapter_api::message_step::conditions",

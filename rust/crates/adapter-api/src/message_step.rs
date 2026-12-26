@@ -52,3 +52,34 @@ pub(crate) fn may_have_applied(recorded: bool, uncertain: bool) -> bool {
 pub(crate) fn request_charge(walked: usize, frame: usize, message: usize, overhead: usize) -> usize {
     walked.saturating_add(frame).saturating_add(message).saturating_add(overhead)
 }
+
+/// Where a message is read determines when its evidence is admitted and what an unread field means.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Check {
+    Request,
+    Refusal,
+    Reply,
+}
+
+/// A status relay reads the shape of a refusal. Its eventual reader admits the evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> mode is Reply,
+))]
+pub(crate) fn admit_during_walk(mode: Check) -> bool {
+    match mode {
+        Check::Reply => true,
+        Check::Request | Check::Refusal => false,
+    }
+}
+
+/// Only a rejected request is known to have been stopped before execution.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (mode is Reply || mode is Refusal),
+))]
+pub(crate) fn unread_effect_unknown(mode: Check) -> bool {
+    match mode {
+        Check::Request => false,
+        Check::Reply | Check::Refusal => true,
+    }
+}

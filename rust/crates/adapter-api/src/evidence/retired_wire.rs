@@ -15,6 +15,7 @@ use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind};
 pub use rtdb_wire::fields::Walked;
 use rtdb_wire::fields::{Admit, Fault, Rules, Schemas, TEXT_BYTES};
 
+use crate::message_step::{Check, admit_during_walk, unread_effect_unknown};
 use crate::data::v1::{self as data, refusal::{InvalidRequest, Reason, UnreadField}};
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
@@ -66,21 +67,11 @@ fn schema<M: Name>() -> Result<&'static MessageSchema, Status> {
     SCHEMAS.schema::<M>().ok_or_else(|| Status::internal(format!("The adapter descriptor has no message {}", M::full_name())))
 }
 
-/// What the message is. Every kind is refused for a field that its table does not have.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Check {
-    /// Refused before anything is done for it.
-    Request,
-    /// The details of a refusal, whose evidence its reader admits.
-    Refusal,
-    Reply,
-}
-
 /// The refusal of a message for the field `number`, which would be lost. What an answer that cannot be read tells of is
 /// unknown, so its refusal never says that nothing was applied.
 fn unread(message: &str, number: u32, mode: Check) -> Status {
     let request = crate::status::unread_field_status(message, number);
-    if mode == Check::Request {
+    if !unread_effect_unknown(mode) {
         return request;
     }
     let status = rtdb_wire::grpc::anomaly(Anomaly::from_code(UNREAD_ANSWER, request.message()).with_prior_use_unknown());
@@ -97,7 +88,7 @@ fn malformed_reply(error: prost::DecodeError) -> Status {
 }
 
 fn check(bytes: &[u8], schema: &'static MessageSchema, mode: Check) -> Result<Walked, Status> {
-    SCHEMAS.walk(schema, bytes, mode == Check::Reply).map_err(|fault| match fault {
+    SCHEMAS.walk(schema, bytes, admit_during_walk(mode)).map_err(|fault| match fault {
         Fault::NoField { message, number } => unread(message, number, mode),
         Fault::Extension => crate::status::edep_refusal(super::certificate::unsupported_extension()),
         Fault::Refused(status) => status,
