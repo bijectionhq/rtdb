@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/columnar/src/arguments.rs",
     "rust/crates/columnar/src/batch.rs",
+    "rust/crates/format/src/ipc/flight.rs",
     "rust/crates/format/src/ipc/read.rs",
     "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/batch.rs"
@@ -47,6 +48,10 @@
     "proof::ipc_read_step::directory_matches_footer": "rust/crates/format/src/ipc/read_step.rs",
     "proof::ipc_read_step::projection_is_identity": "rust/crates/format/src/ipc/read_step.rs",
     "proof::ipc_read_step::has_event_markers": "rust/crates/format/src/ipc/read_step.rs",
+    "proof::ipc_read_step::flat_field_matches": "rust/crates/format/src/ipc/read_step.rs",
+    "proof::ipc_read_step::flat_nulls_match": "rust/crates/format/src/ipc/read_step.rs",
+    "proof::ipc_read_step::flat_shape_matches": "rust/crates/format/src/ipc/read_step.rs",
+    "proof::ipc_read_step::flat_validity_fits": "rust/crates/format/src/ipc/read_step.rs",
     "proof::ipc_read_step::version_is_native": "rust/crates/format/src/ipc/read_step.rs",
     "proof::ipc_read_step::file_page_decode_route": "rust/crates/format/src/ipc/read_step.rs",
     "proof::ipc_read_step::narrow_put_matches": "rust/crates/format/src/ipc/read_step.rs",
@@ -268,6 +273,26 @@
       "defect": "Treats any schema with only _iid as an event schema.",
       "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    has_iid && has_op\n}", "replace": "    has_iid || has_op\n}"}],
       "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "has_event_markers", "category": "postcondition not satisfied"}]
+    },
+    "ipc_flat_field_matches": {
+      "defect": "A fully null field is rejected.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "nulls as u64 <= rows as u64", "replace": "(nulls as u64) < (rows as u64)"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "flat_field_matches", "category": "postcondition not satisfied"}]
+    },
+    "ipc_flat_nulls_match": {
+      "defect": "An unknown count is refused on a Null field.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    nulls == -1 || nulls == length\n}", "replace": "    nulls == length\n}"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "flat_nulls_match", "category": "postcondition not satisfied"}]
+    },
+    "ipc_flat_shape_matches": {
+      "defect": "A flat batch admits variadic descriptors.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    nodes == columns && variadic == 0\n}", "replace": "    nodes == columns\n}"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "flat_shape_matches", "category": "postcondition not satisfied"}]
+    },
+    "ipc_flat_validity_fits": {
+      "defect": "An unknown count admits a truncated nonempty bitmap.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "if nulls == -1 && bytes == 0 {", "replace": "if nulls == -1 {"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "flat_validity_fits", "category": "postcondition not satisfied"}]
     },
     "ipc_version_is_native_drops_v1": {
       "defect": "Rejects V1 footer compatibility when checking message version.",

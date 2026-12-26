@@ -337,3 +337,37 @@ pub fn normalized_layout_preserved(
         && same_node_lengths
         && same_variadic_counts
 }
+
+/// Flat Flight batches have one node per column and no variadic buffers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> nodes == columns && variadic == 0,
+))]
+pub fn flat_shape_matches(nodes: usize, columns: usize, variadic: usize) -> bool {
+    nodes == columns && variadic == 0
+}
+
+/// A field covers the entire batch. The sole unknown null count is -1.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> length == rows && -1 <= nulls && nulls <= rows,
+))]
+pub fn flat_field_matches(length: usize, rows: usize, nulls: i64) -> bool {
+    length == rows && (nulls == -1 || (nulls >= 0 && nulls as u64 <= rows as u64))
+}
+
+/// A known zero null count ignores validity. An unknown count allows an absent bitmap,
+/// but a present bitmap must then cover every row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> nulls == 0 || (nulls == -1 && bytes == 0) || bytes >= bitmap,
+))]
+pub fn flat_validity_fits(nulls: i64, bytes: usize, bitmap: usize) -> bool {
+    if nulls == -1 && bytes == 0 { return true; }
+    nulls == 0 || bytes >= bitmap
+}
+
+/// A Null column may omit its count or report exactly one null per row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> nulls == -1 || nulls == length,
+))]
+pub fn flat_nulls_match(nulls: i64, length: i64) -> bool {
+    nulls == -1 || nulls == length
+}

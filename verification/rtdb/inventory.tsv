@@ -2686,6 +2686,7 @@ rust/crates/format/src/ipc/decoded_schema.rs	arrow_slice_rules	verus	keep	r-w1-c
 rust/crates/format/src/ipc/decoded_schema.rs	run_slice	verus	keep	r-w1-core	the runs of a slice of a run-end encoded column	design	active
 rust/crates/format/src/ipc/event_projection.rs	projection_step	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
 rust/crates/format/src/ipc/flight.rs	buffer_layout	verus	keep	r-w1-core	Arrow buffer layout (no Lean rule): a buffer that a message states lies whole in its body, and decodes to the length in front of it (buffer_layout)	design	active
+rust/crates/format/src/ipc/flight.rs	format_col_engine_steps	verus	keep	r-w1-core	FORMAT-COL-ENGINE-STEPS-1..8: pure verified columnar batch, IPC read, metadata, and event batch decision steps (format_col_engine_steps)	inferred	active
 rust/crates/format/src/ipc/funded.rs	w14_c03_steps	verus	keep	r-w1-core	W14-C03: clear Arrow columns, funded and projected Arrow messages, listing pages, fork cuts and writer recovery (w14_c03_steps)	inferred	active
 rust/crates/format/src/ipc/funded/funded_step.rs	w14_c03_steps	verus	keep	r-w1-core	W14-C03: clear Arrow columns, funded and projected Arrow messages, listing pages, fork cuts and writer recovery (w14_c03_steps)	design	active
 rust/crates/format/src/ipc/nulls.rs	arrow_allocation	verus	keep	r-w1-core	What is reserved for an Arrow message covers what its lengths make the decoder allocate (arrow_allocation)	design	active

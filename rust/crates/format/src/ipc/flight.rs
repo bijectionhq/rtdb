@@ -14,6 +14,7 @@ use super::{
     buffer_layout::LayoutFault,
     funded::sole_grant,
     read::stream_batch_header,
+    read_step::{flat_field_matches, flat_nulls_match, flat_shape_matches, flat_validity_fits},
 };
 
 mod dictionary;
@@ -216,7 +217,7 @@ fn message_bound(
         });
     let flat_columns = record_fields.map(|fields| fields.len()).or_else(|| dictionary_value.as_ref().map(|_| 1));
     let descriptor_bound = if let Some(columns) = flat_columns {
-        if nodes.len() != columns || batch.variadicBufferCounts().is_some_and(|counts| !counts.is_empty()) {
+        if !flat_shape_matches(nodes.len(), columns, batch.variadicBufferCounts().map_or(0, |counts| counts.len())) {
             return Err(invalid("Arrow flat batch does not match its schema"));
         }
         let fields = record_fields.into_iter().flat_map(|fields| fields.iter()).filter_map(|field| {
@@ -226,20 +227,18 @@ fn message_bound(
         let mut descriptors = 0;
         for ((layout, field_size), node) in fields.zip(nodes) {
             let nulls = node.null_count();
-            if usize::try_from(node.length()).map_err(arrow)? != rows
-                || nulls != -1 && usize::try_from(nulls).map_or(true, |nulls| nulls > rows)
-            {
+            if !flat_field_matches(usize::try_from(node.length()).map_err(arrow)?, rows, nulls) {
                 return Err(invalid("Arrow flat field node does not match its batch length"));
             }
             let bitmap = rows.div_ceil(8);
             if !matches!(layout, FlatLayout::Null) {
-                let validity = require_buffer(&mut lengths, if nulls > 0 { bitmap } else { 0 })?;
-                if nulls == -1 && validity != 0 && validity < bitmap {
+                let validity = require_buffer(&mut lengths, 0)?;
+                if !flat_validity_fits(nulls, validity, bitmap) {
                     return Err(invalid("Arrow flat buffer is shorter than its layout requires"));
                 }
             }
             match layout {
-                FlatLayout::Null if nulls != -1 && nulls != node.length() => {
+                FlatLayout::Null if !flat_nulls_match(nulls, node.length()) => {
                     return Err(invalid("Arrow Null field must have one null for each row"));
                 }
                 FlatLayout::Null => {}
