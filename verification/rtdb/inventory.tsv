@@ -7106,6 +7106,7 @@ rust/crates/typed/src/judge/bounds/prefix.rs	adapter_submit_judge	verus	keep	pas
 rust/crates/typed/src/judge/bounds/rows.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of a bound's opening row, each row's quantity and its group [P11]	design	active
 rust/crates/typed/src/judge/bounds/verdict.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the joint answer of a commit's bounds, its earliest crossing and the netting of a credit [P11]	design	active
 rust/crates/typed/src/judge/decision_step.rs	typed_fold_core_steps	verus	keep	r-w1-core	TYPED-FOLD-CORE-STEPS-1..8: pure verified erasure-mask, filter-admission, maintained-relational, and judge decision steps (typed_fold_core_steps)	design	active
+rust/crates/typed/src/judge/evidence.rs	adapter_submit_judge	verus	keep	r-w1-core	Guard evidence through the predecessor, disclosure strictly after the basis, and consistent holder counts across every key	design	active
 rust/crates/typed/src/judge/fence.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	inferred	active
 rust/crates/typed/src/judge/fence/claims.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
 rust/crates/typed/src/judge/judge_step.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active

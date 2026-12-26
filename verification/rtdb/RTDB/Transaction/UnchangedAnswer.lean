@@ -42,6 +42,25 @@ def OnlyImagesMoved (before after image : R → Prop) : Prop :=
 
 def NoneAfter (at_ : Option Nat) (since : Nat) : Prop := ∀ change, at_ = some change → change ≤ since
 
+/-- Registry changes have to be new to the guard.
+An earlier table replacement or erase may be reported, but every reported change must already be held. -/
+def EvidenceWindow (since through : Nat) (registry wholesale redacted : Option Nat) : Prop :=
+  NoneAfter registry through ∧ NoneAfter wholesale through ∧ NoneAfter redacted through ∧
+    ∀ change, registry = some change → since < change
+
+def DisclosesErase (since : Nat) (redacted : Option Nat) : Prop := ¬ NoneAfter redacted since
+
+theorem disclosed_erase_is_in_the_suffix {since through : Nat} {registry wholesale redacted : Option Nat}
+    (checked : EvidenceWindow since through registry wholesale redacted)
+    (tells : DisclosesErase since redacted) :
+    ∃ change, redacted = some change ∧ since < change ∧ change ≤ through := by
+  cases redacted with
+  | none => simp [DisclosesErase, NoneAfter] at tells
+  | some change =>
+    refine ⟨change, rfl, Nat.lt_of_not_ge ?_, checked.2.2.1 change rfl⟩
+    intro old
+    exact tells (by simpa [NoneAfter] using old)
+
 /-- The judge reports no conflict (`Observed::first_conflict`, link `link_saw_nothing`). -/
 def SawNothing (registry wholesale redacted image : Option Nat) (expired moved : Bool) (since : Nat) : Prop :=
   registry = none ∧ image = none ∧ NoneAfter wholesale since ∧ NoneAfter redacted since ∧ expired = false ∧ moved = false

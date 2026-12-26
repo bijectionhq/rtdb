@@ -10,6 +10,21 @@ namespace RTDB.Link.unchanged_guard
 
 open RTDB.Transaction RTDB.System.Compose
 
+theorem link_is_of_window_spec (since through : Nat) (registry wholesale redacted : Option Nat) :
+    is_of_window_spec since through registry wholesale redacted ↔
+      UnchangedAnswer.EvidenceWindow since through registry wholesale redacted := by
+  cases registry <;> cases wholesale <;> cases redacted <;>
+    simp [is_of_window_spec, held_by, UnchangedAnswer.EvidenceWindow, UnchangedAnswer.NoneAfter, and_assoc]
+
+theorem link_tells_of_an_erase_spec (since : Nat) (redacted : Option Nat) :
+    tells_of_an_erase_spec since redacted ↔ UnchangedAnswer.DisclosesErase since redacted := by
+  cases redacted <;>
+    simp [tells_of_an_erase_spec, held_by, UnchangedAnswer.DisclosesErase, UnchangedAnswer.NoneAfter]
+
+#print axioms link_is_of_window_spec
+#print axioms link_tells_of_an_erase_spec
+#print axioms UnchangedAnswer.disclosed_erase_is_in_the_suffix
+
 theorem link_only_images_moved {S : Type} [Nonempty S] (before after image : S → Bool) :
     only_images_moved before after image ↔
       UnchangedAnswer.OnlyImagesMoved (fun s => before s = true) (fun s => after s = true) (fun s => image s = true) :=

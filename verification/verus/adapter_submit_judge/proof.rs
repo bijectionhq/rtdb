@@ -41,6 +41,8 @@ mod span;
 mod prefix;
 #[path = "../../../rust/crates/typed/src/judge/unique.rs"]
 mod unique;
+#[path = "../../../rust/crates/typed/src/judge/evidence.rs"]
+mod evidence;
 #[path = "../../../rust/crates/typed/src/judge/bounds/debits.rs"]
 mod debits;
 #[path = "../../../rust/crates/typed/src/judge/bounds/rows.rs"]

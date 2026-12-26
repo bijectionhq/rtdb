@@ -187,6 +187,11 @@
     "proof::laws::debt_names_the_excess": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::account_moves": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::unique::counted": "rust/crates/typed/src/judge/unique.rs",
+    "proof::evidence::is_of_window": "rust/crates/typed/src/judge/evidence.rs",
+    "proof::evidence::tells_of_an_erase": "rust/crates/typed/src/judge/evidence.rs",
+    "proof::evidence::holds_once": "rust/crates/typed/src/judge/evidence.rs",
+    "proof::laws::disclosure_is_inside_the_checked_window": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::unique_count_needs_every_prefix": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::pool::emptied": "rust/crates/typed/src/bound/pool.rs",
     "proof::laws::a_deleted_account_answers_as_an_absent_one": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::window::HistoryWindow::bounds": "rust/crates/typed/src/submit/window.rs",
@@ -197,6 +202,21 @@
     "proof::laws::copies_agree": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
+    "future_wholesale_counts_as_evidence": {
+      "defect": "A table replacement past the predecessor is accepted as evidence.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/evidence.rs", "find": "let wholesale = match wholesale { Some(at) => at <= through,", "replace": "let wholesale = match wholesale { Some(at) => true,"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/evidence.rs", "function": "is_of_window", "category": "postcondition not satisfied"}]
+    },
+    "erase_discloses_the_basis": {
+      "defect": "An erase already at the guard basis is disclosed.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/evidence.rs", "find": "Some(at) => since < at, None => false", "replace": "Some(at) => since <= at, None => false"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/evidence.rs", "function": "tells_of_an_erase", "category": "postcondition not satisfied"}]
+    },
+    "contradictory_count_is_an_answer": {
+      "defect": "A missing stored holder or a count overflow becomes a non-unique verdict.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/evidence.rs", "find": "                return None;", "replace": "                return Some(false);"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/evidence.rs", "function": "holds_once", "category": "postcondition not satisfied"}]
+    },
     "a_refused_record_counts_as_taken": {
       "defect": "An operation that the history refuses counts as recorded.",
       "mutate": [

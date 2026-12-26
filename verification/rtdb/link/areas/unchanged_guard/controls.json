@@ -1,5 +1,19 @@
 [
   {
+    "name": "registry_at_basis_is_new",
+    "file": "rust/crates/typed/src/judge/evidence.rs",
+    "find": "registry matches Some(at) ==> since < at",
+    "replace": "registry matches Some(at) ==> since <= at",
+    "theorem": "link_is_of_window_spec"
+  },
+  {
+    "name": "old_erase_is_disclosed",
+    "file": "rust/crates/typed/src/judge/evidence.rs",
+    "find": "!held_by(since, redacted)",
+    "replace": "held_by(since, redacted)",
+    "theorem": "link_tells_of_an_erase_spec"
+  },
+  {
     "name": "an_entering_slice_needs_no_image",
     "file": "verification/verus/change_images/statement.rs",
     "find": "#[trigger] after(slice) && !before(slice) ==> image(slice)",

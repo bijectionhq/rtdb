@@ -20,6 +20,19 @@ use crate::{coord::Version, erasure::{erasure_at, erasure_bytes, erasure_id, era
 use crate::coverage::{self, ErasedColumns, SumColumn};
 use std::collections::BTreeSet;
 
+fn disclosure_is_inside_the_checked_window(since: u64, through: u64, at: u64, wholesale: Option<u64>) {
+    let rows = crate::evidence::is_of_window(since, through, None, wholesale, Some(at));
+    let tells = crate::evidence::tells_of_an_erase(since, Some(at));
+    let registry = crate::evidence::is_of_window(since, through, Some(at), None, None);
+    assert((rows && tells) ==> registry);
+    assert(registry == (since < at && at <= through));
+}
+
+fn unique_count_needs_every_prefix(count: u64, keys: &[(bool, bool)], at: usize) {
+    let answer = crate::evidence::holds_once(count, keys);
+    assert(at < keys@.len() && crate::evidence::contradicts(count, keys@, at as int) ==> answer is None);
+}
+
 pub open spec fn overlap(uncovered: Set<Seq<char>>, fields: Seq<String>) -> bool {
     exists|i: int| 0 <= i < fields.len() && !uncovered.contains(#[trigger] fields[i]@)
 }
