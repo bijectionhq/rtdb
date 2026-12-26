@@ -6,15 +6,17 @@
 //!
 //! [`least_times`] names each row of a write once, so what stood before is asked of every one of them.
 //!
-//! The Verus area `keyed_index` proves them over [`crate::keyed`].
+//! The Verus area `keyed_index` proves the calendar and lists over [`crate::keyed`].
+//! For the least times it uses the standard map view and the order of row ids directly.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use crate::keyed::{Contained, Shown};
-use crate::keyed::{Grouped, Members, Rows, Tables};
+use crate::{id::Iid, keyed::{Grouped, Members, Rows}};
+use std::collections::BTreeMap;
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
 /// What an entry says of itself: the time under which the calendar has it, and whether it is marked.
 #[derive(Clone, Copy)]
@@ -157,45 +159,60 @@ pub fn relist<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stands: Fn(&G) -> bool>(
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    broadcast use {
+        lemma_btree_map_get_ensures_if_obeys_cmp_concrete_eq,
+        lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq,
+    };
+
     /// `key` is asked for from a time at or below both `at` and `now`.
-    pub open spec fn asked_by<K, M: Shown<K, i64>>(asked: M, key: K, at: i64, now: i64) -> bool {
-        asked.held(key) matches Some(from) && from <= at && from <= now
+    pub open spec fn asked_by(asked: Map<Iid, i64>, key: Iid, at: i64, now: i64) -> bool {
+        asked.contains_key(key) && asked[key] <= at && asked[key] <= now
     }
 
-    /// `rows` name `key`.
-    pub open spec fn names<K>(rows: Seq<(K, i64)>, key: K) -> bool {
-        exists|i: int| 0 <= i < rows.len() && (#[trigger] rows[i]).0 == key
+    /// The start comes from a write of this row or the commit itself, and the row was written.
+    pub open spec fn supplied(rows: Seq<(Iid, i64)>, key: Iid, from: i64, now: i64) -> bool {
+        exists|i: int| 0 <= i < rows.len() && (#[trigger] rows[i]).0 == key && (from == now || from == rows[i].1)
     }
 }
 
 /// Asks for each key that `rows` name, once, from the least of its times on, and from `now` on at the latest. No other key is
 /// asked for.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires forall|key: K| (#[trigger] old(asked).held(key)) is None,
     ensures
-        forall|i: int| 0 <= i < rows@.len() ==> asked_by(*final(asked), (#[trigger] rows@[i]).0, rows@[i].1, now),
-        forall|key: K| (#[trigger] final(asked).held(key)) is Some ==> names(rows@, key),
+        btree_map_inv(final(asked)),
+        forall|i: int| 0 <= i < rows@.len() ==> asked_by(final(asked)@, (#[trigger] rows@[i]).0, rows@[i].1, now),
+        forall|key: Iid| #[trigger] final(asked)@.contains_key(key) ==> supplied(rows@, key, final(asked)@[key], now),
 ))]
-pub fn least_times<K: Copy, M: Tables<K, i64>>(asked: &mut M, rows: &[(K, i64)], now: i64) {
+pub fn least_times(asked: &mut BTreeMap<Iid, i64>, rows: &[(Iid, i64)], now: i64) {
+    #[cfg(verus_keep_ghost)]
+    proof! { crate::iid_order::iids_are_ordered(); }
+    let mut starts = BTreeMap::<Iid, i64>::new();
     let mut at = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            obeys_cmp::<Iid>(), obeys_cmp_concrete_eq::<Iid>(), btree_map_inv(&starts),
             at <= rows@.len(),
-            forall|i: int| 0 <= i < at ==> asked_by(*asked, (#[trigger] rows@[i]).0, rows@[i].1, now),
-            forall|key: K| (#[trigger] asked.held(key)) matches Some(from) ==> from <= now && names(rows@, key),
+            forall|i: int| 0 <= i < at ==> asked_by(starts@, (#[trigger] rows@[i]).0, rows@[i].1, now),
+            forall|key: Iid| #[trigger] starts@.contains_key(key) ==>
+                starts@[key] <= now && supplied(rows@, key, starts@[key], now),
         decreases rows@.len() - at,
     ))]
     while at < rows.len() {
         let (key, time) = rows[at];
         #[cfg(verus_keep_ghost)]
-        proof! { assert(rows@[at as int].0 == key); }
-        let from = match asked.get(&key) {
+        proof! {
+            assert(rows@[at as int] == (key, time));
+            assert(supplied(rows@, key, time, now));
+            assert(supplied(rows@, key, now, now));
+        }
+        let from = match starts.get(&key) {
             Some(from) => *from,
             None => now,
         };
-        asked.set(key, if time < from { time } else { from });
+        starts.insert(key, if time < from { time } else { from });
         at += 1;
     }
+    *asked = starts;
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -220,9 +237,12 @@ mod tests {
 
     #[test]
     fn each_key_is_asked_for_from_its_least_time_on() {
-        let mut asked = BTreeMap::<u8, i64>::new();
-        least_times(&mut asked, &[(2_u8, 30), (1, 70), (2, 20), (2, 60)], 50);
-        assert_eq!(asked, BTreeMap::from([(1, 50), (2, 20)]));
+        let (one, two, three) = (Iid([1; 16]), Iid([2; 16]), Iid([3; 16]));
+        let mut asked = BTreeMap::new();
+        least_times(&mut asked, &[(two, 30), (one, 70), (two, 20), (two, 60), (three, i64::MIN)], 50);
+        assert_eq!(asked, BTreeMap::from([(one, 50), (two, 20), (three, i64::MIN)]));
+        least_times(&mut asked, &[], 50);
+        assert!(asked.is_empty());
     }
 
     #[test]

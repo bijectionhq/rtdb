@@ -1,5 +1,5 @@
 {
-  "summary": "The indexes that stand beside a map say the same as the map. A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The owner counters find what is due by them, and an erase finds the places that count a row. A write asks for what stood before of each row that it writes, from the least of its times on, and of no other row. Premise: the maps and sets of imbl and of the standard library do what the traits of value/keyed say.",
+  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. These rely on the contracts of value/keyed for imbl and standard collections. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/fold-persisted/src/history/text_epochs.rs",
@@ -17,6 +17,8 @@
     "proof::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
     "proof::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
     "proof::keyed_index::least_times": "rust/crates/value/src/keyed_index.rs",
+    "proof::iid_order::iids_are_ordered": "rust/crates/value/src/iid_order.rs",
+    "proof::iid::Iid::cmp": "rust/crates/value/src/iid_order.rs",
     "proof::laws::a_change_of_one_entry_keeps_the_index": "verification/verus/keyed_index/laws.rs",
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
@@ -179,8 +181,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/keyed_index.rs",
-          "find": "asked.set(key, if time < from { time } else { from });",
-          "replace": "let _ = from;\n        asked.set(key, time);"
+          "find": "starts.insert(key, if time < from { time } else { from });",
+          "replace": "let _ = from;\n        starts.insert(key, time);"
         }
       ],
       "expect": [
@@ -196,8 +198,25 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/keyed_index.rs",
-          "find": "asked.set(key, if time < from { time } else { from });",
-          "replace": "if time < from { asked.set(key, time); }"
+          "find": "starts.insert(key, if time < from { time } else { from });",
+          "replace": "if time < from { starts.insert(key, time); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "least_times",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_is_asked_from_an_invented_floor": {
+      "defect": "The start precedes every event and the commit, even when none of them names the minimum timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "starts.insert(key, if time < from { time } else { from });",
+          "replace": "starts.insert(key, if time < from { i64::MIN } else { from });"
         }
       ],
       "expect": [

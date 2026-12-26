@@ -6831,6 +6831,7 @@ rust/crates/value/src/byte_order_keys.rs	interest_keys	verus	keep	r-w1-core	The 
 rust/crates/value/src/byte_order_keys.rs	interval_order	verus	keep	r-w1-core	Two intervals compare only with a length each; one with months has a place in a sort and no length (interval_order)	design	active
 rust/crates/value/src/byte_order_keys.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
 rust/crates/value/src/byte_order_keys.rs	key_span	verus	keep	r-w1-core	Shared input of key_span: the one trusted sentence on the order of byte strings	inferred	active
+rust/crates/value/src/byte_order_keys.rs	keyed_index	verus	keep	r-w2-fold	KEYED-INDEX: row ids in the write's map are ordered by their sixteen bytes	design	active
 rust/crates/value/src/byte_order_keys.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/value/src/byte_order_keys.rs	label_slots	verus	keep	r-w1-core	Shared input of label_slots: the one trusted sentence on the order of byte strings	inferred	active
 rust/crates/value/src/byte_order_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
@@ -7327,6 +7328,7 @@ rust/crates/value/src/id/id_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: 
 rust/crates/value/src/id/iid.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/id/iid.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/value/src/id/iid.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/id/iid.rs	keyed_index	verus	keep	r-w2-fold	KEYED-INDEX: row ids in the write's map are ordered by their sixteen bytes	design	active
 rust/crates/value/src/id/iid.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
 rust/crates/value/src/id/iid.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/value/src/id/iid.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
@@ -7341,6 +7343,7 @@ rust/crates/value/src/id/place.rs	row_placing	verus	keep	r-w1-core	RTDB.Writer.P
 rust/crates/value/src/id/placed.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/id/placed.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/value/src/id/placed.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/id/placed.rs	keyed_index	verus	keep	r-w2-fold	KEYED-INDEX: row ids in the write's map are ordered by their sixteen bytes	design	active
 rust/crates/value/src/id/placed.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
 rust/crates/value/src/id/placed.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/value/src/id/placed.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
@@ -7371,6 +7374,7 @@ rust/crates/value/src/id/table.rs	tenant_share	verus	keep	r-w1-core	Shared input
 rust/crates/value/src/iid_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/iid_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/value/src/iid_order.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
+rust/crates/value/src/iid_order.rs	keyed_index	verus	keep	r-w2-fold	KEYED-INDEX: row ids in the write's map are ordered by their sixteen bytes	design	active
 rust/crates/value/src/iid_order.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
 rust/crates/value/src/iid_order.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/value/src/iid_order.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
@@ -7601,6 +7605,7 @@ rust/crates/value/src/lex.rs	interval_tree	verus	keep	r-w1-core	A touched page f
 rust/crates/value/src/lex.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
 rust/crates/value/src/lex.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
 rust/crates/value/src/lex.rs	key_span	verus	keep	r-w1-core	Shared input of key_span: the lexicographic order of bytes	inferred	active
+rust/crates/value/src/lex.rs	keyed_index	verus	keep	r-w2-fold	KEYED-INDEX: row ids in the write's map are ordered by their sixteen bytes	design	active
 rust/crates/value/src/lex.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
 rust/crates/value/src/lex.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/value/src/lex.rs	label_slots	verus	keep	r-w1-core	Shared input of label_slots: the lexicographic order of bytes	inferred	active
