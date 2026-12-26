@@ -12554,7 +12554,6 @@ rust/crates/fold-persisted/src/history/pins.rs	settle_past_fence	shell	drops the
 rust/crates/fold-persisted/src/history/pins.rs	settle_pins	shell	register_step::receipt decides; takes each settled pin through the verified placing
 rust/crates/fold-persisted/src/history/pins.rs	settle_refused	shell	reads the latest end by `latest_freed` before `settle_pins` frees the pins, and fences the request until then
 rust/crates/fold-persisted/src/history/placement_values.rs	overlaps	shell	asks `overlaps` of both ranges where both hold a cell
-rust/crates/fold-persisted/src/history/principal_revocations.rs	delta	shell	refuses a view that lacks a held row, and gives the rows that are not held yet
 rust/crates/fold-persisted/src/history/principal_revocations.rs	encode	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/principal_revocations.rs	extend	shell	takes each row on a copy and refuses what `take` does not hold
 rust/crates/fold-persisted/src/history/principal_revocations.rs	fold	shell	gives back what `extend`, `rows` answer for its own arguments and fields
@@ -13287,7 +13286,6 @@ rust/crates/fold-persisted/src/live/transaction/placement.rs	column_locality_id	
 rust/crates/fold-persisted/src/live/transaction/placement.rs	locality_value	shell	reads the id of the locality column and has one arm for each answer of `locality`
 rust/crates/fold-persisted/src/live/transaction/placement.rs	row_iid	shell	keys a row by its id at home and at the place of its locality value elsewhere
 rust/crates/fold-persisted/src/live/transaction/placement.rs	sql_cell	shell	gives home for a class at home and the cell of the iid of any other row
-rust/crates/fold-persisted/src/live/transaction/placement.rs	sql_place	shell	places a row by the locality that its key names, or by the raw bytes of a key that names none
 rust/crates/fold-persisted/src/live/transaction/placement.rs	sql_place_key	shell	gives the bytes of the locality, and none for a row at home
 rust/crates/fold-persisted/src/live/transaction/placement.rs	sql_placed	shell	reads one locality value and gives its key and cell to placement_step::placed_or_home
 rust/crates/fold-persisted/src/meta/fold_meta.rs	admit_schemas	shell	makes the same change on a copy: `index_mut`, `admit_schemas`, `version` with its own arguments
@@ -20838,7 +20836,6 @@ rust/crates/log/src/restorable_floor.rs	from_head	shell	projects floor and reten
 rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	passes the call to install_restorable_floor_over; SealSends::conclude decides what an error says; open callees: install_restorable_floor_over (this file)
 rust/crates/log/src/restorable_floor.rs	raise_restorable_floor	shell	passes the call to install_restorable_floor with its own cut as the archive boundary
 rust/crates/log/src/restorable_floor.rs	record_collection	shell	Reads keeper time and commits the annex only when record_release advances it.
-rust/crates/log/src/restorable_floor.rs	record_release	shell	Supplies the deadline judge and lease constructor to release::advance.
 rust/crates/log/src/restorable_floor.rs	record_release	shell	release::advance judges the floor, prior candidate and collection receipt using the witnessed deadline and lease callbacks
 rust/crates/log/src/restorable_floor.rs	recorded_lsn	shell	projects the archive position from HeadAnnex::decode or reports Corrupted
 rust/crates/log/src/retry.rs	new	shell	initializes an empty last pause and the configured Fuel budget
