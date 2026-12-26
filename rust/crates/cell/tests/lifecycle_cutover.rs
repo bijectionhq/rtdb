@@ -18,7 +18,7 @@ use rtdb_cell::lifecycle::acts::{
     SealOutcome, VerifiedDiscardBirth, WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::{
-    ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk, LifecycleRead,
+    ActDispatcher, CallerScope, ForkResolution, HeadView, LifecycleAct, LifecycleDesk, LifecycleRead,
     LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, TerminalReplay,
 };
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
@@ -530,6 +530,7 @@ async fn a_named_fork_keeps_its_parents_tenant_access() {
 async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_disposition() {
     let (records, heads, acts, dispatcher, desk) = harness();
     let parent = Db(Uuid::from_u128(100));
+    records.publish_unnamed_route(&Cell::new("c1"), &Pool::new("p1"), parent).await.unwrap();
     let child = Db(Uuid::from_u128(101));
     records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord {
         birth_access: Some(rtdb_database::attached::TenantAccess::for_local(
@@ -677,6 +678,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let cell = Cell::new("c1");
     let pool = Pool::new("p1");
     let parent = Db(Uuid::from_u128(110));
+    records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
     let child = Db(Uuid::from_u128(111));
     records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord {
         birth_access: Some(rtdb_database::attached::TenantAccess::Open),
@@ -805,6 +807,7 @@ async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
     ];
     for (at, (parent_access, statement, audience, refused)) in cases.into_iter().enumerate() {
         let parent = Db(Uuid::from_u128(300 + at as u128));
+        records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
         let child = Db(Uuid::from_u128(400 + at as u128));
         let signed = audience.unwrap_or_else(|| parent_access.audience().digest());
         records.create_named(&cell, parent, &NamedRecord {
@@ -867,6 +870,7 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
     {
         let (records, heads, acts, _, desk) = harness();
         let (parent, child) = (Db(Uuid::from_u128(210)), Db(Uuid::from_u128(211)));
+        records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
         // An absent record is no proof by itself that the parent is gone.
         if !matches!(case, Case::Open | Case::ClosedWithoutRecord) {
             records.create_named(&cell, parent, &NamedRecord::new("orders", stated())).await.unwrap();
@@ -954,6 +958,7 @@ async fn a_spent_id_of_another_origin_is_taken_and_an_id_that_nothing_names_is_s
     for origin in [Some(parent), Some(other), None] {
         for kept in ["record", "end", "birth"] {
             let (records, heads, acts, _, desk) = harness();
+            records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
             records.create_named(&cell, parent, &NamedRecord::new("orders", stated())).await.unwrap();
             let birth = NamedRecord {
                 fork_source: origin.map(|parent| ForkSource { parent, cut }), ..NamedRecord::at_birth(None, Some(stated()))
@@ -995,6 +1000,7 @@ async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_co
     let (records, heads, _, dispatcher, desk) = harness();
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
     let (parent, child) = (Db(Uuid::from_u128(235)), Db(Uuid::from_u128(236)));
+    records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
     records.create_named(&cell, parent, &NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     heads.insert_live(parent, 3, 12, 1);
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
@@ -1030,6 +1036,7 @@ async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_co
             assert!(records.receipts().delete_tagged(&stored.tag).await.unwrap().is_deleted());
         }
         assert_eq!(desk.replay_fork(&caller, &key, 1_001, &request).await.unwrap(), born);
+        assert_eq!(desk.resolve_fork_expiry(&caller, &key, 1_001, &request).await.unwrap(), ForkResolution::Replay(born.clone()));
         assert_eq!(desk.replay_fork(&caller, &other_key, 1_001, &request).await.unwrap_err().code, CLAIMED_ID_TAKEN);
         assert_eq!(desk.replay_fork(&bob, &bob_key, 1_001, &request).await.unwrap_err().code, CLAIMED_ID_TAKEN);
         for changed in [&continuation, &filtered, &covered] {
@@ -1037,10 +1044,67 @@ async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_co
             assert_eq!(refused.code, if collected { CLAIMED_ID_TAKEN } else { RETRY_CONFLICT });
         }
     }
+    // Expiry wins before head retirement. Only the exact preparation can
+    // distinguish this from a child that was published and then ended.
+    records.put_fork_disposition(&pool, child, None, &ForkDisposition::Expired).await.unwrap().applied().unwrap();
+    assert_eq!(desk.resolve_fork_expiry(&caller, &key, 1_001, &request).await.unwrap(), ForkResolution::NeverAttached);
+    assert_eq!(desk.resolve_fork_expiry(&caller, &other_key, 1_001, &request).await.unwrap_err().code, CLAIMED_ID_TAKEN);
+    assert_eq!(desk.resolve_fork_expiry(&bob, &bob_key, 1_001, &request).await.unwrap_err().code, CLAIMED_ID_TAKEN);
+    assert_eq!(desk.resolve_fork_expiry(&caller, &key, 1_001, &filtered).await.unwrap_err().code, CLAIMED_ID_TAKEN);
+    use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
+    let birth = records.named(&cell, child).await.unwrap().unwrap().value;
+    let access = EndedAccess::of(child, &pool, &rtdb_database::serving::AttachmentAccess::Closed);
+    records.record_end(&cell, child, &EndedDatabase::of(child, &birth, DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();
+    assert_eq!(desk.resolve_fork_expiry(&caller, &key, 1_001, &request).await.unwrap(), ForkResolution::NeverAttached);
     assert_eq!(dispatcher.dispatches.lock().len(), before);
 }
 
-/// A caller may forget the child of a fork that no replay knows, so an absent head and an absent receipt are not enough.
+/// Neither the caller's clock nor an empty pool can establish that a fork will never publish.
+#[tokio::test]
+async fn resolving_fork_expiry_reads_the_entire_placement_history_without_starting_an_order() {
+    use rtdb_cell_records::records::RouteClaim;
+    let (records, heads, _, dispatcher, desk) = harness();
+    let (cell, pool, prior) = (Cell::new("c1"), Pool::new("p1"), Pool::new("prior"));
+    let (parent, child) = (Db(Uuid::from_u128(245)), Db(Uuid::from_u128(246)));
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "missing".into() };
+    let request = LifecycleRequest::PrepareFork {
+        reservation: [3; 32], purpose: rtdb_history::lineage::ForkPurpose::Branch,
+        statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+        cut: TerminalCut { position: 9, time_micros: None }, evidence: b"seal".to_vec(),
+        filter: None, feed_key: b"feed".to_vec(), history_window: None,
+    };
+    let ask = async || desk.resolve_fork_expiry(&caller, &key, i64::MAX, &request).await.unwrap();
+    let pending = ForkResolution::Replay(LifecycleReadAnswer::ForkBirth(None));
+    records.bind_name(&cell, &prior, "parent", parent, RouteClaim::Claim).await.unwrap();
+    assert_eq!(ask().await, pending);
+    records.receipt_watermarks().create(&records.receipt_watermark_key(&pool).unwrap(), &1_000).await.unwrap();
+    assert_eq!(ask().await, pending, "the current pool is elsewhere");
+    records.bind_name(&cell, &pool, "parent", parent, RouteClaim::Keep).await.unwrap();
+    records.move_route(&cell, "parent", &prior, &pool, parent).await.unwrap();
+    assert_eq!(ask().await, pending, "a prior pool could still hold an order");
+    records.receipt_watermarks().create(&records.receipt_watermark_key(&prior).unwrap(), &1_000).await.unwrap();
+    heads.occupied_children.lock().insert(child);
+    assert_eq!(ask().await, ForkResolution::Replay(LifecycleReadAnswer::ForkUnsettled));
+    heads.occupied_children.lock().clear();
+    assert_eq!(ask().await, ForkResolution::NeverAdmitted);
+    // A later destination has no watermark yet. Moving cannot resurrect the key.
+    let later = Pool::new("later");
+    records.bind_name(&cell, &later, "parent", parent, RouteClaim::Keep).await.unwrap();
+    records.move_route(&cell, "parent", &pool, &later, parent).await.unwrap();
+    let mut moved = request.clone();
+    let LifecycleRequest::PrepareFork { pool: destination, .. } = &mut moved else { unreachable!() };
+    *destination = later.clone();
+    let there = CallerScope::Pool { principal: "alice".into(), pool: later.clone() };
+    let refused = desk.admit(&there, &key, 1_001, moved).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::RECEIPT_EXPIRED);
+    assert!(records.receipts().read(&records.receipt_key(&later, &key).unwrap()).await.unwrap().is_none());
+    assert!(dispatcher.dispatches.lock().is_empty());
+    assert!(records.named(&cell, child).await.unwrap().is_none());
+    assert!(records.receipts().read(&records.receipt_key(&pool, &key).unwrap()).await.unwrap().is_none());
+}
+
+/// A replay needs evidence beyond an absent head and receipt.
 #[tokio::test]
 async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
     use rtdb_cell_records::records::ForkSource;
@@ -1078,11 +1142,14 @@ async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
 
     // The order began and was refused because the parent has no birth record yet, so a repeat can still fork it.
     let (records, _, _, _, desk) = harness();
+    records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
     desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err();
     assert_eq!(ask(&desk, i64::MAX).await, unsettled, "the key still admits the order");
     records.receipt_watermarks().create(&records.receipt_watermark_key(&pool).unwrap(), &1_000).await.unwrap();
     assert_eq!(ask(&desk, 1_000).await, unsettled, "the reservation of the attempt still runs");
+    assert_eq!(desk.resolve_fork_expiry(&caller, &key, 1_000, &request).await.unwrap(), ForkResolution::Replay(unsettled));
     assert_eq!(ask(&desk, i64::MAX).await, none);
+    assert_eq!(desk.resolve_fork_expiry(&caller, &key, i64::MAX, &request).await.unwrap(), ForkResolution::NeverAdmitted);
 }
 
 /// A fork whose parent forks no more spends its id, but never one that an import from a lost region holds. Once the import gave
@@ -1094,6 +1161,7 @@ async fn a_refused_fork_never_fences_an_id_that_an_import_holds() {
     let (records, heads, _, _, desk) = harness();
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
     let (parent, child) = (Db(Uuid::from_u128(240)), Db(Uuid::from_u128(241)));
+    records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
     records.create_named(&cell, parent, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     heads.closed_parents.lock().insert(parent);
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
@@ -1124,6 +1192,7 @@ async fn a_fork_retried_after_its_reservation_expired_learns_that_its_id_is_spen
     let (records, heads, acts, _, desk) = harness();
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
     let (parent, child) = (Db(Uuid::from_u128(220)), Db(Uuid::from_u128(221)));
+    records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
     records.create_named(&cell, parent, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "range".into() };
@@ -1559,6 +1628,7 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
 async fn a_discard_must_name_the_preparation_but_may_come_from_another_principal() {
     let (records, heads, acts, dispatcher, desk) = harness();
     let parent = Db(Uuid::from_u128(500));
+    records.publish_unnamed_route(&Cell::new("c1"), &Pool::new("p1"), parent).await.unwrap();
     let child = Db(Uuid::from_u128(501));
     records.create_named(&Cell::new("c1"), parent, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     heads.insert_live(parent, 3, 20, 1);

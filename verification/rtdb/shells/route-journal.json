@@ -430,7 +430,7 @@
       ],
       "require": {
         "a pool stays while a route that may name it does not decode": "match slot \\{\\s*\\(database, Indexed::Held\\(_\\) \\| Indexed::Unknown\\(_\\)\\) => return Ok\\(Some\\(database\\)\\),\\s*\\(_, Indexed::Elsewhere\\) => \\{\\}\\s*\\}",
-        "publication carries the exact departing pool in the route slot": "let mut departed = slot\\.value\\.departed\\.clone\\(\\);\\s+if let RouteState::Moving \\{ source, admission: Admission::Published \\{ \\.\\. \\}, \\.\\. \\} = &state \\{\\s+departed\\.insert\\(source\\.route\\.pool\\.clone\\(\\)\\);\\s+\\}\\s+let _ = self\\.routes\\(\\)\\.cas\\(Expected::held\\(&slot\\.tag\\), &RouteSlot \\{ state, intent: None, departed \\}\\).await\\?;"
+        "publication carries the exact departing pool in the route slot": "let mut departed = slot\\.value\\.departed\\.clone\\(\\);\\s+(?://[^\\n]*\\n\\s*)*if let RouteState::Moving \\{ source, admission: Admission::DestinationAdmitted \\{ \\.\\. \\}, \\.\\. \\} = slot\\.value\\.state\\(\\)\\s+&& let Some\\(destination\\) = state\\.routed\\(\\)\\s+&& source\\.route\\.pool != destination\\.pool\\s+\\{\\s+departed\\.insert\\(source\\.route\\.pool\\.clone\\(\\)\\);\\s+\\}\\s+let _ = self\\.routes\\(\\)\\.cas\\(Expected::held\\(&slot\\.tag\\), &RouteSlot \\{ state, intent: None, departed \\}\\).await\\?;"
       }
     },
     {

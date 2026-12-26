@@ -116,7 +116,20 @@ The preparation in the child's birth record holds the audience and a digest of t
 An ordered retry must match it before adopting an existing image.
 Replaying a live birth compares the retained receipt when present and requires the same preparation even after receipt collection.
 A replay without a live birth keeps three cases apart. `ForkIdSpent`: no fork exists under the id and none will. `Gone` with `Dropped`, `Ended` or `Lost`: the fork was born and ended so. `NoDecision`: nothing tells of such a fork.
-`NoDecision` is a statement and not a gap in what is known, because a caller whose key has expired forgets the child on it and drops nothing. The birth record, the disposition, the lineage registers of the parent and the child, and the receipt each have to be silent (`LifecycleActs::fork_told`, `receipt_step::no_fork_step`). A child in another pool, a birth that could not be read, a lost child that nothing ties to the caller and an unfinished order are `Unavailable`.
+`NoDecision` requires silence from the birth record, disposition, lineage registers and local receipt (`LifecycleActs::fork_told`, `receipt_step::no_fork_step`).
+It leaves expiry open, even when the caller's clock has passed the retry window.
+A child held elsewhere, an unreadable birth, an unattributed loss or an unfinished order with a live reservation gives `Unavailable`.
+`ForkMode::ResolveForkExpiry` reads the same order and never prepares, attaches or discards a child.
+Only an exact preparation digest or its matching completed receipt together with a never-attached disposition gives `ForkDiscardSelected`.
+A surviving route, loss or recorded audience prevents that answer.
+After disposal, the recorded drop of a child hidden in its reservation pool still agrees with expiry or discard.
+Expiry can win before the head ends, and a spent id or an end alone leaves earlier publication open.
+Only a settled parent route in the queried pool can establish `ForkNeverAdmitted`.
+The desk reads the watermark before the receipt in each current and departed pool, then checks the replay evidence, the child's route and end and the unchanged parent placement.
+Every watermark must cover the key and no receipt may still admit publication.
+A delayed preparation may still bear a child, but Attach cannot publish it after expiry.
+Before creating a new preparation receipt and again before dispatch the desk requires a settled serving route and honors every departed pool's watermark, so a later move cannot reopen the key.
+Directory, lifecycle and balancing moves all retain the departing pool in the route slot.
 A hosted caller gets that `Gone` only when the child's birth record, signed birth, recorded end or the caller's own receipt says that it was a fork of the parent it asks about. When nothing does, it gets `ForkIdSpent` for a dropped or ended child, so an id tells nobody how another tenant's database ended.
 If the parent is disposed of as well and the receipt has expired, the replay is refused. The child's own end is still told to its audience, under a grant that names its id and birth key.
 `ForkIdSpent` is judged after any refusal, from the child's lineage register and its create-only head slot, never from the attempt.

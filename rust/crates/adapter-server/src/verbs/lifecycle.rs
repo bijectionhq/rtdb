@@ -699,7 +699,7 @@ mod seal_terminal_tests {
                 selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(vec![0xff].into())) }),
                 ids: Some(proto::fork_filter_entry::Ids::EveryId(proto::Empty {})),
             }] })),
-            mode: proto::LifecycleMode::Order.into(), ..Default::default()
+            mode: proto::ForkMode::Order.into(), ..Default::default()
         };
         let reply = |fork: &proto::ForkRequest| ForkedChild {
             child: Db(uuid::Uuid::from_bytes([3; 16])),
@@ -922,7 +922,7 @@ mod suspension_tests {
             custody_edep: None,
             statement: None, bound_to: Some(BoundTo::ParentsAudience(proto::Empty {})),
             retry_key: [1_i64.to_be_bytes().as_slice(), &[9; 24]].concat().into(),
-            mode: proto::LifecycleMode::Order.into(),
+            mode: proto::ForkMode::Order.into(),
             parent_cut: Some(proto::Cut {
                 database_id: 7_u128.to_be_bytes().to_vec().into(),
                 position: Some(3),

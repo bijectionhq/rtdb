@@ -420,6 +420,16 @@ pub struct RouteSlot {
 impl RouteSlot {
     pub(super) fn state(&self) -> &RouteState { &self.state }
     pub(super) fn routed(&self) -> Option<&RouteRecord> { self.state.routed() }
+    /// All pools that could have admitted an order for this database, while the
+    /// requested pool serves it. An in-flight move cannot settle an absence.
+    pub fn receipt_pools(&self, pool: &Pool) -> Option<(RouteStamp, std::collections::BTreeSet<Pool>)> {
+        let RouteState::Routed(placed) = &self.state else { return None };
+        if self.intent.is_some() || &placed.route.pool != pool { return None; }
+        let mut pools = self.departed.clone();
+        pools.insert(pool.clone());
+        Some((placed.route.stamp(), pools))
+    }
+
     /// Whether a published move took the database out of `pool`.
     pub(super) fn left(&self, pool: &Pool) -> bool { self.departed.contains(pool) }
 }
@@ -690,7 +700,12 @@ impl ControlRecords {
             let _ = self.routes().delete_tagged(&slot.tag).await?;
         } else {
             let mut departed = slot.value.departed.clone();
-            if let RouteState::Moving { source, admission: Admission::Published { .. }, .. } = &state {
+            // Directory moves publish directly into Routed. A lifecycle or balancing
+            // move retains the source until the marker is complete.
+            if let RouteState::Moving { source, admission: Admission::DestinationAdmitted { .. }, .. } = slot.value.state()
+                && let Some(destination) = state.routed()
+                && source.route.pool != destination.pool
+            {
                 departed.insert(source.route.pool.clone());
             }
             let _ = self.routes().cas(Expected::held(&slot.tag), &RouteSlot { state, intent: None, departed }).await?;

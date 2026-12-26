@@ -1759,7 +1759,7 @@ pub async fn discard_fork(backend: &BoundLifecycle, request: proto::ForkRequest)
     use proto::fork_discard_reply::Outcome;
     let verb = Verb::DiscardFork;
     let decoded = DecodedFork::decode(&request)?;
-    if decoded.mode != Some(proto::LifecycleMode::Order) {
+    if decoded.mode != Some(proto::ForkMode::Order) {
         return Err(invalid_request_status("DiscardFork takes the original fork order"));
     }
     let child = request.child_database_id;

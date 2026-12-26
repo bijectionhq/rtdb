@@ -20,10 +20,11 @@ pub enum ForkEnd {
 
 impl ForkRequest {
     pub fn admit_ended_child(&self, echoed: &[u8], end: crate::data::v1::refusal::Gone) -> Result<ForkEnd> {
-        use crate::{cell::v1::LifecycleMode, data::v1::refusal::GoneCause};
+        use crate::{cell::v1::ForkMode, data::v1::refusal::GoneCause};
         let malformed = || Invalid::Malformed.anomaly();
         if !route::replay_child(
-            self.mode == LifecycleMode::ReplayOnly as i32, self.child_database_id.as_ref() == echoed,
+            matches!(self.mode(), ForkMode::ReplayOnly | ForkMode::ResolveForkExpiry),
+            self.child_database_id.as_ref() == echoed,
             echoed.len(), echoed == [0; 16], end.current_scope.is_some(),
         ) {
             return Err(Invalid::Identity.anomaly());
@@ -162,11 +163,11 @@ mod tests {
 
     #[test]
     fn replay_binds_even_a_prefixless_loss_to_its_child() {
-        use crate::{cell::v1::LifecycleMode, data::v1::{Cut, refusal::{Gone, GoneCause, Rescope}}};
+        use crate::{cell::v1::ForkMode, data::v1::{Cut, refusal::{Gone, GoneCause, Rescope}}};
         let child = [7; 16];
         let mut fork = ForkRequest {
             child_database_id: Bytes::copy_from_slice(&child),
-            mode: LifecycleMode::ReplayOnly as i32,
+            mode: ForkMode::ReplayOnly as i32,
             ..Default::default()
         };
         let mut gone = Gone { cause: GoneCause::Ended as i32, ..Default::default() };
@@ -199,7 +200,10 @@ mod tests {
         let mut missing = gone.clone();
         missing.rescope = None;
         assert!(fork.admit_ended_child(&child, missing).is_err());
-        fork.mode = LifecycleMode::Order as i32;
+        fork.mode = ForkMode::ResolveForkExpiry as i32;
+        assert!(fork.admit_ended_child(&child, gone.clone()).is_ok());
+        assert!(fork.admit_ended_child(&[1; 16], gone.clone()).is_err());
+        fork.mode = ForkMode::Order as i32;
         assert!(fork.admit_ended_child(&child, gone).is_err());
     }
 

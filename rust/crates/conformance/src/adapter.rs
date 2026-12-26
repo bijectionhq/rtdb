@@ -797,7 +797,7 @@ impl Runner for Adapter {
             statement: None,
             bound_to: Some(cell::fork_request::BoundTo::ParentsAudience(wire::Empty {})),
             retry_key: key.clone(),
-            mode: cell::LifecycleMode::Order as i32,
+            mode: cell::ForkMode::Order as i32,
             parent_cut: Some(cut.clone()),
             parent_seal: Some(seal),
             child_database_id: Bytes::copy_from_slice(id.as_bytes()),

@@ -841,7 +841,8 @@ message Refusal {
     CutUnsealable cut_unsealable = 49;
     // This reason, fork_discard_selected and fork_id_spent speak of what can still become of a fork. The effect speaks of the
     // order: whether an attempt under its key took effect.
-    // fork_never_admitted: the retry key holds no prepared fork of this child, so there is nothing to attach. Only a Fork of the
+    // On Fork in RESOLVE_FORK_EXPIRY mode only, expiry and the absence of an attachable fork are final.
+    // On Attach, the retry key holds no prepared fork of this child, so there is nothing to attach. Only a Fork of the
     // same caller under the same key can change that, one that is still under way or is sent again. A caller whose Fork was
     // answered can take it as final. A child that another key forked is refused the same.
     Empty fork_never_admitted = 50;
@@ -853,6 +854,8 @@ message Refusal {
     // Final: the fork ended, by the expiry of its reservation, a discard, a drop or a loss, and no attach publishes it any more.
     // On an Attach the effect is NOT_APPLIED if none ever did. MAY_HAVE_APPLIED means that an earlier attempt may have
     // published the fork before it ended.
+    // On Fork in RESOLVE_FORK_EXPIRY mode this proves no Attach ever published this exact reservation.
+    // The effect refers to Fork itself, which may have prepared a child.
     Empty fork_discard_selected = 54;
     PoolHeadReplayHistoryLoss pool_head_replay_history_loss = 56;
     LimitExceeded limit_exceeded = 58;

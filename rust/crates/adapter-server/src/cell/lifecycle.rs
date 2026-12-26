@@ -58,6 +58,8 @@ enum Done {
     Dropped(proto::Dropped),
     Forked(ForkedChild),
     EndedChild(proto::refusal::Gone),
+    NeverAttached,
+    ForkNeverAdmitted,
     ForkDiscarded(proto::ForkDiscarded),
     Restored(proto::RestoreDone),
     TerminalSealed(proto::TerminalSealed),
@@ -182,10 +184,18 @@ impl BoundLifecycle {
     }
 
     pub async fn fork(&self, request: DecodedFork) -> Ordered<ForkAnswer> {
-        let replay = request.mode == Some(proto::LifecycleMode::ReplayOnly);
-        match self.run(Request::Fork(request)).await? {
-            Done::Forked(forked) => Ok(ForkAnswer::Born(forked)),
-            Done::EndedChild(end) if replay => Ok(ForkAnswer::Ended(end)),
+        let replay = matches!(request.mode, Some(proto::ForkMode::ReplayOnly | proto::ForkMode::ResolveForkExpiry));
+        let resolving = request.mode == Some(proto::ForkMode::ResolveForkExpiry);
+        match self.run(Request::Fork(request)).await {
+            Ok(Done::Forked(forked)) => Ok(ForkAnswer::Born(forked)),
+            Ok(Done::EndedChild(end)) if replay => Ok(ForkAnswer::Ended(end)),
+            // Only the desk's explicit answers can certify absence. A lower-level refusal
+            // may speak about an individual attempt or a different order.
+            Ok(Done::NeverAttached) if resolving => Err(Refused::open(Reason::ForkDiscardSelected(Empty {}))),
+            Ok(Done::ForkNeverAdmitted) if resolving => Err(Refused::settled(Reason::ForkNeverAdmitted(Empty {}))),
+            Err(error) if resolving && matches!(error.reason(), Reason::ForkDiscardSelected(_) | Reason::ForkNeverAdmitted(_)) =>
+                Err(Refused::open(unavailable())),
+            Err(error) => Err(error),
             _ => Err(Refused::open(unavailable())),
         }
     }

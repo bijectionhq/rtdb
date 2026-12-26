@@ -306,6 +306,22 @@ enum LifecycleMode {
   LIFECYCLE_MODE_REPLAY_ONLY = 1;
 }
 
+// Only Fork takes these modes. The retry key binds the same request in each mode.
+enum ForkMode {
+  FORK_MODE_UNSPECIFIED = 0;
+  // Read an existing decision. Never prepare or attach a child.
+  FORK_MODE_REPLAY_ONLY = 1;
+  // Prepare a child or answer the decision under this key.
+  FORK_MODE_ORDER = 2;
+  // Read the same evidence as replay and resolve the reservation without ordering anything.
+  // ForkNeverAdmitted means the key has expired in every pool that served the parent,
+  // no attachable preparation stands and no Attach under it can have published the child.
+  // ForkDiscardSelected means expiry or discard won this exact reservation before publication.
+  // Neither EndedChild nor ForkIdSpent rules out an earlier Attach.
+  // NoDecision, Unavailable or KeyExpired leaves publication unresolved.
+  FORK_MODE_RESOLVE_FORK_EXPIRY = 3;
+}
+
 // Fork. The reserved child is parked and has no route until Attach.
 // Replay returns the original receipt until the Store expires the retry key.
 // Replaying a live birth requires the original principal, retry key and complete order, including feed_key, filter and purpose.
@@ -314,8 +330,8 @@ enum LifecycleMode {
 // A replay answers NoDecision only if no fork of the parent under this child id stands or ever stood, in any pool, and no
 // unfinished order holds the key in the pool that was asked. A child that another pool holds, a birth that could not be
 // read and an end that nothing ties to the caller are Unavailable.
-// Once the key has expired, a NoDecision is final for the caller: an attempt that was admitted before the expiry can still
-// bear the child, but RTDB refuses its Attach and ends it with its reservation. Before that the order can still arrive.
+// NoDecision does not prove that the key expired. Ask with RESOLVE_FORK_EXPIRY for final absence.
+// A delayed attempt can still bear the child after expiry, but no new Attach takes it and its reservation timer ends it.
 // An expired key returns KeyExpired with MAY_HAVE_APPLIED, including in ORDER mode: an earlier attempt under it may have
 // forked the child. Settle it by asking for the child. A new key does not settle it.
 // ForkIdSpent is final for the child id itself: the child was fenced before birth or ended, so no fork exists under
@@ -328,9 +344,11 @@ message ForkRequest {
   reserved "database_id", "child_name", "at", "key_prefix", "key_range", "key_ranges";
   // 32 bytes. The first eight encode issuance time as big-endian Unix milliseconds (0 through INT64_MAX).
   // Choose the remaining 24 bytes uniquely for each request and reuse the whole key on replay and Attach.
-  // The key expires 24 hours after issuance and issuance must be no later than witnessed Store time.
+  // Issue no later than witnessed Store time. The retry window is 24 hours.
+  // RTDB closes admission when its receipt watermark passes the key. Elapsed time alone
+  // cannot settle it. Use RESOLVE_FORK_EXPIRY to ask about an outstanding reservation.
   bytes retry_key = 2;
-  LifecycleMode mode = 5;
+  ForkMode mode = 5;
   rtdb.data.v1.Cut parent_cut = 6;
   // Exact writer seal of an unplaced parent cut, with its segment genesis inline.
   rtdb.data.v1.SealEvidence parent_seal = 7;
@@ -435,7 +453,7 @@ message ForkReply {
     Forked forked = 1;
     // Gone here concerns the parent. A spent id alone discloses no child's history.
     rtdb.data.v1.Refusal refusal = 2;
-    // REPLAY_ONLY. Authorized disposition of database_id, including loss without a surviving cut.
+    // REPLAY_ONLY or RESOLVE_FORK_EXPIRY. Authorized disposition of database_id, including loss without a surviving cut.
     // This is a read of the child end, never evidence that no earlier fork was applied.
     rtdb.data.v1.Refusal.Gone ended_child = 3;
   }

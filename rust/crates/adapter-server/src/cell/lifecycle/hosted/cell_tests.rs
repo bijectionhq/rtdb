@@ -119,9 +119,9 @@ impl ActDispatcher for RecordingDispatcher {
                 standing: Standing::default(),
             }))),
             LifecycleRead::Forks { after, .. } => Ok(LifecycleReadAnswer::Forks(self.forks.lock().get(&after).cloned())),
-            // A pool answers for a fork that was never born and never will be with this refusal.
-            LifecycleRead::ForkBirth { .. } => match self.fork.lock().clone().expect("the test sets the answer") {
-                LifecycleReadAnswer::ForkBirth(None) => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ID_SPENT, "the id is spent")),
+            // The discard test asks about a spent id without a parent seal.
+            LifecycleRead::ForkBirth { log_cut, .. } => match self.fork.lock().clone().expect("the test sets the answer") {
+                LifecycleReadAnswer::ForkBirth(None) if log_cut.is_none() => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ID_SPENT, "the id is spent")),
                 answer => Ok(answer),
             },
             LifecycleRead::ReplayRestore { .. } => Ok(LifecycleReadAnswer::Restore(None)),
@@ -1047,7 +1047,7 @@ async fn a_caller_discards_the_fork_that_it_ordered() {
     let fork = DecodedFork {
         custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch,
         child, parent: Db(Uuid::from_u128(1)), cut: TerminalCut { position: 7, time_micros: None },
-        filter: None, mode: Some(proto::LifecycleMode::Order), feed_key: vec![9], retry_key, evidence: vec![],
+        filter: None, mode: Some(proto::ForkMode::Order), feed_key: vec![9], retry_key, evidence: vec![],
     };
     let forked = records.receipt_key(&Pool::new("pool-1"), &retry_key.receipt_key("alice")).unwrap();
     let receipt = ReceiptRecord {
@@ -1071,15 +1071,16 @@ async fn a_discard_says_that_its_fork_has_a_filter_and_never_which() {
     use rtdb_cell_records::records::ForkRetryKey;
     use rtdb_history::fork_filter::ForkFilter;
 
-    let (api, dispatcher, _) = api_harness();
+    let (api, dispatcher, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
     let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "secret-table"), b"secret-place").unwrap();
     let fork = DecodedFork {
         custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch,
         child: Db(Uuid::from_u128(5)), parent: Db(Uuid::from_u128(1)), cut: TerminalCut { position: 7, time_micros: Some(9) },
-        filter: Some(filter), mode: Some(proto::LifecycleMode::Order), feed_key: vec![9],
+        filter: Some(filter), mode: Some(proto::ForkMode::Order), feed_key: vec![9],
         retry_key: ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [7; 8], [7; 8], [7; 8]].concat()).unwrap(), evidence: vec![],
     };
+    records.publish_unnamed_route(&Cell::new("cell-1"), &api.pool, fork.parent).await.unwrap();
     // The test pool dispatches the preparation but signs no birth.
     api.dispatch(&caller, None, None, Request::Fork(fork.clone())).await.unwrap_err();
     let bob = CallerScope::Pool { principal: "bob".into(), pool: Pool::new("pool-1") };
@@ -1124,7 +1125,7 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
     }
     let replay = |child| DecodedFork {
         custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent: own, cut,
-        filter: None, mode: Some(proto::LifecycleMode::ReplayOnly), feed_key: vec![9],
+        filter: None, mode: Some(proto::ForkMode::ReplayOnly), feed_key: vec![9],
         retry_key: ForkRetryKey::from_wire(&[0; 32]).unwrap(), evidence: vec![],
     };
     let ended = |end| Some(LifecycleReadAnswer::ForkEnded { end, birth: None, unread: false });
@@ -1135,6 +1136,8 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
         for child in [standing, disposed] {
             let Ok(crate::cell::lifecycle::ForkAnswer::Ended(told)) = caller.fork(replay(child)).await else { panic!("{child} ended") };
             assert_eq!(told.cause, i32::from(cause), "{child}");
+            let resolve = DecodedFork { mode: Some(proto::ForkMode::ResolveForkExpiry), ..replay(child) };
+            assert_eq!(caller.fork(resolve).await.unwrap(), crate::cell::lifecycle::ForkAnswer::Ended(told));
         }
         assert_eq!(reason_of(caller.fork(replay(foreign)).await), Err(Reason::Forbidden(Empty {})), "it was forked from another database");
     }
@@ -1177,7 +1180,7 @@ async fn a_discard_of_an_ended_fork_says_how_it_ended_only_where_the_evidence_na
         let nonce = key.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         api.dispatch(&caller, None, None, Request::DiscardFork(DecodedFork {
             custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent, cut,
-            filter: None, mode: Some(proto::LifecycleMode::Order), feed_key: vec![9], evidence: vec![],
+            filter: None, mode: Some(proto::ForkMode::Order), feed_key: vec![9], evidence: vec![],
             retry_key: ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [nonce; 8], [nonce; 8], [nonce; 8]].concat()).unwrap(),
         })).await.unwrap_err().reason().clone()
     };
@@ -1237,9 +1240,12 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
         fork_reservation_pool: Some(Pool::new("earlier")),
         ..birth(&cell_wide, Some(ForkSource { parent: own, cut }))
     }).await.unwrap();
-    let replay = fork(own, reserved, proto::LifecycleMode::ReplayOnly);
-    let discard = fork(own, reserved, proto::LifecycleMode::Order);
+    let replay = fork(own, reserved, proto::ForkMode::ReplayOnly);
+    let discard = fork(own, reserved, proto::ForkMode::Order);
     assert_eq!(reason_of(narrow.fork(replay).await), Err(unavailable()));
+    let resolve = fork(own, reserved, proto::ForkMode::ResolveForkExpiry);
+    assert_eq!(reason_of(narrow.fork(resolve.clone()).await), Err(unavailable()));
+    assert!(matches!(reason_of(narrow.discard_fork(resolve).await), Err(Reason::Unsupported(_))));
     assert_eq!(reason_of(narrow.discard_fork(discard.clone()).await), Err(unavailable()));
     assert_eq!(reason_of(narrow.discard_fork(DecodedFork { feed_key: vec![10], ..discard }).await), Err(Reason::Forbidden(Empty {})));
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty());
@@ -1248,14 +1254,14 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     let forbidden = Reason::Forbidden(Empty {});
     for caller in [&cell_wide, &narrow] {
         for parent in [foreign, absent] {
-            for mode in [proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly] {
+            for mode in [proto::ForkMode::Order, proto::ForkMode::ReplayOnly, proto::ForkMode::ResolveForkExpiry] {
                 assert_eq!(reason_of(caller.fork(fork(parent, id(5), mode)).await), Err(forbidden.clone()), "{parent}");
             }
-            assert_eq!(reason_of(caller.discard_fork(fork(parent, id(5), proto::LifecycleMode::Order)).await), Err(forbidden.clone()), "{parent}");
+            assert_eq!(reason_of(caller.discard_fork(fork(parent, id(5), proto::ForkMode::Order)).await), Err(forbidden.clone()), "{parent}");
         }
         // The parent is the caller's own, and the child is another tenant's.
-        assert_eq!(reason_of(caller.fork(fork(own, foreign_child, proto::LifecycleMode::ReplayOnly)).await), Err(forbidden.clone()));
-        assert_eq!(reason_of(caller.discard_fork(fork(own, foreign_child, proto::LifecycleMode::Order)).await), Err(forbidden.clone()));
+        assert_eq!(reason_of(caller.fork(fork(own, foreign_child, proto::ForkMode::ReplayOnly)).await), Err(forbidden.clone()));
+        assert_eq!(reason_of(caller.discard_fork(fork(own, foreign_child, proto::ForkMode::Order)).await), Err(forbidden.clone()));
     }
     for child in [foreign_child, absent] {
         assert_eq!(reason_of(narrow.attach(DecodedAttach {
@@ -1479,7 +1485,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     assert!(api.authorize_copy_parent(&capability, &actor, source).await.unwrap());
     let replay = |parent, child| crate::protocol::decode::cell::DecodedFork {
         custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent, cut: TerminalCut { position: 7, time_micros: None },
-        filter: None, mode: Some(proto::LifecycleMode::ReplayOnly), feed_key: vec![9],
+        filter: None, mode: Some(proto::ForkMode::ReplayOnly), feed_key: vec![9],
         retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), evidence: vec![],
     };
     assert!(matches!(reason_of(bound.fork(replay(other, source)).await), Err(Reason::Forbidden(_))));
@@ -1520,7 +1526,7 @@ async fn a_caller_that_only_copies_hears_its_own_fork_and_discard_after_the_pare
         DecodedFork {
             custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch,
             child, parent, cut: TerminalCut { position: 7, time_micros: None }, filter: None,
-            mode: Some(proto::LifecycleMode::Order), feed_key: vec![9],
+            mode: Some(proto::ForkMode::Order), feed_key: vec![9],
             retry_key: ForkRetryKey::from_wire(&[issued, [nonce; 8], [nonce; 8], [nonce; 8]].concat()).unwrap(), evidence: vec![],
         }
     };
@@ -1588,6 +1594,39 @@ async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_instal
     assert!(dispatcher.acts.lock().is_empty());
 }
 
+#[tokio::test]
+async fn expiry_answers_only_the_exact_reservation_and_never_orders_a_fork() {
+    use crate::protocol::{decode::cell::DecodedFork, status::RefusalVerbExt};
+    use rtdb_cell_records::records::ForkDisposition;
+
+    let caller = Lapsed::new().await;
+    let api = &caller.before.api;
+    let records = api.desk.records();
+    let ask = |child| DecodedFork { child, mode: Some(proto::ForkMode::ResolveForkExpiry), ..caller.fork() };
+    let child = caller.fork().child;
+    *caller.dispatcher.fork.lock() = Some(LifecycleReadAnswer::ForkBirth(None));
+    let pending = caller.before.fork(ask(child)).await.unwrap_err();
+    assert_eq!(pending.reason(), &Reason::NoDecision(Empty {}));
+    assert!(caller.dispatcher.acts.lock().is_empty());
+
+    // The test pool records a completed preparation and no signed reply.
+    caller.before.fork(caller.fork()).await.unwrap_err();
+    records.put_fork_disposition(&api.pool, child, None, &ForkDisposition::Expired).await.unwrap().applied().unwrap();
+    let expired = proto::Refusal::for_order(crate::protocol::Verb::Fork, caller.before.fork(ask(child)).await.unwrap_err());
+    assert!(matches!(expired.reason, Some(Reason::ForkDiscardSelected(_))));
+    assert_eq!(expired.effect(), proto::refusal::Effect::MayHaveApplied);
+
+    let other = Db(Uuid::from_u128(6));
+    let never = DecodedFork {
+        retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), ..ask(other)
+    };
+    records.receipt_watermarks().create(&records.receipt_watermark_key(&api.pool).unwrap(), &0).await.unwrap();
+    let absent = proto::Refusal::for_order(crate::protocol::Verb::Fork, caller.before.fork(never).await.unwrap_err());
+    assert!(matches!(absent.reason, Some(Reason::ForkNeverAdmitted(_))));
+    assert_eq!(absent.effect(), proto::refusal::Effect::NotApplied);
+    assert_eq!(caller.dispatcher.acts.lock().len(), 1);
+}
+
 /// The caller of an order that took effect, and the same key once its grant only reads. Each order under test is sent by the
 /// first and repeated by the second, which is refused before anything compares the receipt. A birth and a fork are ordered
 /// under a grant over the cell, and an act under a grant over its one database.
@@ -1626,6 +1665,7 @@ impl Lapsed {
             birth_access: Some(TenantAccess::restricted(TenantSelectors::provision(before.creator.clone(), None).unwrap(), Default::default())),
             ..NamedRecord::new(own.to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
         }).await.unwrap();
+        records.publish_unnamed_route(&Cell::new("cell-1"), &api.pool, own).await.unwrap();
         Self { dispatcher, before, after, own }
     }
 
@@ -1635,7 +1675,7 @@ impl Lapsed {
         crate::protocol::decode::cell::DecodedFork {
             custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch,
             child: Db(Uuid::from_u128(5)), parent: self.own, cut: TerminalCut { position: 7, time_micros: None },
-            filter: None, mode: Some(proto::LifecycleMode::Order), feed_key: vec![9], evidence: vec![],
+            filter: None, mode: Some(proto::ForkMode::Order), feed_key: vec![9], evidence: vec![],
             retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [7; 8], [7; 8], [7; 8]].concat()).unwrap(),
         }
     }

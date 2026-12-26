@@ -887,6 +887,15 @@ pub struct HeadView {
     pub standing: rtdb_cell_records::standing::Standing,
 }
 
+/// A read-only answer about one complete preparation order. Only the two
+/// final cases exclude an earlier publication by Attach.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ForkResolution {
+    Replay(LifecycleReadAnswer),
+    NeverAdmitted,
+    NeverAttached,
+}
+
 /// What a [`LifecycleRead`] answers, variant for variant.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

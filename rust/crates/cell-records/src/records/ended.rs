@@ -143,6 +143,15 @@ impl EndedDatabase {
         }
     }
 
+    /// Whether disposal saw this reservation dropped while it still had no audience.
+    /// This corroborates a disposition. It cannot identify the preparation on its own.
+    pub fn dropped_while_hidden(&self, db: Db, parent: Db, pool: &Pool, feed_key: &[u8]) -> bool {
+        matches!(self.end, DatabaseEnd::Dropped)
+            && self.forked_from == Some(parent)
+            && self.was_born_with(db, &rtdb_log::feed_key::at_birth(feed_key, db.0))
+            && self.access.as_ref().is_some_and(|access| &access.pool == pool && matches!(access.audience, EndedAudience::Closed))
+    }
+
     /// Whether the birth of `db` in `realm` admitted `member`, as far as this record tells.
     pub fn audience(&self, db: Db, realm: &CellName, member: Option<TenantMember<'_>>) -> AudienceRead {
         match ended_step::hearing(self.access.as_ref().map(|access| access.admits(db, realm, member))) {
@@ -305,6 +314,12 @@ mod tests {
         assert_eq!(records.ended(&cell, db).await.unwrap(), Some(ended.clone()));
         assert_eq!((ended.forked_from, ended.end.clone()), (Some(parent), DatabaseEnd::Dropped));
         assert!(ended.was_born_with(db, b"customer-key"));
+        let pool = Pool::new("p1");
+        assert!(!ended.dropped_while_hidden(db, parent, &pool, b"customer-key"));
+        let hidden = EndedDatabase::of(db, &birth, DatabaseEnd::Dropped, at, EndedAccess::of(db, &pool, &AttachmentAccess::Closed));
+        assert!(hidden.dropped_while_hidden(db, parent, &pool, b"customer-key"));
+        assert!(!hidden.dropped_while_hidden(db, parent, &pool, b"other"));
+        assert!(!hidden.dropped_while_hidden(db, parent, &Pool::new("p2"), b"customer-key"));
         assert!(!ended.was_born_with(db, b"other") && !ended.was_born_with(parent, b"customer-key"));
         let stored = serde_json::to_string(&ended).unwrap();
         assert!(!stored.contains("orders") && !stored.contains("customer") && !stored.contains("ada") && !stored.contains("login"),

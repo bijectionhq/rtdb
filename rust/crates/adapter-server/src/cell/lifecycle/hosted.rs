@@ -9,7 +9,7 @@ use bytes::Bytes;
 use rtdb_cell::lifecycle::placed_caller::CallerProof;
 use rtdb_cell::lifecycle::placement::InstallationCreate;
 use rtdb_cell::lifecycle::desk::{
-    CallerScope, DeskReads, DropScope, ForkEntry, ForkState, ForksView, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
+    CallerScope, DeskReads, DropScope, ForkEntry, ForkResolution, ForkState, ForksView, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
     LifecycleRequest, OrderRefused, OutsiderStep, OwnOrder, TerminalReplay,
 };
 use rtdb_cell_records::gone_answer::HeadSeen;
@@ -534,9 +534,20 @@ impl LifecycleApi {
                 };
                 self.require_copy_parent(Verb::Fork, capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
                 self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
-                if mode == proto::LifecycleMode::ReplayOnly {
+                if mode != proto::ForkMode::Order {
                     let recorded = self.recorded_source(capability, child, parent_db, req.cut, &req.feed_key).await.map_err(before)?;
-                    return match self.desk.replay_fork(caller, &key, now, &cell_req).await {
+                    let answer = match mode {
+                        proto::ForkMode::ReplayOnly => self.desk.replay_fork(caller, &key, now, &cell_req).await,
+                        proto::ForkMode::ResolveForkExpiry => match self.desk.resolve_fork_expiry(caller, &key, now, &cell_req).await {
+                            Ok(ForkResolution::NeverAttached) => return Ok(Done::NeverAttached),
+                            Ok(ForkResolution::NeverAdmitted) => return Ok(Done::ForkNeverAdmitted),
+                            Ok(ForkResolution::Replay(answer)) => Ok(answer),
+                            Err(error) => Err(error),
+                        },
+                        proto::ForkMode::Unspecified | proto::ForkMode::Order =>
+                            return Err(before(Reason::Unsupported(Unsupported { feature: "mode".into() }))),
+                    };
+                    return match answer {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
                             let birth = SealedBirth::decode_with_replication(&bytes, self.replication).map_err(|e| before(refusal(&e)))?;
                             let forked = birth.forked(self.frame_facts).map_err(|e| before(refusal(&e)))?;
@@ -600,6 +611,9 @@ impl LifecycleApi {
                 }
             }
             Request::DiscardFork(req) => {
+                if req.mode != Some(proto::ForkMode::Order) {
+                    return Err(before(Reason::Unsupported(Unsupported { feature: "mode".into() })));
+                }
                 let child = req.child;
                 let child_name = DatabaseName::parse(&child.to_string()).map_err(|e| before(refusal(&e)))?;
                 let now = self.now_millis();

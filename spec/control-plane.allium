@@ -2395,7 +2395,7 @@ rule AttachPublishesAReservedFork {
     -- Mismatched coordinates admit no publication and cannot replay a successful receipt.
     -- A successful reply must prove the fork birth of that child.
     -- An Attach of a child that its fork retry key did not fork is refused as one of an unknown child, whatever the grant covers: ForkNeverAdmitted, or ReceiptExpired for a key at or below the watermark of the pool that was asked.
-    -- ForkNeverAdmitted does not end the fork: the caller's own Fork under the same key can still prepare the child. Its effect is MAY_HAVE_APPLIED for an unknown child and for somebody else's alike, so it does not tell which one it is.
+    -- On Attach, ForkNeverAdmitted does not end the fork: the caller's own Fork under the same key can still prepare the child. Its effect is MAY_HAVE_APPLIED for an unknown child and for somebody else's alike, so it does not tell which one it is.
     -- An Attach whose own Fork is not prepared yet is refused as unavailable. The birth record stands behind the reservation's timer, so the fork is prepared or expires.
     -- An Attach of a fork that ended is refused ForkDiscardSelected, for good. It is NOT_APPLIED, also on a repeat, if the expiry or a discard took the fork, because no attach ever published such a fork (fork_step::never_attached).
     -- Where the fork ended after an attach had claimed it, the caller hears the same reason with MAY_HAVE_APPLIED, because Control can have published the fork before it ended.
@@ -2408,6 +2408,17 @@ rule AttachPublishesAReservedFork {
     -- A hosted caller is told that end only where the birth record, the signed birth, the recorded end or its own receipt ties the child to the parent it asks about. Otherwise it gets ForkIdSpent, or Unavailable for a lost child or where the signed birth could not be read, and a child of another parent is refused.
     -- A replay answers NoDecision only where nothing tells of the fork: no birth record in the cell, no disposition in the pool, and neither the parent's nor the child's lineage register, which keep it in whatever pool it is and outlast every receipt.
     -- An unfinished receipt of the key makes the answer Unavailable until the key has expired and the reservation of the order is over. After that no Attach takes a child of the order, and its timer ends one that a delayed attempt still bears.
+    -- Only Fork accepts RESOLVE_FORK_EXPIRY. It replays the complete order without preparing, attaching or discarding a child.
+    -- NoDecision and elapsed wall time alone leave publication unresolved.
+    -- ForkNeverAdmitted on this read excludes any earlier or later Attach under the key.
+    -- The parent route must be settled in the requested pool, with the same incarnation, generation and departed pools before and after the read.
+    -- Read each serving and departed pool's watermark before its receipt, then the replay evidence and the child's route and end.
+    -- All watermarks must cover the key, all receipts must rule out a standing reservation, and no child or lineage evidence may stand.
+    -- Before a new preparation receipt and again before dispatch, the serving pool checks every departed pool's watermark.
+    -- A later move, including a directory move, cannot reopen a closed key in a pool whose watermark lags.
+    -- ForkDiscardSelected on this read requires the exact preparation or its completed receipt and an Expired, Discarding or Discarded disposition.
+    -- A surviving route, a declared loss or a retained end other than a hidden drop of this child in the reservation pool precludes that answer.
+    -- It excludes any Attach even if the child was born. An end or spent id alone leaves prior publication open.
     -- It is read from what lasts: the child's lineage register spent the id, or its create-only head slot holds an unborn fence or a drop. So a crash or a lost reply does not change it.
     -- A fork whose parent opens no fork edge any more fences the child's head slot before it answers so, unless the child's birth image stands, which a retry adopts, or the id is planned for another birth.
     -- An attempt that still runs competes for the same slot. If it won, the child is born and the reply is the refusal of the one attempt.

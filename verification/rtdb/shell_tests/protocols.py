@@ -167,7 +167,7 @@ class ProtocolsShellTests(ShellCase):
     def test_fork_replay_child_identity_and_successor(self):
         law = "Only a replay of the exact child can admit a spent or lost result with its original prefix"
         for original, mutant in (
-            ("self.mode == LifecycleMode::ReplayOnly as i32", "true"),
+            ("matches!(self.mode(), ForkMode::ReplayOnly | ForkMode::ResolveForkExpiry)", "true"),
             ("GoneCause::Lost => route::Cause::Lost", "GoneCause::Lost => route::Cause::Ended"),
             ("cut.database_id.as_ref() == echoed, cut.position", "true, cut.position"),
             ("successor == echoed, target.certificate.is_some(), prefix", "false, false, None"),

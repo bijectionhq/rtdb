@@ -892,7 +892,7 @@ pub struct DecodedFork {
     pub parent: Db,
     pub cut: TerminalCut,
     pub filter: Option<rtdb_history::fork_filter::ForkFilter>,
-    pub mode: Option<proto::LifecycleMode>,
+    pub mode: Option<proto::ForkMode>,
     pub feed_key: Vec<u8>,
     pub retry_key: ForkRetryKey,
     pub evidence: Vec<u8>,
@@ -926,7 +926,7 @@ impl DecodedFork {
         let evidence = writer.bytes().ok_or_else(invalid)?;
         Ok(Self {
             child, parent, cut: TerminalCut { position: cut.position, time_micros: cut.time_micros }, filter,
-            custody_edep: request.custody_edep, mode: lifecycle_mode(request.mode), feed_key: request.feed_key.to_vec(),
+            custody_edep: request.custody_edep, mode: fork_mode(request.mode), feed_key: request.feed_key.to_vec(),
             retry_key, evidence, statement, audience, purpose,
         })
     }
@@ -1059,6 +1059,11 @@ pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Re
         Ruling::ParentEnd { database, position } => HoldDecision::ParentEnd { database: id(database), position },
     };
     Ok(HoldStatement { dropped: id(dropped), listed: id(listed), restore, decision })
+}
+
+fn fork_mode(told: i32) -> Option<proto::ForkMode> {
+    let parsed = proto::ForkMode::try_from(told).ok();
+    parsed.filter(|mode| lifecycle_mode_admitted(true, *mode == proto::ForkMode::Unspecified))
 }
 
 /// The mode that a lifecycle request states. One that was left out is no mode, and so is an unknown number.
@@ -1541,7 +1546,7 @@ mod tests {
             parent_seal: Some(seal_evidence(&genesis, Some(&batch), proto::SealKind::Exact)),
             retry_key: Bytes::from_static(&[5; 32]),
             feed_key: Bytes::from_static(b"fork-feed"),
-            mode: proto::LifecycleMode::ReplayOnly.into(),
+            mode: proto::ForkMode::ReplayOnly.into(),
             statement: None, bound_to: Some(proto::fork_request::BoundTo::ParentsAudience(proto::Empty {})),
             inherits: Some(proto::fork_request::Inherits::Filter(proto::ForkFilter { entries: vec![proto::ForkFilterEntry {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
@@ -1553,7 +1558,10 @@ mod tests {
         assert_eq!(decoded.child, Db(uuid::Uuid::from_u128(12)));
         assert_eq!(decoded.parent, Db(uuid::Uuid::from_u128(7)));
         assert_eq!(decoded.cut, TerminalCut { position: 2, time_micros: Some(23) });
-        assert_eq!(decoded.mode, Some(proto::LifecycleMode::ReplayOnly));
+        assert_eq!(decoded.mode, Some(proto::ForkMode::ReplayOnly));
+        let resolve = proto::ForkRequest { mode: proto::ForkMode::ResolveForkExpiry.into(), ..request.clone() };
+        assert_eq!(DecodedFork::decode(&resolve).unwrap().mode, Some(proto::ForkMode::ResolveForkExpiry));
+        assert_eq!(lifecycle_mode(resolve.mode), None, "resolution is unavailable to other lifecycle orders");
         let silent = proto::ForkRequest { mode: 0, ..request.clone() };
         assert_eq!(DecodedFork::decode(&silent).unwrap().mode, None, "a mode that was left out orders nothing");
         assert_eq!(decoded.retry_key.wire_bytes().as_slice(), request.retry_key.as_ref());

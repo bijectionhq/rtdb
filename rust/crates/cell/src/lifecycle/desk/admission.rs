@@ -218,6 +218,94 @@ impl LifecycleDesk {
         Ok(())
     }
 
+    /// The route generation and every pool that could have admitted a preparation.
+    async fn fork_placement(
+        &self, parent: Db, pool: &Pool,
+    ) -> Result<Option<(rtdb_cell_records::records::RouteStamp, std::collections::BTreeSet<Pool>)>> {
+        let key = self.records.route_key(&self.cell, parent)?;
+        Ok(self.records.routes().read(&key).await?.and_then(|slot| slot.value.receipt_pools(pool)))
+    }
+
+    /// The receiving pool may lag the source watermark. A move must never reopen a closed key.
+    /// Check before creating a receipt and confirm before dispatch, so an earlier admission racing
+    /// a move either leaves a receipt in a known pool or cannot prepare the child.
+    /// Receipt replay needs no serving route and never calls this method.
+    async fn require_fork_placement_for_order(&self, parent: Db, pool: &Pool, key: &ReceiptKey) -> Result<()> {
+        let Some((_, pools)) = self.fork_placement(parent, pool).await? else {
+            return Err(Anomaly::from_code(rtdb_log::errors::MOVING, "Resolve the parent route before preparing a fork"));
+        };
+        for source in pools {
+            if source != *pool && key.issued_at_millis <= self.expired_through(&source).await? {
+                return Err(rtdb_cell_records::errors::receipt_expired());
+            }
+        }
+        Ok(())
+    }
+
+    /// Resolve a reservation without beginning a receipt, preparing a child or claiming an Attach.
+    /// A disposition is evidence about this caller only while its exact preparation or receipt survives.
+    /// Once both have been collected, the ordinary replay can still tell of an end.
+    pub async fn resolve_fork_expiry(
+        &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, request: &LifecycleRequest,
+    ) -> Result<ForkResolution> {
+        self.authorize(caller, receipt_key, request)?;
+        let LifecycleRequest::PrepareFork { pool, parent_db, child, feed_key, .. } = request else {
+            return Err(rtdb_cell_records::extension::unsupported());
+        };
+        let named = self.records.named(&self.cell, *child).await?;
+        if self.records.fork_disposition(pool, *child).await?.is_some_and(|state| state.value.never_attached()) {
+            let fingerprint = request.fingerprint()?;
+            let digest = fork_retry_digest(receipt_key, fingerprint)?;
+            let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?;
+            let own = match named {
+                Some(record) => record.value.fork_reservation_pool.as_ref() == Some(pool)
+                    && preparation_matches(record.value.preparation.map(|order| order.retry_digest == digest)),
+                None => receipt.as_ref().is_some_and(|held| held.value.planned == Some(*child)
+                    && held.value.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(*child))),
+            };
+            // The ending of a published attach is collected. Do not let a late timer
+            // contradict its route, loss or retained audience. Disposal writes the end
+            // before removing the route, and a hidden drop agrees with expiry or discard.
+            if own && receipt.is_none_or(|held| held.value.request_fingerprint == fingerprint)
+                && self.records.read_route(&self.cell, *child).await?.is_none()
+                && self.records.loss_record(&self.cell, *child).await?.is_none()
+                && self.records.ended(&self.cell, *child).await?.is_none_or(|end| end.dropped_while_hidden(*child, *parent_db, pool, feed_key))
+            {
+                return Ok(ForkResolution::NeverAttached);
+            }
+        }
+
+        // Bracket the replay with the same settled parent route. Read each watermark before its receipt
+        // and before the lineage traces. An attempt racing receipt creation must confirm the watermark
+        // before dispatch, and an attempt already admitted left its receipt before the watermark advanced.
+        let placement = self.fork_placement(*parent_db, pool).await?;
+        let mut expired = placement.is_some();
+        if let Some((_, pools)) = &placement {
+            for source in pools {
+                let watermark = self.expired_through(source).await?;
+                if receipt_key.issued_at_millis > watermark {
+                    expired = false;
+                    break;
+                }
+                let receipt = self.records.receipts().read(&self.records.receipt_key(source, receipt_key)?).await?;
+                if !no_fork_step(fork_receipt(receipt.map(|row| row.value), *child), receipt_key.issued_at_millis, watermark, now_millis) {
+                    expired = false;
+                    break;
+                }
+            }
+        }
+        let answer = self.replay_fork(caller, receipt_key, now_millis, request).await?;
+        if expired && matches!(answer, LifecycleReadAnswer::ForkBirth(None))
+            && self.records.read_route(&self.cell, *child).await?.is_none()
+            && self.records.loss_record(&self.cell, *child).await?.is_none()
+            && self.records.ended(&self.cell, *child).await?.is_none()
+            && self.fork_placement(*parent_db, pool).await? == placement
+        {
+            return Ok(ForkResolution::NeverAdmitted);
+        }
+        Ok(ForkResolution::Replay(answer))
+    }
+
     /// Only the exact preparation can reopen a live birth. A terminal answer concerns the child id and is still subject
     /// to the caller's authority over its origin. Read the receipt after looking for the child: a preparation records its
     /// receipt first, so an absence can only settle when no unfinished order still admits Attach.
@@ -380,8 +468,12 @@ impl LifecycleDesk {
             }
             let window = self.policy.asked(*history_window)?;
             let retry_digest = fork_retry_digest(receipt_key, fingerprint)?;
+            if self.records.receipts().read(&self.records.receipt_key(pool_ref, receipt_key)?).await?.is_none() {
+                self.require_fork_placement_for_order(*parent_db, pool_ref, receipt_key).await?;
+            }
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, home, ReceiptClaim::Ordinary(planned),
                 |_, _| async move {
+                    self.require_fork_placement_for_order(*parent_db, pool_ref, receipt_key).await?;
                     let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint, budget).await?;
                     self.dispatch(pool_ref, LifecycleAct::PrepareFork {
                         retry_digest,
