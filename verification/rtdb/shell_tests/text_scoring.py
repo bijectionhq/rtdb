@@ -20,6 +20,7 @@ class TextScoringShellTests(ShellCase):
         split = "all outsiders face the last retained lower bound and every earlier winner supplies the next upper bound"
         outside = "each distinct outsider is strictly below the retained lower bound"
         order = "retained candidates climb in reverse with the previous winning upper bound"
+        step = "a successful reverse step carries a tie or installs both coordinates of the winner"
         for law, original, mutant in (
             (size, "retained(prefix, candidates.len())", "retained(prefix, prefix)"),
             (size, "stability_step::boxing(candidates.len(), centers)", "stability_step::boxing(0, centers)"),
@@ -33,13 +34,15 @@ class TextScoringShellTests(ShellCase):
              "bounds.average().contains(&now.average())", "true"),
             (split, "rank_partition(candidates, prefix)", "rank_partition(candidates, 0)"),
             (split, "lower > outside", "upper > outside"),
-            (split, "self.keeps_ranks(last, upper, retained)", "true"),
+            (split, "every_winner(retained, last, upper,", "every_winner(&[], last, upper,"),
+            (split, "every_winner(retained, last, upper,", "every_winner(retained, last, lower,"),
             (outside, "every_outsider(outsiders, |outsider|", "every_outsider(&outsiders[..1], |outsider|"),
             (outside, "lower > outside", "lower >= outside"),
             (order, "low > upper, high", "low >= upper, high"),
-            (order, "Climb::Unproved => return false,", "Climb::Unproved => continue,"),
-            (order, "upper = high;", "upper = 0.0;"),
-            (order, "next = candidate;", "next = last;"),
+            (step, "return false;\n            }\n            Climb::Above(high)", "continue;\n            }\n            Climb::Above(high)"),
+            (step, "upper = high;", "upper = initial;"),
+            (step, "next = candidate;", "next = last;"),
+            (step, "let candidate = &rows[left - 1];", "let candidate = &rows[0];"),
         ):
             self.check_rejected_replacements("text-scoring", law, original, (mutant,))
 

@@ -8,9 +8,9 @@
 use serde::{Deserialize, Serialize};
 
 pub use super::counts::TextStatistics;
-use super::counts::{Climb, TextBounds, can_center, climb, divisors, every_outsider, rank_partition, retained};
+use super::counts::{TextBounds, can_center, divisors, every_outsider, every_winner, rank_partition, retained};
 #[cfg(test)]
-use super::counts::{CountBand, keeps_order, valid_counts, within_bands};
+use super::counts::{Climb, CountBand, climb, keeps_order, valid_counts, within_bands};
 use super::weights::{contribution, idf};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -123,25 +123,10 @@ impl TextBounds {
         every_outsider(outsiders, |outsider| {
             let tied = outsider == last;
             (tied, if tied { None } else { self.score(outsider).map(|(_, outside)| lower > outside) })
-        }) && self.keeps_ranks(last, upper, retained)
-    }
-
-    /// Whether each retained candidate, from the last to the first, ties with the one below it or scores above it.
-    fn keeps_ranks(&self, last: &TextCandidate, mut upper: f64, retained: &[TextCandidate]) -> bool {
-        let mut next = last;
-        for candidate in retained.iter().rev() {
+        }) && every_winner(retained, last, upper, |candidate, next, upper| {
             let tied = candidate == next;
-            let score = if tied { None } else { self.score(candidate).map(|(low, high)| (low > upper, high)) };
-            match climb(tied, score) {
-                Climb::Tied => continue,
-                Climb::Unproved => return false,
-                Climb::Above(high) => {
-                    upper = high;
-                    next = candidate;
-                }
-            }
-        }
-        true
+            (tied, if tied { None } else { self.score(candidate).map(|(low, high)| (low > upper, high)) })
+        })
     }
 }
 
@@ -149,6 +134,22 @@ impl TextBounds {
 mod tests {
     use super::*;
     use crate::score::Scorer;
+
+    #[test]
+    fn a_tie_carries_the_last_distinct_winner_and_its_upper_bound() {
+        use std::cell::RefCell;
+        let visits = RefCell::new(Vec::new());
+        let walk = |rows: &[u32]| every_winner(rows, &10, 10, |&candidate, &next, upper| {
+            visits.borrow_mut().push((candidate, next, upper));
+            (candidate / 10 == next / 10, Some((candidate > upper, candidate)))
+        });
+        assert!(walk(&[40, 33, 30, 20]));
+        assert_eq!(*visits.borrow(), [(20, 10, 10), (30, 20, 20), (33, 30, 30), (40, 30, 30)]);
+        visits.borrow_mut().clear();
+        assert!(!walk(&[50, 20, 30, 20]));
+        assert_eq!(*visits.borrow(), [(20, 10, 10), (30, 20, 20), (20, 30, 30)]);
+        assert!(walk(&[]));
+    }
 
     #[test]
     fn the_last_outsider_can_refuse_a_box_after_a_tie() {

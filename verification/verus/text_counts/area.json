@@ -14,6 +14,7 @@
     "proof::ranking_covers_every_position": "verification/verus/text_counts/proof.rs",
     "proof::counts::rank_partition": "rust/crates/text/src/score/counts.rs",
     "proof::counts::every_outsider": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::every_winner": "rust/crates/text/src/score/counts.rs",
     "proof::stored_lengths_are_stable": "verification/verus/text_counts/proof.rs",
     "proof::counts::floor_length": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::zero_lower_weight": "rust/crates/text/src/score/counts.rs",
@@ -34,6 +35,16 @@
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "a_later_winner_keeps_the_original_upper_bound": {
+      "defect": "A strict win fails to install its own upper bound for the next comparison.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"upper = high;","replace":"upper = initial;"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"every_winner","category":"assertion failed"}]
+    },
+    "an_unproved_winner_certifies_the_prefix": {
+      "defect": "A retained candidate lacking separation ends the walk in success.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"                return false;\n            }\n            Climb::Above(high)","replace":"                return true;\n            }\n            Climb::Above(high)"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"every_winner","category":"postcondition not satisfied"}]
+    },
     "an_outsider_begins_at_the_winner": {
       "defect": "The last retained candidate also appears in the outsider suffix.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"&candidates[last], &candidates[prefix..]","replace":"&candidates[last], &candidates[last..]"}],

@@ -79,6 +79,34 @@ pub(super) open spec fn climbed<B>(tied: bool, score: Option<(bool, B)>) -> Clim
     }
 }
 
+/// One comparison either carries the prior winner through a tie, replaces it, or stops the walk.
+pub(super) open spec fn compared_winner<T, B, F: Fn(&T, &T, B) -> (bool, Option<(bool, B)>)>(
+    check: F, candidate: &T, prior: (&T, B), result: Option<(&T, B)>,
+) -> bool {
+    exists|answer: (bool, Option<(bool, B)>)| #[trigger] call_ensures(check, (candidate, prior.0, prior.1), answer)
+        && result == match climbed(answer.0, answer.1) {
+            Climb::Tied => Some(prior),
+            Climb::Above(high) => Some((candidate, high)),
+            Climb::Unproved => None,
+        }
+}
+
+pub(super) open spec fn winner_step<T, B, F: Fn(&T, &T, B) -> (bool, Option<(bool, B)>)>(
+    check: F, rows: Seq<T>, trail: Seq<(&T, B)>, k: int,
+) -> bool {
+    compared_winner(check, &rows[rows.len() - 1 - k], trail[k], Some(trail[k + 1]))
+}
+
+/// Each entry after the last retained row records the bound for the next comparison to its left.
+pub(super) open spec fn climbed_suffix<T, B, F: Fn(&T, &T, B) -> (bool, Option<(bool, B)>)>(
+    check: F, rows: Seq<T>, first: int, last: &T, initial: B, trail: Seq<(&T, B)>,
+) -> bool {
+    &&& 0 <= first <= rows.len()
+    &&& trail.len() == rows.len() - first + 1
+    &&& trail[0] == (last, initial)
+    &&& forall|k: int| 0 <= k < trail.len() - 1 ==> #[trigger] winner_step(check, rows, trail, k)
+}
+
 pub(super) open spec fn corners(length: (i128, i128), documents: (i128, i128)) -> ((i128, i128), (i128, i128)) {
     ((length.0, documents.1), (length.1, documents.0))
 }
@@ -376,6 +404,70 @@ pub(super) fn climb<B>(tied: bool, score: Option<(bool, B)>) -> Climb<B> {
         Some((true, upper)) => Climb::Above(upper),
         Some((false, _)) | None => Climb::Unproved,
     }
+}
+
+/// Compare every earlier winner, starting just before the last retained row.
+/// A refusal identifies the candidate that failed after a successful suffix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|candidate: &T, next: &T, high: B| #[trigger] call_requires(check, (candidate, next, high)),
+    ensures
+        out ==> exists|trail: Seq<(&T, B)>| #[trigger] climbed_suffix(check, rows@, 0, last, initial, trail),
+        !out ==> exists|left: int, trail: Seq<(&T, B)>| 0 < left
+            && #[trigger] climbed_suffix(check, rows@, left, last, initial, trail)
+            && compared_winner(check, &rows@[left - 1], trail.last(), None),
+))]
+pub(super) fn every_winner<T, B: Copy, F: Fn(&T, &T, B) -> (bool, Option<(bool, B)>)>(
+    rows: &[T], last: &T, initial: B, check: F,
+) -> bool {
+    let mut left = rows.len();
+    let mut next = last;
+    let mut upper = initial;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost mut trail = seq![(last, initial)]; }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            left <= rows@.len(),
+            forall|a: &T, b: &T, high: B| #[trigger] call_requires(check, (a, b, high)),
+            climbed_suffix(check, rows@, left as int, last, initial, trail),
+            trail.last() == (next, upper),
+        decreases left,
+    ))]
+    while left > 0 {
+        let candidate = &rows[left - 1];
+        let answer = check(candidate, next, upper);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(call_ensures(check, (candidate, trail.last().0, trail.last().1), answer)); }
+        match climb(answer.0, answer.1) {
+            Climb::Tied => {}
+            Climb::Unproved => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(compared_winner(check, candidate, trail.last(), None)); }
+                return false;
+            }
+            Climb::Above(high) => {
+                upper = high;
+                next = candidate;
+            }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let before = trail;
+            assert(compared_winner(check, candidate, before.last(), Some((next, upper))));
+            trail = before.push((next, upper));
+            assert forall|k: int| 0 <= k < trail.len() - 1 implies
+                #[trigger] winner_step(check, rows@, trail, k) by {
+                if k < before.len() - 1 {
+                    assert(winner_step(check, rows@, before, k));
+                } else {
+                    assert(trail[k] == before.last());
+                    assert(rows@.len() - 1 - k == left - 1);
+                    assert(trail[k + 1] == (next, upper));
+                }
+            }
+        }
+        left -= 1;
+    }
+    true
 }
 
 /// Try the widest box first and halve the relative tolerance at each step.
