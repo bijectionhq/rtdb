@@ -26,6 +26,8 @@
     "proof::keeper_release_step::margin_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::issued_by": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::owns": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::complete_round": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::request_member": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::recorded_release": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::local_head": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::uncheckpointed": "rust/crates/log/src/database_scope/keeper_release_step.rs",

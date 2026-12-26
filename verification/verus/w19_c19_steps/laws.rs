@@ -25,13 +25,15 @@ fn a_larger_clock_margin_never_advances_release(
 }
 
 /// A destruction statement never discharges a keeper that can still answer for the named store.
-fn an_answering_store_keeps_its_duty(reply: crate::release_step::Reply) -> (out: Option<bool>)
+fn an_answering_store_keeps_its_duty(reply: crate::release_step::Reply, recorded: bool) -> (out: Option<bool>)
     ensures
+        !recorded ==> out is None,
         reply is Other ==> out is None,
-        reply is Silent ==> out == Some(true),
-        reply matches crate::release_step::Reply::Signed { same_store } ==> (out is None) == same_store,
+        reply is Silent && recorded ==> out == Some(true),
+        reply matches crate::release_step::Reply::Signed { same_store }
+            ==> out == if same_store || !recorded { None } else { Some(true) },
 {
-    keeper_release_step::recorded_release(Some(crate::release_step::answered(reply)))
+    keeper_release_step::recorded_release(Some(crate::release_step::answered(reply)), recorded)
 }
 
 /// Owning the port and being able to inspect a segment do not establish that its key was retired.

@@ -20167,10 +20167,17 @@ rust/crates/log/src/database_scope/head_acts.rs	retire_unborn	shell	passes the c
 rust/crates/log/src/database_scope/head_acts.rs	seal	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/head_acts.rs	set_annex	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/keeper_release.rs	ask_empty	shell	Passes the exact segment, issue time, evidence clock and timeout to Logkeeper's absence inspection.
+rust/crates/log/src/database_scope/keeper_release.rs	from	shell	copies the genesis database, id, ordered members and issued time from one SegmentRef
 rust/crates/log/src/database_scope/keeper_release.rs	hand_over_installed	shell	forwards the ledger callback to the optional head register
+rust/crates/log/src/database_scope/keeper_release.rs	inspect_members	shell	inspection selects the port and signed_answer partitions the replies joined in member order
 rust/crates/log/src/database_scope/keeper_release.rs	installed_keepers	shell	reads the optional head register or returns its empty inventory
+rust/crates/log/src/database_scope/keeper_release.rs	named	shell	copies the database, id and membership of the retained header into a named link
 rust/crates/log/src/database_scope/keeper_release.rs	names_the_same	shell	projects database, segment, member and exact issue equality into release_step::same_duty
 rust/crates/log/src/database_scope/keeper_release.rs	owns_keepers_of	shell	projects the port and database and pool identities into keeper_release_step::owns
+rust/crates/log/src/database_scope/keeper_release.rs	release_members	shell	in_scope, valid_requests and may_ask admit one Logkeeper request, then released_members projects the admitted replies
+rust/crates/log/src/database_scope/keeper_release.rs	released_members	shell	complete_round checks length and order before recorded_release judges each authenticated outcome and exact store record
+rust/crates/log/src/database_scope/keeper_release.rs	signed_answer	shell	preserves a signed absence and maps the other Logkeeper outcomes and store equality into release_step::answered
+rust/crates/log/src/database_scope/keeper_release.rs	valid_requests	shell	projects full member equality and previous keeper ids into request_member for each owed member
 rust/crates/log/src/database_scope/keeper_release.rs	with_own_keepers	shell	wraps the supplied keeper port in an inspection handle
 rust/crates/log/src/database_scope/terminal_segments.rs	admit_ended	shell	checks public head access and wraps keys admitted by the contract
 rust/crates/log/src/database_scope/terminal_segments.rs	base	shell	wraps the base selected from terminal evidence

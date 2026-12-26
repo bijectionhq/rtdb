@@ -48,18 +48,34 @@ pub(super) fn owns<T>(port: Option<T>, same_database: bool, same_pool: bool) -> 
     release_step::inspection(port, same_database, same_pool).is_some()
 }
 
-/// The member is on the operator's destruction record.
-/// No outstanding duty means it signed for itself. Only a silent outstanding duty can use the statement.
+/// A keeper may be asked once, for the precise store named by the genesis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (in_genesis && !repeated_keeper),
+))]
+pub(super) fn request_member(in_genesis: bool, repeated_keeper: bool) -> bool {
+    in_genesis && !repeated_keeper
+}
+
+/// The pairwise check sees only the common prefix. Neither an omitted reply nor a surplus one is silence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (requested == received && in_order),
+))]
+pub(super) fn complete_round(requested: usize, received: usize, in_order: bool) -> bool {
+    in_order && received == requested
+}
+
+/// No outstanding duty means the member signed for itself.
+/// Only silence and a record of the exact store together authorize release on the operator's word.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == Some(false) <==> outstanding is None,
-        out == Some(true) <==> outstanding == Some(false),
-        out is None <==> outstanding == Some(true),
+        out == Some(true) <==> outstanding == Some(false) && recorded,
+        out is None <==> outstanding == Some(true) || (outstanding == Some(false) && !recorded),
 ))]
-pub(super) fn recorded_release(outstanding: Option<bool>) -> Option<bool> {
+pub(super) fn recorded_release(outstanding: Option<bool>, recorded: bool) -> Option<bool> {
     match outstanding {
         None => Some(false),
-        Some(answered) => match owes(answered, Some(())) {
+        Some(answered) => match owes(answered, if recorded { Some(()) } else { None }) {
             Owes::Destroyed(()) => Some(true),
             Owes::Answering | Owes::Silent => None,
         },

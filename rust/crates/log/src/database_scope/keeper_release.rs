@@ -117,7 +117,8 @@ impl OwnKeepers {
 /// A duplicated request could let one silent reply mask an answer by the same keeper.
 fn valid_requests(members: &[Member], owed: &[Member]) -> bool {
     owed.iter().enumerate().all(|(index, member)| {
-        members.contains(member) && !owed.iter().take(index).any(|prior| prior.keeper == member.keeper)
+        let repeated = owed.iter().take(index).any(|prior| prior.keeper == member.keeper);
+        step::request_member(members.contains(member), repeated)
     })
 }
 
@@ -126,14 +127,14 @@ fn released_members(
     replies: Vec<(Member, ReleaseReply)>, owed: &[Member], recorded: &[Member],
     segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier,
 ) -> ReadResult<Vec<MemberReleased>> {
-    if !replies.iter().map(|(member, _)| member).eq(owed.iter()) {
+    let in_order = replies.iter().zip(owed).all(|((member, _), requested)| member == requested);
+    if !step::complete_round(owed.len(), replies.len(), in_order) {
         return Err(Refusal::Corrupted);
     }
     Ok(replies.into_iter().filter_map(|(member, reply)| {
         let answer = reply.absence(&member, segment, issued_by_ms, verifier);
         let outstanding = signed_answer(&member, answer).err().map(|duty| duty.answered);
-        if outstanding.is_some() && !recorded.contains(&member) { return None; }
-        step::recorded_release(outstanding).map(|stated| MemberReleased { member, stated })
+        step::recorded_release(outstanding, recorded.contains(&member)).map(|stated| MemberReleased { member, stated })
     }).collect())
 }
 
@@ -355,6 +356,26 @@ mod tests {
         assert!(matches!(judge(duplicate, requested), Err(Refusal::Corrupted)));
         assert!(matches!(judge(Vec::new(), requested), Err(Refusal::Corrupted)));
         assert!(matches!(judge(vec![(other, ReleaseReply::Silent)], requested), Err(Refusal::Corrupted)));
+    }
+
+    #[test]
+    fn a_release_round_preserves_request_order_and_cannot_repeat_a_keeper_under_another_store() {
+        let first = Member { keeper: KeeperId(1), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(1) };
+        let other_store = Member { store: StoreIncarnation(2), ..first.clone() };
+        let duplicate = [first.clone(), other_store];
+        assert!(!valid_requests(&duplicate, &duplicate));
+
+        let second = Member { keeper: KeeperId(2), zone: Zone::new("z2").unwrap(), store: StoreIncarnation(2) };
+        let members = [first.clone(), second.clone()];
+        assert!(valid_requests(&members, &members));
+        let judge = |replies| released_members(replies, &members, &members, SegmentId(1), 1, &TestIdentities::new());
+        let reply = |member: &Member| (member.clone(), ReleaseReply::Silent);
+        assert!(matches!(judge(vec![reply(&second), reply(&first)]), Err(Refusal::Corrupted)));
+        assert!(matches!(judge(vec![reply(&first)]), Err(Refusal::Corrupted)));
+        assert!(matches!(judge(vec![reply(&first), reply(&second), reply(&first)]), Err(Refusal::Corrupted)));
+        let released = judge(vec![reply(&first), reply(&second)]).unwrap();
+        assert!(released.iter().map(MemberReleased::member).eq(members.iter()));
+        assert!(released.iter().all(MemberReleased::store_destroyed));
     }
 
     #[test]

@@ -58621,12 +58621,14 @@
         "rtdb_log::database_scope::history_step::lost_through": "rust/crates/log/src/database_scope/history_step.rs",
         "rtdb_log::database_scope::history_step::read_refused": "rust/crates/log/src/database_scope/history_step.rs",
         "rtdb_log::database_scope::keeper_release_step::checkpoint_route": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::complete_round": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::in_scope": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::issued_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::local_head": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::opened": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::owns": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::recorded_release": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::request_member": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::uncheckpointed": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::key_step::GoneKey::segment": "rust/crates/log/src/database_scope/key_step.rs",
         "rtdb_log::database_scope::key_step::after": "rust/crates/log/src/database_scope/key_step.rs",
@@ -59537,6 +59539,30 @@
           "file": "rust/crates/log/src/database_scope/release_step.rs",
           "find": "if observed != end { return Newest::Unconfirmed; }",
           "replace": "if observed > end { return Newest::Unconfirmed; }"
+        },
+        "keeper_release_accepts_a_short_round": {
+          "function": "rtdb_log::database_scope::keeper_release_step::complete_round",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "    in_order && received == requested",
+          "replace": "    in_order && received <= requested"
+        },
+        "keeper_release_accepts_a_permutation": {
+          "function": "rtdb_log::database_scope::keeper_release_step::complete_round",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "    in_order && received == requested",
+          "replace": "    received == requested"
+        },
+        "keeper_release_accepts_a_repeated_keeper": {
+          "function": "rtdb_log::database_scope::keeper_release_step::request_member",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "    in_genesis && !repeated_keeper",
+          "replace": "    in_genesis"
+        },
+        "keeper_release_accepts_silence_without_a_record": {
+          "function": "rtdb_log::database_scope::keeper_release_step::recorded_release",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "owes(answered, if recorded { Some(()) } else { None })",
+          "replace": "owes(answered, Some(()))"
         },
         "keeper_release_accepts_another_segment": {
           "function": "rtdb_log::database_scope::keeper_release_step::in_scope",
