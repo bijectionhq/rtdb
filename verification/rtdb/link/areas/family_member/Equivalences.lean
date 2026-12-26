@@ -113,6 +113,19 @@ theorem link_takes_turn (rewind keep : Bool) :
 #print axioms link_takes_turn
 #print axioms RTDB.Read.FamilyIntake.stationary_turn
 
+theorem link_roster_fits (retired live epoch : Nat) :
+    roster_fits retired live epoch ↔ RTDB.Read.FamilyIntake.rosterFits retired live epoch := by
+  unfold roster_fits RTDB.Read.FamilyIntake.rosterFits
+  omega
+
+theorem link_revision_step (prior epoch next : Nat) :
+    revision_step prior epoch next ↔ RTDB.Read.FamilyIntake.revisionStep prior epoch next := by
+  unfold revision_step RTDB.Read.FamilyIntake.revisionStep
+  omega
+
+#print axioms link_roster_fits
+#print axioms link_revision_step
+
 theorem link_birth_slot (born epoch : Nat) (unique : Bool) :
     birth_slot born epoch unique ↔ RTDB.Read.FamilyIntake.birthSlot born epoch unique := by
   simp [birth_slot, RTDB.Read.FamilyIntake.birthSlot, and_assoc]

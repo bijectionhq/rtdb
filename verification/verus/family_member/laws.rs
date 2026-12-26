@@ -32,6 +32,22 @@ fn held_retirement(last: i64, nanos: u128, cap: u64) {
     }
 }
 
+fn retirement_invalidates_the_prior_cursor(prior: u64, retired: u64, live: u64, epoch: u64)
+    requires prior <= retired, live > 0,
+{
+    if crate::family_step::roster_fits(retired, live, epoch) {
+        let next = crate::family_step::next_revision(prior, epoch);
+        if let Some(revision) = next {
+            let fits = crate::family_step::roster_fits(retired + 1, live - 1, epoch);
+            assert(fits);
+            let cursor = crate::family_step::resume_scan(true, prior, revision, epoch, epoch, 0, false);
+            assert(cursor is Retired);
+        } else {
+            assert(false);
+        }
+    }
+}
+
 /// An observation of a child cannot be followed by the birth of its ancestor.
 fn no_backwards_ancestry(born: u64, epoch: u64, observed: u64, ancestor: u64) {
     let birth = crate::family_step::birth_slot(born, epoch, true);

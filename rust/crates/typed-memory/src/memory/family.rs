@@ -125,10 +125,12 @@ impl Families {
 
     /// Remove one member, keeping descendants reachable even if a direct parent retires.
     pub fn retire(&mut self, id: Id) -> bool {
-        let Some(member) = self.members.remove(&id) else { return false };
+        let std::collections::btree_map::Entry::Occupied(slot) = self.members.entry(id) else { return false };
+        let revision = self.revisions.entry(slot.get().root).or_default();
+        let Some(next) = family_step::next_revision(*revision, self.epoch) else { return false };
+        let member = slot.remove();
         self.retired.insert(id, member.root);
-        // There is at most one retirement per birth, and one birth per turn.
-        *self.revisions.entry(member.root).or_default() += 1;
+        *revision = next;
         if let Some(roster) = self.roots.get_mut(&member.root) {
             roster.remove(&member.born);
             if roster.is_empty() { self.roots.remove(&member.root); }
@@ -195,10 +197,11 @@ impl Families {
         let bad = || invalid("Invalid family membership image");
         let (epoch, retired, members): Snapshot = bincode::DefaultOptions::new().with_fixint_encoding()
             .with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| bad())?;
-        if retired.len().saturating_add(members.len()) as u64 > epoch { return Err(bad()); }
+        if !family_step::roster_fits(retired.len() as u64, members.len() as u64, epoch) { return Err(bad()); }
         let mut index = Self { epoch, retired, ..Self::default() };
         for root in index.retired.values() {
-            *index.revisions.entry(*root).or_default() += 1;
+            let revision = index.revisions.entry(*root).or_default();
+            *revision = family_step::next_revision(*revision, epoch).ok_or_else(bad)?;
         }
         let mut births = BTreeSet::new();
         for (id, root, born, ancestry, heads) in members {
@@ -242,7 +245,9 @@ impl Turn<'_> {
             }
         };
         self.families.check_child(id)?;
-        if self.added { return Err(invalid("Repeated birth in a family turn")); }
+        if !family_step::birth_slot(born, self.epoch, !self.added) {
+            return Err(invalid("Repeated birth in a family turn"));
+        }
         let roster = self.families.roots.entry(root).or_default();
         self.families.epoch = born;
         self.added = true;
@@ -533,6 +538,26 @@ mod tests {
         assert!(reopen(4, 5, vec![parent]).is_err());
         assert!(reopen(4, 5, vec![root, root]).is_err());
         assert!(reopen(4, 5, vec![root, child]).is_err());
+    }
+
+    #[test]
+    fn a_retirement_spends_one_birth_and_preserves_its_revision_on_reopen() {
+        let (root, child) = ([1; 16], [2; 16]);
+        let mut directory = Families::default();
+        directory.begin().unwrap().birth(root, None, 0).unwrap();
+        let mut turn = directory.begin().unwrap();
+        turn.birth(child, Some(root), 1).unwrap();
+        assert!(turn.birth([3; 16], Some(root), 1).is_err());
+        assert!(directory.retire(root));
+        assert!(!directory.retire(root));
+        let mut opened = Families::reopen(&directory.snapshot().unwrap()).unwrap();
+        assert_eq!(opened.revisions.get(&root), Some(&1));
+        assert_eq!(opened.root(child), Some(root));
+        assert!(opened.retire(child));
+        assert_eq!(opened.revisions.get(&root), Some(&2));
+        assert_eq!(opened.epoch(), 2);
+        let bad: Snapshot = (1, opened.retired.clone(), vec![]);
+        assert!(Families::reopen(&bincode::serialize(&bad).unwrap()).is_err());
     }
 
     #[test]

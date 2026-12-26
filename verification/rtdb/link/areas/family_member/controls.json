@@ -1,5 +1,19 @@
 [
   {
+    "name": "retired_names_are_free",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "(retired as int) + (live as int) <= epoch",
+    "replace": "(live as int) <= epoch",
+    "theorem": "link_roster_fits"
+  },
+  {
+    "name": "retirement_reuses_the_cursor_revision",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "prior < epoch && (next as int) == (prior as int) + 1",
+    "replace": "prior < epoch && (next as int) == (prior as int)",
+    "theorem": "link_revision_step"
+  },
+  {
     "name": "repeated_epoch_on_reopen",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "out == (earlier < later && old_head < new_head)",

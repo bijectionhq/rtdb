@@ -31234,7 +31234,9 @@ rust/crates/typed-memory/src/memory/ended_rows.rs	rewrite_cut_table	shell	thin e
 rust/crates/typed-memory/src/memory/epochs.rs	check_structural_epochs	shell	opens the requested retained cut or head and forwards the ledger independence flag and expectation to StructuralEpochs::check
 rust/crates/typed-memory/src/memory/epochs.rs	gates_erasure	shell	projects legal hold and binding membership for deletions into memory_step::epoch_gates_erasure
 rust/crates/typed-memory/src/memory/family.rs	begin	shell	Installs next_turn's checked epoch and returns a fresh exclusive turn.
+rust/crates/typed-memory/src/memory/family.rs	birth	shell	Reads a member's birth or installs the parent's ancestry and first head for the fresh identity admitted by birth_slot.
 rust/crates/typed-memory/src/memory/family.rs	check_turn	shell	Propagates next_turn failure without installing the epoch.
+rust/crates/typed-memory/src/memory/family.rs	descends_from	shell	Looks up the member and tests membership of the given ancestor in its recorded path.
 rust/crates/typed-memory/src/memory/family.rs	fork_with_birth	shell	Takes the shared ledger lock and forwards the birth to fork_with_birth_locked.
 rust/crates/typed-memory/src/memory/family.rs	fork_with_birth_locked	shell	Opens the retained cut and publishes the child control frame at child_stamp and successor after fork_locked installs inherited state.
 rust/crates/typed-memory/src/memory/family.rs	fresh	shell	Projects membership in the live and retired maps into fresh_member.
@@ -31245,6 +31247,7 @@ rust/crates/typed-memory/src/memory/family.rs	observe	shell	Applies the edit sel
 rust/crates/typed-memory/src/memory/family.rs	ordered_time	shell	Looks up the roster and its members, checks each slot with names_member and folds their order times through extend_family_order.
 rust/crates/typed-memory/src/memory/family.rs	read_body	shell	Restores the derived cursor header and forwards only the remaining bytes to the bounded member position decoder.
 rust/crates/typed-memory/src/memory/family.rs	retain_until	shell	Projects the duration in nanoseconds and maps terminal_hold to a timestamp or its precise tier or range refusal.
+rust/crates/typed-memory/src/memory/family.rs	retire	shell	Moves the live slot to the retired directory and removes its roster entry only after next_revision admits the root's new revision.
 rust/crates/typed-memory/src/memory/family.rs	retirement	shell	Forwards the checked drop_tick and retirement_base to legal_erase_by and maps exhausted clocks to their diagnostics.
 rust/crates/typed-memory/src/memory/family.rs	root	shell	Projects the root identifier from the member map and propagates an absent lookup.
 rust/crates/typed-memory/src/memory/family.rs	snapshot	shell	Serializes the intake, retired roots and ordered membership records.
@@ -31255,12 +31258,14 @@ rust/crates/typed-memory/src/memory/family/transition.rs	agrees	shell	Projects b
 rust/crates/typed-memory/src/memory/family/transition.rs	check_child	shell	Maps the directory's fresh_member refusal to the reused member anomaly.
 rust/crates/typed-memory/src/memory/family/transition.rs	check_member	shell	Requires a live member and maps holds_head over the current directory entry to the family head refusal.
 rust/crates/typed-memory/src/memory/family/transition.rs	control	shell	Reserves the turn before calling the member and dispatches the returned identity and head through after_control.
+rust/crates/typed-memory/src/memory/family/transition.rs	drop_member	shell	Checks the current head and releases the member's lease only after retire succeeds.
 rust/crates/typed-memory/src/memory/family/transition.rs	fork	shell	Checks the parent, new name and available turn before delegating inheritance and publishing the child's returned head.
 rust/crates/typed-memory/src/memory/family/transition.rs	fork_cut	shell	Passes the terminal position, head, floor and held authority to family_step::fork_cut.
 rust/crates/typed-memory/src/memory/family/transition.rs	has_pending_settlement	shell	Queries the shared erase ledger under its lock.
 rust/crates/typed-memory/src/memory/family/transition.rs	inherited_through	shell	Looks backward for the newest marked_by match and otherwise keeps the inherited restore.
 rust/crates/typed-memory/src/memory/family/transition.rs	is_terminal	shell	Projects presence of the ledger's terminal cut.
 rust/crates/typed-memory/src/memory/family/transition.rs	record_resolution	shell	The in-memory member has no external resolution record to append.
+rust/crates/typed-memory/src/memory/family/transition.rs	register_root	shell	Checks liveness, freshness and the ledger's registered_root verdict before forwarding the root head to birth.
 rust/crates/typed-memory/src/memory/family/transition.rs	resolve_owed	shell	Reads the pending ledger entry under lock and applies only the timestamp selected by settlement_time.
 rust/crates/typed-memory/src/memory/family/transition.rs	restore_target	shell	Projects history presence and the optional time through same_reading and delegates the cut decision to family_step::restore_target.
 rust/crates/typed-memory/src/memory/family/transition.rs	seal_successor	shell	Feeds same_family_cut and live_child_of to seal under the open ledger lock and publishes only on Admit.

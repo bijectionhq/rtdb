@@ -88,6 +88,21 @@ theorem stationary_turn {found : Option Nat} {before after : Nat}
   have same := Option.some.inj (old.symm.trans selected)
   simp [takesTurn, same]
 
+def rosterFits (retired live epoch : Nat) : Prop := retired + live ≤ epoch
+
+def revisionStep (prior epoch next : Nat) : Prop := next = prior + 1 ∧ next ≤ epoch
+
+/-- Every live member has room for one more retirement in its own root revision.
+The global roster consumes the same number of births after that retirement. -/
+theorem retirement_preserves_roster {prior retired live epoch : Nat}
+    (fits : rosterFits retired live epoch) (member : 0 < live) (root : prior ≤ retired) :
+    revisionStep prior epoch (prior + 1) ∧ rosterFits (retired + 1) (live - 1) epoch := by
+  unfold rosterFits at fits
+  unfold revisionStep rosterFits
+  omega
+
+#print axioms retirement_preserves_roster
+
 /-- One turn can add at most one member. -/
 def birthSlot (born epoch : Nat) (unique : Bool) : Prop :=
   0 < born ∧ born ≤ epoch ∧ unique = true

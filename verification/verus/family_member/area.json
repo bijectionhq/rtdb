@@ -21,6 +21,9 @@
     "proof::family_step::retirement_base": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::laws::held_retirement": "verification/verus/family_member/laws.rs",
     "proof::family_step::fresh_member": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::roster_fits": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::next_revision": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::laws::retirement_invalidates_the_prior_cursor": "verification/verus/family_member/laws.rs",
     "proof::family_step::birth_slot": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::observed_at": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::ancestry_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -92,6 +95,21 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "roster_forgets_retirements": {
+      "defect": "Retired and live identities each receive the entire intake.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "live <= epoch - retired", "replace": "live <= epoch"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "roster_fits", "category": "postcondition not satisfied"}]
+    },
+    "retirement_refuses_last_turn": {
+      "defect": "A member cannot retire when every turn issued a birth.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if prior < epoch { Some(prior + 1) }", "replace": "if prior < epoch && epoch - prior > 1 { Some(prior + 1) }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "next_revision", "category": "postcondition not satisfied"}]
+    },
+    "cursor_keeps_old_revision": {
+      "defect": "A cursor is rechecked against its own revision after a retirement.",
+      "mutate": [{"file": "verification/verus/family_member/laws.rs", "find": "resume_scan(true, prior, revision, epoch, epoch, 0, false)", "replace": "resume_scan(true, prior, prior, epoch, epoch, 0, false)"}],
+      "expect": [{"file": "verification/verus/family_member/laws.rs", "function": "retirement_invalidates_the_prior_cursor", "category": "assertion failed"}]
+    },
     "admits_a_foreign_reservation": {
       "defect": "A reservation for another database with matching position and time permits a seal.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if database != other || position != through {", "replace": "if position != through {"}],

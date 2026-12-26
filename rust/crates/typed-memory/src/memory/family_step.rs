@@ -56,6 +56,44 @@ pub(super) fn retirement_base(dropped: i64, hold: Option<i64>) -> i64 {
     }
 }
 
+/// A retired identity consumes the same birth slot as a live one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((retired as int) + (live as int) <= epoch),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.rosterFits
+pub(super) fn roster_fits(retired: u64, live: u64, epoch: u64) -> bool {
+    retired <= epoch && live <= epoch - retired
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: family_member = RTDB.Read.FamilyIntake.revisionStep
+pub(super) open spec fn revision_step(prior: u64, epoch: u64, next: u64) -> bool {
+    prior < epoch && (next as int) == (prior as int) + 1
+}
+}
+
+/// Reopening a retired identity advances its root revision exactly as retiring it did.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (prior < epoch),
+    out matches Some(next) ==> revision_step(prior, epoch, next),
+))]
+pub(super) fn next_revision(prior: u64, epoch: u64) -> Option<u64> {
+    if prior < epoch { Some(prior + 1) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_last_birth_can_retire_without_wrapping_a_revision() {
+    assert!(roster_fits(0, 0, 0));
+    assert!(!roster_fits(1, 0, 0));
+    assert!(roster_fits(u64::MAX - 1, 1, u64::MAX));
+    assert!(!roster_fits(u64::MAX, 1, u64::MAX));
+    assert_eq!(next_revision(u64::MAX - 1, u64::MAX), Some(u64::MAX));
+    assert_eq!(next_revision(u64::MAX, u64::MAX), None);
+    assert_eq!(next_revision(1, 1), None);
+}
+
 /// Retirement reserves the identity even when no descendant remains.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (!live && !retired),

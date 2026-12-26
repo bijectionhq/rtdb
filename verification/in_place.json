@@ -102334,11 +102334,13 @@
         "rtdb_typed_memory::memory::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::last_visible": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::live_ancestor": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::next_revision": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::observed_at": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::resume_scan": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::retired_head": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::retirement_base": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::roster_fits": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::same_family_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::scan_budget": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -102557,6 +102559,18 @@
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
           "find": "if clock.is_some() {",
           "replace": "if clock.is_some() && self.failed {"
+        },
+        "roster_refuses_full_capacity": {
+          "function": "rtdb_typed_memory::memory::family_step::roster_fits",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "live <= epoch - retired",
+          "replace": "live < epoch - retired"
+        },
+        "retirement_repeats_a_revision": {
+          "function": "rtdb_typed_memory::memory::family_step::next_revision",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if prior < epoch { Some(prior + 1) }",
+          "replace": "if prior < epoch { Some(prior) }"
         },
         "a_seal_accepts_a_stale_position": {
           "function": "rtdb_typed_memory::memory::family_step::same_family_cut",
