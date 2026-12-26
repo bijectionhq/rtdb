@@ -7460,8 +7460,8 @@ rust/crates/tx/src/transaction_api/settlement.rs	receipt_lifetime	verus	keep	r-w
 rust/crates/tx/src/transaction_api/settlement.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transaction_api/settlement.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome request-local responses cannot bind an original frame	design	active
 rust/crates/tx/src/transaction_api/settlement.rs	system_time	verus	keep	r-w6-tenure	RTDB.Writer.Outcome replay, local guard and transient evidence each exclude a committed cut	design	active
-rust/crates/tx/src/transaction_result.rs	session_values	verus	keep	r-w1-core	How a transaction ended, and whether the commit of a session wrote.	design	active
-rust/crates/tx/src/transaction_result/outcome.rs	session_values	verus	keep	r-w1-core	How a transaction ended, and whether the commit of a session wrote.	design	active
+rust/crates/tx/src/transaction_result.rs	session_values	verus	keep	r-w1-core	Both error views use the same retained anomaly and preserve encoding failures.	design	active
+rust/crates/tx/src/transaction_result/outcome.rs	session_values	verus	keep	r-w1-core	Only an abort can expose a retained refusal, and the original optional anomaly is preserved.	design	active
 rust/crates/tx/src/typed/cells.rs	w18_c02_steps	verus	keep	r-w1-core	W18-C02: Pure decisions for typed cells, definition histories, signed recovery payloads, restores, password logins and spatial postings. (w18_c02_steps)	inferred	active
 rust/crates/tx/src/typed/cells/cells_step.rs	w18_c02_steps	verus	keep	r-w1-core	W18-C02: Pure decisions for typed cells, definition histories, signed recovery payloads, restores, password logins and spatial postings. (w18_c02_steps)	design	active
 rust/crates/tx/src/typed/cells/columnar.rs	w21_c11_steps	verus	keep	r-w1-core	W21-C11: typed column reads preserve units read failures and the exact bytes of nonempty visibility labels (w21_c11_steps)	inferred	active

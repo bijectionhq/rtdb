@@ -35,4 +35,18 @@ impl TransactionResult {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Committed)))]
     pub fn committed(&self) -> bool { matches!(self, Self::Committed { .. }) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+        TransactionResult::Committed { .. } => out is None,
+        TransactionResult::Aborted { error, .. } => out == match error {
+            Some(reason) => Some(&reason),
+            None => None,
+        },
+    }))]
+    pub(crate) fn retained_error(&self) -> Option<&RetainedAnomaly> {
+        match self {
+            Self::Committed { .. } => None,
+            Self::Aborted { error, .. } => error.as_ref(),
+        }
+    }
 }

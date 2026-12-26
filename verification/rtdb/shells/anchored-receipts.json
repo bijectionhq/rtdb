@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transaction_result.rs"],
+      "require": {
+        "the reported and encoded anomaly share the retained outcome and encoding failures propagate": "pub fn error\\(&self\\) -> Option<&Anomaly> \\{\\s*self\\.retained_error\\(\\)\\.map\\(std::ops::Deref::deref\\)\\s*\\}\\s*pub fn encoded_error\\(&self\\) -> Result<Option<RetainedBytes>> \\{\\s*self\\.retained_error\\(\\)\\.map\\(rtdb_format::diagnostic::RetainedAnomaly::encode\\)\\.transpose\\(\\)\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/family/request.rs"
       ],

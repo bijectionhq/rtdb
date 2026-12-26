@@ -6588,6 +6588,13 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_retained_anomaly_projections_preserve_failed_encoding(self):
+        law = "the reported and encoded anomaly share the retained outcome and encoding failures propagate"
+        self.check_rejected_replacements("anchored-receipts", law,
+                                         "self.retained_error().map(std::ops::Deref::deref)", ("None",))
+        self.check_rejected_replacements("anchored-receipts", law,
+                                         "RetainedAnomaly::encode).transpose()", ("RetainedAnomaly::encode).transpose().or(Ok(None))",))
+
     def test_capacity_conditions_share_the_unadorned_refusal(self):
         shell = "capacity-refusal"
         for law, original, replacement in (

@@ -85,6 +85,13 @@ pub fn a_failure_ends_no_transaction(txn: TxnState, by: FailedBy) {
     assert(open ==> status is Failed);
 }
 
+pub fn a_retained_refusal_requires_an_abort(result: &crate::outcome::TransactionResult) {
+    let committed = result.committed();
+    let refusal = result.retained_error();
+    assert(committed ==> refusal is None);
+    assert(refusal is Some ==> result is Aborted);
+}
+
 // LAW: a commit without a transaction committed nothing.
 pub fn no_transaction_commits_nothing(result: &CommitResult) {
     let committed = result.committed();

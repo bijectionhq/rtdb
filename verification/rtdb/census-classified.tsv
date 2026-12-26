@@ -31654,6 +31654,8 @@ rust/crates/tx/src/transact/system_tables.rs	write_constraints	shell	Writes chan
 rust/crates/tx/src/transact/system_tables.rs	write_declarations	shell	Looks up the latest definition for each staged table and applies the index and constraint edits to the buffer
 rust/crates/tx/src/transaction_api/request.rs	declare	shell	checks the existing row tables and appends the admitted declaration
 rust/crates/tx/src/transaction_api/request.rs	table	shell	borrows the table of the stated row operation
+rust/crates/tx/src/transaction_result.rs	encoded_error	shell	encodes the same retained_error projection and transposes the encoder result without swallowing its error
+rust/crates/tx/src/transaction_result.rs	error	shell	dereferences the exact retained_error projection
 rust/crates/tx/src/typed/cells.rs	attached_units	shell	copies the units of a row and refuses a cell that holds none; open callees: invalid (tx/src/typed/cells/common.rs)
 rust/crates/tx/src/typed/cells.rs	bytes_value	shell	wraps bytes as the column that holds them; open callees: type_mismatch (tx/src/typed/cells/common.rs)
 rust/crates/tx/src/typed/cells.rs	cells	shell	stores each column that holds a value, and cells_step::cell_room sizes the map

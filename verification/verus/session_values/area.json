@@ -14,6 +14,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::outcome::TransactionResult::retained_error": "rust/crates/tx/src/transaction_result/outcome.rs",
+    "proof::laws::a_retained_refusal_requires_an_abort": "verification/verus/session_values/laws.rs",
     "proof::statement_instant::StatementInstant::at_floor": "rust/crates/lang/src/context/statement_instant.rs",
     "proof::statement_instant::StatementInstant::pinned": "rust/crates/lang/src/context/statement_instant.rs",
     "proof::statement_instant::StatementInstant::as_instant": "rust/crates/lang/src/context/statement_instant.rs",
@@ -69,6 +71,11 @@
     "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs"
   },
   "controls": {
+    "an_aborted_transaction_loses_its_retained_refusal": {
+      "defect": "An abort with a recorded refusal appears to have none.",
+      "mutate": [{"file":"rust/crates/tx/src/transaction_result/outcome.rs","find":"Self::Aborted { error, .. } => error.as_ref(),","replace":"Self::Aborted { error, .. } => None,"}],
+      "expect": [{"file":"rust/crates/tx/src/transaction_result/outcome.rs","function":"retained_error","category":"postcondition not satisfied"}]
+    },
     "statement_cut_loses_subsecond_order": {
       "defect": "A later cut within the same second loses to the earlier wall clock.",
       "mutate": [{

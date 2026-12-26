@@ -95707,6 +95707,7 @@
         "rtdb_tx::transaction_api::settlement::Ordered::try_map": "rust/crates/tx/src/transaction_api/settlement.rs",
         "rtdb_tx::transaction_api::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
         "rtdb_tx::transaction_result::outcome::TransactionResult::committed": "rust/crates/tx/src/transaction_result/outcome.rs",
+        "rtdb_tx::transaction_result::outcome::TransactionResult::retained_error": "rust/crates/tx/src/transaction_result/outcome.rs",
         "rtdb_tx::transaction_result::outcome::TransactionResult::tx_key": "rust/crates/tx/src/transaction_result/outcome.rs",
         "rtdb_tx::typed::cells::cells_step::cell_room": "rust/crates/tx/src/typed/cells/cells_step.rs",
         "rtdb_tx::typed::cells::cells_step::column_source": "rust/crates/tx/src/typed/cells/cells_step.rs",
@@ -98461,6 +98462,12 @@
           "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
           "find": "    now < last\n}\n",
           "replace": "    now <= last\n}\n"
+        },
+        "tx_abort_loses_retained_refusal": {
+          "function": "rtdb_tx::transaction_result::outcome::TransactionResult::retained_error",
+          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "find": "Self::Aborted { error, .. } => error.as_ref(),",
+          "replace": "Self::Aborted { error, .. } => None,"
         },
         "w20_c12_tally_indexes_unchanged": {
           "function": "rtdb_tx::transact::candidate::tally::tally_step::indexes_unchanged",
