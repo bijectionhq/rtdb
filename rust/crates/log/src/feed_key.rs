@@ -53,7 +53,8 @@ impl FeedInterval {
 
     pub fn intersect(&self, other: &Self) -> Option<Self> {
         let shared = self.bounds().shared(other.bounds())?;
-        Some(Self { start: shared.low.to_vec(), end: shared.high.map(|high| high.to_vec()) })
+        let (start, end) = selection::own(shared);
+        Some(Self { start, end })
     }
 }
 
@@ -77,6 +78,20 @@ mod tests {
         interval.start.push(0);
         assert!(!interval.valid());
         assert!(!FeedInterval { start: vec![], end: Some(vec![]) }.valid());
+    }
+
+    #[test]
+    fn a_feed_overlap_owns_the_tighter_bound_in_either_order() {
+        let open = FeedInterval { start: vec![0, 3], end: None };
+        let wider = FeedInterval { start: vec![0], end: None };
+        let finite = FeedInterval { start: vec![0, 1], end: Some(vec![0, 5]) };
+        let expected = FeedInterval { start: vec![0, 3], end: Some(vec![0, 5]) };
+        assert_eq!(open.intersect(&wider), Some(open.clone()));
+        assert_eq!(open.intersect(&finite), Some(expected.clone()));
+        assert_eq!(finite.intersect(&open), Some(expected.clone()));
+        assert!(expected.contains(&[0, 3]));
+        assert!(!expected.contains(&[0, 5]));
+        assert_eq!(expected.intersect(&FeedInterval { start: vec![0, 5], end: None }), None);
     }
 
     #[test]

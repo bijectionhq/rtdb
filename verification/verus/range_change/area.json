@@ -10,6 +10,8 @@
   "required_functions": {
     "proof::birth::feed_key": "rust/crates/value/src/birth.rs",
     "proof::selection::valid": "rust/crates/log/src/feed_key/selection.rs",
+    "proof::selection::own": "rust/crates/log/src/feed_key/selection.rs",
+    "proof::laws::owned_overlap": "verification/verus/range_change/laws.rs",
     "proof::laws::birth_is_stable": "verification/verus/range_change/laws.rs",
     "proof::laws::overlap_is_exact": "verification/verus/range_change/laws.rs",
     "proof::range_change::requested": "rust/crates/database/src/feeds/range_change.rs",
@@ -22,6 +24,16 @@
     "proof::laws::a_series_is_named_beside_an_erase_for_a_standing_sample": "verification/verus/range_change/laws.rs"
   },
   "controls": {
+    "lose_the_stop_of_an_owned_interval": {
+      "defect": "A finite intersection becomes unbounded on return.",
+      "mutate": [{"file":"rust/crates/log/src/feed_key/selection.rs","find":"Some(high) => Some(high.to_vec()),","replace":"Some(high) => None,"}],
+      "expect": [{"file":"rust/crates/log/src/feed_key/selection.rs","function":"own","category":"postcondition not satisfied"}]
+    },
+    "open_only_the_first_interval": {
+      "defect": "An intersection takes both endpoints from the first request.",
+      "mutate": [{"file":"verification/verus/range_change/laws.rs","find":"crate::selection::own(both)","replace":"crate::selection::own(one)"}],
+      "expect": [{"file":"verification/verus/range_change/laws.rs","function":"owned_overlap","category":"assertion failed"}]
+    },
     "replace_one_byte_birth_key": {
       "defect": "A one-byte explicit key is replaced by the database identity.",
       "mutate": [{"file": "rust/crates/value/src/birth.rs", "find": "if provided.is_empty()", "replace": "if provided.len() <= 1"}],

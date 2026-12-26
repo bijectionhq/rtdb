@@ -36,6 +36,27 @@ fn overlap_is_exact<'a>(one: KeyBounds<'a>, other: KeyBounds<'a>) {
     assert(overlap == (shared is Some));
 }
 
+/// The returned owned interval routes exactly the keys shared by the two admitted inputs.
+fn owned_overlap<'a>(one: KeyBounds<'a>, other: KeyBounds<'a>, key: &[u8]) {
+    if !valid(one) || !valid(other) { return; }
+    let left = one.contains(key);
+    let right = other.contains(key);
+    if let Some(both) = one.shared(other) {
+        let (start, end) = crate::selection::own(both);
+        let high = match &end { Some(stop) => Some(stop.as_slice()), None => None };
+        let opened = KeyBounds { low: start.as_slice(), high };
+        assert(opened.low@ == both.low@ && opened.stop_bytes() == both.stop_bytes());
+        assert(opened.proper());
+        let admitted = valid(opened);
+        assert(admitted);
+        let routed = opened.contains(key);
+        assert(opened.holds(key@) == both.holds(key@));
+        assert(routed == (left && right));
+    } else {
+        assert(!(left && right));
+    }
+}
+
 /// A range that the page passes over holds no key, so no change of it is lost.
 fn a_range_that_is_passed_over_holds_no_key(low: &[u8], end: Option<&[u8]>, key: &[u8]) {
     let range = requested(low, end);

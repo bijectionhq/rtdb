@@ -68282,6 +68282,7 @@
         "rtdb_log::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
         "rtdb_log::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
         "rtdb_log::ends::SettledEnd::settled": "rust/crates/log/src/ends.rs",
+        "rtdb_log::feed_key::selection::own": "rust/crates/log/src/feed_key/selection.rs",
         "rtdb_log::feed_key::selection::valid": "rust/crates/log/src/feed_key/selection.rs",
         "rtdb_log::fresh::fresh_step::cold": "rust/crates/log/src/fresh_step.rs",
         "rtdb_log::fresh::fresh_step::committed_cut": "rust/crates/log/src/fresh_step.rs",
@@ -69101,6 +69102,12 @@
           "file": "rust/crates/log/src/feed_key/selection.rs",
           "find": "    bounds.is_proper()",
           "replace": "    true"
+        },
+        "lose_the_stop_of_an_owned_interval": {
+          "function": "rtdb_log::feed_key::selection::own",
+          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "find": "Some(high) => Some(high.to_vec()),",
+          "replace": "Some(high) => None,"
         },
         "first_position": {
           "function": "rtdb_log::segment_log::prepared::bind",
