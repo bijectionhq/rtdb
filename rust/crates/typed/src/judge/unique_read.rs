@@ -58,5 +58,7 @@ mod tests {
         assert_eq!(counts(ordered, true, ordered), Some(Counts::Active(&1)));
         assert_eq!(counts(None::<Named<'_, i32>>, false, ordered), Some(Counts::Staged(&1)));
         assert_eq!((counts(other, false, ordered), counts(None::<Named<'_, i32>>, true, ordered)), (None, None));
+        assert_eq!(counts(None::<Named<'_, i32>>, false, other), None);
+        assert_eq!(counts(ordered, false, Some(Named { index: &2, ordered: true })), Some(Counts::Active(&1)));
     }
 }

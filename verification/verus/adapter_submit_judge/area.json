@@ -200,6 +200,11 @@
     "proof::evidence::is_of_window": "rust/crates/typed/src/judge/evidence.rs",
     "proof::evidence::tells_of_an_erase": "rust/crates/typed/src/judge/evidence.rs",
     "proof::evidence::holds_once": "rust/crates/typed/src/judge/evidence.rs",
+    "proof::guard_reads::reads": "rust/crates/typed/src/judge/guard_reads.rs",
+    "proof::guard_reads::registry_at": "rust/crates/typed/src/judge/guard_reads.rs",
+    "proof::unique_read::counts": "rust/crates/typed/src/judge/unique_read.rs",
+    "proof::laws::registry_and_history_share_the_basis": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::staged_index_cannot_mask_an_unordered_active_one": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::disclosure_is_inside_the_checked_window": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::unique_count_needs_every_prefix": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::pool::emptied": "rust/crates/typed/src/bound/pool.rs",
@@ -212,6 +217,21 @@
     "proof::laws::copies_agree": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
+    "registry_forgets_the_basis": {
+      "defect": "The registry is read at the predecessor for an unchanged guard.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/guard_reads.rs", "find": "Claim::Unchanged { since } => Some(since),\n    }\n}\n\n/// `present`", "replace": "Claim::Unchanged { since: _ } => None,\n    }\n}\n\n/// `present`"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/guard_reads.rs", "function": "registry_at", "category": "postcondition not satisfied"}]
+    },
+    "fixed_guard_reads_standing_rows": {
+      "defect": "A fixed-time unchanged guard reads standing rows it did not ask for.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/guard_reads.rs", "find": "after: Some(since), standing: present", "replace": "after: Some(since), standing: true"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/guard_reads.rs", "function": "reads", "category": "postcondition not satisfied"}]
+    },
+    "staged_index_outlives_the_definition": {
+      "defect": "A staged index prepared before a table redefinition is accepted.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/unique_read.rs", "find": "if staged.ordered && !redefined { Some", "replace": "if staged.ordered { Some"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/unique_read.rs", "function": "counts", "category": "postcondition not satisfied"}]
+    },
     "empty_plan_has_a_history": {
       "defect": "The first group starts with a history already allocated.",
       "mutate": [{"file": "rust/crates/typed/src/judge/bounds/charges.rs", "find": "histories: Histories::new(),", "replace": "histories: { let mut h = Histories::<S>::new(); h.open(); h },"}],

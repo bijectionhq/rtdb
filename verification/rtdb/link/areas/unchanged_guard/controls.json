@@ -1,5 +1,12 @@
 [
   {
+    "name": "registry_uses_the_predecessor",
+    "file": "rust/crates/typed/src/judge/guard_reads.rs",
+    "find": "Claim::Unchanged { since: basis } => Some(basis)",
+    "replace": "Claim::Unchanged { since: basis } => None",
+    "theorem": "link_registry_at_spec"
+  },
+  {
     "name": "registry_at_basis_is_new",
     "file": "rust/crates/typed/src/judge/evidence.rs",
     "find": "registry matches Some(at) ==> since < at",

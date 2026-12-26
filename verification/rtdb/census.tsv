@@ -4528,7 +4528,7 @@ rust/crates/typed/src/judge/decision_step.rs	rust/crates/typed	kernel	35	24	0	0	
 rust/crates/typed/src/judge/evidence.rs	rust/crates/typed	kernel+test	5	1	2	0	0	0	0	0	2	0	3	0	adapter_submit_judge
 rust/crates/typed/src/judge/fence.rs	rust/crates/typed	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/typed/src/judge/fence/claims.rs	rust/crates/typed	kernel	3	2	0	0	0	0	0	0	0	1	2	0	fence_claims
-rust/crates/typed/src/judge/guard_reads.rs	rust/crates/typed	kernel+test	5	0	0	0	0	2	0	0	1	2	0	0	-
+rust/crates/typed/src/judge/guard_reads.rs	rust/crates/typed	kernel+test	5	0	2	0	0	0	0	0	1	2	2	0	-
 rust/crates/typed/src/judge/held_account.rs	rust/crates/typed	kernel+test	5	0	0	0	0	3	0	0	2	0	0	0	-
 rust/crates/typed/src/judge/judge_step.rs	rust/crates/typed	kernel+test	30	13	2	0	0	0	0	0	7	8	15	0	adapter_submit_judge;decided_once;receipt_lifetime;receipt_visibility
 rust/crates/typed/src/judge/own_write.rs	rust/crates/typed	kernel	3	1	0	0	0	0	0	0	0	2	1	0	write_licence
@@ -4541,7 +4541,7 @@ rust/crates/typed/src/judge/sweep_page.rs	rust/crates/typed	kernel+test	3	0	0	0	
 rust/crates/typed/src/judge/told.rs	rust/crates/typed	kernel+test	4	0	0	1	0	2	0	0	1	0	0	0	-
 rust/crates/typed/src/judge/unchanged.rs	rust/crates/typed	kernel+test	12	2	3	0	0	0	0	0	6	1	5	0	adapter_submit_judge
 rust/crates/typed/src/judge/unique.rs	rust/crates/typed	kernel+test	5	1	0	0	0	0	0	0	4	0	1	0	adapter_submit_judge
-rust/crates/typed/src/judge/unique_read.rs	rust/crates/typed	kernel+test	3	0	0	0	0	1	0	0	1	1	0	0	-
+rust/crates/typed/src/judge/unique_read.rs	rust/crates/typed	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	adapter_submit_judge
 rust/crates/typed/src/judge/woken.rs	rust/crates/typed	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/typed/src/judge/write_gate.rs	rust/crates/typed	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	write_gate
 rust/crates/typed/src/key_walk.rs	rust/crates/typed	kernel+test	19	4	10	0	0	0	0	0	3	2	14	0	change_reach;primary_walk;walk_ranges;window_rows

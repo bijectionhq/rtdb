@@ -42,6 +42,18 @@ def OnlyImagesMoved (before after image : R → Prop) : Prop :=
 
 def NoneAfter (at_ : Option Nat) (since : Nat) : Prop := ∀ change, at_ = some change → change ≤ since
 
+inductive GuardClaim where
+  | absent
+  | unchanged (since : Nat)
+
+def registryBasis : GuardClaim → Option Nat
+  | .absent => none
+  | .unchanged since => some since
+
+theorem registry_names_only_the_claimed_cut (claim : GuardClaim) (position : Nat) :
+    registryBasis claim = some position ↔ claim = .unchanged position := by
+  cases claim <;> simp [registryBasis]
+
 /-- Registry changes have to be new to the guard.
 An earlier table replacement or erase may be reported, but every reported change must already be held. -/
 def EvidenceWindow (since through : Nat) (registry wholesale redacted : Option Nat) : Prop :=

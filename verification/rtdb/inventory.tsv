@@ -7132,6 +7132,7 @@ rust/crates/typed/src/judge/decision_step.rs	typed_fold_core_steps	verus	keep	r-
 rust/crates/typed/src/judge/evidence.rs	adapter_submit_judge	verus	keep	r-w1-core	Guard evidence through the predecessor, disclosure strictly after the basis, and consistent holder counts across every key	design	active
 rust/crates/typed/src/judge/fence.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	inferred	active
 rust/crates/typed/src/judge/fence/claims.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
+rust/crates/typed/src/judge/guard_reads.rs	adapter_submit_judge	verus	keep	r-w1-core	Guard selection and history share exactly the claimed basis, including the last representable position	design	active
 rust/crates/typed/src/judge/judge_step.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 rust/crates/typed/src/judge/judge_step.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: the steps that judge an adapter submission and its readable window	inferred	active
 rust/crates/typed/src/judge/judge_step.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
@@ -7140,6 +7141,7 @@ rust/crates/typed/src/judge/own_write.rs	write_licence	verus	keep	r-w1-core	Repl
 rust/crates/typed/src/judge/row_history.rs	change_images	verus	keep	r-w4-query	CHANGE-IMAGES-5: of the versions read of a row, every slice that the basis and the head do not share is handed over with its own version's payload: RTDB.Transaction.StoredHistory	design	active
 rust/crates/typed/src/judge/unchanged.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge the verdict of an unchanged guard, which asks each version its own question: RTDB.Transaction.GuardAnswers.Judged	design	active
 rust/crates/typed/src/judge/unique.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the count of a unique tuple over the final overlay [R87]	design	active
+rust/crates/typed/src/judge/unique_read.rs	adapter_submit_judge	verus	keep	r-w1-core	Only a missing active index permits the prepared ordered index of the current definition to count	design	active
 rust/crates/typed/src/judge/woken.rs	woken_reader	verus	keep	r-w1-core	Which commit ends an answer for its reader, for both judges of a witness (RTDB.Read.Visibility.hidden_payload_noninterference)	design	active
 rust/crates/typed/src/judge/write_gate.rs	write_gate	verus	keep	r-w4-query	The label gate of typed writes	design	active
 rust/crates/typed/src/key_walk.rs	change_reach	verus	keep	r-w4-query	RTDB.Read.IndexPostings CHANGE-REACH-2..3: a put posts its unit and expiry entries where the seeks look, and a sweep ends no needed entry	design	active

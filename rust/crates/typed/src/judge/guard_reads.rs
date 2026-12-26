@@ -11,6 +11,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: unchanged_guard
 pub(super) enum Claim {
     /// The commit finds none.
     Absent,
@@ -58,13 +59,18 @@ pub(super) open spec fn named<P>(places: Places<P>) -> Option<P> {
 /// A change at `at` can make the claim false though no row that stands tells of it.
 pub(super) open spec fn concerns(claim: Claim, at: u64) -> bool { claim matches Claim::Unchanged { since } && since < at }
 
+// lean-link: unchanged_guard = RTDB.Transaction.UnchangedAnswer.registryBasis
+pub(super) open spec fn registry_at_spec(claim: Claim) -> Option<u64> {
+    match claim {
+        Claim::Absent => None,
+        Claim::Unchanged { since: basis } => Some(basis),
+    }
+}
+
 }
 
 /// The position at which the registry's members are read, `None` for the predecessor. They are the members that the caller read.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match claim {
-    Claim::Absent => None,
-    Claim::Unchanged { since } => Some(since),
-}))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == registry_at_spec(claim)))]
 pub(super) fn registry_at(claim: Claim) -> Option<u64> {
     match claim {
         Claim::Absent => None,
@@ -77,8 +83,9 @@ pub(super) fn registry_at(claim: Claim) -> Option<u64> {
     None => named(places) is None,
     Some(reads) => {
         &&& named(places) == Some(*reads.of)
-        &&& forall|at: u64| concerns(claim, at) ==> #[trigger] hears(reads, at)
-        &&& claim is Absent || present ==> reads.standing
+        &&& reads.after == registry_at_spec(claim)
+        &&& forall|at: u64| concerns(claim, at) == #[trigger] hears(reads, at)
+        &&& reads.standing == (claim is Absent || present)
     },
 }))]
 pub(super) fn reads<P>(claim: Claim, present: bool, places: Places<'_, P>) -> Option<Reads<'_, P>> {
@@ -105,5 +112,7 @@ mod tests {
         assert_eq!(reads(Claim::Absent, false, Places::Own(&"own")), Some(Reads { of: &"own", after: None, standing: true }));
         assert_eq!(reads::<&str>(since, true, Places::Registry(None)), None);
         assert_eq!((registry_at(since), registry_at(Claim::Absent)), (Some(4), None));
+        let last = Claim::Unchanged { since: u64::MAX };
+        assert_eq!(reads(last, false, Places::Own(&"own")), Some(Reads { of: &"own", after: Some(u64::MAX), standing: false }));
     }
 }

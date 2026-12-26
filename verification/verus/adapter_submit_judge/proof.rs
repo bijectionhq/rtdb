@@ -43,6 +43,10 @@ mod prefix;
 mod unique;
 #[path = "../../../rust/crates/typed/src/judge/evidence.rs"]
 mod evidence;
+#[path = "../../../rust/crates/typed/src/judge/guard_reads.rs"]
+mod guard_reads;
+#[path = "../../../rust/crates/typed/src/judge/unique_read.rs"]
+mod unique_read;
 #[path = "../../../rust/crates/typed/src/judge/bounds/debits.rs"]
 mod debits;
 #[path = "../../../rust/crates/typed/src/judge/bounds/rows.rs"]

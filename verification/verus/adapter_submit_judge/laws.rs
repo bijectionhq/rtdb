@@ -46,6 +46,23 @@ fn opening_a_group_keeps_its_number<K: Ord + Copy, P, F: FnOnce(usize) -> P>(key
     assert(charges.histories.count() == 1 && call_ensures(plan, (opened,), charges.groups@[0]));
 }
 
+fn registry_and_history_share_the_basis<P>(since: u64, places: &P, present: bool) {
+    let claim = crate::guard_reads::Claim::Unchanged { since };
+    let position = crate::guard_reads::registry_at(claim);
+    let answer = crate::guard_reads::reads(claim, present, crate::guard_reads::Places::Registry(Some(places)));
+    assert(answer matches Some(read) && read.after == position && read.after == Some(since)
+        && read.standing == present && *read.of == *places);
+}
+
+fn staged_index_cannot_mask_an_unordered_active_one<A, S>(active: &A, staged: &S) {
+    let found = crate::unique_read::counts(
+        Some(crate::unique_read::Named { index: active, ordered: false }),
+        false,
+        Some(crate::unique_read::Named { index: staged, ordered: true }),
+    );
+    assert(found is None);
+}
+
 fn disclosure_is_inside_the_checked_window(since: u64, through: u64, at: u64, wholesale: Option<u64>) {
     let rows = crate::evidence::is_of_window(since, through, None, wholesale, Some(at));
     let tells = crate::evidence::tells_of_an_erase(since, Some(at));

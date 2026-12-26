@@ -10,6 +10,17 @@ namespace RTDB.Link.unchanged_guard
 
 open RTDB.Transaction RTDB.System.Compose
 
+def claimOf : UnchangedAnswer.GuardClaim → Claim
+  | .absent => .Absent
+  | .unchanged since => .Unchanged since
+
+theorem link_registry_at_spec (claim : UnchangedAnswer.GuardClaim) :
+    registry_at_spec (claimOf claim) = UnchangedAnswer.registryBasis claim := by
+  cases claim <;> rfl
+
+#print axioms link_registry_at_spec
+#print axioms UnchangedAnswer.registry_names_only_the_claimed_cut
+
 theorem link_is_of_window_spec (since through : Nat) (registry wholesale redacted : Option Nat) :
     is_of_window_spec since through registry wholesale redacted ↔
       UnchangedAnswer.EvidenceWindow since through registry wholesale redacted := by
