@@ -77,6 +77,8 @@ pub fn renote<A: Copy, K: Copy, Times: Members<(A, K)>, Marks: Members<K>>(
     ensures
         no_empty_list::<G, T, S, M>(*final(map)),
         only(*old(map), *final(map), group, final(map).held(group)),
+        (final(map).held(group) is Some) <==>
+            (stands || exists|one: T| one != item && #[trigger] listed(*old(map), group, one)),
         forall|other: G| other != group ==> #[trigger] final(map).held(other) == old(map).held(other),
         forall|other: G, one: T| #[trigger] listed(*final(map), other, one)
             == if other == group && one == item { stands } else { listed(*old(map), other, one) },
@@ -102,6 +104,17 @@ pub fn list_under<G, T: Copy, S: Grouped<T>, M: Rows<G, S>>(map: &mut M, group: 
         assert forall|other: G, one: T| #[trigger] listed(*map, other, one)
             == (if other == group && one == item { stands } else { listed(*old(map), other, one) }) by {
             if other == group { assert(held_list.has(one) == (if one == item { stands } else { listed(*old(map), other, one) })); }
+        }
+        assert(listed(*map, group, item) == stands);
+        if let Some(current) = map.held(group) {
+            assert(exists|one: T| current.has(one));
+            let one = choose|one: T| current.has(one);
+            assert(listed(*map, group, one));
+            if one != item { assert(listed(*old(map), group, one)); }
+        } else {
+            assert forall|one: T| one != item implies !#[trigger] listed(*old(map), group, one) by {
+                assert(!listed(*map, group, one));
+            }
         }
     }
 }
@@ -326,5 +339,16 @@ mod tests {
         assert!(!map.contains_key(&1));
         list_under(&mut map, 2, &other, false);
         assert!(map.is_empty());
+        let empty = map.clone();
+        list_under(&mut map, 2, &other, false);
+        list_under(&mut map, 2, &one, true);
+        list_under(&mut map, 2, &one, true);
+        list_under(&mut map, 2, &other, false);
+        assert_eq!(map.len(), 1);
+        assert_eq!(map.get(&2).unwrap().len(), 1);
+        assert!(map.get(&2).unwrap().contains(&one));
+        assert!(empty.is_empty());
+        assert_eq!(before.get(&2).unwrap().len(), 2);
+        assert!(before.get(&2).unwrap().contains(&other));
     }
 }

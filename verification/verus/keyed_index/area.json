@@ -44,6 +44,32 @@
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
+    "a_surviving_sibling_is_ignored": {
+      "defect": "Removing one item is said to drop its whole group even when a different member remains.",
+      "mutate": [{
+        "file": "rust/crates/value/src/keyed_index.rs",
+        "find": "(stands || exists|one: T| one != item && #[trigger] listed(*old(map), group, one))",
+        "replace": "stands"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/keyed_index.rs",
+        "function": "list_under",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_removed_member_counts_as_its_own_sibling": {
+      "defect": "The last member keeps its group present after removal.",
+      "mutate": [{
+        "file": "rust/crates/value/src/keyed_index.rs",
+        "find": "(stands || exists|one: T| one != item && #[trigger] listed(*old(map), group, one))",
+        "replace": "(stands || exists|one: T| #[trigger] listed(*old(map), group, one))"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/keyed_index.rs",
+        "function": "list_under",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "duplicate_insert_reports_a_change": {
       "defect": "The insertion result is reversed so a duplicate appears to change the set.",
       "mutate": [{
@@ -218,6 +244,11 @@
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "standard_enter_then_leave",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "standard_edit_history",
+          "category": "assertion failed"
         }
       ]
     },
@@ -240,6 +271,11 @@
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "standard_enter_then_leave",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "standard_edit_history",
+          "category": "assertion failed"
         }
       ]
     },
@@ -261,6 +297,11 @@
         {
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "standard_enter_then_leave",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "standard_edit_history",
           "category": "assertion failed"
         }
       ]
