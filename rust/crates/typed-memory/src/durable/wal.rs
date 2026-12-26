@@ -365,3 +365,57 @@ fn write_synced<F: Medium>(file: &mut F, bytes: &[u8]) -> Result<(), F::Error> {
         Err(error) => Err(error),
     }
 }
+
+/// Only covered frames can stream through scratch space without retaining a body.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (number <= checkpoint)))]
+pub(super) fn covered(number: u64, checkpoint: u64) -> bool {
+    number <= checkpoint
+}
+
+pub(super) enum Chain {
+    Continuous,
+    Noncontiguous,
+    MissingPrefix,
+}
+
+/// The first frame may overlap the checkpoint or start at its successor.
+/// Every later frame must be the exact successor, even in a covered prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    previous matches Some(prior) ==> (
+        ((out is Continuous) == (number as int == prior as int + 1))
+        && ((out is Noncontiguous) == (number as int != prior as int + 1))
+    ),
+    previous is None ==> (
+        ((out is Continuous) == (0 < number && number as int <= checkpoint as int + 1))
+        && ((out is Noncontiguous) == (number == 0))
+        && ((out is MissingPrefix) == (number as int > checkpoint as int + 1))
+    ),
+))]
+pub(super) fn chain(previous: Option<u64>, number: u64, checkpoint: u64) -> Chain {
+    if let Some(prior) = previous {
+        if prior < u64::MAX && number == prior + 1 {
+            Chain::Continuous
+        } else {
+            Chain::Noncontiguous
+        }
+    } else if number == 0 {
+        Chain::Noncontiguous
+    } else if checkpoint < u64::MAX && number > checkpoint + 1 {
+        Chain::MissingPrefix
+    } else {
+        Chain::Continuous
+    }
+}
+
+/// Empty and fully covered logs retain the checkpoint sequence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= checkpoint,
+    previous is None ==> out == checkpoint,
+    previous matches Some(last) ==> out >= last && (out == last || out == checkpoint),
+))]
+pub(super) fn recovered_sequence(previous: Option<u64>, checkpoint: u64) -> u64 {
+    match previous {
+        Some(last) if last > checkpoint => last,
+        _ => checkpoint,
+    }
+}

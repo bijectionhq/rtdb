@@ -6,6 +6,9 @@
     "wal"
   ],
   "required_functions": {
+    "proof::wal::covered": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::chain": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::recovered_sequence": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::opened": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::sequence": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::stopped": "rust/crates/typed-memory/src/durable/wal.rs",
@@ -23,6 +26,26 @@
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "reapply_checkpoint": {
+      "defect": "The decision at the checkpoint is replayed.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "    number <= checkpoint\n}", "replace": "    number < checkpoint\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "covered", "category": "postcondition not satisfied"}]
+    },
+    "allow_chain_gaps": {
+      "defect": "The reader skips a decision in the middle of the file.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "number == prior + 1", "replace": "number >= prior + 1"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "chain", "category": "postcondition not satisfied"}]
+    },
+    "reject_rotated_successor": {
+      "defect": "The first decision after rotation is rejected.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "number > checkpoint + 1", "replace": "number >= checkpoint + 1"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "chain", "category": "postcondition not satisfied"}]
+    },
+    "rewind_to_covered_tail": {
+      "defect": "A covered WAL tail rolls back the checkpoint sequence.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "Some(last) if last > checkpoint => last,", "replace": "Some(last) => last,"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "recovered_sequence", "category": "postcondition not satisfied"}]
+    },
     "opened_in_group": {
       "defect": "The first decision waits for a group nobody began.",
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "grouping: false,", "replace": "grouping: true,"}],

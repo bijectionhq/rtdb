@@ -120,7 +120,8 @@ pub fn replay<E: From<io::Error>>(
         let number = u64::from_le_bytes(sequence);
         let mut remaining = size - width as u64;
         body.clear();
-        if number <= checkpoint {
+        let covered = wal::covered(number, checkpoint);
+        if covered {
             // Even covered frames must pass the full payload CRC. They
             // need neither a decision-sized allocation nor JSON decoding.
             while remaining > 0 {
@@ -142,20 +143,14 @@ pub fn replay<E: From<io::Error>>(
             "invalid WAL payload CRC"
         );
         require!(width == 8, "missing WAL sequence");
-        // The old WAL can start inside the checkpoint. A rotated WAL
-        // can start at its successor. Both must form one unbroken chain.
-        if let Some(prior) = previous {
-            require!(prior.checked_add(1) == Some(number), "noncontiguous WAL");
-        } else {
-            require!(number > 0, "noncontiguous WAL");
-            require!(
-                number <= checkpoint.saturating_add(1),
-                "missing WAL decisions"
-            );
+        match wal::chain(previous, number, checkpoint) {
+            wal::Chain::Continuous => (),
+            wal::Chain::Noncontiguous => return Err(invalid("noncontiguous WAL").into()),
+            wal::Chain::MissingPrefix => return Err(invalid("missing WAL decisions").into()),
         }
         previous = Some(number);
         live.end = payload + size;
-        if number <= checkpoint {
+        if covered {
             live.start = live.end;
             continue;
         }
@@ -165,7 +160,7 @@ pub fn replay<E: From<io::Error>>(
             "divergent durable decision"
         );
     }
-    Ok(Recovered { live, sequence: checkpoint.max(previous.unwrap_or(0)) })
+    Ok(Recovered { live, sequence: wal::recovered_sequence(previous, checkpoint) })
 }
 
 /// The host owns the checkpoint tag and opaque metadata. The standalone
@@ -212,6 +207,26 @@ mod tests {
     fn frame(bytes: &mut Vec<u8>, sequence: u64, position: u64, digest: [u8; 32], body: &[u8]) {
         bytes.extend(head(sequence, position, digest, body));
         bytes.extend(body);
+    }
+
+    #[test]
+    fn replay_validates_covered_sequences_before_advancing() {
+        let recover = |numbers: &[u64], checkpoint| {
+            let mut bytes = Vec::new();
+            for &number in numbers {
+                frame(&mut bytes, number, 0, [0; 32], &[]);
+            }
+            replay::<io::Error>(&bytes[..], bytes.len() as u64, checkpoint, |_| {
+                Ok(Stamp { position: 0, digest: [0; 32] })
+            }).map(|state| state.sequence).map_err(|error| error.to_string())
+        };
+        assert_eq!(recover(&[], 3), Ok(3));
+        assert_eq!(recover(&[1, 2], 3), Ok(3));
+        assert_eq!(recover(&[4], 3), Ok(4));
+        assert_eq!(recover(&[u64::MAX], u64::MAX), Ok(u64::MAX));
+        assert_eq!(recover(&[0], 3), Err("noncontiguous WAL".into()));
+        assert_eq!(recover(&[1, 3], 3), Err("noncontiguous WAL".into()));
+        assert_eq!(recover(&[5], 3), Err("missing WAL decisions".into()));
     }
 
     #[test]
