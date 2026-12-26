@@ -3,8 +3,72 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_plan::BinaryOp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// A numeric list expression can combine its children with arithmetic operators only.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (op is Add || op is Subtract || op is Multiply || op is Divide || op is Modulo),
+))]
+pub(super) fn list_arithmetic(op: BinaryOp) -> bool {
+    matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (logical == Some((true, true)) && packed),
+))]
+pub(super) fn numeric_source(logical: Option<(bool, bool)>, packed: bool) -> bool {
+    match logical {
+        Some((numeric, stable)) => numeric && stable && packed,
+        None => false,
+    }
+}
+
+/// The end of the last row is both the item count and the last signed Arrow offset.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> row * width <= i32::MAX,
+    out matches Some(offset) ==> offset == row * width,
+))]
+pub(super) fn list_offset(row: usize, width: usize) -> Option<i32> {
+    match row.checked_mul(width) {
+        Some(end) if end <= i32::MAX as usize => Some(end as i32),
+        _ => None,
+    }
+}
+
+/// Each item reserves 64 bytes and each row adds one four-byte offset to the fixed header.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> items * 64 + 4096 + rows * 4 <= usize::MAX,
+    out matches Some(bytes) ==> bytes == items * 64 + 4096 + rows * 4,
+))]
+pub(super) fn numeric_list_bytes(items: usize, rows: usize) -> Option<usize> {
+    let payload = match items.checked_mul(64) { Some(n) => n, None => return None };
+    let header = match payload.checked_add(4096) { Some(n) => n, None => return None };
+    match rows.checked_mul(4) {
+        Some(offsets) => header.checked_add(offsets),
+        None => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn numeric_list_layout_and_offset_boundaries() {
+    assert!(list_arithmetic(BinaryOp::Modulo));
+    assert!(!list_arithmetic(BinaryOp::Eq));
+    assert!(!list_arithmetic(BinaryOp::BitAnd));
+    assert!(numeric_source(Some((true, true)), true));
+    assert!(!numeric_source(None, true));
+    assert!(!numeric_source(Some((true, false)), true));
+    assert!(!numeric_source(Some((true, true)), false));
+    assert_eq!(list_offset(0, usize::MAX), Some(0));
+    assert_eq!(list_offset(1, i32::MAX as usize), Some(i32::MAX));
+    assert_eq!(list_offset(2, 1 << 30), None);
+    assert_eq!(list_offset(usize::MAX, 2), None);
+    assert_eq!(numeric_list_bytes(15, 5), Some(4096 + 960 + 20));
+    assert_eq!(numeric_list_bytes(usize::MAX / 64, 0), None);
+    assert_eq!(numeric_list_bytes(0, usize::MAX / 4), None);
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {

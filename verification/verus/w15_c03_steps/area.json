@@ -4,6 +4,7 @@
     "rust/crates/fold-persisted/src/live/state/staged.rs",
     "rust/crates/deploy/src/iam.rs",
     "rust/crates/query-operators/src/expressions.rs",
+    "rust/crates/query-operators/src/expressions/lists.rs",
     "rust/crates/cell/src/erasure_bridge.rs",
     "rust/crates/host/src/logging.rs",
     "rust/crates/deploy/src/deployment.rs"
@@ -38,6 +39,10 @@
     "proof::iam_step::lacks_pool": "rust/crates/deploy/src/iam/iam_step.rs",
     "proof::iam_step::section_pool": "rust/crates/deploy/src/iam/iam_step.rs",
     "proof::iam_step::stands_alone": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::expressions_step::list_arithmetic": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::list_offset": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::numeric_list_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::numeric_source": "rust/crates/query-operators/src/expressions/expressions_step.rs",
     "proof::expressions_step::reads_in_place": "rust/crates/query-operators/src/expressions/expressions_step.rs",
     "proof::expressions_step::record_fits": "rust/crates/query-operators/src/expressions/expressions_step.rs",
     "proof::expressions_step::child_stands": "rust/crates/query-operators/src/expressions/expressions_step.rs",
@@ -459,6 +464,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "list_comparison_is_arithmetic": {
+      "defect": "A comparison producing booleans is sent to the numeric packer.",
+      "mutate": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","find":"BinaryOp::Divide | BinaryOp::Modulo)","replace":"BinaryOp::Divide | BinaryOp::Modulo | BinaryOp::Eq)"}],
+      "expect": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","function":"list_arithmetic","category":"postcondition not satisfied"}]
+    },
+    "list_offset_excludes_the_final_cell": {
+      "defect": "The last representable signed offset is refused.",
+      "mutate": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","find":"Some(end) if end <= i32::MAX as usize","replace":"Some(end) if end < i32::MAX as usize"}],
+      "expect": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","function":"list_offset","category":"postcondition not satisfied"}]
+    },
+    "numeric_list_forgets_offsets": {
+      "defect": "The allocation excludes the row offsets.",
+      "mutate": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","find":"Some(offsets) => header.checked_add(offsets),","replace":"Some(offsets) => Some(header),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","function":"numeric_list_bytes","category":"postcondition not satisfied"}]
+    },
+    "numeric_list_ignores_packing_support": {
+      "defect": "The physical field cannot be packed despite its logical type.",
+      "mutate": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","find":"numeric && stable && packed,","replace":"numeric && stable,"}],
+      "expect": [{"file":"rust/crates/query-operators/src/expressions/expressions_step.rs","function":"numeric_source","category":"postcondition not satisfied"}]
     },
     "w15_c03_expressions_reads_in_place": {
       "defect": "Shares a column that has no values.",

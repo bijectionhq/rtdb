@@ -3466,10 +3466,10 @@ rust/crates/query-operators/src/expression_execution.rs	rust/crates/query-operat
 rust/crates/query-operators/src/expression_execution_step.rs	rust/crates/query-operators	kernel	15	11	0	0	0	0	0	0	0	4	11	0	w12_qtqtls_steps
 rust/crates/query-operators/src/expressions.rs	rust/crates/query-operators	kernel+test	50	0	0	5	0	0	0	38	6	1	0	0	-
 rust/crates/query-operators/src/expressions/calendar_tests.rs	rust/crates/query-operators	test	52	0	0	0	0	0	0	0	52	0	0	0	-
-rust/crates/query-operators/src/expressions/expressions_step.rs	rust/crates/query-operators	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w15_c03_steps
+rust/crates/query-operators/src/expressions/expressions_step.rs	rust/crates/query-operators	kernel+test	17	16	0	0	0	0	0	0	1	0	16	0	w15_c03_steps
 rust/crates/query-operators/src/expressions/fixtures.rs	rust/crates/query-operators	test	14	0	0	0	0	0	0	0	14	0	0	0	-
 rust/crates/query-operators/src/expressions/group_projection_tests.rs	rust/crates/query-operators	test	1	0	0	0	0	0	0	0	1	0	0	0	-
-rust/crates/query-operators/src/expressions/lists.rs	rust/crates/query-operators	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
+rust/crates/query-operators/src/expressions/lists.rs	rust/crates/query-operators	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/query-operators/src/expressions/periods_tests.rs	rust/crates/query-operators	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/query-operators/src/expressions/project_page_tests.rs	rust/crates/query-operators	test	32	0	0	0	0	0	0	0	32	0	0	0	-
 rust/crates/query-operators/src/expressions/range_tests.rs	rust/crates/query-operators	test	7	0	0	0	0	0	0	0	7	0	0	0	-

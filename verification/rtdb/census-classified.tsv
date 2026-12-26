@@ -23739,6 +23739,8 @@ rust/crates/query-operators/src/expressions.rs	take_pending	shell	takes the next
 rust/crates/query-operators/src/expressions.rs	truth	shell	slot_bytes decides the charge; runs the program
 rust/crates/query-operators/src/expressions.rs	value	shell	gives the value of the row in a column
 rust/crates/query-operators/src/expressions.rs	with_record_nulls	shell	joins the nulls of the record to those of the child
+rust/crates/query-operators/src/expressions/lists.rs	numeric_constructor	shell	Reserves numeric_list_bytes for nonconstant admitted lists, evaluates the rows and builds the Arrow array from list_offset boundaries.
+rust/crates/query-operators/src/expressions/lists.rs	numeric_item	shell	Walks the eligible list_arithmetic nodes and inspects numeric literals and every selected or direct column layout through numeric_source.
 rust/crates/query-operators/src/flat_keys.rs	cell	shell	Reads the array's typed cell or returns a null under the is_missing decision.
 rust/crates/query-operators/src/flat_keys.rs	flat	shell	Borrows the array and logical type only after is_flat and holds_cells admit them.
 rust/crates/query-operators/src/flat_keys.rs	integers	shell	Wraps a primitive view from words in the integer column variant.

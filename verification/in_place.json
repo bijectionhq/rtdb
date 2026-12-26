@@ -72964,6 +72964,10 @@
         "rtdb_query_operators::expressions::expressions_step::field_stands": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::one_window": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::queue_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+        "rtdb_query_operators::expressions::expressions_step::list_arithmetic": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+        "rtdb_query_operators::expressions::expressions_step::list_offset": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+        "rtdb_query_operators::expressions::expressions_step::numeric_list_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+        "rtdb_query_operators::expressions::expressions_step::numeric_source": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::reads_in_place": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::record_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::record_fits": "rust/crates/query-operators/src/expressions/expressions_step.rs",
@@ -75498,6 +75502,30 @@
           "file": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
           "find": "    !declared_nothing && !stored_nothing\n}",
           "replace": "    !declared_nothing\n}"
+        },
+        "numeric_list_excludes_remainders": {
+          "function": "rtdb_query_operators::expressions::expressions_step::list_arithmetic",
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "BinaryOp::Divide | BinaryOp::Modulo)",
+          "replace": "BinaryOp::Divide)"
+        },
+        "numeric_list_truncates_offset": {
+          "function": "rtdb_query_operators::expressions::expressions_step::list_offset",
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "Some(end) if end <= i32::MAX as usize",
+          "replace": "Some(end) if end <= u32::MAX as usize"
+        },
+        "numeric_list_undercharges_each_cell": {
+          "function": "rtdb_query_operators::expressions::expressions_step::numeric_list_bytes",
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "items.checked_mul(64)",
+          "replace": "items.checked_mul(32)"
+        },
+        "numeric_list_allows_unstable_cells": {
+          "function": "rtdb_query_operators::expressions::expressions_step::numeric_source",
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "numeric && stable && packed,",
+          "replace": "numeric && packed,"
         },
         "w15_c03_expressions_answers_whole": {
           "function": "rtdb_query_operators::expressions::expressions_step::answers_whole",
