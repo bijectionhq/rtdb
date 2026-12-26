@@ -10,29 +10,44 @@ mod grain;
 
 pub use grain::{ceil, floor, is_coarse};
 
-use crate::row_times::{row_times, row_times_message, Extremes, RowTimes};
+use crate::row_times::{row_times, row_times_message, RowTimes};
 use crate::trie::proto::TemporalMetadata;
 
 /// `times` with its valid-time bounds widened to `grain`. System times are the log's, which no writer supplies,
 /// and stay exact.
 pub fn coarsened(times: RowTimes, grain: i64) -> TemporalMetadata {
-    let widened = |times: Extremes| Extremes {
-        least: times.least.map(|micros| floor(micros, grain)), most: times.most.map(|micros| ceil(micros, grain)),
-    };
-    row_times_message(RowTimes { valid_from: widened(times.valid_from), valid_to: widened(times.valid_to), system_from: times.system_from })
+    row_times_message(grain::coarsen(times, grain))
 }
 
 /// Whether `temporal` holds its valid-time bounds no finer than `grain`.
 pub fn is_coarsened(temporal: &TemporalMetadata, grain: i64) -> bool {
-    let RowTimes { valid_from, valid_to, system_from: _ } = row_times(temporal);
-    [valid_from.least, valid_from.most, valid_to.least, valid_to.most].into_iter().flatten().all(|micros| is_coarse(micros, grain))
+    grain::all_coarse(row_times(temporal), grain)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::row_times::Extremes;
 
     const TEST_GRAIN_MICROS: i64 = 35 * 86_400_000_000;
+
+    #[test]
+    fn a_partial_catalog_summary_keeps_absences_and_exact_system_time() {
+        let times = RowTimes {
+            valid_from: Extremes { least: None, most: Some(-1) },
+            valid_to: Extremes { least: Some(11), most: None },
+            system_from: Extremes { least: Some(3), most: Some(19) },
+        };
+        let mut wire = coarsened(times, 10);
+        assert_eq!(row_times(&wire), RowTimes {
+            valid_from: Extremes { least: None, most: Some(0) },
+            valid_to: Extremes { least: Some(10), most: None },
+            system_from: times.system_from,
+        });
+        assert!(is_coarsened(&wire, 10));
+        wire.max_valid_to = Some(21);
+        assert!(!is_coarsened(&wire, 10));
+    }
 
     #[test]
     fn a_bound_widens_outward_to_the_grain_and_the_ends_of_time_stay() {

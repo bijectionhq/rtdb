@@ -7,6 +7,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::time_bounds::merged": "rust/crates/format/src/time_bounds.rs",
+    "proof::time_bounds::joined": "rust/crates/format/src/time_bounds.rs",
+    "proof::grain::coarsen": "rust/crates/format/src/catalog_time/grain.rs",
+    "proof::grain::widen": "rust/crates/format/src/catalog_time/grain.rs",
+    "proof::grain::all_coarse": "rust/crates/format/src/catalog_time/grain.rs",
+    "proof::grain::bound_is_coarse": "rust/crates/format/src/catalog_time/grain.rs",
+    "proof::laws::merged_times_survive_publication": "verification/verus/catalog_grain/laws.rs",
     "proof::grain::is_coarse": "rust/crates/format/src/catalog_time/grain.rs",
     "proof::grain::floor": "rust/crates/format/src/catalog_time/grain.rs",
     "proof::grain::ceil": "rust/crates/format/src/catalog_time/grain.rs",
@@ -15,6 +22,26 @@
     "proof::laws::widening_twice_changes_nothing": "verification/verus/catalog_grain/laws.rs"
   },
   "controls": {
+    "valid_end_uses_start": {
+      "defect": "The catalog replaces both end bounds with widened starts.",
+      "mutate": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "find": "valid_to: widen(times.valid_to, grain)", "replace": "valid_to: widen(times.valid_from, grain)"}],
+      "expect": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "function": "coarsen", "category": "postcondition not satisfied"}]
+    },
+    "round_upper_inward": {
+      "defect": "The upper endpoint rounds down and prunes a matching row.",
+      "mutate": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "find": "Some(ceil(high, grain))", "replace": "Some(floor(high, grain))"}],
+      "expect": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "function": "widen", "category": "postcondition not satisfied"}]
+    },
+    "ignore_last_valid_time": {
+      "defect": "The final valid-time bound leaks exact timestamps.",
+      "mutate": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "find": " && bound_is_coarse(times.valid_to.most, grain)", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "function": "all_coarse", "category": "postcondition not satisfied"}]
+    },
+    "absent_is_fine": {
+      "defect": "A missing bound is rejected even when every supplied bound is coarse.",
+      "mutate": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "find": "is_coarse(t, grain), None => true", "replace": "is_coarse(t, grain), None => false"}],
+      "expect": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "function": "bound_is_coarse", "category": "postcondition not satisfied"}]
+    },
     "a_fine_time_passes_as_coarse": {
       "defect": "An exact valid time is recorded where no erase reaches it.",
       "mutate": [

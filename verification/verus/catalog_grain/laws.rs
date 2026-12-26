@@ -1,9 +1,23 @@
 // What a pruning reader and an erasure rely on.
 
-use crate::grain::{ceil, floor, is_ceil, is_floor};
+use crate::grain::{all_coarse, ceil, coarsen, floor, is_ceil, is_floor};
+use crate::time_bounds::{RowTimes, merged};
 use vstd::prelude::*;
 
 verus! {
+
+/// Pruning after merging and widening keeps rows contributed by either file.
+fn merged_times_survive_publication(left: RowTimes, right: RowTimes, start: i64, end: i64, grain: i64)
+    requires left.valid_from.encloses(start), right.valid_to.encloses(end),
+{
+    let times = merged(left, right);
+    let published = coarsen(times, grain);
+    let accepted = all_coarse(published, grain);
+    assert(accepted);
+    assert(published.valid_from.encloses(start));
+    assert(published.valid_to.encloses(end));
+    assert(published.system_from == times.system_from);
+}
 
 /// A range that is widened still covers every time that it covered.
 fn a_widened_range_covers_its_times(from: i64, to: i64, at: i64, grain: i64)

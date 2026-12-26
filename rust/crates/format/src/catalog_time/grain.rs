@@ -6,6 +6,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::time_bounds::{Extremes, RowTimes};
+
 #[cfg(verus_keep_ghost)]
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_multiples_basic}, prelude::*};
 
@@ -28,6 +30,24 @@ pub open spec fn is_ceil(out: i64, micros: i64, grain: i64) -> bool {
     &&& micros <= out
     &&& coarse(out as int, grain as int)
     &&& forall|other: i64| #[trigger] coarse(other as int, grain as int) && micros <= other ==> out <= other
+}
+
+pub open spec fn at_grain(bound: Option<i64>, grain: i64) -> bool {
+    bound matches Some(t) ==> coarse(t as int, grain as int)
+}
+
+pub open spec fn widened(out: Extremes, input: Extremes, grain: i64) -> bool {
+    &&& out.least is None <==> input.least is None
+    &&& out.most is None <==> input.most is None
+    &&& input.least matches Some(low) ==> (out.least matches Some(t) && is_floor(t, low, grain))
+    &&& input.most matches Some(high) ==> (out.most matches Some(t) && is_ceil(t, high, grain))
+}
+
+pub open spec fn coarse_valid_times(times: RowTimes, grain: i64) -> bool {
+    &&& at_grain(times.valid_from.least, grain)
+    &&& at_grain(times.valid_from.most, grain)
+    &&& at_grain(times.valid_to.least, grain)
+    &&& at_grain(times.valid_to.most, grain)
 }
 
 /// The multiples on both sides of `micros`.
@@ -104,4 +124,43 @@ pub fn ceil(micros: i64, grain: i64) -> i64 {
     }
     let past = match micros.checked_rem_euclid(grain) { Some(past) => past, None => return i64::MAX };
     match micros.checked_add(grain - past) { Some(at) => at, None => i64::MAX }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    widened(out, input, grain),
+    at_grain(out.least, grain), at_grain(out.most, grain),
+    forall|time: i64| #[trigger] input.encloses(time) ==> out.encloses(time),
+))]
+fn widen(input: Extremes, grain: i64) -> Extremes {
+    let least = match input.least { Some(low) => Some(floor(low, grain)), None => None };
+    let most = match input.most { Some(high) => Some(ceil(high, grain)), None => None };
+    Extremes { least, most }
+}
+
+/// Widen only the two writer-supplied axes. System times belong to the log.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    widened(out.valid_from, times.valid_from, grain),
+    widened(out.valid_to, times.valid_to, grain),
+    out.system_from == times.system_from,
+    coarse_valid_times(out, grain),
+    forall|t: i64| #[trigger] times.valid_from.encloses(t) ==> out.valid_from.encloses(t),
+    forall|t: i64| #[trigger] times.valid_to.encloses(t) ==> out.valid_to.encloses(t),
+))]
+pub(super) fn coarsen(times: RowTimes, grain: i64) -> RowTimes {
+    RowTimes {
+        valid_from: widen(times.valid_from, grain),
+        valid_to: widen(times.valid_to, grain),
+        system_from: times.system_from,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == at_grain(bound, grain)))]
+fn bound_is_coarse(bound: Option<i64>, grain: i64) -> bool {
+    match bound { Some(t) => is_coarse(t, grain), None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == coarse_valid_times(times, grain)))]
+pub(super) fn all_coarse(times: RowTimes, grain: i64) -> bool {
+    bound_is_coarse(times.valid_from.least, grain) && bound_is_coarse(times.valid_from.most, grain)
+        && bound_is_coarse(times.valid_to.least, grain) && bound_is_coarse(times.valid_to.most, grain)
 }

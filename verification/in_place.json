@@ -31902,7 +31902,11 @@
         "rtdb_format::bloom::run_step::Runs::holds": "rust/crates/format/src/bloom/run_step.rs",
         "rtdb_format::bloom::run_step::are_apart": "rust/crates/format/src/bloom/run_step.rs",
         "rtdb_format::bloom::run_step::bounds": "rust/crates/format/src/bloom/run_step.rs",
+        "rtdb_format::catalog_time::grain::all_coarse": "rust/crates/format/src/catalog_time/grain.rs",
+        "rtdb_format::catalog_time::grain::bound_is_coarse": "rust/crates/format/src/catalog_time/grain.rs",
         "rtdb_format::catalog_time::grain::ceil": "rust/crates/format/src/catalog_time/grain.rs",
+        "rtdb_format::catalog_time::grain::coarsen": "rust/crates/format/src/catalog_time/grain.rs",
+        "rtdb_format::catalog_time::grain::widen": "rust/crates/format/src/catalog_time/grain.rs",
         "rtdb_format::catalog_time::grain::floor": "rust/crates/format/src/catalog_time/grain.rs",
         "rtdb_format::catalog_time::grain::is_coarse": "rust/crates/format/src/catalog_time/grain.rs",
         "rtdb_format::cow_page::cow_page_step::batch_allowed": "rust/crates/format/src/cow_page/cow_page_step.rs",
@@ -33110,6 +33114,18 @@
         "rtdb_format::log_record::record_step::same_tag": "rust/crates/format/src/log_record/record_step.rs"
       },
       "controls": {
+        "catalog_moves_the_log_clock": {
+          "function": "rtdb_format::catalog_time::grain::coarsen",
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "system_from: times.system_from,",
+          "replace": "system_from: widen(times.system_from, grain),"
+        },
+        "catalog_creates_a_missing_lower_bound": {
+          "function": "rtdb_format::catalog_time::grain::widen",
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "Some(floor(low, grain)), None => None",
+          "replace": "Some(floor(low, grain)), None => Some(0)"
+        },
         "merged_file_drops_the_earlier_start": {
           "function": "rtdb_format::time_bounds::joined",
           "file": "rust/crates/format/src/time_bounds.rs",

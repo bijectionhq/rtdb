@@ -59,10 +59,6 @@ rust/crates/adapter-api/src/typed.rs	w7_db_cell_sql_steps	verus	keep	r-w1-core	W
 rust/crates/adapter-api/src/typed/answer.rs	w14_c01_steps	verus	keep	r-w1-core	W14-C01: Pure decisions for pin bounds, program lowering, census rows, erased images, drains and typed answers. (w14_c01_steps)	inferred	active
 rust/crates/adapter-api/src/typed/answer_step.rs	w14_c01_steps	verus	keep	r-w1-core	W14-C01: Pure decisions for pin bounds, program lowering, census rows, erased images, drains and typed answers. (w14_c01_steps)	design	active
 rust/crates/adapter-api/src/typed/publication.rs	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
-rust/crates/format/src/batch/columns.rs	format_col_engine_steps	verus	keep	r-w1-core	List and map rows use adjacent offsets and a gathered column charges its schema and every copied cell without wrapping	design	active
-rust/crates/format/src/diagnostic.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds the parsed fields, any retained wire image and codec scratch with checked charges for every context key	design	active
-rust/crates/format/src/diagnostic/charges.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds the parsed fields, any retained wire image and codec scratch with checked charges for every context key	design	active
-rust/crates/format/src/time_bounds.rs	told	verus	keep	r-w1-core	The merged bounds of a file retain every supplied valid and system time endpoint, including partial input ranges	design	active
 rust/crates/typed-memory/src/memory/family.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
 rust/crates/typed-memory/src/memory/family_step.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
 rust/crates/typed/src/erase/member_reply.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
@@ -2814,6 +2810,7 @@ rust/crates/format/src/batch/cell_rules.rs	cell_rules	verus	keep	r-w1-core	the c
 rust/crates/format/src/batch/columns.rs	arrow_slice_rules	verus	keep	r-w1-core	A slice of a column is written as if it stood alone: offsets, union legs and bitmaps (arrow_slice_rules)	design	active
 rust/crates/format/src/batch/columns.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
 rust/crates/format/src/batch/columns.rs	damaged_cell	verus	keep	r-w4-query	a cell that no reader decodes goes through a merge as it is stored and never under another type (DAMAGED-CELL-1, 2)	inferred	active
+rust/crates/format/src/batch/columns.rs	format_col_engine_steps	verus	keep	r-w1-core	List and map rows use adjacent offsets and a gathered column charges its schema and every copied cell without wrapping	design	active
 rust/crates/format/src/batch/damaged_cell.rs	damaged_cell	verus	keep	r-w4-query	a cell that no reader decodes goes through a merge as it is stored and never under another type (DAMAGED-CELL-1, 2)	design	active
 rust/crates/format/src/batch/event_columns.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
 rust/crates/format/src/batch/event_columns.rs	projection_step	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
@@ -2880,6 +2877,8 @@ rust/crates/format/src/dated_file.rs	dated_file	verus	keep	r-w4-query	RTDB.Read.
 rust/crates/format/src/derived.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	inferred	active
 rust/crates/format/src/derived/derived_step.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	design	active
 rust/crates/format/src/derived/names.rs	w16_c10_steps	verus	keep	r-w1-core	Derived kind names occupy one storage component and fit the index alphabet	design	active
+rust/crates/format/src/diagnostic.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds the parsed fields, any retained wire image and codec scratch with checked charges for every context key	design	active
+rust/crates/format/src/diagnostic/charges.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds the parsed fields, any retained wire image and codec scratch with checked charges for every context key	design	active
 rust/crates/format/src/dod.rs	dod_directory	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	inferred	active
 rust/crates/format/src/dod.rs	page_codes	verus	keep	r-w1-core	Codes of a series page (no Lean rule): a page of timestamps and an integer of a decimal page read back as written, and the stored width holds every code (page_codes)	inferred	active
 rust/crates/format/src/dod.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
@@ -3208,6 +3207,8 @@ rust/crates/format/src/tag_marks.rs	page_facts	verus	keep	r-w1-core	Shared input
 rust/crates/format/src/tag_marks.rs	tag_marks	verus	keep	r-w1-core	Tag marks (no Lean rule): a page's marks are the union of its tags' marks, so a page is never skipped for a tag it holds (tag_marks)	design	active
 rust/crates/format/src/tag_marks.rs	zone_compiled	verus	keep	r-w2-fold	The decision on a page (no Lean rule): a read passes over a page only where its question keeps none of the rows, and an erasure scan opens every page of its unit	inferred	active
 rust/crates/format/src/tag_marks.rs	zone_question	verus	keep	r-w2-fold	The question of a read (no Lean rule): the union of two questions and the one for newer versions keep every row that is needed	inferred	active
+rust/crates/format/src/time_bounds.rs	catalog_grain	verus	keep	r-w1-core	Widening the merged valid-time ranges preserves enclosed rows and keeps the merged system times exact	design	active
+rust/crates/format/src/time_bounds.rs	told	verus	keep	r-w1-core	The merged bounds of a file retain every supplied valid and system time endpoint, including partial input ranges	design	active
 rust/crates/format/src/timeline_segments.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	inferred	active
 rust/crates/format/src/timeline_segments/segments_step.rs	w16_c10_steps	verus	keep	r-w1-core	W16-C10: Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings. (w16_c10_steps)	design	active
 rust/crates/format/src/timeseries.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active

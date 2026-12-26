@@ -1874,8 +1874,8 @@ rust/crates/format/src/bloom/place_walk.rs	rust/crates/format	kernel	3	3	0	0	0	0
 rust/crates/format/src/bloom/probe_step.rs	rust/crates/format	kernel	5	5	0	0	0	0	0	0	0	0	5	0	dated_file
 rust/crates/format/src/bloom/run_step.rs	rust/crates/format	kernel+test	7	4	0	0	0	0	0	0	3	0	4	0	run_container
 rust/crates/format/src/catalog/entry.rs	rust/crates/format	kernel	3	0	0	1	0	2	0	0	0	0	0	0	-
-rust/crates/format/src/catalog_time.rs	rust/crates/format	kernel+test	5	0	0	0	0	2	0	0	3	0	0	0	-
-rust/crates/format/src/catalog_time/grain.rs	rust/crates/format	kernel	3	3	0	0	0	0	0	0	0	0	3	0	catalog_grain
+rust/crates/format/src/catalog_time.rs	rust/crates/format	kernel+test	6	0	0	2	0	0	0	0	4	0	0	0	-
+rust/crates/format/src/catalog_time/grain.rs	rust/crates/format	kernel	7	7	0	0	0	0	0	0	0	0	7	0	catalog_grain
 rust/crates/format/src/census.rs	rust/crates/format	kernel+test	21	0	0	3	0	9	0	0	9	0	0	0	-
 rust/crates/format/src/columns.rs	rust/crates/format	kernel+test	14	0	0	1	0	10	0	0	3	0	0	0	-
 rust/crates/format/src/cow_page.rs	rust/crates/format	kernel+test	50	0	0	7	0	0	0	32	9	2	0	0	-
@@ -2035,7 +2035,7 @@ rust/crates/format/src/table_keys.rs	rust/crates/format	kernel+test	84	0	0	25	0	
 rust/crates/format/src/table_keys_step.rs	rust/crates/format	kernel	14	12	0	0	0	0	0	0	0	2	12	0	w10_ffcv_steps
 rust/crates/format/src/table_name.rs	rust/crates/format	kernel+test	20	16	0	0	0	0	0	0	3	1	16	0	table_name
 rust/crates/format/src/tag_marks.rs	rust/crates/format	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	label_lattice;label_slots;page_facts;tag_marks;zone_compiled;zone_question
-rust/crates/format/src/time_bounds.rs	rust/crates/format	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	told
+rust/crates/format/src/time_bounds.rs	rust/crates/format	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	catalog_grain;told
 rust/crates/format/src/timeline_segments.rs	rust/crates/format	kernel+test	41	0	0	3	0	0	0	31	7	0	0	0	-
 rust/crates/format/src/timeline_segments/segments_step.rs	rust/crates/format	kernel	17	16	0	0	0	0	0	0	0	1	16	0	w16_c10_steps
 rust/crates/format/src/timeseries.rs	rust/crates/format	kernel+test	79	0	0	10	0	0	0	50	18	1	0	0	-
