@@ -2,7 +2,8 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_value::custody_observation::{Flaw, Sent, agrees, looked_to, observed};
+use rtdb_value::custody_observation::{Flaw, looked_to, observed};
+use crate::data::v1::custody::{check_footprints, sent};
 use super::certificate::{CERTIFICATE_INVALID, unsupported_extension};
 use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, cut_certificate, edep_evidence};
 
@@ -37,15 +38,6 @@ pub fn admit(
         return Err(invalid("The custody dependency disagrees with its cut opening"));
     }
     Ok(version.map(|version| (Opening::SingleLog, version)))
-}
-
-fn sent(evidence: Option<&EdepEvidence>) -> Sent {
-    match evidence.map(|evidence| evidence.observation.as_ref()) {
-        None => Sent::Nothing,
-        Some(None) => Sent::Unnamed,
-        Some(Some(edep_evidence::Observation::Base(version))) => Sent::Version(*version),
-        Some(Some(edep_evidence::Observation::NoneThrough(looked))) => Sent::NoneThrough(*looked),
-    }
 }
 
 fn flawed(flaw: Flaw) -> Anomaly {
@@ -125,7 +117,7 @@ fn page_position(page: &wire::ReadPage) -> Result<u64> {
 /// Opens the dependency of a read page and of every footprint in it.
 pub fn admit_page(page: &wire::ReadPage, opening: Option<Opening>) -> Result<Option<(Opening, u64)>> {
     let admitted = admit(page.edep_evidence.as_ref(), opening, page_position(page)?)?;
-    check_footprints(page)?;
+    check_footprints(page).map_err(invalid)?;
     Ok(admitted)
 }
 
@@ -145,18 +137,6 @@ pub fn encode(
 pub fn encode_refused(dependency: Option<u64>, opening: Opening) -> Result<Option<EdepEvidence>> {
     if dependency.is_none() { return Ok(None); }
     encode(dependency, opening, 0)
-}
-
-/// Each footprint of a page states the page's own dependency. A relay keeps the page's alone, so a footprint that states
-/// another one would lose it there.
-fn check_footprints(page: &wire::ReadPage) -> Result<()> {
-    let observation = sent(page.edep_evidence.as_ref());
-    for footprint in page.answers.iter().flat_map(wire::Answer::stated_footprints) {
-        if !agrees(observation, sent(footprint.edep_evidence.as_ref())) {
-            return Err(invalid("A footprint states another custody dependency than its page"));
-        }
-    }
-    Ok(())
 }
 
 impl wire::ReadPage {
