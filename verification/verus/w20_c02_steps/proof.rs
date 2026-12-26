@@ -6,6 +6,10 @@ mod allocation_step;
 mod decimal_step;
 #[path = "../../../rust/crates/fold-persisted/src/erasure/units_step.rs"]
 mod units_step;
+#[path = "../../../rust/crates/cell/src/control/balancer/balancer_step.rs"]
+mod balancer_step;
+#[path = "../../../rust/crates/cell/src/control/balancer/pressure/pressure_step.rs"]
+mod pressure_step;
 
 mod laws;
 

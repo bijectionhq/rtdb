@@ -25,14 +25,15 @@
     "proof::decimal_step::bound_of": "rust/crates/columnar/src/decimal/decimal_step.rs",
     "proof::pressure_step::elapsed": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
     "proof::pressure_step::is_settled": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
-    "proof::pressure_step::added": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
-    "proof::pressure_step::times": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::balancer_step::load_sum": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::capacity_product": "rust/crates/cell/src/control/balancer/balancer_step.rs",
     "proof::pressure_step::larger": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
     "proof::pressure_step::lower_target": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
-    "proof::pressure_step::known": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
-    "proof::pressure_step::counted": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
-    "proof::pressure_step::reads_are_bounded": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
     "proof::laws::only_readable_units_can_close_a_page_row": "verification/verus/w20_c02_steps/laws.rs",
+    "proof::balancer_step::load_or_zero": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::complete_load": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::has_read_capacity": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::rate_sample": "rust/crates/cell/src/control/balancer/balancer_step.rs",
     "proof::laws::demand_ignores_the_order_of_members": "verification/verus/w20_c02_steps/laws.rs",
     "proof::laws::a_missed_writer_stays_missed": "verification/verus/w20_c02_steps/laws.rs",
     "proof::laws::an_admitted_window_is_the_true_time": "verification/verus/w20_c02_steps/laws.rs",
@@ -57,6 +58,121 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w20_c02_pressure_elapsed": {
+      "defect": "A clock reversal wider than the signed range becomes zero elapsed time.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "find": "else if span < i64::MIN as i128 { i64::MIN }",
+        "replace": "else if span < i64::MIN as i128 { 0 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "function": "elapsed", "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c02_pressure_is_settled": {
+      "defect": "The last settled entry is excluded from the journal sample.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "find": "    position <= tip",
+        "replace": "    position < tip"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "function": "is_settled", "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c02_pressure_larger": {
+      "defect": "The incoming database hides the larger demand on its destination.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "find": "if incoming > largest { incoming } else { largest }",
+        "replace": "if incoming < largest { incoming } else { largest }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "function": "larger", "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c02_pressure_lower_target": {
+      "defect": "The largest offered target overstates follower capacity.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "find": "if offered < target { offered } else { target }",
+        "replace": "if offered > target { offered } else { target }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "function": "lower_target", "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c02_pressure_added": {
+      "defect": "An incoming database displaces all earlier demand.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "observed.saturating_add(incoming)", "replace": "incoming"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "load_sum", "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c02_pressure_times": {
+      "defect": "Capacity ignores the number of servers.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "rate.saturating_mul(units)", "replace": "rate"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "capacity_product", "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c02_pressure_known": {
+      "defect": "An unknown count contributes one unit of demand.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "match count { Some(n) => n, None => 0 }", "replace": "match count { Some(n) => n, None => 1 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "load_or_zero", "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c02_pressure_counted": {
+      "defect": "A writer without a sample is counted as present.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "writers > 0 && samples == writers", "replace": "writers > 0 && samples <= writers"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "complete_load", "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c02_pressure_reads_are_bounded": {
+      "defect": "A positive target alone suffices despite incomplete samples.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "complete_load(writers, samples) && target > 0", "replace": "target > 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "has_read_capacity", "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c02_pressure_rate_sample": {
+      "defect": "A window past the stale observation cutoff contributes a rate.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "elapsed >= 20_000 && elapsed <= 120_000 && tip >= previous",
+        "replace": "elapsed >= 20_000 && tip >= previous"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "rate_sample", "category": "postcondition not satisfied"
+      }]
     },
     "w20_c02_scope_owed_with": {
       "defect": "Forgets the new bytes in what a scope owes.",

@@ -1,5 +1,8 @@
 //! Passive demand observations and headroom decisions for a pool class.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pressure_step;
+
 use std::collections::BTreeMap;
 
 use rtdb_store::register::{Cell, Db, Millis, Pool};
@@ -11,6 +14,7 @@ use rtdb_cell_records::records::{ControlRecords, DatabaseLoadCounts, ROUTE_JOURN
 use super::balancer_step::{
     capacity_product, complete_load, defer_tip, has_read_capacity, load_or_zero, load_sum, rate_sample, read_servers, recent_load, scan_after,
 };
+use pressure_step::{elapsed, is_settled, larger, lower_target};
 
 const MINUTE: u64 = 60_000;
 const JOURNAL_SCAN_LIMIT: usize = 1_024;
@@ -31,7 +35,7 @@ impl JournalWindow {
             self.observed = Some((now, records.snapshot_route_tip(cell, pool).await?));
             return Ok(());
         };
-        let elapsed = now.saturating_sub(sampled);
+        let elapsed = elapsed(sampled, now);
         if defer_tip(elapsed) {
             return Ok(());
         }
@@ -42,10 +46,10 @@ impl JournalWindow {
             return Ok(());
         }
         let after = RoutePosition(scan_after(previous_tip.0, tip.0, JOURNAL_SCAN_LIMIT as u64));
-        let per_minute = |count: u64| count.saturating_mul(MINUTE) / elapsed as u64;
+        let per_minute = |count: u64| capacity_product(count, MINUTE) / elapsed as u64;
         let mut demand = Demand { total: per_minute(tip.0 - previous_tip.0), ..Demand::default() };
         if let RouteChanges::Page(entries) = records.route_changes(cell, pool, after, JOURNAL_SCAN_LIMIT).await? {
-            for entry in entries.into_iter().take_while(|entry| entry.position <= tip) {
+            for entry in entries.into_iter().take_while(|entry| is_settled(entry.position.0, tip.0)) {
                 if let RouteEvent::Route { database, .. } = entry.event {
                     *demand.databases.entry(database).or_default() += 1;
                 }
@@ -97,7 +101,7 @@ impl Capacity {
     fn pressure(&self) -> f64 { self.occupancy(self.demand.total, self.largest()) }
 
     fn accepts(&self, incoming: u64) -> bool {
-        self.occupancy(self.demand.total.saturating_add(incoming), self.largest().max(incoming)) <= DESTINATION_THRESHOLD
+        self.occupancy(load_sum(self.demand.total, incoming), larger(self.largest(), incoming)) <= DESTINATION_THRESHOLD
     }
 }
 
@@ -136,7 +140,7 @@ impl PoolPressure {
             }
             if let Some(reads) = &load.reads {
                 read_demand.add(&reads.reads);
-                target = target.min(reads.follower_target_per_minute);
+                target = lower_target(target, reads.follower_target_per_minute);
                 read_samples += 1;
             }
         }
@@ -187,6 +191,11 @@ mod tests {
 
     #[test]
     fn journal_windows_reset_on_regression_and_bound_the_scan() {
+        assert_eq!(elapsed(i64::MAX, i64::MIN), i64::MIN);
+        assert_eq!(elapsed(i64::MIN, i64::MAX), i64::MAX);
+        assert_eq!(elapsed(-10_000, 10_000), 20_000);
+        assert!(is_settled(9, 9));
+        assert!(!is_settled(10, 9));
         assert!(!defer_tip(-1));
         assert!(defer_tip(19_999));
         assert!(!defer_tip(20_000));
@@ -200,6 +209,10 @@ mod tests {
 
     #[test]
     fn capacity_needs_current_samples_from_every_live_writer() {
+        assert_eq!(larger(1, u64::MAX), u64::MAX);
+        assert_eq!(larger(4, 3), 4);
+        assert_eq!(lower_target(u64::MAX, 0), 0);
+        assert_eq!(lower_target(3, 5), 3);
         assert!(!recent_load(i64::MAX, i64::MIN));
         assert!(!recent_load(i64::MIN, i64::MAX));
         assert!(recent_load(1, 60_000));

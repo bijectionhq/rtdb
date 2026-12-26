@@ -257,12 +257,12 @@
         "rust/crates/cell-records/src/records/routes/feed.rs"
       ],
       "require": {
-        "a cursor below the floor is refused with the floor": "let bounds = self\\.route_bounds\\(cell, pool\\)\\.await\\?;\\s+let floor = bounds\\.as_ref\\(\\)\\.map_or\\(RoutePosition\\(1\\), \\|bounds\\| bounds\\.floor\\);\\s+if after\\.next\\(\\) < floor \\{\\s+return Ok\\(RouteChanges::Expired \\{ floor \\}\\);",
+        "a cursor below the floor is refused with the floor": "let bounds = self\\.route_bounds\\(cell, pool\\)\\.await\\?;\\s+let floor = bounds\\.as_ref\\(\\)\\.map_or\\(RoutePosition\\(1\\), \\|bounds\\| bounds\\.floor\\);\\s+let tip = bounds\\.as_ref\\(\\)\\.map_or\\(RoutePosition::ORIGIN, \\|bounds\\| bounds\\.page\\.tip\\(\\)\\);\\s+let mut expected = match phase_step::resume\\(after\\.0, floor\\.0, tip\\.0, limit\\) \\{\\s+phase_step::Resume::Expired => return Ok\\(RouteChanges::Expired \\{ floor \\}\\),",
         "the feed delivers consecutive positions and no other": "for entry in page\\.into_entries\\(\\)\\.filter\\(\\|entry\\| entry\\.position > after\\) \\{\\s+if entry\\.position != expected \\{\\s+return self\\.route_gap\\(cell, pool, after, expected\\)\\.await;\\s+\\}\\s+let position = entry\\.position;\\s+changes\\.push\\(entry\\);\\s+if changes\\.len\\(\\) == limit \\|\\| position == tip \\{\\s+return Ok\\(RouteChanges::Page\\(changes\\)\\);\\s+\\}\\s+expected = expected\\.next\\(\\);",
         "a listing tells a database whose route does not decode apart from one that left": "match slot \\{\\s*Indexed::Held\\(slot\\) => routes\\.extend\\(slot\\.routed\\(\\)\\.filter\\(\\|route\\| route\\.pool == \\*pool\\)\\.cloned\\(\\)\\),\\s*Indexed::Unknown\\(why\\) => unread\\.push\\(UnreadRoute \\{ database, why \\}\\),\\s*Indexed::Elsewhere => \\{\\}\\s*\\}",
         "a snapshot's first page reports a settled journal position": "None => \\(self\\.snapshot_route_tip\\(cell, pool\\)\\.await\\?, None\\),",
         "a snapshot advances to the accepted tip only after publication": "if self\\.route_journal\\(\\)\\.read\\(&self\\.route_page_key\\(cell, pool, page\\.tip\\(\\)\\)\\?\\)\\.await\\?\\.is_some\\(\\) \\{\\s+return Ok\\(page\\.tip\\(\\)\\);\\s+\\}\\s+Ok\\(RoutePosition\\(page\\.first\\.position\\.0 - 1\\)\\)",
-        "a pending tip is emitted only at the next feed position": "\\.chain\\(stream::iter\\(bounds\\.map\\(\\|bounds\\| Ok\\(Some\\(bounds\\.page\\)\\)\\)\\)\\);\\s+futures::pin_mut!\\(pages\\);\\s+let mut expected = after\\.next\\(\\);[\\s\\S]*?while let Some\\(page\\) = pages\\.try_next\\(\\)\\.await\\? \\{[\\s\\S]*?if entry\\.position != expected \\{\\s+return self\\.route_gap\\(cell, pool, after, expected\\)\\.await;"
+        "a pending tip is emitted only at the next feed position": "(?s)let mut expected = match phase_step::resume\\(after\\.0, floor\\.0, tip\\.0, limit\\) \\{.*?phase_step::Resume::Read\\(first\\) => RoutePosition\\(first\\),\\s*\\};.*?\\.chain\\(stream::iter\\(bounds\\.map\\(\\|bounds\\| Ok\\(Some\\(bounds\\.page\\)\\)\\)\\)\\);\\s+futures::pin_mut!\\(pages\\);\\s+let mut changes = Vec::new\\(\\);\\s+while let Some\\(page\\) = pages\\.try_next\\(\\)\\.await\\? \\{.*?if entry\\.position != expected \\{\\s+return self\\.route_gap\\(cell, pool, after, expected\\)\\.await;.*?expected = expected\\.next\\(\\);"
       }
     },
     {
@@ -377,8 +377,8 @@
         "rust/crates/cell/src/control/balancer/pressure.rs"
       ],
       "require": {
-        "journal pressure uses the elapsed advance of the settled position": "let tip = records\\.snapshot_route_tip\\(cell, pool\\)\\.await\\?;[\\s\\S]*?let per_minute = \\|count: u64\\| count\\.saturating_mul\\(MINUTE\\) / elapsed as u64;\\s+let mut demand = Demand \\{ total: per_minute\\(tip\\.0 - previous_tip\\.0\\),",
-        "demand after admission must leave the destination below the balancing threshold": "self\\.occupancy\\(self\\.demand\\.total\\.saturating_add\\(incoming\\), self\\.largest\\(\\)\\.max\\(incoming\\)\\) <= DESTINATION_THRESHOLD[\\s\\S]*?None => incoming == 0,"
+        "journal pressure uses the elapsed advance of the settled position": "let elapsed = elapsed\\(sampled, now\\);[\\s\\S]*?let tip = records\\.snapshot_route_tip\\(cell, pool\\)\\.await\\?;[\\s\\S]*?if !rate_sample\\(elapsed, previous_tip\\.0, tip\\.0\\)[\\s\\S]*?let per_minute = \\|count: u64\\| capacity_product\\(count, MINUTE\\) / elapsed as u64;\\s+let mut demand = Demand \\{ total: per_minute\\(tip\\.0 - previous_tip\\.0\\),[\\s\\S]*?take_while\\(\\|entry\\| is_settled\\(entry\\.position\\.0, tip\\.0\\)\\)",
+        "demand after admission must leave the destination below the balancing threshold": "self\\.occupancy\\(load_sum\\(self\\.demand\\.total, incoming\\), larger\\(self\\.largest\\(\\), incoming\\)\\) <= DESTINATION_THRESHOLD[\\s\\S]*?None => incoming == 0,"
       }
     },
     {

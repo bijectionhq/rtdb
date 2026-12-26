@@ -7229,6 +7229,10 @@
         "rtdb_cell::control::balancer::balancer_step::recent_load": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::scan_after": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::still_waits": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "rtdb_cell::control::balancer::pressure::pressure_step::elapsed": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "rtdb_cell::control::balancer::pressure::pressure_step::is_settled": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "rtdb_cell::control::balancer::pressure::pressure_step::larger": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+        "rtdb_cell::control::balancer::pressure::pressure_step::lower_target": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
         "rtdb_cell::control::control_step::append_routes_peer_admitted": "rust/crates/cell/src/control/control_step.rs",
         "rtdb_cell::control::control_step::claim_route_vacant": "rust/crates/cell/src/control/control_step.rs",
         "rtdb_cell::control::control_step::database_id_nonzero": "rust/crates/cell/src/control/control_step.rs",
@@ -8037,6 +8041,30 @@
           "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
           "find": "source == requested.0 && replacement == requested.1",
           "replace": "source == requested.1 && replacement == requested.0"
+        },
+        "w20_c02_pressure_elapsed": {
+          "function": "rtdb_cell::control::balancer::pressure::pressure_step::elapsed",
+          "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+          "find": "else if span < i64::MIN as i128 { i64::MIN }",
+          "replace": "else if span < i64::MIN as i128 { 0 }"
+        },
+        "w20_c02_pressure_is_settled": {
+          "function": "rtdb_cell::control::balancer::pressure::pressure_step::is_settled",
+          "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+          "find": "    position <= tip",
+          "replace": "    position < tip"
+        },
+        "w20_c02_pressure_larger": {
+          "function": "rtdb_cell::control::balancer::pressure::pressure_step::larger",
+          "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+          "find": "if incoming > largest { incoming } else { largest }",
+          "replace": "if incoming < largest { incoming } else { largest }"
+        },
+        "w20_c02_pressure_lower_target": {
+          "function": "rtdb_cell::control::balancer::pressure::pressure_step::lower_target",
+          "file": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+          "find": "if offered < target { offered } else { target }",
+          "replace": "if offered > target { offered } else { target }"
         },
         "cell_capacity_ignores_units": {
           "function": "rtdb_cell::control::balancer::balancer_step::capacity_product",
