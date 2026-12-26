@@ -338,6 +338,35 @@ pub enum Seal {
     Admit,
 }
 
+/// The closing head and every reserved source include the presence of the reading.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (database == other && position == through && time == reading),
+))]
+// lean-link: restore_order = RTDB.System.OrderedRestore.sameFamilyCut
+pub(super) fn same_family_cut(
+    database: u128, position: u64, time: Option<i64>, other: u128, through: u64, reading: Option<i64>,
+) -> bool {
+    if database != other || position != through { return false; }
+    match (time, reading) {
+        (Some(left), Some(right)) => left == right,
+        (None, None) => true,
+        (None, Some(_)) | (Some(_), None) => false,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_seal_binds_the_database_position_and_optional_reading() {
+    let agrees = |id, at, stamp| same_family_cut(u128::MAX, 7, Some(i64::MIN), id, at, stamp);
+    assert!(agrees(u128::MAX, 7, Some(i64::MIN)));
+    assert!(!agrees(u64::MAX as u128, 7, Some(i64::MIN)));
+    assert!(!agrees(u128::MAX, 6, Some(i64::MIN)));
+    assert!(!agrees(u128::MAX, 7, None));
+    assert!(!agrees(u128::MAX, 7, Some(i64::MAX)));
+    assert!(same_family_cut(1, 0, None, 1, 0, None));
+    assert!(!same_family_cut(1, 0, None, 1, 0, Some(i64::MIN)));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is HeadMoved) <==> !same_head,
     (out is WrongParent) <==> (same_head && !direct_child),

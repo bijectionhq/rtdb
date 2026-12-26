@@ -102123,6 +102123,7 @@
         "rtdb_typed_memory::memory::family_step::resume_scan": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::retired_head": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::retirement_base": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::same_family_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::scan_budget": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::settlement_time": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -102340,6 +102341,12 @@
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
           "find": "if clock.is_some() {",
           "replace": "if clock.is_some() && self.failed {"
+        },
+        "a_seal_accepts_a_stale_position": {
+          "function": "rtdb_typed_memory::memory::family_step::same_family_cut",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if database != other || position != through {",
+          "replace": "if database != other {"
         },
         "a_lone_child_without_an_explicit_source": {
           "function": "rtdb_typed_memory::memory::family_step::split_shape",

@@ -31212,6 +31212,7 @@ rust/crates/typed-memory/src/memory/family.rs	snapshot	shell	Serializes the inta
 rust/crates/typed-memory/src/memory/family.rs	subjects	shell	Forwards the admission callback to visit and preserves its observed custody dependency on failure.
 rust/crates/typed-memory/src/memory/family.rs	trim	shell	Uses retired_head both to protect the tail and locate the retired prefix to drain.
 rust/crates/typed-memory/src/memory/family.rs	write_body	shell	Appends the encoded optional member position to the derived cursor header and forwards serialization failure.
+rust/crates/typed-memory/src/memory/family/transition.rs	agrees	shell	Projects both big-endian member identifiers, positions and optional readings into same_family_cut.
 rust/crates/typed-memory/src/memory/family/transition.rs	check_child	shell	Maps the directory's fresh_member refusal to the reused member anomaly.
 rust/crates/typed-memory/src/memory/family/transition.rs	check_member	shell	Requires a live member and maps holds_head over the current directory entry to the family head refusal.
 rust/crates/typed-memory/src/memory/family/transition.rs	control	shell	Reserves the turn before calling the member and dispatches the returned identity and head through after_control.
@@ -31223,6 +31224,7 @@ rust/crates/typed-memory/src/memory/family/transition.rs	is_terminal	shell	Proje
 rust/crates/typed-memory/src/memory/family/transition.rs	record_resolution	shell	The in-memory member has no external resolution record to append.
 rust/crates/typed-memory/src/memory/family/transition.rs	resolve_owed	shell	Reads the pending ledger entry under lock and applies only the timestamp selected by settlement_time.
 rust/crates/typed-memory/src/memory/family/transition.rs	restore_target	shell	Projects history presence and the optional time through same_reading and delegates the cut decision to family_step::restore_target.
+rust/crates/typed-memory/src/memory/family/transition.rs	seal_successor	shell	Feeds same_family_cut and live_child_of to seal under the open ledger lock and publishes only on Admit.
 rust/crates/typed-memory/src/memory/family/transition.rs	terminal_cut	shell	Reads the terminal cut from the member ledger while holding its lock.
 rust/crates/typed-memory/src/memory/family/transition.rs	undone_by	shell	Scans newest first for the restore whose open interval contains the requested position according to undoes.
 rust/crates/typed-memory/src/memory/place_census.rs	census_frontier	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step

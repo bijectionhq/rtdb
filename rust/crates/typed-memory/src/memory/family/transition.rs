@@ -22,6 +22,15 @@ pub struct FamilyCut {
     pub time: Option<Timestamp>,
 }
 
+impl FamilyCut {
+    fn agrees(self, other: Self) -> bool {
+        family_step::same_family_cut(
+            u128::from_be_bytes(self.database), self.position, self.time.map(|stamp| stamp.0),
+            u128::from_be_bytes(other.database), other.position, other.time.map(|stamp| stamp.0),
+        )
+    }
+}
+
 impl MemoryDatabase {
     pub fn restore_history(&self) -> impl DoubleEndedIterator<Item = RestoreLink> + '_ {
         self.restores.iter().copied()
@@ -283,7 +292,7 @@ impl MemoryDatabase {
         let id = DatabaseId(self.id);
         if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
         let direct = family.live_child_of(DatabaseId(successor), id, Version(self.head));
-        match family_step::seal(expected == self.family_cut(), direct) {
+        match family_step::seal(expected.agrees(self.family_cut()), direct) {
             family_step::Seal::HeadMoved => Err(SealError::HeadMoved),
             family_step::Seal::WrongParent => Err(SealError::WrongParent),
             family_step::Seal::Admit => {
@@ -302,7 +311,7 @@ impl MemoryDatabase {
         let mut family = self.erasures.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);
         if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
-        if closing != self.family_cut() { return Err(SealError::HeadMoved); }
+        if !closing.agrees(self.family_cut()) { return Err(SealError::HeadMoved); }
         let explicit_source = source.is_some();
         let source = transition_step::named_or(source, closing);
         if !family_step::split_shape(
@@ -327,7 +336,7 @@ impl MemoryDatabase {
             let decision = transition_step::admits_child(
                 reserved.is_some(),
                 direct,
-                reserved.is_some_and(|r| r.source == source),
+                reserved.is_some_and(|r| r.source.agrees(source)),
                 reserved.and_then(|r| r.filter) == Some(child.filter),
             );
             match decision {

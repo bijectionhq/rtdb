@@ -44,6 +44,14 @@ theorem link_restore_marker_spec (cap head marker : Nat) :
     restore_marker_spec cap head marker ↔ OrderedRestore.restoreMarker cap head marker := by
   simp [restore_marker_spec, OrderedRestore.restoreMarker] <;> omega
 
+theorem link_same_family_cut (database position : Nat) (time : Option Int)
+    (other through : Nat) (reading : Option Int) :
+    same_family_cut database position time other through reading ↔
+      OrderedRestore.sameFamilyCut database position time other through reading := by
+  simp [same_family_cut, OrderedRestore.sameFamilyCut, and_assoc]
+
+#print axioms link_same_family_cut
+
 theorem link_split_shape (explicitSource : Bool) (children closing : Nat) (closingTimed : Bool)
     (source : Nat) (sourceTimed : Bool) :
     split_shape explicitSource children closing closingTimed source sourceTimed ↔

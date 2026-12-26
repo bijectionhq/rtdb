@@ -157,6 +157,17 @@ theorem a_cut_one_below_the_head_is_not_the_head : order 6 7 false true = .rewin
 #print axioms an_ordered_restore_answers_its_cut
 #print axioms a_stamp_changes_no_answer
 
+/-- A seal compares all coordinates of the closing and reserved cuts, including genesis. -/
+def sameFamilyCut (database position : Nat) (time : Option Int)
+    (other through : Nat) (reading : Option Int) : Prop :=
+  (database, position, time) = (other, through, reading)
+
+theorem unstamped_is_distinct (database position : Nat) (stamp : Int) :
+    ¬ sameFamilyCut database position none database position (some stamp) := by
+  simp [sameFamilyCut]
+
+#print axioms unstamped_is_distinct
+
 /-- Both the closing cut and the chosen source must name stamped decisions.
 Only a caller supplying a source may replace the parent with a single child. -/
 def splitShape (explicitSource : Bool) (children closing : Nat) (closingTimed : Bool)

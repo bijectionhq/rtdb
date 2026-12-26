@@ -43,6 +43,18 @@ fn no_backwards_ancestry(born: u64, epoch: u64, observed: u64, ancestor: u64) {
     }
 }
 
+fn sealing_needs_the_entire_cut(
+    database: u128, position: u64, time: Option<i64>,
+    other: u128, through: u64, reading: Option<i64>, direct: bool,
+) {
+    let same = crate::family_step::same_family_cut(database, position, time, other, through, reading);
+    let successor = crate::family_step::seal(same, direct);
+    let child = crate::family_step::split_child(true, direct && same, true);
+    assert((successor is Admit) == (child is Admit));
+    assert((successor is HeadMoved) == (database != other || position != through || time != reading));
+    assert((child is WrongCut) == (!direct || database != other || position != through || time != reading));
+}
+
 /// One child is possible only for a reserved replacement at an explicit inherited cut.
 fn one_child_needs_a_source(
     explicit_source: bool, closing: u64, closing_timed: bool, source: u64, source_timed: bool,

@@ -55,6 +55,8 @@
     "proof::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::fork_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::same_family_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::laws::sealing_needs_the_entire_cut": "verification/verus/family_member/laws.rs",
     "proof::family_step::settlement_time": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::split_child": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::split_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -90,6 +92,16 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "admits_a_foreign_reservation": {
+      "defect": "A reservation for another database with matching position and time permits a seal.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if database != other || position != through {", "replace": "if position != through {"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "same_family_cut", "category": "postcondition not satisfied"}]
+    },
+    "birth_at_another_source": {
+      "defect": "The child was born at the right position but the reserved reading need not agree.",
+      "mutate": [{"file": "verification/verus/family_member/laws.rs", "find": "split_child(true, direct && same, true)", "replace": "split_child(true, direct, true)"}],
+      "expect": [{"file": "verification/verus/family_member/laws.rs", "function": "sealing_needs_the_entire_cut", "category": "assertion failed"}]
+    },
     "writes_discovery_as_read": {
       "defect": "The roster is decoded as a member cursor.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"prefix[32] = phase_tag(value);","replace":"prefix[32] = phase_tag(Phase::Read);"}],

@@ -21,6 +21,13 @@
     "theorem": "link_same_reading"
   },
   {
+    "name": "seal_ignores_the_reserved_reading",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "out == (database == other && position == through && time == reading)",
+    "replace": "out == (database == other && position == through)",
+    "theorem": "link_same_family_cut"
+  },
+  {
     "name": "a_split_can_name_one_child",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "(explicit_source || children >= 2)",
