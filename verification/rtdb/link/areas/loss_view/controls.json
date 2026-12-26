@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_moved_manifest_is_still_accepted",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+    "find": "if head && manifest && writer {",
+    "replace": "if head && writer {",
+    "theorem": "link_recheck_spec"
+  },
+  {
+    "name": "the_source_clock_can_regress",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+    "find": "if cell && before <= now { Recheck::Stable }",
+    "replace": "if cell { Recheck::Stable }",
+    "theorem": "link_recheck_spec"
+  }
+]

@@ -6102,6 +6102,7 @@ rust/crates/cell/src/lifecycle/region_recovery.rs	check_time	shell	takes one rou
 rust/crates/cell/src/lifecycle/region_recovery.rs	latest	shell	passes the call to the view
 rust/crates/cell/src/lifecycle/region_recovery.rs	out_of_scope	shell	wraps the supplied message in OutOfScope
 rust/crates/cell/src/lifecycle/region_recovery.rs	recovery_unavailable	shell	wraps the supplied message in KEY_HOME
+rust/crates/cell/src/lifecycle/region_recovery.rs	require_same_loss_view	shell	projects the two witness reads into loss_step::recheck and renders its typed result
 rust/crates/cell/src/lifecycle/region_recovery/assembly.rs	run	shell	runs the bucket pass and the shipper side by side
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	accepted	shell	gives back the databases of the cuts that `is_importable` accepts
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	cell_prefix	shell	formats the history root and the cell as one prefix

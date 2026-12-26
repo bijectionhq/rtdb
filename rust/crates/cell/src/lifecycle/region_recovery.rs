@@ -36,6 +36,8 @@ pub(in crate::lifecycle) mod import_end_step;
 mod import_run;
 mod bucket_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod loss_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pass_step;
 mod release_run;
 mod replacement_run;
@@ -385,13 +387,14 @@ impl RegionalRecovery for RecoveryLifecycle {
 }
 
 fn require_same_loss_view(first: &CellRecoveryView, current: &CellRecoveryView) -> Result<()> {
-    if first.head != current.head || first.latest != current.latest || first.writer != current.writer {
-        return Err(recovery_unavailable("The Cell recovery observation changed during the certificate read"));
+    match loss_step::recheck(
+        first.head == current.head, first.latest == current.latest, first.writer == current.writer,
+        first.cell == current.cell, first.now.0, current.now.0,
+    ) {
+        loss_step::Recheck::Changed => Err(recovery_unavailable("The Cell recovery observation changed during the certificate read")),
+        loss_step::Recheck::Regressed => Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, "The Cell recovery observation regressed")),
+        loss_step::Recheck::Stable => Ok(()),
     }
-    if first.cell != current.cell || first.now > current.now {
-        return Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, "The Cell recovery observation regressed"));
-    }
-    Ok(())
 }
 
 struct ScopedReader<'a> {
@@ -471,6 +474,7 @@ mod tests {
         };
         let first = view();
         let mut current = view();
+        assert!(require_same_loss_view(&first, &current).is_ok());
         current.now = Timestamp(11);
         assert!(require_same_loss_view(&first, &current).is_ok());
         current.writer = WriterGeneration::Serving { generation: std::num::NonZeroU64::MIN, admitted_loss: None };
@@ -480,6 +484,11 @@ mod tests {
         assert_eq!(require_same_loss_view(&first, &current).unwrap_err().code, rtdb_keys::errors::KEY_HOME);
         let mut current = view();
         current.now = Timestamp(9);
+        assert_eq!(require_same_loss_view(&first, &current).unwrap_err().code, rtdb_keys::errors::KEY_HOME_FAULT);
+        current.head.position += 1;
+        assert_eq!(require_same_loss_view(&first, &current).unwrap_err().code, rtdb_keys::errors::KEY_HOME);
+        let mut current = view();
+        current.cell = "another".into();
         assert_eq!(require_same_loss_view(&first, &current).unwrap_err().code, rtdb_keys::errors::KEY_HOME_FAULT);
     }
 

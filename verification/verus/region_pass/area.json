@@ -8,11 +8,14 @@
     "silent"
   ],
   "caller_sources": [
+    "rust/crates/cell/src/lifecycle/region_recovery.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/buckets.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/shipping.rs"
   ],
   "required_functions": {
+    "proof::loss_step::recheck": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+    "proof::laws::two_rechecks_keep_the_same_cut": "verification/verus/region_pass/laws.rs",
     "proof::pass_step::park_first": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
     "proof::pass_step::park_refreshed": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
     "proof::pass_step::tell": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
@@ -31,6 +34,40 @@
     "proof::pass_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs"
   },
   "controls": {
+    "loss_recheck_forgets_the_writer": {
+      "defect": "A replacement admitted under a different writer grant is acknowledged.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "find": "if !head || !manifest || !writer { return Recheck::Changed; }",
+          "replace": "if !head || !manifest { return Recheck::Changed; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "function": "recheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_recheck_refuses_equal_clocks": {
+      "defect": "An unchanged witness read is treated as a clock regression.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "find": "if !cell || now < before { return Recheck::Regressed; }",
+          "replace": "if !cell || now <= before { return Recheck::Regressed; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "function": "recheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_old_image_is_kept_without_a_refresh": {
       "defect": "A park image is kept although a later bucket has begun.",
       "mutate": [

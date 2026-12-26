@@ -1,9 +1,23 @@
 //! What a region calls covered can be imported there, and an operator hears of what can't.
 
 use crate::pass_step::*;
+use crate::loss_step::recheck_spec;
 use vstd::prelude::*;
 
 verus! {
+
+proof fn two_rechecks_keep_the_same_cut(first_head: bool, first_manifest: bool, first_writer: bool, first_cell: bool,
+    last_head: bool, last_manifest: bool, last_writer: bool, last_cell: bool,
+    first: i64, middle: i64, last: i64)
+    requires
+        recheck_spec(first_head, first_manifest, first_writer, first_cell, first, middle) is Stable,
+        recheck_spec(last_head, last_manifest, last_writer, last_cell, middle, last) is Stable,
+    ensures
+        first_head && first_manifest && first_writer && first_cell,
+        last_head && last_manifest && last_writer && last_cell,
+        first <= last,
+{
+}
 
 /// **A database that no import brings back is told**, whichever way it came to that. Two passes in a row without an image
 /// are one of them.

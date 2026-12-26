@@ -33,6 +33,30 @@ Premises, and who discharges them:
 
 namespace RTDB.System.RegionLoss
 
+/-- The source may have moved during a partner read or during publication of the birth. -/
+inductive LossObservation where
+  | changed
+  | regressed
+  | stable
+
+def recheck (head manifest writer cell : Bool) (before now : Int) : LossObservation :=
+  if head && manifest && writer then
+    if cell = true ∧ before ≤ now then .stable else .regressed
+  else .changed
+
+theorem recheck_stable_iff (head manifest writer cell : Bool) (before now : Int) :
+    recheck head manifest writer cell before now = .stable ↔
+      head = true ∧ manifest = true ∧ writer = true ∧ cell = true ∧ before ≤ now := by
+  cases head <;> cases manifest <;> cases writer <;> cases cell <;>
+    by_cases h : before ≤ now <;> simp [recheck, h]
+
+theorem changed_writer_withholds_the_certificate (head manifest cell : Bool) (before now : Int) :
+    recheck head manifest false cell before now = .changed := by
+  simp [recheck]
+
+#print axioms recheck_stable_iff
+#print axioms changed_writer_withholds_the_certificate
+
 open RTDB.Read.ReturnedRegion (Observation observed State.answers a_replaced_region_answers_only_within_the_bound)
 open RTDB.Erase.ReplacedRegion (purges outstanding imported every_loss_of_the_chain_is_recorded
   a_purged_erase_has_no_copy_after_any_number_of_losses)
