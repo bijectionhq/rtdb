@@ -270,6 +270,51 @@ theorem beginning_forgets_the_previous_refusal (previous : Bool) :
     ¬ keptRefusal (some (watchStopped previous none)) := by
   simp [watchStopped, keptRefusal]
 
+inductive ReadLoss where
+  | missing
+  | staleMask
+  | keyLost
+  | damaged
+  | unrelated
+
+def codedLoss : Bool → Bool → ReadLoss
+  | true, _ => .staleMask
+  | false, true => .missing
+  | false, false => .unrelated
+
+def examinesFile : ReadLoss → Bool
+  | .missing | .unrelated => false
+  | _ => true
+
+inductive ReadSnapshot where
+  | renewable
+  | pinned
+
+def readSnapshot : Bool → ReadSnapshot
+  | false => .renewable
+  | true => .pinned
+
+/-- After delivery a key still needed by the newest root is a file failure.
+A stop from the watch takes priority over that diagnosis. -/
+def needsTransaction : ReadSnapshot → Bool → ReadLoss → Bool
+  | .renewable, _, _ => false
+  | .pinned, true, _ => true
+  | .pinned, false, .missing => true
+  | .pinned, false, .staleMask => true
+  | .pinned, false, _ => false
+
+theorem a_renewable_read_never_requires_a_new_transaction (stopped : Bool) (loss : ReadLoss) :
+    needsTransaction (readSnapshot false) stopped loss = false := rfl
+
+theorem a_lost_key_requires_a_new_transaction_only_after_a_stop (stopped : Bool) :
+    examinesFile .keyLost = true ∧ needsTransaction (readSnapshot true) stopped .keyLost = stopped := by
+  cases stopped <;> exact ⟨rfl, rfl⟩
+
+theorem either_stale_evidence_invalidates_a_pinned_read (erased collected : Bool) :
+    needsTransaction (readSnapshot true) false (codedLoss erased collected) = (erased || collected) ∧
+      examinesFile (codedLoss erased collected) = erased := by
+  cases erased <;> cases collected <;> exact ⟨rfl, rfl⟩
+
 def stagedStop : Bool → Bool → Bool → Bool
   | false, false, false => false
   | _, _, _ => true
@@ -642,6 +687,12 @@ theorem only_a_new_write_without_draws_may_open_locally (origin : AttemptOrigin)
 #print axioms a_confirmed_commit_carries_the_basis_that_blocks_retry
 #print axioms a_shown_write_cannot_move_on_resolution_or_conflict
 #print axioms returning_keeps_every_observation
+#print axioms a_renewable_read_never_requires_a_new_transaction
+#print axioms a_lost_key_requires_a_new_transaction_only_after_a_stop
+#print axioms either_stale_evidence_invalidates_a_pinned_read
+#print axioms a_write_capture_rejects_both_kinds_of_replacement
+#print axioms only_a_null_setting_clears_the_token
+#print axioms a_named_token_must_already_be_held
 #print axioms draws_and_returning_keep_the_first_resolution
 #print axioms a_rebound_key_needs_a_complete_miss
 #print axioms a_staged_failure_needs_an_unsettled_basis_and_no_stop

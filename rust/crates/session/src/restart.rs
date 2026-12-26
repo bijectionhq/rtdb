@@ -40,13 +40,10 @@ const ROOT_COLLECTED: Code = Code::new(
 fn loss(error: &Anomaly) -> Loss {
     match error.kind {
         Kind::NotFound(NotFoundKind::MissingObject) => Loss::Missing,
-        Kind::Fault(FaultKind::KeyLost) | Kind::Conflict(ConflictKind::EraseRetired) => Loss::Erased,
+        Kind::Fault(FaultKind::KeyLost) => Loss::Erased { key_lost: true },
+        Kind::Conflict(ConflictKind::EraseRetired) => Loss::Erased { key_lost: false },
         Kind::Fault(FaultKind::CorruptObject) => Loss::Damaged,
-        // The masks of the read miss an erase that its files show. A fresh basis reads the masks again.
-        _ if erased_since_basis(error) => Loss::Erased,
-        // What [`loss_judged_by`] made of a loss that a newer root may cure.
-        _ if error.code.is(&ROOT_COLLECTED) => Loss::Missing,
-        _ => Loss::Other,
+        _ => step::coded_loss(erased_since_basis(error), error.code.is(&ROOT_COLLECTED)),
     }
 }
 
@@ -58,8 +55,7 @@ impl Snapshot {
     }
 
     pub(crate) fn told_after(self, error: Anomaly, stopped: bool) -> Anomaly {
-        let key_lost = matches!(error.kind, Kind::Fault(FaultKind::KeyLost));
-        if !step::needs_transaction(self, stopped, loss(&error), key_lost) { return error; }
+        if !step::needs_transaction(self, stopped, loss(&error)) { return error; }
         superseded().with_context("cause", error.diagnostic_code().into())
     }
 }
@@ -196,6 +192,10 @@ mod tests {
     fn a_read_of_a_kept_snapshot_asks_for_a_new_transaction_at_once() {
         let torn = Anomaly::from_code(rtdb_database::read_progress::ERASED_SINCE_BASIS, "an erase outran the read");
         let retired = failed("rtdb.erasure/erase-retired", Kind::Conflict(ConflictKind::EraseRetired));
+        assert_eq!(Snapshot::Kept.told(punctured()).kind, Kind::Fault(FaultKind::KeyLost));
+        assert_eq!(Snapshot::Kept.told_after(punctured(), true).code, crate::errors::SERIALIZATION_FAILURE);
+        assert_eq!(Snapshot::Kept.told(retired.clone()).code, crate::errors::SERIALIZATION_FAILURE);
+        assert_eq!(Snapshot::Kept.told(torn.clone()).code, crate::errors::SERIALIZATION_FAILURE);
         for lost in [torn, retired, missing(), punctured()] {
             let told = ReadRestarts::default().retry(lost.clone(), Snapshot::Kept).unwrap_err();
             assert_eq!(told.code, crate::errors::SERIALIZATION_FAILURE, "{lost:?}");

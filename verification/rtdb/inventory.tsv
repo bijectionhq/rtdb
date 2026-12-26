@@ -6352,7 +6352,7 @@ rust/crates/session/src/portable/floor_step.rs	session_floor	verus	keep	r-w4-que
 rust/crates/session/src/portable/stored.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
 rust/crates/session/src/restart.rs	loss_told	verus	keep	r-w4-query	LOSS-TOLD	design	active
 rust/crates/session/src/restart.rs	read_restarts	verus	keep	r-w4-query	RTDB.Query: a read that loses a file restarts a bounded number of times, and any other failure is told at once [spec/read.allium; rtdb-session restart]	inferred	active
-rust/crates/session/src/restart/step.rs	read_restarts	verus	keep	r-w4-query	RTDB.Query: a read that loses a file restarts a bounded number of times, and any other failure is told at once [spec/read.allium; rtdb-session restart]	design	active
+rust/crates/session/src/restart/step.rs	read_restarts	verus	keep	r-w4-query	A read that loses a file restarts a bounded number of times. A pinned read distinguishes an erase from the loss of a key still needed after delivery. [spec/read.allium]	design	active
 rust/crates/session/src/restart/told_step.rs	loss_told	verus	keep	r-w4-query	LOSS-TOLD	design	active
 rust/crates/session/src/scoped_writer.rs	w25_c06_steps	verus	keep	r-w1-core	W25-C06: Pure decisions for interval joins, diagnostic charges, admitted writes, rebuild drains and ordered erase reviews. (w25_c06_steps)	inferred	active
 rust/crates/session/src/scoped_writer/admission_step.rs	w25_c06_steps	verus	keep	r-w1-core	W25-C06: Pure decisions for interval joins, diagnostic charges, admitted writes, rebuild drains and ordered erase reviews. (w25_c06_steps)	design	active

@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_stale_mask_reports_key_loss",
+    "file": "rust/crates/session/src/restart/step.rs",
+    "find": "if erased { Loss::Erased { key_lost: false } }",
+    "replace": "if erased { Loss::Erased { key_lost: true } }",
+    "theorem": "link_coded_loss_spec"
+  },
+  {
+    "name": "only_erased_units_need_a_file_check",
+    "file": "rust/crates/session/src/restart/step.rs",
+    "find": "    loss is Erased || loss is Damaged\n}",
+    "replace": "    loss is Erased\n}",
+    "theorem": "link_examines_file_spec"
+  },
+  {
+    "name": "a_held_snapshot_can_renew",
+    "file": "rust/crates/session/src/restart/step.rs",
+    "find": "if !held { Snapshot::Renewed } else { Snapshot::Kept }",
+    "replace": "Snapshot::Renewed",
+    "theorem": "link_snapshot_for_spec"
+  },
+  {
+    "name": "a_lost_key_alone_restarts_a_transaction",
+    "file": "rust/crates/session/src/restart/step.rs",
+    "find": "Loss::Missing | Loss::Erased { key_lost: false } => true,",
+    "replace": "Loss::Missing | Loss::Erased { .. } => true,",
+    "theorem": "link_needs_transaction_spec"
+  }
+]

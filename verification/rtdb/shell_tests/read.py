@@ -26,6 +26,20 @@ class ReadShellTests(ShellCase):
             with self.subTest(original=original):
                 self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_loss_before_and_after_read_delivery(self):
+        classify = "only a typed key loss carries the key loss marker"
+        delivery = "a delivered failure keeps its cause and observes a stop on the same snapshot"
+        lookup = "the file lookup and the newest root answer concern the same loss"
+        for law, original, mutant in (
+            (classify, "FaultKind::KeyLost) => Loss::Erased { key_lost: true }", "FaultKind::KeyLost) => Loss::Damaged"),
+            (classify, "EraseRetired) => Loss::Erased { key_lost: false }", "EraseRetired) => Loss::Erased { key_lost: true }"),
+            (classify, "coded_loss(erased_since_basis(error),", "coded_loss(false,"),
+            (delivery, "needs_transaction(self, stopped, loss(&error))", "needs_transaction(self, false, loss(&error))"),
+            (lookup, "newest_answer(still_reads(lost).await)", "Newest::Reads"),
+            (lookup, "told(loss == Loss::Missing, newest)", "told(false, newest)"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_only_the_redeemed_statement_token_may_execute(self):
         admission = "a SQL token cannot replace a write capture at admission"
         execution = "execution compares the resolved token with the admitted token and passes through the clock and cap"

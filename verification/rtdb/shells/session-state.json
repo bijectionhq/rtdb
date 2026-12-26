@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/restart.rs"
+      ],
+      "require": {
+        "only a typed key loss carries the key loss marker": "fn loss\\(error: &Anomaly\\) -> Loss \\{\\s*match error\\.kind \\{\\s*Kind::NotFound\\(NotFoundKind::MissingObject\\) => Loss::Missing,\\s*Kind::Fault\\(FaultKind::KeyLost\\) => Loss::Erased \\{ key_lost: true \\},\\s*Kind::Conflict\\(ConflictKind::EraseRetired\\) => Loss::Erased \\{ key_lost: false \\},\\s*Kind::Fault\\(FaultKind::CorruptObject\\) => Loss::Damaged,\\s*_ => step::coded_loss\\(erased_since_basis\\(error\\), error\\.code\\.is\\(&ROOT_COLLECTED\\)\\),\\s*\\}\\s*\\}",
+        "a delivered failure keeps its cause and observes a stop on the same snapshot": "if !step::needs_transaction\\(self, stopped, loss\\(&error\\)\\) \\{ return error; \\}\\s*superseded\\(\\)\\.with_context\\(\"cause\", error\\.diagnostic_code\\(\\)\\.into\\(\\)\\)",
+        "the file lookup and the newest root answer concern the same loss": "let loss = loss\\(&error\\);\\s*let lost = if step::examines_file\\(loss\\) \\{ read\\.0\\.lost_file\\(&error\\) \\} else \\{ None \\};\\s*let newest = match lost \\{\\s*None => Newest::NotAsked,\\s*Some\\(lost\\) => newest_answer\\(still_reads\\(lost\\)\\.await\\),\\s*\\};\\s*let why = match told\\(loss == Loss::Missing, newest\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/statement_settings.rs"
       ],
       "require": {

@@ -80730,6 +80730,7 @@
         "rtdb_session::node_runtime::registry::lease_step::reservation_bytes": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::portable::floor_step::floor_named": "rust/crates/session/src/portable/floor_step.rs",
         "rtdb_session::portable::floor_step::lets_go": "rust/crates/session/src/portable/floor_step.rs",
+        "rtdb_session::restart::step::coded_loss": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::examines_file": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::needs_transaction": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::next": "rust/crates/session/src/restart/step.rs",
@@ -81301,6 +81302,12 @@
           "find": "Ok(reads) => if reads { Newest::Reads }",
           "replace": "Ok(reads) => if !reads { Newest::Reads }"
         },
+        "session_collected_root_is_final": {
+          "function": "rtdb_session::restart::step::coded_loss",
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "(false, true) => Loss::Missing,",
+          "replace": "(false, true) => Loss::Other,"
+        },
         "session_independent_restart_budgets": {
           "function": "rtdb_session::restart::step::next",
           "file": "rust/crates/session/src/restart/step.rs",
@@ -81358,14 +81365,14 @@
         "session_missing_damage_question": {
           "function": "rtdb_session::restart::step::examines_file",
           "file": "rust/crates/session/src/restart/step.rs",
-          "find": "matches!(loss, Loss::Erased | Loss::Damaged)",
-          "replace": "matches!(loss, Loss::Erased)"
+          "find": "matches!(loss, Loss::Erased { .. } | Loss::Damaged)",
+          "replace": "matches!(loss, Loss::Erased { .. })"
         },
         "session_needs_transaction_boundary": {
           "function": "rtdb_session::restart::step::needs_transaction",
           "file": "rust/crates/session/src/restart/step.rs",
-          "find": "Loss::Erased => !key_lost,",
-          "replace": "Loss::Erased => true,"
+          "find": "Loss::Erased { key_lost } => !key_lost,",
+          "replace": "Loss::Erased { .. } => true,"
         },
         "session_reopens_staged_locally": {
           "function": "rtdb_session::connection::placed_write::found_step::first_mode",

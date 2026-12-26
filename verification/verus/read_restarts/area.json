@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::step::coded_loss": "rust/crates/session/src/restart/step.rs",
     "proof::step::examines_file": "rust/crates/session/src/restart/step.rs",
     "proof::step::next": "rust/crates/session/src/restart/step.rs",
     "proof::laws::a_read_restarts_four_times_at_most": "verification/verus/read_restarts/laws.rs",
@@ -18,13 +19,30 @@
     "proof::step::needs_transaction": "rust/crates/session/src/restart/step.rs"
   },
   "controls": {
+    "a_stale_mask_is_told_as_a_lost_key": {
+      "defect": "An erase that outran the read no longer requires a new transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "(true, _) => Loss::Erased { key_lost: false },",
+          "replace": "(true, _) => Loss::Erased { key_lost: true },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "function": "coded_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_damaged_file_skips_the_head": {
       "defect": "Only erasure triggers a lookup and damage on a superseded root is final.",
       "mutate": [
         {
           "file": "rust/crates/session/src/restart/step.rs",
-          "find": "matches!(loss, Loss::Erased | Loss::Damaged)",
-          "replace": "matches!(loss, Loss::Erased)"
+          "find": "matches!(loss, Loss::Erased { .. } | Loss::Damaged)",
+          "replace": "matches!(loss, Loss::Erased { .. })"
         }
       ],
       "expect": [
@@ -75,7 +93,7 @@
         {
           "file": "verification/verus/read_restarts/laws.rs",
           "find": "Loss::Other",
-          "replace": "Loss::Erased"
+          "replace": "Loss::Erased { key_lost: false }"
         }
       ],
       "expect": [
@@ -176,8 +194,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/restart/step.rs",
-          "find": "(Snapshot::Kept, Loss::Missing | Loss::Erased) => Next::Superseded,",
-          "replace": "(Snapshot::Kept, Loss::Missing | Loss::Erased) => Next::Restart(held),"
+          "find": "(Snapshot::Kept, Loss::Missing | Loss::Erased { .. }) => Next::Superseded,",
+          "replace": "(Snapshot::Kept, Loss::Missing | Loss::Erased { .. }) => Next::Restart(held),"
         }
       ],
       "expect": [
@@ -210,8 +228,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/restart/step.rs",
-          "find": "Loss::Erased => !key_lost,",
-          "replace": "Loss::Erased => true,"
+          "find": "Loss::Erased { key_lost } => !key_lost,",
+          "replace": "Loss::Erased { .. } => true,"
         }
       ],
       "expect": [
