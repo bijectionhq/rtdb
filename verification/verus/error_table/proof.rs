@@ -18,6 +18,8 @@ pub mod error {
 
 #[path = "../../../rust/crates/wire/src/error_codec/table.rs"]
 mod table;
+#[path = "../../../rust/crates/adapter-api/src/status/refusal_step.rs"]
+mod refusal_step;
 
 mod laws;
 

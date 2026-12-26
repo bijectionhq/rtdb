@@ -328,12 +328,14 @@ rust/crates/adapter-api/src/pool_relay.rs	owner_feed_path	shell	Passes the full 
 rust/crates/adapter-api/src/pool_relay.rs	rpc	shell	Maps the six exact Data service paths to the PoolRpc input of the ingress_route policy and labels every other path Other
 rust/crates/adapter-api/src/status.rs	chain_too_long_status	shell	copies the header limit into the capability chain refusal
 rust/crates/adapter-api/src/status.rs	decode_refusal	shell	walks nonempty details and checks custody evidence before status_effect admits the reason and raw tag
+rust/crates/adapter-api/src/status.rs	edep_refusal	shell	Encodes the unsupported feature selected by evidence_feature or an invalid request and retains open effect and original gRPC metadata.
 rust/crates/adapter-api/src/status.rs	field_refused	shell	forwards the field diagnostic to invalid_request_status
 rust/crates/adapter-api/src/status.rs	invalid_request_status	shell	encodes an invalid request with a definite effect before admission
 rust/crates/adapter-api/src/status.rs	unread_field_status	shell	copies the unread message and field number into the invalid request details
 rust/crates/adapter-api/src/status/anomaly.rs	absent_database	shell	lists the leaves that mean an absent database
 rust/crates/adapter-api/src/status/anomaly.rs	absent_reason	shell	absent_database decides first; names each other leaf
 rust/crates/adapter-api/src/status/anomaly.rs	anomaly_refusal	shell	gives a busy kind to busy_refusal and every other to non_busy_anomaly_refusal
+rust/crates/adapter-api/src/status/anomaly.rs	busy_refusal	shell	Renders the exact pressure variant and uses overload_number only for its typed dimension.
 rust/crates/adapter-api/src/status/anomaly.rs	conflict_reason	shell	may_repeat decides; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	cut_undone	shell	restore_told decides both cuts; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	early_refusal	shell	early decides; builds the refusal
@@ -342,7 +344,10 @@ rust/crates/adapter-api/src/status/anomaly.rs	from_status	shell	opens a predicat
 rust/crates/adapter-api/src/status/anomaly.rs	full_pins	shell	class_number decides the class; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	gone	shell	names_cause decides; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	head_moved	shell	cut_told decides the cut; builds the refusal
+rust/crates/adapter-api/src/status/anomaly.rs	limit_reason	shell	Passes pin evidence and diagnostic matches to refusal_step::limit and renders its payload with the Data refusal table.
 rust/crates/adapter-api/src/status/anomaly.rs	names_pins	shell	names_pins of anomaly_step decides
+rust/crates/adapter-api/src/status/anomaly.rs	non_busy_anomaly_refusal	shell	Renders the anomaly leaf and its typed payload after early_refusal decides precedence, delegating absent databases, limits, cuts and pins.
+rust/crates/adapter-api/src/status/anomaly.rs	reason_for_anomaly	shell	Renders the category selected by refusal_step::fallback when no specific leaf supplies a refusal.
 rust/crates/adapter-api/src/status/anomaly.rs	scope_told	shell	copies the scope that the anomaly holds
 rust/crates/adapter-api/src/status/anomaly.rs	serving_scope	shell	copies a scope
 rust/crates/adapter-api/src/status/anomaly.rs	signs	shell	asks the anomaly for each sign

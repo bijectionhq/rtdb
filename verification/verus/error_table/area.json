@@ -1,6 +1,7 @@
 {
   "summary": "What a refusal says after it has crossed the wire. One table of rtdb-wire gives the number of each error kind, effect, limit, overloaded dimension, stock, cause of a move and remedy, and what each number is read as, for rtdb.error.v1.Error and for rtdb.data.v1.Refusal. What was written is what is read, with every value of the kind. An effect that is missing or unknown is never read as not applied, a missing number is never read as the first case, and a kind without its value is no kind.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/status.rs",
     "rust/crates/wire/src/error_codec.rs",
     "rust/crates/adapter-api/src/status/anomaly.rs",
     "rust/crates/adapter-server/src/cell/lifecycle.rs"
@@ -12,11 +13,19 @@
     "--verify-module",
     "table",
     "--verify-module",
+    "refusal_step",
+    "--verify-module",
     "cure",
     "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::refusal_step::pressure": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::refusal_step::limit": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::refusal_step::fallback": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::refusal_step::evidence_feature": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::laws::adapter_overload_crosses": "verification/verus/error_table/laws.rs",
+    "proof::laws::ordinary_limit_crosses": "verification/verus/error_table/laws.rs",
     "proof::table::effect_number": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::effect_told": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::limit_number": "rust/crates/wire/src/error_codec/table.rs",
@@ -69,6 +78,91 @@
     "proof::laws::move_cause_reencodes_exactly": "verification/verus/error_table/laws.rs"
   },
   "controls": {
+    "adapter_pressure_dimension": {
+      "defect": "Mislabel an ordinary busy refusal as admission pressure on connections.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "BusyKind::FenceCensusUnsettled => Pressure::Busy(code),",
+          "replace": "BusyKind::FenceCensusUnsettled => Pressure::Overloaded(Overload::Connections),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "pressure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_page_limit": {
+      "defect": "Turn all memory-budget refusals into a page-size failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "LimitKind::MemoryBudget if page => Limit::Page,",
+          "replace": "LimitKind::MemoryBudget if !page => Limit::Page,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_pin_evidence": {
+      "defect": "Disclose pin exhaustion without its class or account.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "LimitKind::PinAccount if pins => Limit::Pins,",
+          "replace": "LimitKind::PinAccount if !pins => Limit::Pins,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_route_not_gone": {
+      "defect": "Retire a database after an unavailable route.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "| RouteRefusal::NoWriter | RouteRefusal::NotSeat) => Fallback::Unavailable,",
+          "replace": "| RouteRefusal::NoWriter | RouteRefusal::NotSeat) => Fallback::Gone,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "fallback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_evidence_feature": {
+      "defect": "Expose a diagnostic code as a missing feature on an ordinary refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "if matches!(kind, Kind::Unsupported(_)) { Some(name) }",
+          "replace": "if !matches!(kind, Kind::Unsupported(_)) { Some(name) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "evidence_feature",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "discard_current_root_version": {
       "defect": "A complete rejection loses the version the issuer currently serves.",
       "mutate": [{"file":"rust/crates/wire/src/error_codec/table.rs","find":"=> Some((name, rejected, current, pool)),","replace":"=> Some((name, rejected, None, pool)),"}],

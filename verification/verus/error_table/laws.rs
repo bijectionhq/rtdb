@@ -10,6 +10,29 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59. Only a dimension carried by the typed anomaly can reach the overload decoder.
+fn adapter_overload_crosses(dimension: crate::error::Overload, code: &str) {
+    let refusal = crate::refusal_step::pressure(crate::error::BusyKind::Overloaded(dimension), code);
+    assert(refusal is Overloaded);
+    if let crate::refusal_step::Pressure::Overloaded(value) = refusal {
+        let number = crate::table::overload_number(value);
+        let decoded = overload_of(number);
+        assert(decoded == Some(dimension));
+    }
+    let plain = crate::refusal_step::pressure(crate::error::BusyKind::ResourceExhausted, code);
+    assert(plain == crate::refusal_step::Pressure::Busy(code));
+}
+
+/// M59. A limit without a special diagnostic keeps its own refusal tag.
+fn ordinary_limit_crosses(class: LimitKind, pins: bool, vector: bool, page: bool) {
+    let detail = crate::refusal_step::limit(class, pins, vector, page);
+    if let crate::refusal_step::Limit::Ordinary(value) = detail {
+        let number = refused_limit_number(value);
+        let decoded = refused_limit_of(number);
+        assert(decoded == Some(class));
+    }
+}
+
 /// M59. Rejected and current versions keep their roles even if only one was supplied.
 fn grant_root_fields_cross<T>(id: T, version: u64, current: Option<u64>, pool: Option<T>) {
     let kind = Kind::Forbidden(ForbiddenKind::PermissionDenied);

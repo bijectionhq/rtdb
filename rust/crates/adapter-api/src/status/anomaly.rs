@@ -20,6 +20,7 @@ use proto::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod anomaly_step;
 use anomaly_step::{Early, Signs};
+use super::refusal_step::{self, Fallback, Limit, Pressure};
 
 impl proto::refusal::InvalidPredicateDetail {
     pub fn from_anomaly(error: &Anomaly) -> Self {
@@ -35,28 +36,15 @@ impl proto::refusal::InvalidPredicateDetail {
 }
 
 pub fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
-    match kind {
-        BusyKind::Overloaded(dimension) => Reason::Overloaded(Overloaded { dimension: table::overload_number(dimension) }),
-        BusyKind::SpanBusy => Reason::SpanBusy(Empty {}),
-        BusyKind::NoBirthPool => Reason::NoBirthPool(Empty {}),
-        BusyKind::StagingExhausted => Reason::StagingExhausted(Empty {}),
-        BusyKind::ErasureBehind => Reason::ErasureBehind(Empty {}),
-        BusyKind::EraseStagingHeld => Reason::EraseStagingHeld(Empty {}),
-        BusyKind::ErasureFenced => Reason::ErasureFenced(Empty {}),
-        BusyKind::Busy
-        | BusyKind::ResourceExhausted
-        | BusyKind::BasisAhead
-        | BusyKind::ErasurePending
-        | BusyKind::FlushPressure
-        | BusyKind::LogFull
-        | BusyKind::NeedReads
-        | BusyKind::UncertifiedCoverage
-        | BusyKind::ParkUnsettled
-        | BusyKind::FencesUnenrolled
-        | BusyKind::FenceRegistersUnavailable
-        | BusyKind::FenceRegisterBehind
-        | BusyKind::FenceRegisterRebuilt
-        | BusyKind::FenceCensusUnsettled => Reason::Busy(Busy { code: code.to_owned() }),
+    match refusal_step::pressure(kind, code) {
+        Pressure::Overloaded(dimension) => Reason::Overloaded(Overloaded { dimension: table::overload_number(dimension) }),
+        Pressure::SpanBusy => Reason::SpanBusy(Empty {}),
+        Pressure::NoBirthPool => Reason::NoBirthPool(Empty {}),
+        Pressure::StagingExhausted => Reason::StagingExhausted(Empty {}),
+        Pressure::ErasureBehind => Reason::ErasureBehind(Empty {}),
+        Pressure::EraseStagingHeld => Reason::EraseStagingHeld(Empty {}),
+        Pressure::ErasureFenced => Reason::ErasureFenced(Empty {}),
+        Pressure::Busy(code) => Reason::Busy(Busy { code: code.to_owned() }),
     }
 }
 
@@ -147,9 +135,6 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::Duplicate) => Reason::Duplicate(Duplicate::default()),
         // R45: a full pin register class names the class; the requester's own pin id names the holder.
         Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(CapacityExceeded::default()),
-        Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::PinRead | AnomalyLimit::PinDurable
-            | AnomalyLimit::PinSystem | AnomalyLimit::PinAccount))
-            if names_pins(error) => full_pins(error),
         Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)) => Reason::ReservationStockExhausted(ReservationStockExhausted {
             stock: table::stock_number(exhaustion.stock),
         }),
@@ -203,34 +188,12 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Reason::VectorUncalibrated(VectorUncalibrated {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
-        Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowCount))
-            if has_code(error, rtdb_index::errors::VECTOR_WORK.name) => Reason::VectorWork(VectorWork {
-                expected_calibration_bound: error.expected_calibration_bound(),
-            }),
         Kind::Incorrect(IncorrectKind::PinConflict) => Reason::PinConflict(Empty {}),
         Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: latest_until(error).map(|latest| latest.0),
             earliest_until_micros: earliest_until(error).map(|earliest| earliest.0),
         }),
-        Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::MemoryBudget))
-            if has_code(error, rtdb_typed::errors::READ_PAGE_BYTES.name) => Reason::LimitExceeded(LimitExceeded {
-                kind: LimitKind::PageBytes.into(),
-                limit: rtdb_typed::errors::max_page_bytes(error),
-                feed_item: None,
-            }),
-        Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)) => Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::RowDeadlines.into(),
-            limit: Some(anomaly_step::limit_told(rtdb_history::row_deadline::MAX_ROW_DEADLINES)),
-            feed_item: None,
-        }),
-        Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::SeriesBytes)) => Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::SeriesBytes.into(),
-            limit: Some(anomaly_step::limit_told(rtdb_typed::instant::MAX_INSTANT_SERIES_BYTES)),
-            feed_item: None,
-        }),
-        Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => Reason::LimitExceeded(LimitExceeded {
-            kind: table::refused_limit_number(class), limit: None, feed_item: None,
-        }),
+        Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => limit_reason(error, class),
         Kind::Incorrect(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy), unread: None }),
         Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => unauthorized(error),
         // An id that another birth holds says that a database exists. Only a caller that reaches it is told so, which the
@@ -284,6 +247,24 @@ fn names_pins(error: &Anomaly) -> bool {
     anomaly_step::names_pins(
         rtdb_history::history_pin::refused_class(error).is_some(), rtdb_history::history_pin::refused_account(error).is_some(),
     )
+}
+
+fn limit_reason(error: &Anomaly, class: AnomalyLimit) -> Reason {
+    let detail = refusal_step::limit(
+        class, names_pins(error), has_code(error, rtdb_index::errors::VECTOR_WORK.name),
+        has_code(error, rtdb_typed::errors::READ_PAGE_BYTES.name),
+    );
+    let (kind, limit) = match detail {
+        Limit::Pins => return full_pins(error),
+        Limit::Vector => return Reason::VectorWork(VectorWork {
+            expected_calibration_bound: error.expected_calibration_bound(),
+        }),
+        Limit::Page => (LimitKind::PageBytes.into(), rtdb_typed::errors::max_page_bytes(error)),
+        Limit::Deadlines => (LimitKind::RowDeadlines.into(), Some(anomaly_step::limit_told(rtdb_history::row_deadline::MAX_ROW_DEADLINES))),
+        Limit::Series => (LimitKind::SeriesBytes.into(), Some(anomaly_step::limit_told(rtdb_typed::instant::MAX_INSTANT_SERIES_BYTES))),
+        Limit::Ordinary(original) => (table::refused_limit_number(original), None),
+    };
+    Reason::LimitExceeded(LimitExceeded { kind, limit, feed_item: None })
 }
 
 /// The refusal of a pin whose class or account is full.
@@ -394,19 +375,17 @@ fn conflict_reason(error: &Anomaly) -> Reason {
 
 /// Map an [`Anomaly`] to its typed refusal reason without losing structured anomaly fields.
 pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
-    let fallback = match error.kind {
-        Kind::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),
-        Kind::Conflict(_) => conflict_reason(error),
-        Kind::Incorrect(_) => Reason::InvalidRequest(Default::default()),
-        Kind::Forbidden(_) => Reason::Forbidden(Empty {}),
-        Kind::NotFound(missing) => absent_reason(missing),
-        Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Reason::Gone(Gone::default()),
-        Kind::Unsupported(_) => Reason::Unsupported(Unsupported {
-            feature: error.code.name.to_owned(),
-        }),
-        Kind::Unavailable(_) | Kind::Route(_) => Reason::Unavailable(Empty {}),
-        Kind::Interrupted(_) => Reason::Cancelled(Empty {}),
-        Kind::Fault(_) => Reason::Internal(Empty {}),
+    let fallback = match refusal_step::fallback(&error.kind) {
+        Fallback::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),
+        Fallback::Conflict => conflict_reason(error),
+        Fallback::Incorrect => Reason::InvalidRequest(Default::default()),
+        Fallback::Forbidden => Reason::Forbidden(Empty {}),
+        Fallback::NotFound(missing) => absent_reason(missing),
+        Fallback::Gone => Reason::Gone(Gone::default()),
+        Fallback::Unsupported => Reason::Unsupported(Unsupported { feature: error.code.name.to_owned() }),
+        Fallback::Unavailable => Reason::Unavailable(Empty {}),
+        Fallback::Cancelled => Reason::Cancelled(Empty {}),
+        Fallback::Internal => Reason::Internal(Empty {}),
     };
     non_busy_anomaly_refusal(error).unwrap_or(fallback)
 }

@@ -237,6 +237,10 @@
         "rtdb_adapter_api::status::anomaly::anomaly_step::restore_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::root_versions": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::same_text": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+        "rtdb_adapter_api::status::refusal_step::evidence_feature": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::fallback": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::limit": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::pressure": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::verdict::step::final_request": "rust/crates/adapter-api/src/status/verdict/step.rs",
         "rtdb_adapter_api::status::verdict::step::judged": "rust/crates/adapter-api/src/status/verdict/step.rs",
         "rtdb_adapter_api::status::verdict::step::project": "rust/crates/adapter-api/src/status/verdict/step.rs",
@@ -523,6 +527,20 @@
           "find": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)",
           "replace": "same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)"
         },
+        "adapter_evidence_feature": {
+          "function": "rtdb_adapter_api::status::refusal_step::evidence_feature",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "if matches!(kind, Kind::Unsupported(_)) { Some(name) }",
+          "replace": "if !matches!(kind, Kind::Unsupported(_)) { Some(name) }",
+          "defect": "Expose a diagnostic code as a missing feature on an ordinary refusal."
+        },
+        "adapter_page_limit": {
+          "function": "rtdb_adapter_api::status::refusal_step::limit",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "LimitKind::MemoryBudget if page => Limit::Page,",
+          "replace": "LimitKind::MemoryBudget if !page => Limit::Page,",
+          "defect": "Turn all memory-budget refusals into a page-size failure."
+        },
         "adapter_pin_counts_class_rows": {
           "function": "rtdb_adapter_api::typed::retention::pin_step::class_rows",
           "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
@@ -594,6 +612,20 @@
           "find": "count(budget), count(live)",
           "replace": "count(live), count(budget)"
         },
+        "adapter_pin_evidence": {
+          "function": "rtdb_adapter_api::status::refusal_step::limit",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "LimitKind::PinAccount if pins => Limit::Pins,",
+          "replace": "LimitKind::PinAccount if !pins => Limit::Pins,",
+          "defect": "Disclose pin exhaustion without its class or account."
+        },
+        "adapter_pressure_dimension": {
+          "function": "rtdb_adapter_api::status::refusal_step::pressure",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "BusyKind::FenceCensusUnsettled => Pressure::Busy(code),",
+          "replace": "BusyKind::FenceCensusUnsettled => Pressure::Overloaded(Overload::Connections),",
+          "defect": "Mislabel an ordinary busy refusal as admission pressure on connections."
+        },
         "adapter_reply_charge_size": {
           "function": "rtdb_adapter_api::typed::reply_bytes::room_step::replacement",
           "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
@@ -619,6 +651,13 @@
           "find": "{ usize::MAX } else { left + right }",
           "replace": "{ 0 } else { left + right }",
           "defect": "Treats an overflowing append as empty."
+        },
+        "adapter_route_not_gone": {
+          "function": "rtdb_adapter_api::status::refusal_step::fallback",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "| RouteRefusal::NoWriter | RouteRefusal::NotSeat) => Fallback::Unavailable,",
+          "replace": "| RouteRefusal::NoWriter | RouteRefusal::NotSeat) => Fallback::Gone,",
+          "defect": "Retire a database after an unavailable route."
         },
         "an_answer_ends_without_its_status": {
           "function": "rtdb_adapter_api::whole_stream::step::answer_step",

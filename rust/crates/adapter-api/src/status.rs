@@ -50,13 +50,15 @@
 //! | an invalid page, continuation or witness token | A token names the generation of its key in the clear, so a forger can name any. A token whose key is gone is therefore refused like a forged one. |
 
 mod anomaly;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refusal_step;
 
 pub use anomaly::{absent_reason, anomaly_refusal, busy_refusal, reason_for_anomaly};
 
 pub mod verdict;
 
 use prost::Message;
-use rtdb_value::error::{Anomaly, Kind};
+use rtdb_value::error::Anomaly;
 use tonic::{Code, Status};
 
 use crate::data::v1::{Refusal, RefusalEffect, refusal::{self, Reason}};
@@ -103,9 +105,9 @@ pub fn decode_refusal(status: &Status) -> Result<Option<Refusal>, Status> {
 }
 
 pub(crate) fn edep_refusal(error: Anomaly) -> Status {
-    let reason = match &error.kind {
-        Kind::Unsupported(_) => Reason::Unsupported(refusal::Unsupported { feature: error.code.name.to_owned() }),
-        _ => Reason::InvalidRequest(Default::default()),
+    let reason = match refusal_step::evidence_feature(&error.kind, error.code.name) {
+        Some(feature) => Reason::Unsupported(refusal::Unsupported { feature: feature.to_owned() }),
+        None => Reason::InvalidRequest(Default::default()),
     };
     let status = rtdb_wire::grpc::anomaly(error);
     let refusal = Refusal::new(reason, RefusalEffect::MayHaveApplied);
@@ -117,6 +119,22 @@ pub(crate) fn edep_refusal(error: Anomaly) -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evidence_errors_preserve_the_feature_and_leave_the_effect_open() {
+        use rtdb_value::error::{Kind, IncorrectKind, UnsupportedKind};
+        for kind in [Kind::Unsupported(UnsupportedKind::BehindSchema), Kind::Incorrect(IncorrectKind::Invalid)] {
+            let code = kind.code();
+            let name = code.name;
+            let status = edep_refusal(Anomaly::from_code(code, "evidence"));
+            let refusal = Refusal::decode(status.details()).unwrap();
+            assert_eq!(refusal.effect(), refusal::Effect::MayHaveApplied);
+            match kind {
+                Kind::Unsupported(_) => assert!(matches!(refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == name)),
+                _ => assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_)))),
+            }
+        }
+    }
 
     #[test]
     fn status_details_preserve_both_effects_and_require_a_known_tag_and_reason() {
