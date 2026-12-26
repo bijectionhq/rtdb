@@ -517,3 +517,12 @@ The directory image alone contains no engine history.
 The memory snapshot file format for an individual engine and the local WAL directory remain single-database formats.
 For atomic local persistence use the [family journal](storage.md#local-durable-families) under one directory lock.
 Its publication does not span machines.
+
+## Reading pool history
+
+[Coverage](../../rust/crates/history/src/feed_coverage.rs) is the passive client register of a sampled pool feed.
+It retains the last delivered position, the routes that cannot count as swept and the reads that a page still owes.
+A probe borrows that state exclusively across the caller's route exchange.
+Cancelling the exchange leaves the observations due.
+The caller supplies interests, timing and authorized route reads.
+The server owns the head sweeps and the keeper history, as [Control Plane](control-plane.md) describes.

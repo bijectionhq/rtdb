@@ -1,4 +1,12 @@
 -- allium: 3
+-- A pool reader samples before asking for the routes and present state of every database it wants.
+-- Only a selected page continuing the held position may replace it.
+-- An interrupted exchange can resume there, but lost history, expiry or a rejected position requires another sample and baseline.
+-- A reader probes every wanted database outside the swept cursors and rotates through the others within ten completed probes of a stable set.
+-- A moved cursor alone no longer establishes coverage, even when its movement also carries a change.
+-- A new interest, an unread route and the last unversioned commit each require a further observation.
+-- Only an answer naming another pool can establish a route departure.
+-- A positional route batch of the wrong length establishes no routes, and cancelling a probe discharges no obligation.
 -- A head identifies the floor. A signed home anchor binds its version and any committed time, even across a pool move.
 -- A restore record matches that frame digest. Its physical position or the predecessor end of a branch birth must lie within the source log.
 -- Only an independently confirmed loss birth may stand for a loss successor at its start, in the same cell, pool and database.
