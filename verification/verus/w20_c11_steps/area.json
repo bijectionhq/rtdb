@@ -1,5 +1,5 @@
 {
-  "summary": "Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants.",
+  "summary": "Series operand selection, defaults, null and flag precedence, series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants.",
   "caller_sources": [
     "rust/crates/lang/src/series.rs",
     "rust/crates/typed/src/fence/authority.rs",
@@ -17,6 +17,9 @@
   ],
   "required_functions": {
     "proof::series_step::signed_series": "rust/crates/lang/src/series_step.rs",
+    "proof::series_args_step::operands": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::typed_operands": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::inclusive_flag": "rust/crates/lang/src/series_args_step.rs",
     "proof::series_args_step::null_series": "rust/crates/lang/src/series_args_step.rs",
     "proof::series_step::series_zone": "rust/crates/lang/src/series_step.rs",
     "proof::date_shift::series_unit": "rust/crates/lang/src/date_shift.rs",
@@ -108,6 +111,21 @@
       "defect": "Selects ground projection for an already ground geometry.",
       "mutate": [{"file": "rust/crates/geometry/src/operations_step.rs", "find": "        Some(PureKernel::GroundProjection) => !ground,\n        Some(PureKernel::Standardize |", "replace": "        Some(PureKernel::GroundProjection) => ground,\n        Some(PureKernel::Standardize |"}],
       "expect": [{"file": "rust/crates/geometry/src/operations_step.rs", "function": "kernel_dimension", "category": "postcondition not satisfied"}]
+    },
+    "series_step_overwrites_flag": {
+      "defect": "The fourth argument is ignored and the stride is read twice.",
+      "mutate": [{"file": "rust/crates/lang/src/series_args_step.rs", "find": "if args.len() > 3 { &args[3] }", "replace": "if args.len() > 3 { &args[2] }"}],
+      "expect": [{"file": "rust/crates/lang/src/series_args_step.rs", "function": "operands", "category": "postcondition not satisfied"}]
+    },
+    "series_type_reverses_endpoints": {
+      "defect": "The start and end types trade places while deriving the series element.",
+      "mutate": [{"file": "rust/crates/lang/src/series_args_step.rs", "find": "Argument::Present((a, b, s)),", "replace": "Argument::Present((b, a, s)),"}],
+      "expect": [{"file": "rust/crates/lang/src/series_args_step.rs", "function": "typed_operands", "category": "postcondition not satisfied"}]
+    },
+    "series_invalid_flag_propagates_null": {
+      "defect": "A non-Boolean fourth argument returns NULL instead of refusing execution.",
+      "mutate": [{"file": "rust/crates/lang/src/series_args_step.rs", "find": "Argument::Mismatch => Argument::Mismatch,", "replace": "Argument::Mismatch => Argument::Null,"}],
+      "expect": [{"file": "rust/crates/lang/src/series_args_step.rs", "function": "inclusive_flag", "category": "postcondition not satisfied"}]
     },
     "w20_c11_series_null_stride": {
       "defect": "A null step reaches type dispatch instead of propagating NULL.",

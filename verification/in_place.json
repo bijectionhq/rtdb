@@ -52646,8 +52646,11 @@
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
         "rtdb_lang::row_failure::place_failure": "rust/crates/lang/src/row_failure.rs",
         "rtdb_lang::row_failure::scope": "rust/crates/lang/src/row_failure.rs",
+        "rtdb_lang::series_args_step::inclusive_flag": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::null_series": "rust/crates/lang/src/series_args_step.rs",
+        "rtdb_lang::series_args_step::operands": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::scratch_total": "rust/crates/lang/src/series_args_step.rs",
+        "rtdb_lang::series_args_step::typed_operands": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_members::IntegerSeries::at": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::IntegerSeries::cardinality": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::IntegerSeries::lookup": "rust/crates/lang/src/series_members.rs",
@@ -54414,6 +54417,24 @@
           "file": "rust/crates/lang/src/series_step.rs",
           "find": "    start_signed && end_signed && stride_signed\n",
           "replace": "    start_signed && end_signed\n"
+        },
+        "series_ignore_explicit_stride": {
+          "function": "rtdb_lang::series_args_step::operands",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": "if args.len() > 2 { &args[2] }",
+          "replace": "if args.len() > 2 { step }"
+        },
+        "series_type_rejects_null_flag": {
+          "function": "rtdb_lang::series_args_step::typed_operands",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": " | (_, _, _, Argument::Null) => Argument::Null,",
+          "replace": " => Argument::Null,"
+        },
+        "series_bad_flag_is_null": {
+          "function": "rtdb_lang::series_args_step::inclusive_flag",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": "Argument::Mismatch => Argument::Mismatch,",
+          "replace": "Argument::Mismatch => Argument::Null,"
         },
         "w20_c11_series_null_stride": {
           "function": "rtdb_lang::series_args_step::null_series",

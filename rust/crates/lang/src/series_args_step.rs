@@ -1,10 +1,69 @@
-//! Shared argument null propagation and checked temporary storage for temporal series.
+//! Argument positions, defaults, null propagation and checked temporary storage for series.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Type derivation and evaluation read the same positions and default only absent arguments.
+#[allow(clippy::indexing_slicing, reason = "The arity check and each optional position guard every read.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 2 <= args@.len() <= 4,
+    out matches Some(parts) ==> *parts.0 == args@[0] && *parts.1 == args@[1]
+        && *parts.2 == (if args@.len() > 2 { args@[2] } else { *step })
+        && *parts.3 == (if args@.len() > 3 { args@[3] } else { *inclusive }),
+))]
+pub(crate) fn operands<'a, T>(
+    args: &'a [T], step: &'a T, inclusive: &'a T,
+) -> Option<(&'a T, &'a T, &'a T, &'a T)> {
+    if args.len() < 2 || args.len() > 4 { return None; }
+    let stride = if args.len() > 2 { &args[2] } else { step };
+    let flag = if args.len() > 3 { &args[3] } else { inclusive };
+    Some((&args[0], &args[1], stride, flag))
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Argument<T> { Null, Present(T), Mismatch }
+
+/// During type derivation any null leg makes the whole combination null.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Null <==> (start is Null || end is Null || step is Null || flag is Null),
+    out is Present <==> (start is Present && end is Present && step is Present && flag is Present),
+    out matches Argument::Present(values) ==> start == Argument::Present(values.0)
+        && end == Argument::Present(values.1) && step == Argument::Present(values.2),
+))]
+pub(crate) fn typed_operands<T>(
+    start: Argument<T>, end: Argument<T>, step: Argument<T>, flag: Argument<()>,
+) -> Argument<(T, T, T)> {
+    match (start, end, step, flag) {
+        (Argument::Null, _, _, _) | (_, Argument::Null, _, _)
+        | (_, _, Argument::Null, _) | (_, _, _, Argument::Null) => Argument::Null,
+        (Argument::Present(a), Argument::Present(b), Argument::Present(s), Argument::Present(())) =>
+            Argument::Present((a, b, s)),
+        _ => Argument::Mismatch,
+    }
+}
+
+/// Execution validates the inclusive flag before propagating a missing endpoint or stride.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Mismatch <==> flag is Mismatch,
+    out is Null <==> (flag is Null || (flag is Present && (start_null || end_null || step_null))),
+    out is Present ==> out == flag,
+))]
+pub(crate) fn inclusive_flag(
+    flag: Argument<bool>, start_null: bool, end_null: bool, step_null: bool,
+) -> Argument<bool> {
+    match flag {
+        Argument::Present(value) => {
+            if null_series(start_null, end_null, step_null) { Argument::Null } else { Argument::Present(value) }
+        }
+        Argument::Null => Argument::Null,
+        Argument::Mismatch => Argument::Mismatch,
+    }
+}
 
 /// The optional inclusive flag is checked separately, before evaluating the three operands.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -26,6 +85,30 @@ pub(crate) fn scratch_total(held: usize, retained: usize) -> Option<usize> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_omitted_operands_receive_defaults() {
+        assert_eq!(operands(&[4], &1, &0), None);
+        assert_eq!(operands(&[4, 9], &1, &0), Some((&4, &9, &1, &0)));
+        assert_eq!(operands(&[4, 9, 0], &1, &0), Some((&4, &9, &0, &0)));
+        assert_eq!(operands(&[4, 9, 2, 1], &1, &0), Some((&4, &9, &2, &1)));
+        assert_eq!(operands(&[4, 9, 2, 1, 0], &1, &0), None);
+    }
+
+    #[test]
+    fn type_legs_propagate_null_while_execution_checks_the_flag_first() {
+        use Argument::{Mismatch, Null, Present};
+        assert_eq!(typed_operands(Present(9), Present(7), Present(2), Present(())), Present((9, 7, 2)));
+        assert_eq!(typed_operands(Present(9), Mismatch, Present(2), Present(())), Mismatch);
+        assert_eq!(typed_operands(Present(9), Null, Present(2), Mismatch), Null);
+        assert_eq!(typed_operands(Present(9), Mismatch, Present(2), Null), Null);
+        assert_eq!(inclusive_flag(Mismatch, false, true, false), Mismatch);
+        assert_eq!(inclusive_flag(Null, false, false, false), Null);
+        for flag in [true, false] {
+            assert_eq!(inclusive_flag(Present(flag), false, false, false), Present(flag));
+            assert_eq!(inclusive_flag(Present(flag), false, false, true), Null);
+        }
+    }
 
     #[test]
     fn a_missing_endpoint_or_step_propagates_before_type_dispatch() {

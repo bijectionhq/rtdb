@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use crate::date_shift::{series_point, series_ticks, series_unit};
-use crate::series_args_step::{null_series, scratch_total};
+use crate::series_args_step::{Argument, inclusive_flag, operands, scratch_total, typed_operands};
 use crate::series_step::{self, ZoneChoice};
 use crate::{EvalContext, errors::{self, overflow}, series_members::{
     CalendarStep, ClockStep, Direction, Uncounted, calendar_step, clock_step, direction,
@@ -26,13 +26,9 @@ fn mismatch() -> Anomaly {
 }
 
 pub(crate) fn result_type(arguments: &[LogicalType]) -> Result<LogicalType> {
-    let ([first, last] | [first, last, _] | [first, last, _, _]) = arguments else {
-        return Err(mismatch());
-    };
     let default_step = LogicalType::Scalar(ScalarType::I64);
     let default_inclusive = LogicalType::Scalar(ScalarType::Bool);
-    let step = arguments.get(2).unwrap_or(&default_step);
-    let inclusive = arguments.get(3).unwrap_or(&default_inclusive);
+    let (first, last, step, inclusive) = operands(arguments, &default_step, &default_inclusive).ok_or_else(mismatch)?;
     let mut result = LogicalType::Nothing;
     for start in first.legs() {
         for end in last.legs() {
@@ -53,22 +49,21 @@ fn series_type(
     stride: &LogicalType,
     inclusive: &LogicalType,
 ) -> Result<LogicalType> {
-    let absent = |ty: &LogicalType| matches!(ty, LogicalType::Null);
-    if absent(inclusive) || null_series(absent(start), absent(end), absent(stride)) {
-        return Ok(LogicalType::Null);
-    }
-    let (
-        LogicalType::Scalar(start),
-        LogicalType::Scalar(end),
-        LogicalType::Scalar(stride),
-        LogicalType::Scalar(ScalarType::Bool),
-    ) = (start, end, stride, inclusive)
-    else {
-        return Err(mismatch());
+    let [start, end, stride] = [start, end, stride].map(|ty| match ty {
+        LogicalType::Null => Argument::Null,
+        LogicalType::Scalar(scalar) => Argument::Present(scalar),
+        _ => Argument::Mismatch,
+    });
+    let flag = match inclusive {
+        LogicalType::Null => Argument::Null,
+        LogicalType::Scalar(ScalarType::Bool) => Argument::Present(()),
+        _ => Argument::Mismatch,
     };
-    Ok(LogicalType::list(LogicalType::Scalar(element(
-        start, end, stride,
-    )?)))
+    match typed_operands(start, end, stride, flag) {
+        Argument::Null => Ok(LogicalType::Null),
+        Argument::Mismatch => Err(mismatch()),
+        Argument::Present((start, end, stride)) => Ok(LogicalType::list(LogicalType::Scalar(element(start, end, stride)?))),
+    }
 }
 
 fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<ScalarType> {
@@ -127,20 +122,20 @@ pub enum Series {
 
 /// Prepare one series from evaluated arguments. A two-argument series has unit stride.
 pub fn prepare(arguments: &[Value], scope: &AllocationScope) -> Result<Series> {
-    let [start, end, rest @ ..] = arguments else {
-        return Err(mismatch());
-    };
-    let (step, inclusive) = match rest {
-        [] => (&Value::I64(1), false),
-        [step] => (step, false),
-        [step, Value::Bool(inclusive)] => (step, *inclusive),
-        [_, Value::Null | Value::Undefined] => return Ok(Series::Null),
-        _ => return Err(mismatch()),
+    let default_step = Value::I64(1);
+    let default_inclusive = Value::Bool(false);
+    let (start, end, step, flag) = operands(arguments, &default_step, &default_inclusive).ok_or_else(mismatch)?;
+    let flag = match flag {
+        Value::Bool(inclusive) => Argument::Present(*inclusive),
+        Value::Null | Value::Undefined => Argument::Null,
+        _ => Argument::Mismatch,
     };
     let absent = |value: &Value| matches!(value, Value::Null | Value::Undefined);
-    if null_series(absent(start), absent(end), absent(step)) {
-        return Ok(Series::Null);
-    }
+    let inclusive = match inclusive_flag(flag, absent(start), absent(end), absent(step)) {
+        Argument::Null => return Ok(Series::Null),
+        Argument::Mismatch => return Err(mismatch()),
+        Argument::Present(flag) => flag,
+    };
     let signed = |value: &Value| match *value {
         Value::I8(value) => Some(i64::from(value)),
         Value::I16(value) => Some(i64::from(value)),
