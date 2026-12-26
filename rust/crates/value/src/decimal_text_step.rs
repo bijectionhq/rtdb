@@ -127,6 +127,32 @@ pub(crate) fn plain(scale: i32, adjusted: i128) -> bool {
     scale >= 0 && adjusted >= -6
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Layout {
+    Integer,
+    Split(usize),
+    Leading(u8),
+    Scientific(i128),
+}
+
+/// A point inside the digits leaves a fractional part.
+/// Otherwise at most five zeroes separate the point from the first digit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Layout::Integer => scale == 0,
+    Layout::Split(at) => scale > 0 && at + scale == length && 0 < at < length,
+    Layout::Leading(zeros) => scale > 0 && length + zeros == scale && zeros <= 5,
+    Layout::Scientific(power) => scale != 0 && power == exponent(length as int, scale as int)
+        && !ordinary(scale as int, power as int),
+}))]
+pub(crate) fn layout(length: usize, scale: i32) -> Layout {
+    if scale == 0 { return Layout::Integer; }
+    let power = adjusted(length, scale);
+    if !plain(scale, power) { return Layout::Scientific(power); }
+    let point = power + 1;
+    if point > 0 { Layout::Split(point as usize) } else { Layout::Leading((-point) as u8) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> adjusted >= 0,
 ))]

@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::decimal_text_step::layout": "rust/crates/value/src/decimal_text_step.rs",
+    "proof::laws::a_long_padding_run_is_always_scientific": "verification/verus/w21_c15_steps/laws.rs",
     "proof::decimal_text_step::digit_at": "rust/crates/value/src/decimal_text_step.rs",
     "proof::decimal_text_step::hex_letter": "rust/crates/value/src/decimal_text_step.rs",
     "proof::decimal_text_step::consume": "rust/crates/value/src/decimal_text_step.rs",
@@ -76,6 +78,21 @@
     "proof::laws::disposal_requires_a_local_terminal_observation": "verification/verus/w21_c15_steps/laws.rs"
   },
   "controls": {
+    "decimal_padding_is_dropped": {
+      "defect": "The leading fractional zeroes are omitted.",
+      "mutate": [{"file":"rust/crates/value/src/decimal_text_step.rs","find":"Layout::Leading((-point) as u8)","replace":"Layout::Leading(0)"}],
+      "expect": [{"file":"rust/crates/value/src/decimal_text_step.rs","function":"layout","category":"postcondition not satisfied"}]
+    },
+    "decimal_exponent_is_the_scale": {
+      "defect": "The printed exponent forgets the coefficient length and uses the wrong sign.",
+      "mutate": [{"file":"rust/crates/value/src/decimal_text_step.rs","find":"return Layout::Scientific(power);","replace":"return Layout::Scientific(scale as i128);"}],
+      "expect": [{"file":"rust/crates/value/src/decimal_text_step.rs","function":"layout","category":"postcondition not satisfied"}]
+    },
+    "decimal_point_is_one_digit_late": {
+      "defect": "The last fractional digit can instead appear in the integer part.",
+      "mutate": [{"file":"rust/crates/value/src/decimal_text_step.rs","find":"let point = power + 1;","replace":"let point = power + 2;"}],
+      "expect": [{"file":"rust/crates/value/src/decimal_text_step.rs","function":"layout","category":"postcondition not satisfied"}]
+    },
     "w21_c15_decimal_text_digit_at": {
       "defect": "Drops the last digit of each decimal block.",
       "mutate": [

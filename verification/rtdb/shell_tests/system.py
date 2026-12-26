@@ -9,6 +9,31 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_decimal_spelling_delivers_the_selected_layout(self):
+        for law, original, mutant in (
+            ("scale is taken from the validated spelling",
+             "Ok(decimal_spelling(text)?.scale())", "Ok(0)"),
+            ("invalid syntax keeps its typed refusal",
+             'crate::errors::INVALID_DECIMAL, "Invalid decimal text or scale"', 'crate::errors::BASIS_ENCODING, "Invalid decimal text or scale"'),
+            ("the parser consumes the complete normalized spelling",
+             "spelling.ascii().parse::<bigdecimal::BigDecimal>()", "text.parse::<bigdecimal::BigDecimal>()"),
+            ("unscaled bytes are signed big endian and keep their scale",
+             "from_signed_bytes_be(&value.unscaled), value.scale", "from_signed_bytes_le(&value.unscaled), value.scale"),
+            ("the writer emits the sign and exactly the decimal layout selected for these digits",
+             "if negative { result.write_char('-')?; }", "if !negative { result.write_char('-')?; }"),
+            ("the writer emits the sign and exactly the decimal layout selected for these digits",
+             "digits.split_at_checked(point)", "digits.split_at_checked(1)"),
+            ("the writer emits the sign and exactly the decimal layout selected for these digits",
+             "for _ in 0..zeros", "for _ in 0..=zeros"),
+            ("the writer emits the sign and exactly the decimal layout selected for these digits",
+             "write_scientific(result, digits, power)", "write_scientific(result, digits, 0)"),
+            ("the scalar keeps the validated metadata and the checked coefficient",
+             "ScalarType::Decimal { precision, scale, bit_width }.validate()?;", ""),
+            ("the scalar keeps the validated metadata and the checked coefficient",
+             "!decimal_text_step::fits_width(unscaled.len(), bit_width)", "false"),
+        ):
+            self.check_rejected_replacements("decimal-spelling", law, original, (mutant,))
+
     def test_canonical_outputs_keep_the_decision_and_its_units(self):
         for law, original, mutant in (
             ("failed measurements report the canonical size refusal",

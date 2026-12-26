@@ -70,6 +70,27 @@ fn unicode_digits_do_not_expand_decimal_punctuation_or_scale_range() {
 }
 
 #[test]
+fn the_decimal_point_and_exponent_keep_the_signed_scale_at_the_padding_limit() {
+    use rtdb_value::decimal_text::write_decimal_digits;
+
+    for (digits, scale, expected) in [
+        ("12", 0, "-12"),
+        ("12", 1, "-1.2"),
+        ("12", 2, "-0.12"),
+        ("12", 7, "-0.0000012"),
+        ("12", 8, "-1.2E-7"),
+        ("12", -1, "-1.2E+2"),
+        ("1", i32::MIN, "-1E+2147483648"),
+        ("1", i32::MAX, "-1E-2147483647"),
+    ] {
+        let mut text = String::new();
+        write_decimal_digits(&mut text, digits, true, scale).unwrap();
+        assert_eq!(text, expected);
+        assert_eq!(decimal_text_scale(&text).unwrap(), scale);
+    }
+}
+
+#[test]
 fn a_decimal_scalar_formats_without_arrow() {
     use rtdb_value::decimal_text::{DecimalValue, decimal_text};
 

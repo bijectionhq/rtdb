@@ -4662,7 +4662,8 @@ rust/crates/value/src/decimal_arrow.rs	rust/crates/value	kernel+test	9	0	0	1	0	7
 rust/crates/value/src/decimal_float.rs	rust/crates/value	kernel+test	6	0	0	0	0	5	0	0	1	0	0	0	-
 rust/crates/value/src/decimal_order.rs	rust/crates/value	kernel+test	12	1	7	0	0	0	0	0	4	0	8	0	decimal_order
 rust/crates/value/src/decimal_storage.rs	rust/crates/value	kernel	2	2	0	0	0	0	0	0	0	0	2	0	key_kind;operator_row;scalar_table
-rust/crates/value/src/decimal_text.rs	rust/crates/value	kernel	13	0	0	2	0	11	0	0	0	0	0	0	-
+rust/crates/value/src/decimal_text.rs	rust/crates/value	kernel	15	0	0	2	0	7	0	6	0	0	0	0	-
+rust/crates/value/src/decimal_text_step.rs	rust/crates/value	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w21_c15_steps
 rust/crates/value/src/demand.rs	rust/crates/value	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	demand
 rust/crates/value/src/diagnostics.rs	rust/crates/value	kernel+test	23	0	0	0	0	8	0	9	5	1	0	0	-
 rust/crates/value/src/diagnostics_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c16_steps
@@ -4899,7 +4900,7 @@ rust/crates/value/tests/box_admission.rs	rust/crates/value	test	1	0	0	0	0	0	0	0	
 rust/crates/value/tests/calendar.rs	rust/crates/value	test	10	0	0	0	0	0	0	0	10	0	0	0	-
 rust/crates/value/tests/calendar_value.rs	rust/crates/value	test	5	0	0	0	0	0	0	0	5	0	0	0	-
 rust/crates/value/tests/container_bytes.rs	rust/crates/value	test	10	0	0	0	0	0	0	0	10	0	0	0	-
-rust/crates/value/tests/decimal_text.rs	rust/crates/value	test	6	0	0	0	0	0	0	0	6	0	0	0	-
+rust/crates/value/tests/decimal_text.rs	rust/crates/value	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/value/tests/float_text.rs	rust/crates/value	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/value/tests/kernel_dependencies.rs	rust/crates/value	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/value/tests/ordered_hex.rs	rust/crates/value	test	1	0	0	0	0	0	0	0	1	0	0	0	-

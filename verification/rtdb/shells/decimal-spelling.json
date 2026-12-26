@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/decimal_text.rs"],
+      "require": {
+        "scale is taken from the validated spelling": "fn decimal_text_scale\\(text: &str\\) -> Result<i32> \\{ Ok\\(decimal_spelling\\(text\\)\\?\\.scale\\(\\)\\) \\}",
+        "invalid syntax keeps its typed refusal": "fn invalid\\(\\) -> Anomaly \\{ Anomaly::from_code\\(crate::errors::INVALID_DECIMAL, \"[^\"]*\"\\) \\}",
+        "the parser consumes the complete normalized spelling": "fn parse_decimal\\(text: &str\\) -> Result<bigdecimal::BigDecimal> \\{\\s*let spelling = decimal_spelling\\(text\\)\\?;\\s*let value = spelling\\.ascii\\(\\)\\.parse::<bigdecimal::BigDecimal>\\(\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*Ok\\(value\\)\\s*\\}",
+        "unscaled bytes are signed big endian and keep their scale": "fn decimal_text\\(value: &DecimalValue\\) -> String \\{\\s*decimal_parts_text\\(&num_bigint::BigInt::from_signed_bytes_be\\(&value\\.unscaled\\), value\\.scale\\)\\s*\\}",
+        "the writer emits the sign and exactly the decimal layout selected for these digits": "fn write_decimal_digits\\(result: &mut impl fmt::Write, digits: &str, negative: bool, scale: i32\\) -> fmt::Result \\{\\s*use decimal_text_step::Layout;\\s*if negative \\{ result\\.write_char\\('-'\\)\\?; \\}\\s*match decimal_text_step::layout\\(digits\\.len\\(\\), scale\\) \\{\\s*Layout::Integer => result\\.write_str\\(digits\\),\\s*Layout::Split\\(point\\) => \\{\\s*let \\(whole, fraction\\) = digits\\.split_at_checked\\(point\\)\\.ok_or\\(fmt::Error\\)\\?;\\s*result\\.write_str\\(whole\\)\\?;\\s*result\\.write_char\\('\\.'\\)\\?;\\s*result\\.write_str\\(fraction\\)\\s*\\}\\s*Layout::Leading\\(zeros\\) => \\{\\s*result\\.write_str\\(\"0\\.\"\\)\\?;\\s*for _ in 0\\.\\.zeros \\{ result\\.write_char\\('0'\\)\\?; \\}\\s*result\\.write_str\\(digits\\)\\s*\\}\\s*Layout::Scientific\\(power\\) => write_scientific\\(result, digits, power\\),\\s*\\}\\s*\\}",
+        "the scalar keeps the validated metadata and the checked coefficient": "fn new\\(unscaled: Vec<u8>, precision: i32, scale: i32, bit_width: u16\\) -> Result<Self> \\{\\s*ScalarType::Decimal \\{ precision, scale, bit_width \\}\\.validate\\(\\)\\?;\\s*if !decimal_text_step::fits_width\\(unscaled\\.len\\(\\), bit_width\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INVALID_DECIMAL, \"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(Self \\{ unscaled, precision, scale, bit_width \\}\\)\\s*\\}"
+      }
+    }
+  ]
+}

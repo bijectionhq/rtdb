@@ -34991,20 +34991,12 @@ rust/crates/value/src/coord.rs	fmt	shell	formats the number or the identity that
 rust/crates/value/src/coord.rs	from_bytes	shell	canonical-outputs checks the exact log bytes and the database and version returned by the basis decoder
 rust/crates/value/src/coord.rs	hex	shell	spells the identity as a simple UUID
 rust/crates/value/src/coord.rs	invalid_basis	shell	one typed refusal
-rust/crates/value/src/decimal_text.rs	ascii_scale	shell	splits sign and exponent and folds mantissa bytes through consume before narrowing the scale
-rust/crates/value/src/decimal_text.rs	decimal_digit	shell	looks up the preceding Unicode zero and passes the code point to digit_at
-rust/crates/value/src/decimal_text.rs	decimal_parts_text	shell	formats the magnitude into a string through write_decimal_digits
-rust/crates/value/src/decimal_text.rs	decimal_spelling	shell	normalizes non-ASCII digits and packages the validated scale with the borrowed or owned text
 rust/crates/value/src/decimal_text.rs	decimal_text	shell	unpacks the signed big-endian coefficient for decimal_parts_text
 rust/crates/value/src/decimal_text.rs	decimal_text_scale	shell	reads the scale of the validated spelling
-rust/crates/value/src/decimal_text.rs	hexadecimal_digit	shell	falls back to the decimal digit table when hex_letter finds no letter
 rust/crates/value/src/decimal_text.rs	invalid	shell	constructs the typed invalid decimal anomaly
 rust/crates/value/src/decimal_text.rs	new	shell	validates the scalar type and checks the coefficient with fits_width
 rust/crates/value/src/decimal_text.rs	parse_decimal	shell	parses the validated spelling with BigDecimal
-rust/crates/value/src/decimal_text.rs	signed_exponent	shell	passes lexical facts to valid_exponent before parsing the signed integer
-rust/crates/value/src/decimal_text.rs	write_decimal_digits	shell	writes the sign and dispatches to the layout selected by plain
-rust/crates/value/src/decimal_text.rs	write_plain	shell	splits digits at the computed point or emits the leading fractional zeroes
-rust/crates/value/src/decimal_text.rs	write_scientific	shell	writes the leading digit and exponent with the sign chosen by plus_sign
+rust/crates/value/src/decimal_text.rs	write_decimal_digits	shell	decimal-spelling checks the sign, split, padding and scientific exponent selected by layout
 rust/crates/value/src/diagnostics.rs	error_code	shell	diagnostic-forms checks that include_code receives the length of the returned code
 rust/crates/value/src/diagnostics.rs	fmt	shell	diagnostic-forms checks the type marker and initial depth
 rust/crates/value/src/diagnostics.rs	from	shell	diagnostic-forms checks anomaly fields and the context count passed to include_context

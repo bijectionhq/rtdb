@@ -5,6 +5,13 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_long_padding_run_is_always_scientific(length: usize, scale: i32)
+    requires scale - length > 5,
+{
+    let form = decimal_text_step::layout(length, scale);
+    assert(form is Scientific);
+}
+
 proof fn ordinary_fraction_has_bounded_padding(length: int, scale: int)
     requires length > 0, decimal_text_step::ordinary(scale, decimal_text_step::exponent(length, scale)),
     ensures scale - length <= 5,

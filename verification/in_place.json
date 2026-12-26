@@ -81765,6 +81765,7 @@
         "rtdb_value::decimal_text::decimal_text_step::digit_at": "rust/crates/value/src/decimal_text_step.rs",
         "rtdb_value::decimal_text::decimal_text_step::fits_width": "rust/crates/value/src/decimal_text_step.rs",
         "rtdb_value::decimal_text::decimal_text_step::hex_letter": "rust/crates/value/src/decimal_text_step.rs",
+        "rtdb_value::decimal_text::decimal_text_step::layout": "rust/crates/value/src/decimal_text_step.rs",
         "rtdb_value::decimal_text::decimal_text_step::numeric": "rust/crates/value/src/decimal_text_step.rs",
         "rtdb_value::decimal_text::decimal_text_step::plain": "rust/crates/value/src/decimal_text_step.rs",
         "rtdb_value::decimal_text::decimal_text_step::plus_sign": "rust/crates/value/src/decimal_text_step.rs",
@@ -85452,6 +85453,12 @@
           "file": "rust/crates/value/src/decimal_text_step.rs",
           "find": "            return false;\n",
           "replace": "            return true;\n"
+        },
+        "w21_c15_decimal_text_layout": {
+          "function": "rtdb_value::decimal_text::decimal_text_step::layout",
+          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "find": "Layout::Leading((-point) as u8)",
+          "replace": "Layout::Leading(0)"
         },
         "w21_c15_decimal_text_plain": {
           "function": "rtdb_value::decimal_text::decimal_text_step::plain",

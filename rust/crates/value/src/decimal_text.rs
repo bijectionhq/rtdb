@@ -115,26 +115,22 @@ pub fn decimal_parts_text(coefficient: &num_bigint::BigInt, scale: i32) -> Strin
 }
 
 pub fn write_decimal_digits(result: &mut impl fmt::Write, digits: &str, negative: bool, scale: i32) -> fmt::Result {
-    let adjusted = decimal_text_step::adjusted(digits.len(), scale);
+    use decimal_text_step::Layout;
     if negative { result.write_char('-')?; }
-    if scale == 0 { return result.write_str(digits); }
-    if decimal_text_step::plain(scale, adjusted) {
-        write_plain(result, digits, adjusted + 1)
-    } else {
-        write_scientific(result, digits, adjusted)
-    }
-}
-
-fn write_plain(result: &mut impl fmt::Write, digits: &str, point: i128) -> fmt::Result {
-    if point > 0 {
-        let (whole, fraction) = digits.split_at_checked(point as usize).ok_or(fmt::Error)?;
-        result.write_str(whole)?;
-        result.write_char('.')?;
-        result.write_str(fraction)
-    } else {
-        result.write_str("0.")?;
-        for _ in point..0 { result.write_char('0')?; }
-        result.write_str(digits)
+    match decimal_text_step::layout(digits.len(), scale) {
+        Layout::Integer => result.write_str(digits),
+        Layout::Split(point) => {
+            let (whole, fraction) = digits.split_at_checked(point).ok_or(fmt::Error)?;
+            result.write_str(whole)?;
+            result.write_char('.')?;
+            result.write_str(fraction)
+        }
+        Layout::Leading(zeros) => {
+            result.write_str("0.")?;
+            for _ in 0..zeros { result.write_char('0')?; }
+            result.write_str(digits)
+        }
+        Layout::Scientific(power) => write_scientific(result, digits, power),
     }
 }
 
