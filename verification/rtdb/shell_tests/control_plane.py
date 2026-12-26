@@ -620,6 +620,17 @@ class ControlPlaneShellTests(ShellCase):
             "            other => self.extension(caller, other).await,\n" + first,
         ))
 
+    def test_fired_row_ticket_binds_the_subject_and_firing(self):
+        self.check_rejected_replacements(
+            "fired-row-dues", "a ticket writes the subject and positional firing once",
+            ".bytes(&ids.0).bytes(&ids.1)", (".bytes(&ids.1).bytes(&ids.0)",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "a ticket reads the subject and consumes exactly one firing",
+            "read_firing(times, ids, certificate, decoder.finished())",
+            ("read_firing(times, ids, certificate, true)", "read_firing(times, ids, None, decoder.finished())"),
+        )
+
     def test_pending_dues_scope(self):
         """R78: an owner-scoped, coordinate-windowed pending-dues read resumes from a watermark at any cut."""
         self.check_rejected_replacements(

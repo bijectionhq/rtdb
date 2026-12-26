@@ -1380,6 +1380,8 @@ rust/crates/adapter-server/src/cell/lifecycle/reads.rs	reaches_born	shell	gather
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	read_suspension	shell	takes the right first, then one read of the desk; an ended or absent head goes to decided_end or unserved
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	tell_parent	shell	fork_page_step::takes_more decides whether the newer answer stands; a lost parent names its successor
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	unserved	shell	reads the binding, and gone_answer decides
+rust/crates/adapter-server/src/cell/row_due.rs	decode_cbor	shell	reads each CBOR item at its typed width, distinguishes null from malformed bytes and passes the final reader position to read_firing
+rust/crates/adapter-server/src/cell/row_due.rs	encode_cbor	shell	writes the subject fields and the positional firing returned by write_firing with a null for a missing certificate
 rust/crates/adapter-server/src/cell/service.rs	armed_deadlines	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	capability_admits	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	cell_call	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step

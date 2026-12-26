@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/row_due.rs"
+      ],
+      "require": {
+        "a ticket writes the subject and positional firing once": "let \\(width, times, ids, certificate\\) = write_firing\\(Firing \\{\\s*at_micros: self\\.at_micros, fired_at_micros: self\\.fired_at_micros,\\s*event_id: self\\.event_id, edit_generation: self\\.edit_generation, certificate: self\\.certificate,\\s*\\}\\);\\s*let mut buffer = Writer::new\\(\\);\\s*buffer\\.array\\(width\\)\\.str\\(&self\\.cell\\)\\.str\\(&self\\.pool\\)\\.bytes\\(&self\\.database\\)\\.u64\\(self\\.writer_epoch\\)\\s*\\.str\\(&self\\.table\\.schema\\)\\.str\\(&self\\.table\\.table\\)\\.bytes\\(&self\\.row_key\\)\\.str\\(&self\\.purpose\\)\\s*\\.i64\\(times\\.0\\)\\.i64\\(times\\.1\\)\\.bytes\\(&ids\\.0\\)\\.bytes\\(&ids\\.1\\);\\s*match &certificate \\{\\s*Some\\(certificate\\) => buffer\\.bytes\\(certificate\\),\\s*None => buffer\\.null\\(\\),\\s*\\};\\s*buffer\\.finish\\(\\)",
+        "a ticket reads the subject and consumes exactly one firing": "let mut decoder = Reader::new\\(bytes\\);\\s*if !ticket_width\\(decoder\\.array\\(\\)\\?\\) \\{\\s*return None;\\s*\\}\\s*let cell = decoder\\.str\\(\\)\\?\\.to_owned\\(\\);\\s*let pool = decoder\\.str\\(\\)\\?\\.to_owned\\(\\);\\s*let database = decoder\\.bytes\\(\\)\\?\\.try_into\\(\\)\\.ok\\(\\)\\?;\\s*let writer_epoch = decoder\\.u64\\(\\)\\?;\\s*let table = TableRef::new\\(decoder\\.str\\(\\)\\?, decoder\\.str\\(\\)\\?\\);\\s*let row_key = decoder\\.bytes\\(\\)\\?\\.to_vec\\(\\);\\s*let purpose = decoder\\.str\\(\\)\\?\\.to_owned\\(\\);\\s*let times = \\(decoder\\.i64\\(\\)\\?, decoder\\.i64\\(\\)\\?\\);\\s*let ids = \\(decoder\\.bytes\\(\\)\\?\\.try_into\\(\\)\\.ok\\(\\)\\?, decoder\\.bytes\\(\\)\\?\\.try_into\\(\\)\\.ok\\(\\)\\?\\);\\s*let certificate = if decoder\\.absent\\(\\)\\? \\{\\s*None\\s*\\} else \\{\\s*Some\\(decoder\\.bytes\\(\\)\\?\\.try_into\\(\\)\\.ok\\(\\)\\?\\)\\s*\\};\\s*let Firing \\{ at_micros, fired_at_micros, event_id, edit_generation, certificate \\} =\\s*read_firing\\(times, ids, certificate, decoder\\.finished\\(\\)\\)\\?;\\s*Some\\(Self \\{\\s*cell, pool, database, writer_epoch, table, row_key, purpose, at_micros, fired_at_micros,\\s*event_id, edit_generation, certificate,\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {

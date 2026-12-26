@@ -1,9 +1,22 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{carriage_step, desk_step, due_step, routers_step, snapshot_step, vector_step};
+use crate::{carriage_step, desk_step, due_step, routers_step, snapshot_step, ticket_step, vector_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// M59 for the ticket width and the five firing fields after CBOR item decoding.
+fn writing_a_firing_keeps_the_deadline_event_generation_and_certificate(firing: ticket_step::Firing)
+    -> (out: Option<ticket_step::Firing>)
+    ensures out == Some(firing),
+{
+    let (width, times, ids, certificate) = ticket_step::write_firing(firing);
+    let valid = ticket_step::ticket_width(width);
+    assert(valid);
+    let trailing = ticket_step::read_firing(times, ids, certificate, false);
+    assert(trailing is None);
+    ticket_step::read_firing(times, ids, certificate, true)
+}
 
 /// A retained terminal cut with a mismatched time rules out both forms of the snapshot.
 fn terminal_time_is_binding(head: u64, closing: snapshot_step::Closing, retained: i64, target: Option<bool>)

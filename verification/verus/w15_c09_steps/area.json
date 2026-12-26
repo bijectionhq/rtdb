@@ -6,6 +6,7 @@
     "rust/crates/typed/src/query/vector.rs",
     "rust/crates/value/src/error.rs",
     "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
+    "rust/crates/adapter-server/src/cell/row_due.rs",
     "rust/crates/writer/src/pipeline/writer.rs"
   ],
   "flags": [
@@ -68,6 +69,10 @@
     "proof::carriage_step::context_as_text": "rust/crates/value/src/error/carriage_step.rs",
     "proof::carriage_step::name_bytes": "rust/crates/value/src/error/carriage_step.rs",
     "proof::due_step::cut_time": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+    "proof::ticket_step::write_firing": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+    "proof::ticket_step::read_firing": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+    "proof::ticket_step::ticket_width": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+    "proof::laws::writing_a_firing_keeps_the_deadline_event_generation_and_certificate": "verification/verus/w15_c09_steps/laws.rs",
     "proof::due_step::cut_opens": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
     "proof::due_step::issues_token": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
     "proof::due_step::token_room": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
@@ -869,6 +874,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "row_due_crossed_identifiers": {
+      "defect": "The ticket writes the edit generation before the event id.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+        "find": "let ids = (firing.event_id, firing.edit_generation);",
+        "replace": "let ids = (firing.edit_generation, firing.event_id);"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+        "function": "write_firing",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "row_due_trailing_data": {
+      "defect": "The reader accepts an extra item after the firing.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+        "find": "if !finished { return None; }",
+        "replace": "if false { return None; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+        "function": "read_firing",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "row_due_short_array": {
+      "defect": "A shorter array can omit the certificate slot.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+        "find": "count == FIELDS",
+        "replace": "count <= FIELDS"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+        "function": "ticket_width",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w15_c09_due_step_cut_time": {
       "defect": "Tells a time for the cut before every record.",

@@ -194,7 +194,8 @@ rust/crates/adapter-server/src/cell/lifecycle/reads.rs	rust/crates/adapter-serve
 rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs	rust/crates/adapter-server	kernel	6	5	0	0	0	0	0	0	0	1	5	0	w21_c04_steps
 rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs	rust/crates/adapter-server	kernel	5	2	0	0	0	0	0	0	0	3	2	0	suspension_scope
 rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs	rust/crates/adapter-server	kernel	5	3	0	0	0	0	0	0	0	2	3	0	cell_call_access
-rust/crates/adapter-server/src/cell/row_due.rs	rust/crates/adapter-server	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
+rust/crates/adapter-server/src/cell/row_due.rs	rust/crates/adapter-server	kernel+test	5	0	0	0	0	0	0	2	3	0	0	0	-
+rust/crates/adapter-server/src/cell/row_due/ticket_step.rs	rust/crates/adapter-server	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w15_c09_steps
 rust/crates/adapter-server/src/cell/service.rs	rust/crates/adapter-server	kernel+test	59	0	0	1	0	0	0	50	8	0	0	0	-
 rust/crates/adapter-server/src/cell/service/call_step.rs	rust/crates/adapter-server	kernel	7	3	0	0	0	0	0	0	0	4	3	0	cell_call_access
 rust/crates/adapter-server/src/cell/service/service_step.rs	rust/crates/adapter-server	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w12_ta_steps

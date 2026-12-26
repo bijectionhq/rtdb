@@ -3137,6 +3137,9 @@
         "rtdb_adapter_server::cell::lifecycle::verb_step::copies_to_fresh_audience": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
         "rtdb_adapter_server::cell::lifecycle::verb_step::gate": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
         "rtdb_adapter_server::cell::lifecycle::verb_step::needed": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+        "rtdb_adapter_server::cell::row_due::ticket_step::read_firing": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+        "rtdb_adapter_server::cell::row_due::ticket_step::ticket_width": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+        "rtdb_adapter_server::cell::row_due::ticket_step::write_firing": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
         "rtdb_adapter_server::cell::service::call_step::carriage": "rust/crates/adapter-server/src/cell/service/call_step.rs",
         "rtdb_adapter_server::cell::service::call_step::open_to": "rust/crates/adapter-server/src/cell/service/call_step.rs",
         "rtdb_adapter_server::cell::service::call_step::to_capability": "rust/crates/adapter-server/src/cell/service/call_step.rs",
@@ -5935,6 +5938,24 @@
           "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
           "find": "Some(at) => at > 0",
           "replace": "Some(_) => true"
+        },
+        "row_due_crossed_identifiers": {
+          "function": "rtdb_adapter_server::cell::row_due::ticket_step::write_firing",
+          "file": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+          "find": "let ids = (firing.event_id, firing.edit_generation);",
+          "replace": "let ids = (firing.edit_generation, firing.event_id);"
+        },
+        "row_due_trailing_data": {
+          "function": "rtdb_adapter_server::cell::row_due::ticket_step::read_firing",
+          "file": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+          "find": "if !finished { return None; }",
+          "replace": "if false { return None; }"
+        },
+        "row_due_short_array": {
+          "function": "rtdb_adapter_server::cell::row_due::ticket_step::ticket_width",
+          "file": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
+          "find": "count == FIELDS",
+          "replace": "count <= FIELDS"
         },
         "w15_c09_due_step_cut_time": {
           "function": "rtdb_adapter_server::cell::heads::route::row_deadlines::due_step::cut_time",
