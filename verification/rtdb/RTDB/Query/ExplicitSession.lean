@@ -253,6 +253,23 @@ inductive BatchAnswer where
   | resolved (empty : Bool)
   | failure (stopped : Bool)
 
+/-- Beginning a statement clears the last refusal.
+On a refusal the watch can stop only work still held by the session. -/
+def watchStopped (previous : Bool) : Option Bool → Bool
+  | none => false
+  | some ownsWork => previous || ownsWork
+
+def keptRefusal (heldStop : Option Bool) : Prop :=
+  ∃ stopped, heldStop = some stopped ∧ stopped = true
+
+theorem writer_handoff_shields_the_statement :
+    watchStopped false (some false) = false ∧ ¬ keptRefusal none := by
+  simp [watchStopped, keptRefusal]
+
+theorem beginning_forgets_the_previous_refusal (previous : Bool) :
+    ¬ keptRefusal (some (watchStopped previous none)) := by
+  simp [watchStopped, keptRefusal]
+
 def stagedStop : Bool → Bool → Bool → Bool
   | false, false, false => false
   | _, _, _ => true

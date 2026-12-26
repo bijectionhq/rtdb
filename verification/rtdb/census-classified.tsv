@@ -26122,8 +26122,11 @@ rust/crates/session/src/capture.rs	floor_held	shell	Asks the held read of the ma
 rust/crates/session/src/capture.rs	fmt	shell	Debug forwards the cut or the matching capture to the formatter
 rust/crates/session/src/capture.rs	held	shell	gives back what it holds
 rust/crates/session/src/capture.rs	holds	shell	Reports whether the weak held read upgraded
+rust/crates/session/src/capture.rs	new	shell	Builds the watch around capture_step::cleared with a detached weak read. The session-state gate checks the empty handle.
 rust/crates/session/src/capture.rs	of_transaction	shell	Reads the stop flag for a kept snapshot and delegates failure mapping to told_after
 rust/crates/session/src/capture.rs	snapshot	shell	Passes held read presence to snapshot_for
+rust/crates/session/src/capture.rs	stop	shell	Cancels the token under the watch lock and passes the same work presence to capture_step::is_stopped. The session-state gate checks the token and the lock scope.
+rust/crates/session/src/capture.rs	submits	shell	Replaces the watch under its lock with capture_step::cleared and a detached weak read. The session-state gate binds the handoff.
 rust/crates/session/src/connection/attached_connection.rs	admit_await_floor	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
 rust/crates/session/src/connection/attached_connection.rs	admit_retained_catalog	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
 rust/crates/session/src/connection/attached_connection.rs	admit_retained_statement	shell	revalidates and passes the read to the node, which decides

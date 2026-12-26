@@ -2,6 +2,17 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/capture.rs"
+      ],
+      "require": {
+        "creation and writer handoff detach the read and leave no work": "(?s)watched: Arc::new\\(Mutex::new\\(cleared\\(Weak::new\\(\\)\\)\\)\\).*?fn submits\\(&self\\) \\{ \\*self\\.watched\\.lock\\(\\) = cleared\\(Weak::new\\(\\)\\); \\}",
+        "a new statement replaces the token and clears the previous stop": "let mut watched = self\\.watched\\.lock\\(\\);\\s*watched\\.work = Some\\(work\\);\\s*watched\\.stopped = is_stopped\\(watched\\.stopped, Change::Begin\\);",
+        "refusal cancels only the attached work and uses its presence under the same lock": "pub fn stop\\(&self\\) \\{\\s*let mut watched = self\\.watched\\.lock\\(\\);\\s*if let Some\\(work\\) = &watched\\.work \\{\\s*work\\.cancel\\(\\);\\s*\\}\\s*watched\\.stopped = is_stopped\\(watched\\.stopped, Change::Stop \\{ has_work: watched\\.work\\.is_some\\(\\) \\}\\);",
+        "only a kept snapshot tells the transaction about the current stop": "let snapshot = self\\.snapshot\\(\\);\\s*let held_stop = match snapshot \\{\\s*Snapshot::Kept => Some\\(self\\.watched\\.lock\\(\\)\\.stopped\\),\\s*Snapshot::Renewed => None,\\s*\\};\\s*snapshot\\.told_after\\(error, asks_anew\\(held_stop\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/settings.rs"
       ],
       "require": {

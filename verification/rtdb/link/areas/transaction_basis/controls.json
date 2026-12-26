@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_refusal_without_work_stops_the_writer",
+    "file": "rust/crates/session/src/capture/capture_step.rs",
+    "find": "Change::Stop { has_work } => has_work || previous,",
+    "replace": "Change::Stop { has_work } => true,",
+    "theorem": "link_stop_after"
+  },
+  {
+    "name": "the_next_statement_inherits_a_refusal",
+    "file": "rust/crates/session/src/capture/capture_step.rs",
+    "find": "Change::Begin => false,\n        Change::Stop { has_work } => has_work || previous,",
+    "replace": "Change::Begin => previous,\n        Change::Stop { has_work } => has_work || previous,",
+    "theorem": "link_stop_after"
+  },
+  {
+    "name": "a_renewed_snapshot_keeps_a_refusal",
+    "file": "rust/crates/session/src/capture/capture_step.rs",
+    "find": "    held_stop == Some(true)\n}",
+    "replace": "    held_stop != Some(false)\n}",
+    "theorem": "link_kept_refusal"
+  },
+  {
     "name": "a_detached_attachment_can_reopen",
     "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
     "find": "    cancelled || detached || request_cancelled\n}",

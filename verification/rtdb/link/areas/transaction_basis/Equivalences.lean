@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Query.ExplicitSession
 
-/-! The contracts in `session/src/txn/basis.rs`, `session/src/connection/placed_write/found_step.rs` and
+/-! The contracts in `session/src/capture/capture_step.rs`, `session/src/txn/basis.rs`, `session/src/connection/placed_write/found_step.rs` and
 `session/src/key_births/settle_step.rs` describe read, write and retry decisions of `RTDB.Query.ExplicitSession`. -/
 
 namespace RTDB.Link.transaction_basis
@@ -144,6 +144,21 @@ theorem link_settled_spec (confirmed shown : Bool) :
     settled_spec confirmed shown ↔ ExplicitSession.basisSettled confirmed shown = true := by
   cases confirmed <;> cases shown <;> simp [settled_spec, ExplicitSession.basisSettled]
 
+private def changeOf : Option Bool → Change
+  | none => .Begin
+  | some ownsWork => .Stop ownsWork
+
+theorem link_stop_after (previous : Bool) (attempt : Option Bool) :
+    stop_after previous (changeOf attempt) ↔ ExplicitSession.watchStopped previous attempt = true := by
+  cases attempt with
+  | none => simp [stop_after, changeOf, ExplicitSession.watchStopped]
+  | some ownsWork =>
+    cases previous <;> cases ownsWork <;> simp [stop_after, changeOf, ExplicitSession.watchStopped]
+
+theorem link_kept_refusal (heldStop : Option Bool) :
+    kept_refusal heldStop ↔ ExplicitSession.keptRefusal heldStop := by
+  cases heldStop <;> simp [kept_refusal, ExplicitSession.keptRefusal]
+
 theorem link_staged_stop (cancelled detached requestCancelled : Bool) :
     staged_stop cancelled detached requestCancelled ↔
       ExplicitSession.stagedStop cancelled detached requestCancelled = true := by
@@ -199,6 +214,8 @@ theorem link_key_after_miss (history : Option ExplicitSession.ReceiptHistory) :
 #print axioms link_confirmed_first
 #print axioms link_shown_after_returning
 #print axioms link_settled_spec
+#print axioms link_stop_after
+#print axioms link_kept_refusal
 #print axioms link_staged_stop
 #print axioms link_resolution_of
 #print axioms link_judged

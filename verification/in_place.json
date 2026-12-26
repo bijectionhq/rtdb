@@ -77019,6 +77019,7 @@
         "rtdb_session::analytical::slice_step::inhabited": "rust/crates/session/src/analytical/slice_step.rs",
         "rtdb_session::analytical::slice_step::slice_end": "rust/crates/session/src/analytical/slice_step.rs",
         "rtdb_session::capture::capture_step::asks_anew": "rust/crates/session/src/capture/capture_step.rs",
+        "rtdb_session::capture::capture_step::cleared": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::capture::capture_step::is_stopped": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::await_token_db_visibility": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::caller_issues_snapshot_token": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
@@ -78346,11 +78347,17 @@
           "find": "else { shard % owners }",
           "replace": "else { shard }"
         },
+        "watch_handoff_keeps_the_stop": {
+          "function": "rtdb_session::capture::capture_step::cleared",
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "Watched { held: detached, work: None, stopped: false }",
+          "replace": "Watched { held: detached, work: None, stopped: true }"
+        },
         "w19_c09_capture_inherits_stop": {
           "function": "rtdb_session::capture::capture_step::is_stopped",
           "file": "rust/crates/session/src/capture/capture_step.rs",
-          "find": "Change::Begin => false,",
-          "replace": "Change::Begin => previous,"
+          "find": "Change::Begin => false,\n        Change::Stop { has_work } => previous || has_work,",
+          "replace": "Change::Begin => previous,\n        Change::Stop { has_work } => previous || has_work,"
         },
         "w19_c09_capture_loses_stop": {
           "function": "rtdb_session::capture::capture_step::asks_anew",

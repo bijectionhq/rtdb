@@ -1,7 +1,7 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{edep_step, encode_step, firing_step, join_key_step};
-use crate::capture_step::{Change, asks_anew, is_stopped};
+use crate::capture_step::{Change, asks_anew, cleared, is_stopped};
 use crate::edep_step::Opening;
 use vstd::prelude::*;
 
@@ -67,6 +67,13 @@ proof fn rows_share_no_cell(i: int, j: int, key: int, other: int, width: int)
 {
     assert(i * width + width <= j * width) by (nonlinear_arith)
         requires i + 1 <= j, width > 0;
+}
+
+fn a_submitted_statement_cannot_be_stopped<H, W>(detached: H) {
+    let watch = cleared::<H, W>(detached);
+    let stopped = is_stopped(watch.stopped, Change::Stop { has_work: watch.work.is_some() });
+    let asks = asks_anew(Some(stopped));
+    assert(watch.work is None && !stopped && !asks);
 }
 
 /// A repeated stop gives the same answer and a renewed snapshot never inherits the stop.

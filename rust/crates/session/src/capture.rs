@@ -1,7 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod capture_step;
 mod kind;
-use capture_step::{Change, asks_anew, is_stopped};
+use capture_step::{Change, Watched, asks_anew, cleared, is_stopped};
 pub use kind::QueryCapture;
 
 use std::{pin::pin, sync::{Arc, Weak}};
@@ -95,22 +95,14 @@ impl<A: ServingAttachment> HeldTransactionRead<A> {
 /// owns the read. This names it, with the work to stop when the read must go before the statement ends.
 #[derive(Clone)]
 pub struct HeldWatch {
-    watched: Arc<Mutex<Watched>>,
+    watched: Arc<Mutex<Watched<Weak<HeldTransactionRead<Database>>, CancellationToken>>>,
     monotonic: Arc<dyn Monotonic>,
     cancellation: CancellationToken,
 }
 
-struct Watched {
-    held: Weak<HeldTransactionRead<Database>>,
-    /// `None` once a write is with its writer, which nothing stops.
-    work: Option<CancellationToken>,
-    /// The work under way was ended because the read must go.
-    stopped: bool,
-}
-
 impl HeldWatch {
     pub(crate) fn new(monotonic: Arc<dyn Monotonic>, cancellation: CancellationToken) -> Self {
-        Self { watched: Arc::new(Mutex::new(Watched { held: Weak::new(), work: None, stopped: false })), monotonic, cancellation }
+        Self { watched: Arc::new(Mutex::new(cleared(Weak::new()))), monotonic, cancellation }
     }
 
     pub(crate) fn keeps(&self, held: &Arc<HeldTransactionRead<Database>>) { self.watched.lock().held = Arc::downgrade(held); }
@@ -122,7 +114,7 @@ impl HeldWatch {
     }
 
     /// The writer judges what it commits.
-    pub(crate) fn submits(&self) { *self.watched.lock() = Watched { held: Weak::new(), work: None, stopped: false }; }
+    pub(crate) fn submits(&self) { *self.watched.lock() = cleared(Weak::new()); }
 
     fn held(&self) -> Option<Arc<HeldTransactionRead<Database>>> { self.watched.lock().held.upgrade() }
 
@@ -271,7 +263,16 @@ fn a_stop_belongs_only_to_the_running_statement() {
     watch.runs(next.clone());
     assert!(!watch.watched.lock().stopped);
     watch.submits();
+    assert!(watch.watched.lock().work.is_none());
     watch.stop();
     assert!(!next.is_cancelled());
+    assert!(!watch.watched.lock().stopped);
+
+    let last = CancellationToken::new();
+    watch.runs(last.clone());
+    watch.stop();
+    assert!(last.is_cancelled());
+    watch.submits();
+    assert!(watch.watched.lock().work.is_none());
     assert!(!watch.watched.lock().stopped);
 }

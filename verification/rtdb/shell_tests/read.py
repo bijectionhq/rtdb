@@ -4,6 +4,25 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_held_stop_is_local_to_the_watched_work(self):
+        for law, original, mutant in (
+            ("creation and writer handoff detach the read and leave no work",
+             "*self.watched.lock() = cleared(Weak::new());", "self.watched.lock().held = Weak::new();"),
+            ("a new statement replaces the token and clears the previous stop",
+             "watched.work = Some(work);", "watched.work = None;"),
+            ("a new statement replaces the token and clears the previous stop",
+             "watched.stopped, Change::Begin", "watched.stopped, Change::Stop { has_work: true }"),
+            ("refusal cancels only the attached work and uses its presence under the same lock",
+             "work.cancel();", "self.cancellation.cancel();"),
+            ("refusal cancels only the attached work and uses its presence under the same lock",
+             "has_work: watched.work.is_some()", "has_work: true"),
+            ("only a kept snapshot tells the transaction about the current stop",
+             "Snapshot::Renewed => None,", "Snapshot::Renewed => Some(true),"),
+            ("only a kept snapshot tells the transaction about the current stop",
+             "asks_anew(held_stop)", "false"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_session_setting_commit_and_display(self):
         for law, original, mutant in (
             ("notifications compare displayed values and keep the new spelling",

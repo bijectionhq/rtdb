@@ -37,6 +37,7 @@
     "proof::join_key_step::row_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::batch_join_step::failed_key": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::retry_key_rows": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::capture_step::cleared": "rust/crates/session/src/capture/capture_step.rs",
     "proof::capture_step::is_stopped": "rust/crates/session/src/capture/capture_step.rs",
     "proof::capture_step::asks_anew": "rust/crates/session/src/capture/capture_step.rs",
     "proof::firing_step::owes_rest": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
@@ -62,14 +63,20 @@
     "proof::laws::the_highest_id_ignores_the_order": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_layout_costs_the_same_either_way": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::rows_share_no_cell": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::laws::a_submitted_statement_cannot_be_stopped": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_second_stop_changes_nothing": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_new_statement_was_not_stopped": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::minutes_follow_the_time": "verification/verus/w19_c09_steps/laws.rs"
   },
   "controls": {
+    "watch_handoff_keeps_the_stop": {
+      "defect": "A late refusal after handoff is reported against work the writer owns.",
+      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "Watched { held: detached, work: None, stopped: false }", "replace": "Watched { held: detached, work: None, stopped: true }"}],
+      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "cleared", "category": "postcondition not satisfied"}]
+    },
     "w19_c09_capture_inherits_stop": {
       "defect": "A new statement inherits a cancellation from its predecessor.",
-      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "Change::Begin => false,", "replace": "Change::Begin => previous,"}],
+      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "Change::Begin => false,\n        Change::Stop { has_work } => previous || has_work,", "replace": "Change::Begin => previous,\n        Change::Stop { has_work } => previous || has_work,"}],
       "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "is_stopped", "category": "postcondition not satisfied"}]
     },
     "w19_c09_capture_stops_writer": {
