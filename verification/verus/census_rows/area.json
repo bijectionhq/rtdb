@@ -1,6 +1,7 @@
 {
   "summary": "The census of a head holds one entry for each row that counts now or later, and a calendar of when each counts otherwise. A commit, a replay, a moved decision and an erase change both in one step, and a restore lays the calendar that the commits kept.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/census.rs",
     "rust/crates/fold-persisted/src/census/fold.rs",
     "rust/crates/fold-persisted/src/census/change.rs"
   ],
@@ -8,6 +9,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::sums::plus": "rust/crates/fold-persisted/src/census/sums.rs",
+    "proof::sums::without": "rust/crates/fold-persisted/src/census/sums.rs",
+    "proof::sums::a_row_comes_and_goes": "rust/crates/fold-persisted/src/census/sums.rs",
+    "proof::laws::row_totals_cancel": "verification/verus/census_rows/laws.rs",
     "proof::held::schedule": "rust/crates/fold-persisted/src/census/held.rs",
     "proof::held::forget": "rust/crates/fold-persisted/src/census/held.rs",
     "proof::held::hold": "rust/crates/fold-persisted/src/census/held.rs",
@@ -18,6 +23,21 @@
     "proof::laws::a_restore_takes_the_slots_of_a_commit": "verification/verus/census_rows/laws.rs"
   },
   "controls": {
+    "overflow_keeps_previous_total": {
+      "defect": "Report success on overflow without counting the incoming row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/sums.rs", "find": "        return None;\n", "replace": "        return Some(left);\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/sums.rs", "function": "plus", "category": "postcondition not satisfied"}]
+    },
+    "removal_keeps_index_bytes": {
+      "defect": "Remove the row but keep its index byte charge.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/sums.rs", "find": "whole.3 - part.3))", "replace": "whole.3))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/sums.rs", "function": "without", "category": "postcondition not satisfied"}]
+    },
+    "subtract_the_previous_total": {
+      "defect": "Cancel the old total instead of the incoming row.",
+      "mutate": [{"file": "verification/verus/census_rows/laws.rs", "find": "crate::sums::without(held, row)", "replace": "crate::sums::without(held, before)"}],
+      "expect": [{"file": "verification/verus/census_rows/laws.rs", "function": "row_totals_cancel", "category": "assertion failed"}]
+    },
     "an_ended_row_is_not_let_go": {
       "defect": "The end of a row leaves it where it is.",
       "mutate": [

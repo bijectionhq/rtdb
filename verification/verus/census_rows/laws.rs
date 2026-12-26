@@ -10,6 +10,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Both directions are total on the successful domain of the first operation.
+fn row_totals_cancel(before: crate::sums::Four, row: crate::sums::Four) {
+    if let Some(held) = crate::sums::plus(before, row) {
+        let after = crate::sums::without(held, row);
+        assert(after == Some(before));
+    }
+    if let Some(rest) = crate::sums::without(before, row) {
+        let restored = crate::sums::plus(rest, row);
+        assert(restored == Some(before));
+    }
+}
+
+
 /// CENSUS-ROWS-1: a row that an erase ended leaves no time in the calendar, and the times of the others stay.
 fn an_ended_row_leaves_no_time<K: Copy, R: ShownRow, Held: Rows<K, R>, Times: Members<(Timestamp, K)>, F: Fn(&R) -> Option<Timestamp>>(
     rows: &mut Held, times: &mut Times, id: K, next_change: F,

@@ -11,6 +11,9 @@ mod held;
 #[path = "../../../rust/crates/fold-persisted/src/census/counter_slots.rs"]
 mod counter_slots;
 
+#[path = "../../../rust/crates/fold-persisted/src/census/sums.rs"]
+mod sums;
+
 mod laws;
 
 fn main() {}

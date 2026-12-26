@@ -32,6 +32,8 @@ pub(super) proof fn a_row_comes_and_goes(before: Four, row: Four, held: Four, af
 
 /// Both totals together. None where one of the numbers has no room.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> left.0 + right.0 <= u64::MAX && left.1 + right.1 <= u64::MAX
+        && left.2 + right.2 <= u64::MAX && left.3 + right.3 <= u64::MAX,
     out matches Some(whole) ==> made_of(whole, left, right),
     out is None ==> forall|whole: Four| !#[trigger] made_of(whole, left, right),
 ))]
@@ -44,6 +46,7 @@ pub(super) fn plus(left: Four, right: Four) -> Option<Four> {
 
 /// What is left of a total without `part`. None where the total never held it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> part.0 <= whole.0 && part.1 <= whole.1 && part.2 <= whole.2 && part.3 <= whole.3,
     out matches Some(rest) ==> made_of(whole, part, rest),
     out is None ==> forall|rest: Four| !#[trigger] made_of(whole, part, rest),
 ))]

@@ -1447,7 +1447,7 @@ rust/crates/fold-persisted/src/census/live.rs	rust/crates/fold-persisted	kernel	
 rust/crates/fold-persisted/src/census/overwrite.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	timeline_overwrite
 rust/crates/fold-persisted/src/census/register.rs	rust/crates/fold-persisted	kernel+test	28	0	0	6	0	12	0	5	5	0	0	0	-
 rust/crates/fold-persisted/src/census/restated.rs	rust/crates/fold-persisted	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	timeline_overwrite
-rust/crates/fold-persisted/src/census/sums.rs	rust/crates/fold-persisted	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
+rust/crates/fold-persisted/src/census/sums.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	census_rows
 rust/crates/fold-persisted/src/census/tests.rs	rust/crates/fold-persisted	test	17	0	0	0	0	0	0	0	17	0	0	0	-
 rust/crates/fold-persisted/src/census/timeline.rs	rust/crates/fold-persisted	kernel	17	0	0	5	0	9	0	3	0	0	0	0	-
 rust/crates/fold-persisted/src/derived_kinds.rs	rust/crates/fold-persisted	kernel	3	0	0	2	0	1	0	0	0	0	0	0	-
