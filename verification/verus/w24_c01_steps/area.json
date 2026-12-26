@@ -36,6 +36,9 @@
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
     "proof::transition_step::undoes": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "proof::transition_step::names_reservation": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "proof::transition_step::reserved_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "proof::transition_step::unborn_slot": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::admits_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::after_control": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::takes_turn": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
@@ -72,6 +75,21 @@
     "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
   },
   "controls": {
+    "discard_accepts_no_identity": {
+      "defect": "The missing identity can occupy a reservation.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"fn names_reservation(id: u128) -> bool { id > 0 }","replace":"fn names_reservation(id: u128) -> bool { true }"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"names_reservation","category":"postcondition not satisfied"}]
+    },
+    "discard_substitutes_another_member": {
+      "defect": "A different live member passes the hidden-child guard.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"child == id && match root","replace":"match root"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"reserved_child","category":"postcondition not satisfied"}]
+    },
+    "spent_reservation_becomes_vacant": {
+      "defect": "A spent identity authorizes a second retirement.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"else if retired_unborn { UnbornSlot::Spent }","replace":"else if retired_unborn { UnbornSlot::Vacant }"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"unborn_slot","category":"postcondition not satisfied"}]
+    },
     "skip_two_member_ledger": {
       "defect": "A lone child is never asked to settle.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    members > 1\n","replace":"    members > 2\n"}],

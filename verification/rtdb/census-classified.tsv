@@ -9440,7 +9440,7 @@ rust/crates/typed-memory/src/memory/family.rs	retired_count	shell	Counts the occ
 rust/crates/typed-memory/src/memory/family.rs	retired_member	shell	Tests the presence of a retired root.
 rust/crates/typed-memory/src/memory/family.rs	retired_root	shell	Reads the lineage of a retired member.
 rust/crates/typed-memory/src/memory/family.rs	retired_unborn	shell	Looks up the reserved slot without a birth.
-rust/crates/typed-memory/src/memory/family/transition.rs	discard_fork	shell	Fences a vacant identity or ends a matching hidden member through drop_member under the same exclusive turn.
+rust/crates/typed-memory/src/memory/family/transition.rs	discard_fork	shell	Applies names_reservation and unborn_slot under the exclusive turn. Only a vacant slot inserts a fence. A hidden member passes reserved_child before drop_member checks liveness and membership.
 rust/crates/value/src/claim.rs	encoded_len	shell	claim-reads checks that JSON writes into scratch storage complete before measuring the bytes
 rust/crates/value/src/claim.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits
 rust/crates/value/src/claim.rs	oversized_or_invalid	shell	claim-reads checks that the adapter passes the two endpoints in order and measures the encoding only when the range allows it
@@ -38593,6 +38593,7 @@ rust/crates/tx/src/unexplained.rs	new	shell	initializes empty record storage and
 rust/crates/tx/src/unexplained.rs	report	shell	collects distinct kinds with include and emits the first report under the replay guard
 rust/crates/tx/src/unexplained.rs	report_early	shell	uses the separate early record set and logs only its first insertion
 rust/crates/tx/src/unexplained.rs	totals	shell	reads the four labelled counters under the report mutex
+rust/crates/typed-memory/src/durable/local/family.rs	checkpoint	shell	Compacts the committed journal between staged and landed states after require_certain admits the owner.
 rust/crates/typed-memory/src/durable/local/family.rs	cipher	shell	Derives the cipher of a scope that names_scope takes.
 rust/crates/typed-memory/src/durable/local/family.rs	create	shell	Locks a new directory and publishes its first turn.
 rust/crates/typed-memory/src/durable/local/family.rs	create_root	shell	Creates a database, registers it as a root and keeps it under its id.
@@ -38603,13 +38604,12 @@ rust/crates/typed-memory/src/durable/local/family.rs	fork	shell	Forks the named 
 rust/crates/typed-memory/src/durable/local/family.rs	identified	shell	Hands the two ids to is_identified.
 rust/crates/typed-memory/src/durable/local/family.rs	member	shell	Borrows the member under the supplied database identifier.
 rust/crates/typed-memory/src/durable/local/family.rs	observe	shell	Lends a detached snapshot to the read callback.
-rust/crates/typed-memory/src/durable/local/family.rs	open	shell	Reads one sealed image and publishes it again, or publishes what a recovery changed.
+rust/crates/typed-memory/src/durable/local/family.rs	open	shell	Reopens the committed journal image, calls date_removals and publishes any changes from recover_pending.
 rust/crates/typed-memory/src/durable/local/family.rs	pending_root	shell	Reads the lineage of a database that has pending work, and refuses one that is not registered.
 rust/crates/typed-memory/src/durable/local/family.rs	progress	shell	Lends the live members to Families::progress and maps its error.
-rust/crates/typed-memory/src/durable/local/family.rs	publish	shell	Runs begin_family and clears its stop only after replace and date_removals succeed. The timing decision in date_removals remains open.
 rust/crates/typed-memory/src/durable/local/family.rs	reclaim	shell	Trims the family at the member's retained floor after the member completes reclamation.
+rust/crates/typed-memory/src/durable/local/family.rs	reclaim_window	shell	Forwards the selected member's retention_target to reclaim.
 rust/crates/typed-memory/src/durable/local/family.rs	recover_pending	shell	Progresses one member for each lineage of pending_root and answers owes_turn.
-rust/crates/typed-memory/src/durable/local/family.rs	replace	shell	Seals the encoded image under the directory scope and writes the domain and ciphertext through the directory's replacement operation.
 rust/crates/typed-memory/src/durable/local/family.rs	require_certain	shell	Turns the answer of may_go_on into the typed refusal.
 rust/crates/typed-memory/src/durable/local/family.rs	restore	shell	Lends the selected member to Families::restore and installs any returned copy under its database identifier.
 rust/crates/typed-memory/src/durable/local/family.rs	restored	shell	Reads the form that roster_form gives, and refuses a membership without its keys by needs_no_key.
@@ -38619,7 +38619,6 @@ rust/crates/typed-memory/src/durable/local/family.rs	snapshot	shell	Copies the s
 rust/crates/typed-memory/src/durable/local/family.rs	standalone_key	shell	Derives the key of a standalone directory and maps the error of the derivation.
 rust/crates/typed-memory/src/durable/local/family.rs	stop	shell	Stores the answer of stops_at.
 rust/crates/typed-memory/src/durable/local/family.rs	submit	shell	Forwards the request, visibility and clock to Families::submit with the live members and maps its error.
-rust/crates/typed-memory/src/durable/local/family.rs	transaction	shell	Applies the caller to a copy, publishes the copy and keeps it.
 rust/crates/typed-memory/src/durable/local/family.rs	uncertain	shell	Words the error of an owner that has to be opened again.
 rust/crates/typed-memory/src/memory/family/image.rs	ancestor_set	shell	Traverses the stored parent links and refuses cycles or missing ancestors.
 rust/crates/typed-memory/src/memory/family/image.rs	authenticate	shell	Splits the body and tags, checks the header and authenticates every supplied key before directory decoding.

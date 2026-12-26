@@ -1,5 +1,19 @@
 [
   {
+    "name": "zero_is_a_reservation",
+    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "find": "out == (id != 0)",
+    "replace": "out == (id >= 0)",
+    "theorem": "link_names_reservation"
+  },
+  {
+    "name": "discard_ends_a_founder",
+    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "find": "child == id && root != Some(id)",
+    "replace": "child == id",
+    "theorem": "link_reserved_child"
+  },
+  {
     "name": "a_hidden_cut_discloses_restores",
     "file": "rust/crates/typed/src/pending/pending_step.rs",
     "find": "position == None && !inherited && !terminal && !restores",

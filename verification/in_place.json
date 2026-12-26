@@ -104076,6 +104076,9 @@
         "rtdb_typed_memory::memory::family::transition::transition_step::after_control": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::born_at_source": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::names_reservation": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::reserved_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::unborn_slot": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::marked_by": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::named_or": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::names_nothing": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
@@ -104573,6 +104576,24 @@
           "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
           "find": "(Some(None), None) => true,",
           "replace": "(None, None) | (Some(None), None) => true,"
+        },
+        "family_accepts_nil_reservation": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::names_reservation",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "{ id > 0 }",
+          "replace": "{ true }"
+        },
+        "family_discards_another_child": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::reserved_child",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "child == id && match root",
+          "replace": "match root"
+        },
+        "family_discards_twice": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::unborn_slot",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "else if retired_unborn { UnbornSlot::Spent }",
+          "replace": "else if retired_unborn { UnbornSlot::Vacant }"
         },
         "family_accepts_stale_head": {
           "function": "rtdb_typed_memory::memory::family::transition::transition_step::holds_head",

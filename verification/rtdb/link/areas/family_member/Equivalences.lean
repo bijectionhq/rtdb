@@ -3,6 +3,18 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
+theorem link_names_reservation (id : Nat) :
+    names_reservation id ↔ RTDB.Read.FamilyIntake.namedReservation id := by
+  simp [names_reservation, RTDB.Read.FamilyIntake.namedReservation]
+
+theorem link_reserved_child (id child : Nat) (root : Option Nat) :
+    reserved_child id child root ↔ RTDB.Read.FamilyIntake.reservedChild id child root := by
+  simp [reserved_child, RTDB.Read.FamilyIntake.reservedChild]
+
+#print axioms link_names_reservation
+#print axioms link_reserved_child
+#print axioms RTDB.Read.FamilyIntake.discard_excludes_roots_and_substitutions
+
 theorem link_permitted_cut (position : Option Nat) (inherited terminal restores hasDues : Bool) :
     permitted_cut position inherited terminal restores hasDues ↔
       RTDB.Read.FamilyIntake.pendingEvidence position inherited terminal restores hasDues := by

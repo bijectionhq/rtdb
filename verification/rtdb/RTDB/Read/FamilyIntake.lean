@@ -53,6 +53,18 @@ theorem absent_has_no_root : ¬ registeredRoot none := by simp [registeredRoot]
 
 def holdsHead (found : Option Nat) (head : Nat) : Prop := found = some head
 
+def namedReservation (id : Nat) : Prop := id ≠ 0
+
+def reservedChild (id child : Nat) (root : Option Nat) : Prop :=
+  child = id ∧ root ≠ some id
+
+/-- The hidden-child gate precedes the directory's membership and liveness checks. -/
+theorem discard_excludes_roots_and_substitutions {id child : Nat} {root : Option Nat}
+    (named : namedReservation id) (bound : reservedChild id child root) :
+    child ≠ 0 ∧ child = id ∧ root ≠ some child ∧ ¬ reservedChild id child (some id) := by
+  obtain ⟨rfl, different⟩ := bound
+  exact ⟨named, rfl, different, fun bad => bad.2 rfl⟩
+
 def takesTurn (rewind keep : Bool) : Prop := rewind = true ∨ keep = true
 
 def pendingResume (sameContext : Bool) (issued head : Nat) (inRange : Bool) : Prop :=

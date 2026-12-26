@@ -12,7 +12,7 @@ use super::super::family_step::{self, RestoreTarget, Settlement, SplitChild};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod transition_step;
 
-use transition_step::Control;
+use transition_step::{Control, UnbornSlot};
 
 /// Genesis carries no stamp. A later selection binds the exact reading.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,17 +102,20 @@ impl Families {
     /// Decide a new discard under the exclusive family borrow. A replay is
     /// answered by the installed decision, which replaces the old fork receipt.
     pub fn discard_fork(&mut self, id: Id, reservation: ForkReservation<'_>) -> Result<Discard, Anomaly> {
-        if id == [0; 16] { return Err(invalid("Missing reserved child identity")); }
+        let reserved = u128::from_be_bytes(id);
+        if !transition_step::names_reservation(reserved) { return Err(invalid("Missing reserved child identity")); }
         match reservation {
-            ForkReservation::Unborn if self.fresh(id) => {
-                self.retired.insert(id, None);
-                Ok(Discard::RetiredUnborn)
-            }
-            ForkReservation::Unborn if self.retired_unborn(id) => Ok(Discard::Spent),
-            ForkReservation::Unborn => Ok(Discard::Occupied),
+            ForkReservation::Unborn => match transition_step::unborn_slot(self.fresh(id), self.retired_unborn(id)) {
+                UnbornSlot::Vacant => {
+                    self.retired.insert(id, None);
+                    Ok(Discard::RetiredUnborn)
+                }
+                UnbornSlot::Spent => Ok(Discard::Spent),
+                UnbornSlot::Occupied => Ok(Discard::Occupied),
+            },
             ForkReservation::Attached => Ok(Discard::AttachSelected),
             ForkReservation::Hidden(child) => {
-                if child.id != id || self.root(id) == Some(id) {
+                if !transition_step::reserved_child(reserved, u128::from_be_bytes(child.id), self.root(id).map(u128::from_be_bytes)) {
                     return Err(invalid("Expected the reserved fork child for discard"));
                 }
                 self.drop_member(child)?;

@@ -36,6 +36,33 @@ pub(super) fn holds_head(found: Option<u64>, head: u64) -> bool {
     match found { Some(held) => held == head, None => false }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (id != 0)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.namedReservation
+pub(super) fn names_reservation(id: u128) -> bool { id > 0 }
+
+/// The membership check in drop_member still owns absence and liveness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (child == id && root != Some(id))))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.reservedChild
+pub(super) fn reserved_child(id: u128, child: u128, root: Option<u128>) -> bool {
+    child == id && match root { Some(found) => found != id, None => true }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum UnbornSlot { Vacant, Spent, Occupied }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Vacant <==> fresh,
+    out is Spent <==> !fresh && retired_unborn,
+    out is Occupied <==> !fresh && !retired_unborn,
+))]
+pub(super) fn unborn_slot(fresh: bool, retired_unborn: bool) -> UnbornSlot {
+    if fresh { UnbornSlot::Vacant }
+    else if retired_unborn { UnbornSlot::Spent }
+    else { UnbornSlot::Occupied }
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -118,6 +145,19 @@ pub(super) fn admits_child(reserved: bool, direct: bool, same_source: bool, same
 mod tests {
     use super::*;
     use rtdb_value::coord::Version;
+
+    #[test]
+    fn discard_distinguishes_unused_spent_occupied_and_hidden_children() {
+        assert!(!names_reservation(0));
+        assert!(names_reservation(u128::MAX));
+        assert_eq!(unborn_slot(true, false), UnbornSlot::Vacant);
+        assert_eq!(unborn_slot(false, true), UnbornSlot::Spent);
+        assert_eq!(unborn_slot(false, false), UnbornSlot::Occupied);
+        assert!(!reserved_child(1, 2, Some(3)));
+        assert!(!reserved_child(1, 1, Some(1)));
+        assert!(reserved_child(1, 1, Some(3)));
+        assert!(reserved_child(1, 1, None));
+    }
 
     #[test]
     fn a_cut_includes_its_own_marker_and_needs_a_retained_reading() {
