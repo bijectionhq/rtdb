@@ -10,6 +10,63 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// One Unicode scalar of a compiled run.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Place {
+    Any,
+    Char(char),
+    FoldedI,
+    OneOf(Vec<char>),
+}
+
+/// ILIKE groups dotted and dotless I together in both the pattern and the text.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (ch == 'I' || ch == 'i' || ch == 'İ' || ch == 'ı'),
+))]
+pub(crate) fn folded_i(ch: char) -> bool {
+    matches!(ch, 'I' | 'i' | 'İ' | 'ı')
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == cases@.contains(ch)))]
+fn in_cases(cases: &[char], ch: char) -> bool {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= cases@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] cases@[i] != ch,
+        decreases cases@.len() - at,
+    ))]
+    while at < cases.len() {
+        #[allow(clippy::indexing_slicing, reason = "The loop guard bounds the case index.")]
+        if cases[at] == ch {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(cases@[at as int] == ch); }
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Place {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match *self {
+        Place::Any => true,
+        Place::Char(wanted) => wanted == ch,
+        Place::FoldedI => ch == 'I' || ch == 'i' || ch == 'İ' || ch == 'ı',
+        Place::OneOf(cases) => cases@.contains(ch),
+    }))]
+    pub(crate) fn admits(&self, ch: char) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Char(wanted) => *wanted == ch,
+            Self::FoldedI => folded_i(ch),
+            Self::OneOf(cases) => in_cases(cases.as_slice(), ch),
+        }
+    }
+}
+
 /// One step at a pattern character outside an escape pair.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -35,6 +92,21 @@ pub(crate) fn token(ch: char, escape: Option<char>, first: bool, empty: bool) ->
     } else {
         Token::Literal
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn each_place_consumes_one_admitted_scalar() {
+    assert!(Place::Any.admits('\n'));
+    assert!(!Place::Char('i').admits('I'));
+    for ch in ['I', 'i', 'İ', 'ı'] {
+        assert!(Place::FoldedI.admits(ch));
+    }
+    assert!(!Place::FoldedI.admits('j'));
+    let sigma = Place::OneOf(vec!['Σ', 'σ', 'ς']);
+    assert!(sigma.admits('ς'));
+    assert!(!sigma.admits('S'));
+    assert!(!Place::OneOf(Vec::new()).admits('x'));
 }
 
 #[cfg(verus_keep_ghost)]

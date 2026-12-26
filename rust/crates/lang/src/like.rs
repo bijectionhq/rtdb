@@ -10,7 +10,7 @@ use regex_syntax::hir::{ClassUnicode, ClassUnicodeRange};
 use rtdb_budget::{allocation::{AllocationScope, checked_add, checked_mul}, memory::MemoryReservation};
 use rtdb_value::error::Result;
 
-use crate::like_runs::{Token, token};
+use crate::like_runs::{Place, Token, folded_i, token};
 
 /// A compiled `LIKE` pattern.
 #[derive(Clone, Debug)]
@@ -25,14 +25,6 @@ pub struct LikeProgram {
 enum Run {
     Exact(String),
     Places(Vec<Place>),
-}
-
-#[derive(Clone, Debug)]
-enum Place {
-    Any,
-    Char(char),
-    /// A letter with its other cases.
-    OneOf(Box<[char]>),
 }
 
 impl LikeProgram {
@@ -63,7 +55,7 @@ impl LikeProgram {
         })
     }
 
-    /// More than compiling `pattern` allocates. A place takes up to 24 bytes and a run up to 32, in lists that grow by
+    /// More than compiling `pattern` allocates. A place and a run each take up to 32 bytes, in lists that grow by
     /// doubling from four entries, and a letter has up to a few other cases.
     fn most_bytes(pattern: &str) -> Result<usize> { checked_add(1024, checked_mul(pattern.len(), 256)?) }
 
@@ -118,21 +110,12 @@ impl Run {
 impl Place {
     fn of(ch: char, case_insensitive: bool) -> Self {
         if !case_insensitive { return Self::Char(ch); }
-        // The reference takes these four for one letter.
-        if matches!(ch, 'I' | 'i' | 'İ' | 'ı') { return Self::OneOf(['I', 'i', 'İ', 'ı'].into()); }
+        if folded_i(ch) { return Self::FoldedI; }
         let mut cases = ClassUnicode::new([ClassUnicodeRange::new(ch, ch)]);
         // Without its Unicode tables, regex-syntax cannot fold, and the workspace builds it with them.
         if cases.try_case_fold_simple().is_err() { return Self::Char(ch); }
-        let cases: Box<[char]> = cases.ranges().iter().flat_map(|range| range.start()..=range.end()).collect();
+        let cases: Vec<char> = cases.ranges().iter().flat_map(|range| range.start()..=range.end()).collect();
         if cases.len() > 1 { Self::OneOf(cases) } else { Self::Char(ch) }
-    }
-
-    fn admits(&self, ch: char) -> bool {
-        match self {
-            Self::Any => true,
-            Self::Char(wanted) => *wanted == ch,
-            Self::OneOf(cases) => cases.contains(&ch),
-        }
     }
 }
 

@@ -42639,7 +42639,10 @@
         "rtdb_lang::interval_fields::second_fraction": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::whole_field": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::with_days": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::first_fit_is_enough": "rust/crates/lang/src/like_runs.rs",
+        "rtdb_lang::like_runs::folded_i": "rust/crates/lang/src/like_runs.rs",
+        "rtdb_lang::like_runs::in_cases": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::in_order": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::like": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::the_ends_are_fixed": "rust/crates/lang/src/like_runs.rs",
@@ -43084,6 +43087,24 @@
           "file": "rust/crates/lang/src/interval_fields.rs",
           "find": "let cut = if !micros {",
           "replace": "let cut = if micros {"
+        },
+        "like_excludes_newline": {
+          "function": "rtdb_lang::like_runs::Place::admits",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "Self::Any => true,",
+          "replace": "Self::Any => ch != '\\n',"
+        },
+        "like_forgets_dotless_i": {
+          "function": "rtdb_lang::like_runs::folded_i",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
+        },
+        "like_rejects_case_member": {
+          "function": "rtdb_lang::like_runs::in_cases",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "            return true;\n        }\n        at += 1;",
+          "replace": "            return false;\n        }\n        at += 1;"
         },
         "leading_percent_lost": {
           "function": "rtdb_lang::like_runs::token",

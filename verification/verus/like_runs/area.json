@@ -1,5 +1,5 @@
 {
-  "summary": "Escapes precede wildcards and only adjacent percent signs coalesce. A text is LIKE a pattern exactly where the pattern's first run stands at its start, the last at its end, and the others between them in order and apart. Taking each run where it fits first decides that. Read, not proved: that Run::strip_start, strip_end and strip_through of like.rs answer as finds_start, finds_end and finds_first say, that a run takes one number of characters, and that LikeProgram::new cuts a pattern into its runs.",
+  "summary": "Escapes precede wildcards and only adjacent percent signs coalesce. Each place accepts one scalar by literal equality, wildcard, the four I variants or membership in the supplied case set. A text is LIKE a pattern exactly where the pattern's first run stands at its start, the last at its end, and the others between them in order and apart. Taking each run where it fits first decides that. The Unicode case table, compilation of runs, their fixed lengths and the contracts of Run::strip_start, strip_end and strip_through remain caller obligations.",
   "caller_sources": [
     "rust/crates/lang/src/like.rs"
   ],
@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::folded_i": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::in_cases": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::token": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::like": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::in_order": "rust/crates/lang/src/like_runs.rs",
@@ -14,6 +17,45 @@
     "proof::like_runs::the_ends_are_fixed": "rust/crates/lang/src/like_runs.rs"
   },
   "controls": {
+    "like_excludes_newline": {
+      "defect": "The underscore wildcard misses a newline.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "find": "Self::Any => true,",
+        "replace": "Self::Any => ch != '\\n',"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "function": "admits",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "like_forgets_dotless_i": {
+      "defect": "The ILIKE case class omits dotless i.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+        "replace": "matches!(ch, 'I' | 'i' | 'İ')"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "function": "folded_i",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "like_rejects_case_member": {
+      "defect": "A member of a supplied Unicode case class fails the match.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "find": "            return true;\n        }\n        at += 1;",
+        "replace": "            return false;\n        }\n        at += 1;"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "function": "in_cases",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "underscore_escape_ignored": {
       "defect": "Treat the escape marker as a wildcard when it is an underscore.",
       "mutate": [{
