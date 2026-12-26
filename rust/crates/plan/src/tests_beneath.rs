@@ -6,6 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::binary_op::BinaryOp;
 use rtdb_value::logical::ScalarType;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -89,6 +90,25 @@ pub fn needle(left: Option<u32>, right: Option<u32>, candidate: u32) -> Option<u
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if stores { Beneath::StoredOrMissing } else { Beneath::Missing })))]
 pub fn beneath(stores: bool) -> Beneath {
     if stores { Beneath::StoredOrMissing } else { Beneath::Missing }
+}
+
+/// Render the missing-cell conjunction, with a stored alternative only for a storable cell.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct Probe {
+    pub guard: BinaryOp,
+    pub alternative: Option<BinaryOp>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.guard is And,
+    out.alternative == if stores { Some(BinaryOp::Or) } else { None },
+))]
+pub(crate) fn guarded_probe(stores: bool) -> Probe {
+    let alternative = match beneath(stores) {
+        Beneath::StoredOrMissing => Some(BinaryOp::Or),
+        Beneath::Missing => None,
+    };
+    Probe { guard: BinaryOp::And, alternative }
 }
 
 #[cfg(test)]

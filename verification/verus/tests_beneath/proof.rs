@@ -10,6 +10,8 @@ pub mod logical {
     pub use crate::{scalar_type::ScalarType, time_unit::TimeUnit};
 }
 
+#[path = "../../../rust/crates/plan/src/binary_op.rs"]
+pub mod binary_op;
 #[path = "../../../rust/crates/plan/src/tests_beneath.rs"]
 pub mod tests_beneath;
 

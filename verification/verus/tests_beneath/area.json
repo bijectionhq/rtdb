@@ -14,10 +14,16 @@
     "proof::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs",
     "proof::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
     "proof::tests_beneath::beneath": "rust/crates/plan/src/tests_beneath.rs",
+    "proof::tests_beneath::guarded_probe": "rust/crates/plan/src/tests_beneath.rs",
     "proof::laws::a_row_is_listed_where_one_equality_holds": "verification/verus/tests_beneath/laws.rs",
     "proof::laws::no_row_of_the_answer_is_left_out": "verification/verus/tests_beneath/laws.rs"
   },
   "controls": {
+    "a_substitute_alone_passes_the_guard": {
+      "defect": "The missing cell and the substitute comparison become alternatives.",
+      "mutate": [{"file":"rust/crates/plan/src/tests_beneath.rs","find":"Probe { guard: BinaryOp::And, alternative }","replace":"Probe { guard: BinaryOp::Or, alternative }"}],
+      "expect": [{"file":"rust/crates/plan/src/tests_beneath.rs","function":"guarded_probe","category":"postcondition not satisfied"}]
+    },
     "a_reversed_equality_loses_its_needle": {
       "defect": "The equality with a candidate on the left no longer yields the right column.",
       "mutate": [{

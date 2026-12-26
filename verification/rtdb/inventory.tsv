@@ -5569,13 +5569,14 @@ rust/crates/plan/src/backfill.rs	tests_beneath	verus	keep	r-w4-query	TESTS-BENEA
 rust/crates/plan/src/backfill.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	inferred	active
 rust/crates/plan/src/backfill.rs	w20_c03_steps	verus	keep	r-w1-core	W20-C03: Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays. (w20_c03_steps)	inferred	active
 rust/crates/plan/src/backfill/backfill_step.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	design	active
-rust/crates/plan/src/backfill/backfill_step.rs	w20_c03_steps	verus	keep	r-w4-query	Backfill version bounds, projection operands, comparison admission, plan reuse and column order (w20_c03_steps)	design	active
+rust/crates/plan/src/backfill/backfill_step.rs	w20_c03_steps	verus	keep	r-w4-query	Backfill basis selection, version bounds, projection operands, comparison admission, plan reuse and column order (w20_c03_steps)	design	active
 rust/crates/plan/src/backfill_span.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
 rust/crates/plan/src/backfill_span.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill visibility, drop reach and allocation accounting (w19_c05_steps)	design	active
 rust/crates/plan/src/backfill_span.rs	w20_c03_steps	verus	keep	r-w4-query	Backfill name and history allocation charges (w20_c03_steps)	design	active
 rust/crates/plan/src/binary_op.rs	filter_carry	verus	keep	r-w4-query	The physical key visitor and equality collector inspect the same plan operator (filter_carry)	design	active
 rust/crates/plan/src/binary_op.rs	number_bound	verus	keep	r-w4-query	The physical row-number limit receives the comparison written in the plan (number_bound)	design	active
 rust/crates/plan/src/binary_op.rs	sql_infix	verus	keep	r-w4-query	The infix binder targets the same binary operator type that a plan expression holds (sql_infix).	design	active
+rust/crates/plan/src/binary_op.rs	tests_beneath	verus	keep	r-w4-query	The scan tests the substitute with a conjunction and combines it with an eligible stored test by disjunction (tests_beneath).	design	active
 rust/crates/plan/src/binary_op.rs	w15_c03_steps	verus	keep	r-w4-query	Numeric list evaluation dispatches on the actual plan operator (w15_c03_steps).	design	active
 rust/crates/plan/src/binary_op.rs	w19_c05_steps	verus	keep	r-w4-query	Plan operators in version tests and stored-cell comparisons (w19_c05_steps)	design	active
 rust/crates/plan/src/binary_op.rs	w19_c16_steps	verus	keep	r-w4-query	Plan operators for physical row-number bounds (w19_c16_steps)	design	active

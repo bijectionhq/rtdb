@@ -4,6 +4,26 @@ use crate::{backfill_span::SpanBytes, binary_op::BinaryOp};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Where the written basis comes from when a scan shows backfilled columns.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ScanBasis<T> { Plain, Reuse(T), Append }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !shows_backfill { ScanBasis::Plain } else {
+        match written {
+            Some(field) => ScanBasis::Reuse(field),
+            None => ScanBasis::Append,
+        }
+    },
+))]
+pub(crate) fn scan_basis<T>(shows_backfill: bool, written: Option<T>) -> ScanBasis<T> {
+    match (shows_backfill, written) {
+        (false, _) => ScanBasis::Plain,
+        (true, Some(field)) => ScanBasis::Reuse(field),
+        (true, None) => ScanBasis::Append,
+    }
+}
+
 /// The first test either admits an unversioned row or imposes the last drop as a lower bound.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct VersionTest {

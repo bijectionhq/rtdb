@@ -22605,6 +22605,7 @@ rust/crates/plan/src/allocation.rs	scan_storage	shell	Measures table names, colu
 rust/crates/plan/src/allocation.rs	schema_allocation_bound	shell	Accumulates field bounds over the fixed schema overhead with checked addition
 rust/crates/plan/src/backfill.rs	backfill_bytes	shell	Folds retained sizes with retyped_bytes and column_bytes and propagates component errors
 rust/crates/plan/src/backfill.rs	backfill_parts	shell	Destructures the two projection forms and projects their operands and reconstructed span basis into backfill_step::projection.
+rust/crates/plan/src/backfill.rs	beneath_backfill	shell	Substitutes the column and literal admitted by goes_beneath into the comparison and renders the operators from guarded_probe.
 rust/crates/plan/src/backfill.rs	compares_with_constants	shell	Walks the disjunctions identified by predicate and forwards leaves to holds_constant and list_test.
 rust/crates/plan/src/backfill.rs	literal_bytes	shell	Projects the binary literal into record_field::fixed for an exact eight-byte read
 rust/crates/plan/src/backfill.rs	operand	shell	Projects an expression variant to the Operand tag used by projection, holds_constant and list_test.
@@ -22612,6 +22613,7 @@ rust/crates/plan/src/backfill.rs	passes_rows	shell	Folds backfill_step::never_fa
 rust/crates/plan/src/backfill.rs	reads_as	shell	Passes table identities and comparisons of columns and history to backfill_step::reads_alike
 rust/crates/plan/src/backfill.rs	shown	shell	Builds COALESCE or CASE using missing_means_backfill and BackfillSpan::bytes
 rust/crates/plan/src/backfill.rs	shown_column_type	shell	Applies nullable type construction according to reachable_drop and may_lack_column
+rust/crates/plan/src/backfill.rs	shown_scan	shell	Implements scan_basis with the field allocator and substitutes the stored field for each projected backfill under reachable_drop.
 rust/crates/plan/src/backfill.rs	shown_type	shell	Applies coalesce_type or join_all to stored and literal types according to missing_means_backfill for the current table.
 rust/crates/plan/src/backfill.rs	shows_backfill	shell	Projects the presence of the pair returned by backfill_parts.
 rust/crates/plan/src/backfill.rs	span_of	shell	Extracts version operands, checks span_form and requires exact expression equality after reconstruction by within.

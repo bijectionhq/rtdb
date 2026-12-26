@@ -8,11 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_format::{SystemColumn, relation_types::Backfill};
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
-use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION, may_lack_column, missing_means_backfill, reachable_drop}, tests_beneath::{Beneath, beneath}, BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
+use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION, may_lack_column, missing_means_backfill, reachable_drop}, tests_beneath::guarded_probe, BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod backfill_step;
-use backfill_step::{Junction, Operand, Predicate};
+use backfill_step::{Junction, Operand, Predicate, ScanBasis};
 
 /// One backfilled column as a table's binding holds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -145,11 +145,11 @@ pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> O
         test.rewrite(&mut |expr| if matches!(expr, Expr::Column { id: column, .. } if *column == *id) { *expr = cell.clone(); });
         test
     };
-    let missing = Expr::binary(BinaryOp::And, Expr::unary(UnaryOp::IsNull, stored.clone()), of(value));
-    // A column that no version stores yet has no cell to compare.
-    Some(match beneath(stored.data_type() != LogicalType::Null) {
-        Beneath::Missing => missing,
-        Beneath::StoredOrMissing => Expr::binary(BinaryOp::Or, of(stored), missing),
+    let probe = guarded_probe(stored.data_type() != LogicalType::Null);
+    let missing = Expr::binary(probe.guard, Expr::unary(UnaryOp::IsNull, stored.clone()), of(value));
+    Some(match probe.alternative {
+        None => missing,
+        Some(op) => Expr::binary(op, of(stored), missing),
     })
 }
 
@@ -233,15 +233,17 @@ impl Relation {
     /// Opens `scan`, whose columns are typed as [`TableBinding::shown_column_type`] says, and shows its table's backfills.
     /// The result has the fields of `scan.columns`. `field` makes the fields of the stored cells.
     pub fn shown_scan(mut scan: Scan, mut field: impl FnMut(&str, LogicalType) -> Result<Field>) -> Result<Self> {
-        if !scan.columns.iter().any(|column| scan.table.backfilled.contains_key(&column.name)) { return Self::scan(scan); }
-        let shown = scan.columns.clone();
+        let shows = scan.columns.iter().any(|column| scan.table.backfilled.contains_key(&column.name));
         let written = SystemColumn::WrittenBasis.name();
-        let written = match scan.columns.iter().find(|column| column.name == written) {
-            Some(column) => column.clone(),
-            None => {
+        let existing = scan.columns.iter().find(|column| column.name == written);
+        let (shown, written) = match backfill_step::scan_basis(shows, existing) {
+            ScanBasis::Plain => return Self::scan(scan),
+            ScanBasis::Reuse(column) => (scan.columns.clone(), column.clone()),
+            ScanBasis::Append => {
                 let column = field(written, scan.table.scan_column_type(written).maybe())?;
+                let shown = scan.columns.clone();
                 scan.columns.push(column.clone());
-                column
+                (shown, column)
             }
         };
         let dropped = reachable_drop(scan.table.dropped.before, scan.system_time == TemporalFilter::Default);
@@ -326,6 +328,18 @@ mod tests {
             assert_eq!(scan.columns[2].name, "_rtdb_written_basis");
             assert!(scan.columns[2].data_type.nullable());
         }
+    }
+
+    #[test]
+    fn a_shown_scan_reuses_the_requested_written_basis() {
+        let relation = shown(table(false, Some(INT)), &["_rtdb_written_basis", "late"]);
+        let RelationNode::Project { input, expressions } = relation.node() else { panic!("{relation:?}") };
+        let RelationNode::Scan(scan) = input.node() else { panic!("{input:?}") };
+        assert_eq!(scan.columns.len(), 2);
+        assert_eq!(expressions[0].field.id, scan.columns[0].id);
+        let Expr::Case { branches, .. } = &expressions[1].expr else { panic!("{expressions:?}") };
+        let (basis, _) = span_of(&branches[0].0).unwrap();
+        assert_eq!(*basis, scan.columns[0].expression());
     }
 
     #[test]

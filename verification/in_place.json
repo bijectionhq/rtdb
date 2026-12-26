@@ -69396,6 +69396,7 @@
         "rtdb_plan::backfill::backfill_step::predicate": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::projection": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::reads_alike": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::scan_basis": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::span_form": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::version_test": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
@@ -69709,6 +69710,7 @@
         "rtdb_plan::test_stages::one_stage": "rust/crates/plan/src/test_stages.rs",
         "rtdb_plan::test_stages::rising": "rust/crates/plan/src/test_stages.rs",
         "rtdb_plan::tests_beneath::beneath": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::tests_beneath::guarded_probe": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs"
@@ -69750,6 +69752,12 @@
           "find": "    positional || backfill\n}",
           "replace": "    positional || !backfill\n}"
         },
+        "backfill_appends_requested_basis": {
+          "function": "rtdb_plan::backfill::backfill_step::scan_basis",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "(true, Some(field)) => ScanBasis::Reuse(field),",
+          "replace": "(true, Some(_)) => ScanBasis::Append,"
+        },
         "backfill_compares_two_columns": {
           "function": "rtdb_plan::backfill::backfill_step::holds_constant",
           "file": "rust/crates/plan/src/backfill/backfill_step.rs",
@@ -69767,6 +69775,12 @@
           "file": "rust/crates/plan/src/backfill/backfill_step.rs",
           "find": "Junction::Or => !lower,",
           "replace": "Junction::Or => true,"
+        },
+        "backfill_intersects_stored_and_missing": {
+          "function": "rtdb_plan::tests_beneath::guarded_probe",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "Beneath::StoredOrMissing => Some(BinaryOp::Or),",
+          "replace": "Beneath::StoredOrMissing => Some(BinaryOp::And),"
         },
         "backfill_name_is_free": {
           "function": "rtdb_plan::backfill_span::named_bytes",

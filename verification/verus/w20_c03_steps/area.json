@@ -22,6 +22,7 @@
     "proof::comparison::finish": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
     "proof::laws::replays_keep_failures_out_of_the_answer_cache": "verification/verus/w20_c03_steps/laws.rs",
     "proof::backfill_step::version_test": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::scan_basis": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::predicate": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::projection": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::is_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
@@ -87,6 +88,11 @@
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs"
   },
   "controls": {
+    "a_requested_basis_is_allocated_twice": {
+      "defect": "A scan adds a hidden written basis even though the query requested it.",
+      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"(true, Some(field)) => ScanBasis::Reuse(field),","replace":"(true, Some(_)) => ScanBasis::Append,"}],
+      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"scan_basis","category":"postcondition not satisfied"}]
+    },
     "restore_keeps_the_parent": {
       "defect": "The original database is also named as its kept fork.",
       "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"(true, Some((16, false))) | (false, None)","replace":"(true, Some((16, _))) | (false, None)"}],
