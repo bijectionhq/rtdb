@@ -122,6 +122,15 @@ theorem live_search_requires_pass {units erased : Nat} {deferred passed : Bool} 
       passed = true ∧ ∃ through, read = some through ∧ erased ≤ through := by
   cases passed <;> cases read <;> simp [SearchOwed, answers, searchCredit, Asked]
 
+/-- Only a complete reading can certify that a relative has no unnamed files. -/
+def sharedFindings (missed : Nat) (unfinished : Bool) : Option Nat :=
+  if missed = 0 then (if unfinished then none else some 0) else some missed
+
+theorem incomplete_search_preserves_findings (missed : Nat) :
+    sharedFindings missed true ≠ some 0 ∧
+    (0 < missed → sharedFindings missed true = some missed) := by
+  cases missed <;> simp [sharedFindings]
+
 /-- Each register and the independent listing can witness a surviving root. -/
 def HasRoot (live pending : Nat) (birth : Bool) (listed : Nat) : Prop :=
   0 < live ∨ 0 < pending ∨ birth = true ∨ 0 < listed

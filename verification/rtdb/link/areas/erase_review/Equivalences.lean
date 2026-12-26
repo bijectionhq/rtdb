@@ -101,6 +101,10 @@ theorem link_search_owed (units : Nat) (deferred : Bool) (erased : Nat) (searche
   cases deferred <;> cases searched <;> cases gone <;>
     simp [search_owed, Review.SearchOwed, Review.AnswersForRows, Review.Asked, and_assoc]
 
+theorem link_shared_findings (missed : Nat) (unfinished : Bool) :
+    shared_findings missed unfinished = Review.sharedFindings missed unfinished := by
+  cases missed <;> cases unfinished <;> simp [shared_findings, Review.sharedFindings]
+
 theorem link_roots_remain (live pending : Nat) (birth : Bool) (listed : Nat) :
     roots_remain live pending birth listed â†” Review.HasRoot live pending birth listed := by
   simp [roots_remain, Review.HasRoot]
@@ -162,6 +166,7 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db â†
 #print axioms link_is_asked
 #print axioms link_search_credit
 #print axioms link_search_owed
+#print axioms link_shared_findings
 #print axioms link_roots_remain
 #print axioms link_issuer_is_over
 #print axioms link_claim_ready_spec

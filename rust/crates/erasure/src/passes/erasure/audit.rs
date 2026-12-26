@@ -635,8 +635,8 @@ impl<'a> ErasureAudit<'a> {
 
     /// Searches the files of `reader` for rows of the closed units that no ledger entry names, as a search of the issuer's own
     /// root does. `reader` was born or continued behind the erase, so its history holds the erase and it owes no entry of its
-    /// own. Answers how many files hold such a row, and `None` where the search is not finished or a root of `reader` does not
-    /// hold the erase.
+    /// own. A miss already found fails the audit even if a later root does not hold the erase.
+    /// Without a finding, an incomplete search returns `None`.
     pub(super) async fn search_shared(
         &self, erased: &Erased<'_>, plan: &ErasePlan<'_>, reader: &Member, content: &mut ContentAudit<'_>,
     ) -> Result<Option<usize>> {
@@ -649,7 +649,9 @@ impl<'a> ErasureAudit<'a> {
         for catalog in plan.retained_catalogs(reader).await? {
             let head = self.storage.open_head(&catalog)?
                 .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
-            if !head.contains_origin(Basis::new(erased.issuer.into_bytes(), erased.position)) { return Ok(None); }
+            if !head.contains_origin(Basis::new(erased.issuer.into_bytes(), erased.position)) {
+                return Ok(searched_step::shared_findings(missed.len(), true));
+            }
             missed.extend(self.unnamed_in(erased, &catalog, &head, &sources, content, &mut ledgers).await?);
         }
         Ok(searched_step::shared_findings(missed.len(), content.budget.unfinished))

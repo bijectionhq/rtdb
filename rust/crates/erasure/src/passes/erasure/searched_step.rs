@@ -78,10 +78,11 @@ pub(crate) enum Relative {
     Unsearched,
 }
 
-/// A known miss survives exhaustion of the page budget. Only a complete search can report zero.
+/// A known miss survives budget exhaustion or a later root lacking the erase.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if unfinished && missed == 0 { None } else { Some(missed) }),
 ))]
+// lean-link: erase_review = RTDB.Erase.Review.sharedFindings
 pub(super) fn shared_findings(missed: usize, unfinished: bool) -> Option<usize> {
     if missed > 0 || !unfinished { Some(missed) } else { None }
 }
@@ -92,6 +93,7 @@ pub(super) fn shared_findings(missed: usize, unfinished: bool) -> Option<usize> 
         (out matches Ok(Relative::Searched)) == (found == Some(0usize)),
         (out matches Ok(Relative::Unsearched)) == (found is None),
         !(out matches Ok(Relative::Gone)),
+        (out is Err) == (found matches Some(count) && count > 0),
         out matches Err(count) ==> count > 0 && found == Some(count),
 ))]
 pub(super) fn by_shared_search(found: Option<usize>) -> Result<Relative, usize> {
@@ -226,6 +228,7 @@ mod tests {
         assert_eq!(by_shared_search(shared_findings(0, true)), Ok(Relative::Unsearched));
         assert_eq!(by_shared_search(shared_findings(3, false)), Err(3));
         assert_eq!(by_shared_search(shared_findings(3, true)), Err(3));
+        assert_eq!(by_shared_search(shared_findings(usize::MAX, true)), Err(usize::MAX));
     }
 
     #[test]

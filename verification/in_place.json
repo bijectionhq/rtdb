@@ -23577,6 +23577,7 @@
         "rtdb_erasure::passes::erasure::retained::retired_after": "rust/crates/erasure/src/passes/erasure/retained.rs",
         "rtdb_erasure::passes::erasure::searched_step::answers_for_rows": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::by_own_entry": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+        "rtdb_erasure::passes::erasure::searched_step::by_shared_search": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::is_asked": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::issuer_is_over": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::nothing_left": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
@@ -23584,6 +23585,7 @@
         "rtdb_erasure::passes::erasure::searched_step::roots_remain": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::search_credit": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::search_owed": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+        "rtdb_erasure::passes::erasure::searched_step::shared_findings": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::was_judged": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::lease": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
         "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::observe_landed": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
@@ -24263,6 +24265,18 @@
           "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
           "find": "    if next <= end {\n        let gap = (next, end);",
           "replace": "    if next < end {\n        let gap = (next, end);"
+        },
+        "unfinished_search_forgets_a_miss": {
+          "function": "rtdb_erasure::passes::erasure::searched_step::shared_findings",
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "if missed > 0 || !unfinished",
+          "replace": "if !unfinished"
+        },
+        "unknown_relative_passes": {
+          "function": "rtdb_erasure::passes::erasure::searched_step::by_shared_search",
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "None => Ok(Relative::Unsearched)",
+          "replace": "None => Ok(Relative::Searched)"
         },
         "unreadable_units_only_count_at_exhaustion": {
           "function": "rtdb_erasure::passes::erasure::audit::verdict::Budget::leave_unread",

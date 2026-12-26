@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_later_root_hides_a_known_miss",
+    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "find": "if unfinished && missed == 0 { None } else { Some(missed) }",
+    "replace": "if unfinished { None } else { Some(missed) }",
+    "theorem": "link_shared_findings"
+  },
+  {
     "name": "a_single_unit_escapes_resolution",
     "file": "rust/crates/erasure/src/passes/erasure/images_step.rs",
     "find": "ensures out == (units == 0 || resolves)",
