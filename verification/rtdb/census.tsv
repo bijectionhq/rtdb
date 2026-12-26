@@ -245,7 +245,7 @@ rust/crates/adapter-server/src/protocol/change_feed.rs	rust/crates/adapter-serve
 rust/crates/adapter-server/src/protocol/change_feed_step.rs	rust/crates/adapter-server	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w21_c15_steps
 rust/crates/adapter-server/src/protocol/charge.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/charge/size_step.rs	rust/crates/adapter-server	kernel	1	1	0	0	0	0	0	0	0	0	1	0	request_charge
-rust/crates/adapter-server/src/protocol/continuation.rs	rust/crates/adapter-server	kernel+test	5	0	0	0	0	4	0	0	1	0	0	0	-
+rust/crates/adapter-server/src/protocol/continuation.rs	rust/crates/adapter-server	kernel+test	7	0	0	0	0	0	0	5	2	0	0	0	-
 rust/crates/adapter-server/src/protocol/database.rs	rust/crates/adapter-server	kernel+test	5	0	0	1	0	3	0	0	1	0	0	0	-
 rust/crates/adapter-server/src/protocol/decode/cell.rs	rust/crates/adapter-server	kernel+test	77	0	0	1	0	0	0	52	20	4	0	0	-
 rust/crates/adapter-server/src/protocol/decode/cell_step.rs	rust/crates/adapter-server	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w10_admr_steps

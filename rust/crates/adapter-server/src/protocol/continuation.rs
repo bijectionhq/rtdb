@@ -103,6 +103,28 @@ mod tests {
     use crate::protocol::proto::{Busy, refusal};
 
     #[test]
+    fn a_restart_status_strips_work_and_cause_but_keeps_custody_and_owner_zero() {
+        let mut original = Refusal::for_verb(Verb::Read, Reason::EraseRetired(Empty {}), true);
+        original.work.push(Default::default());
+        crate::protocol::status::attach_read_evidence(&mut original, rtdb_typed::read::ReadEvidence {
+            cover: Some(7),
+            placed: false,
+            registry_covers: [(0, None), (8, None)].into(),
+        }).unwrap();
+        let status = status_from_refusal(original.clone(), "Erase retired");
+        let first = told_status(Verb::Read, false, status.clone());
+        assert_eq!(decode_status_refusal(&first).as_ref(), Some(&original));
+        let restarted = told_status(Verb::Read, true, status);
+        let expected = Refusal {
+            edep_evidence: original.edep_evidence,
+            registry_owners: original.registry_owners,
+            ..Refusal::for_verb(Verb::Read, Reason::RankedContinuationStale(Empty {}), true)
+        };
+        assert_eq!(decode_status_refusal(&restarted), Some(expected));
+        assert_eq!(restarted.message(), "This page cannot be continued. Begin the read again.");
+    }
+
+    #[test]
     fn a_continued_read_hears_one_refusal_for_each_cause() {
         let causes = || [
             Reason::Busy(Busy { code: ERASED_SINCE_BASIS.name.to_owned() }), Reason::CutRetired(refusal::CutRetired { cut: None }),

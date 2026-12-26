@@ -1,6 +1,15 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/protocol/continuation.rs"],
+      "require": {
+        "only the erase sentinel ends a page for a busy database": "fn busy_loss\\(code: &str\\) -> Option<PageLoss> \\{\\s*\\(code == ERASED_SINCE_BASIS\\.name\\)\\.then_some\\(PageLoss::Erased\\)\\s*\\}",
+        "the restarted reason drops the work before leaving": "(?s)fn told_reason\\(.*?match page_told\\(continues, loss\\) \\{\\s*PageTold::AsItIs => reason,\\s*PageTold::BeginAgain => \\{[^}]*?work\\.discard\\(\\);\\s*Reason::RankedContinuationStale\\(Empty \\{\\}\\)",
+        "only the custody fields survive the rebuilt refusal": "(?s)fn told\\(.*?match page_told\\(continues, loss\\) \\{\\s*PageTold::AsItIs => refusal,\\s*PageTold::BeginAgain => \\{[^}]*?let Refusal \\{ edep_evidence, registry_owners, \\.\\. \\} = refusal;\\s*Refusal \\{ edep_evidence, registry_owners, \\.\\.Refusal::for_verb\\(verb, Reason::RankedContinuationStale\\(Empty \\{\\}\\), true\\) \\}",
+        "a status restarts through the same refusal and reveals no other message": "(?s)fn told_status\\(.*?match page_told\\(continues, loss\\) \\{\\s*PageTold::AsItIs => status,\\s*PageTold::BeginAgain => status_from_refusal\\(told\\(verb, continues, refusal\\), \"This page cannot be continued\\. Begin the read again\\.\"\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/typed/src/total_basis.rs"
       ],
