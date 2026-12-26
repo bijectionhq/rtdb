@@ -23,7 +23,7 @@
     {
       "paths": ["rust/crates/adapter-api/src/evidence/member_read.rs"],
       "require": {
-        "member admission commits actor and grant under new signature and probe domains": "(?s)const DOMAIN: SigningDomain = SigningDomain::MemberRead;.*?Sha256::digest\\(unsigned\\.encode_to_vec\\(\\)\\).*?new_with_prefix\\(b\"rtdb\\.data\\.v1/descendant-binding-probe/v2\\\\0\"\\).*?pub fn verify\\(.*?statement\\.digest != digest\\(delegation\\).*?open_proved_actor\\(delegation\\.admission\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?, &realm\\)"
+        "member admission commits actor and grant under new signature and probe domains": "(?s)const DOMAIN: SigningDomain = SigningDomain::MemberRead;.*?Sha256::digest\\(unsigned\\.encode_to_vec\\(\\)\\).*?new_with_prefix\\(b\"rtdb\\.data\\.v1/descendant-binding-probe/v2\\\\0\"\\).*?pub fn verify\\(.*?\\|\\| !super::pool_step::delegated\\(\\s*statement\\.digest == digest\\(delegation\\),.*?open_proved_actor\\(delegation\\.admission\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?, &realm\\)"
       }
     },
     {

@@ -247,6 +247,8 @@ class SystemShellTests(ShellCase):
              "!matches!(read_proof(wire.proof), Some(ActorProof::Proved))", "read_proof(wire.proof).is_none()"),
             ("member admission commits actor and grant under new signature and probe domains",
              "= SigningDomain::MemberRead;", "= SigningDomain::ReadSelection;"),
+            ("member admission commits actor and grant under new signature and probe domains",
+             "statement.digest == digest(delegation)", "true"),
             ("the member read signing domain keeps its version",
              '"rtdb.data.v1/member-read/v2"', '"rtdb.data.v1/member-read/v1"'),
             ("the issuing node copies only the authenticated actor after checking the proved leaf key",

@@ -30,9 +30,9 @@
         "rust/crates/adapter-api/src/evidence/member_read.rs"
       ],
       "require": {
-        "MR verifies the pool scope in the signed statement": "if\\s+statement\\.cell\\s+!=\\s+cell\\s+\\|\\|\\s+statement\\.pool\\s+!=\\s+pool\\s+\\|\\|\\s+statement\\.activation\\s+!=\\s+slot\\.version\\(\\)",
-        "MR verifies the canonical request digest": "\\|\\|\\s+delegation\\.request_digest\\.as_ref\\(\\)\\s+!=\\s+request_digest\\.as_slice\\(\\)",
-        "MR allows the skew ceiling at expiry": "now\\s+>\\s+self\\.not_after\\.saturating_add\\(skew_ceil_micros\\)"
+        "MR verifies the pool scope in the signed statement": "if !super::pool_step::in_scope\\(statement\\.cell == cell, statement\\.pool == pool, statement\\.activation, slot\\.version\\(\\)\\)",
+        "MR verifies the canonical request digest": "\\|\\| !super::pool_step::delegated\\(\\s*statement\\.digest == digest\\(delegation\\),\\s*delegation\\.member\\.as_ref\\(\\) == member\\.as_slice\\(\\),\\s*delegation\\.request_digest\\.as_ref\\(\\) == request_digest\\.as_slice\\(\\),\\s*\\)\\s*\\{\\s*return Err\\(invalid\\(\\)\\);",
+        "MR allows the skew ceiling at expiry": "if !super::pool_step::live\\(now, self\\.not_after, skew_ceil_micros\\) \\{\\s*return Err\\(invalid\\(\\)\\);"
       }
     },
     {

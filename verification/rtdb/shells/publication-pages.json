@@ -15,7 +15,7 @@
         "rust/crates/adapter-api/src/evidence/publication.rs"
       ],
       "require": {
-        "publication reply verification binds every packed byte and the database": "(?s)if statement\\.activation != slot\\.version\\(\\) \\|\\| statement\\.commitment != commitment_digest\\(commitment\\)\\? \\{.*?if commitment\\.length != bytes\\.len\\(\\) as u64 \\|\\| commitment\\.reply_sha256\\.as_ref\\(\\) != digest\\.as_slice\\(\\) \\{.*?if reply\\.database_id != commitment\\.database_id \\|\\| reply\\.outcome\\.is_none\\(\\)",
+        "publication reply verification binds every packed byte and the database": "(?s)if statement\\.activation != slot\\.version\\(\\) \\|\\| statement\\.commitment != commitment_digest\\(commitment\\)\\? \\{.*?if !super::pool_step::complete_payload\\(\\s*commitment\\.length, bytes\\.len\\(\\), commitment\\.reply_sha256\\.as_ref\\(\\) == digest\\.as_slice\\(\\),\\s*\\) \\{\\s*return Err\\(invalid\\(\\)\\);.*?if !super::pool_step::publication_reply\\(reply\\.database_id == commitment\\.database_id, reply\\.outcome\\.is_some\\(\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);",
         "a caller can check the authenticated reply against its exact publication request": "(?s)Sha256::digest\\(request\\.encode_to_vec\\(\\)\\)\\.into\\(\\).*?if commitment\\.request_sha256\\.as_ref\\(\\) != request_digest\\(request\\)\\.as_slice\\(\\) \\{\\s*return Err\\(invalid\\(\\)\\);.*?let canonical = proto::PublicationReplyCommitment \\{ seal: Bytes::new\\(\\), \\.\\.commitment\\.clone\\(\\) \\};"
       }
     },
