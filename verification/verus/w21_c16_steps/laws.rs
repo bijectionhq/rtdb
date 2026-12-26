@@ -1,9 +1,28 @@
-//! Composition laws for the decisions shared with the six callers.
+//! Composition laws for the decisions shared with the callers.
 
 use crate::{census_step, diagnostics_step, floats_step, operator_step, reach_step, terminal_register_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// An existing wire image needs its own owner in addition to the native diagnostic's.
+fn retained_wire_has_its_own_charge(parsed: usize, wire: usize) {
+    if let Some(total) = crate::charges::retained(parsed, Some(wire)) {
+        match crate::charges::retained(parsed, None) {
+            Some(native) => { assert(total == native + wire + 128); }
+            None => { assert(false); }
+        }
+    }
+}
+
+fn reading_covers_writing_at_the_same_size(bytes: usize) {
+    if let Some(read) = crate::charges::reading(bytes) {
+        match crate::charges::writing(bytes) {
+            Some(write) => { assert(read == write + 56 * bytes); }
+            None => { assert(false); }
+        }
+    }
+}
 
 proof fn the_last_allowed_node_has_no_serializable_child()
     ensures

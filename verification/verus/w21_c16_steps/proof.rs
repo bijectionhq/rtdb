@@ -12,6 +12,8 @@ mod reach_step;
 mod floats_step;
 #[path = "../../../rust/crates/format/src/census_step.rs"]
 mod census_step;
+#[path = "../../../rust/crates/format/src/diagnostic/charges.rs"]
+mod charges;
 
 mod laws;
 

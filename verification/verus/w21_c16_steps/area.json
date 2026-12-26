@@ -6,7 +6,8 @@
     "rust/crates/log/src/terminal_register.rs",
     "rust/crates/reclaim/src/reach.rs",
     "rust/crates/columnar/src/documents/floats.rs",
-    "rust/crates/format/src/census.rs"
+    "rust/crates/format/src/census.rs",
+    "rust/crates/format/src/diagnostic.rs"
   ],
   "flags": [
     "--edition",
@@ -67,6 +68,12 @@
     "proof::census_step::intersects": "rust/crates/format/src/census_step.rs",
     "proof::census_step::bucket_index": "rust/crates/format/src/census_step.rs",
     "proof::census_step::hash_counters": "rust/crates/format/src/census_step.rs",
+    "proof::charges::reading": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::writing": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::retained": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::with_key": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::laws::retained_wire_has_its_own_charge": "verification/verus/w21_c16_steps/laws.rs",
+    "proof::laws::reading_covers_writing_at_the_same_size": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::the_last_allowed_node_has_no_serializable_child": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::transit_arity_distinguishes_tagged_values": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::a_node_can_also_name_a_database": "verification/verus/w21_c16_steps/laws.rs",
@@ -81,6 +88,26 @@
     "proof::laws::a_found_bucket_precedes_the_remainder": "verification/verus/w21_c16_steps/laws.rs"
   },
   "controls": {
+    "retained_wire_omits_owner": {
+      "defect": "A diagnostic copied from JSON omits its second owner.",
+      "mutate": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "find": "both.checked_add(256)", "replace": "both.checked_add(128)"}],
+      "expect": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "function": "retained", "category": "postcondition not satisfied"}]
+    },
+    "diagnostic_read_halves_expansion": {
+      "defect": "The reader funds half the expansion.",
+      "mutate": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "find": "wire.checked_mul(64)", "replace": "wire.checked_mul(32)"}],
+      "expect": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "function": "reading", "category": "postcondition not satisfied"}]
+    },
+    "diagnostic_write_saturates": {
+      "defect": "A writer whose scratch exceeds addressable memory admits a truncated charge.",
+      "mutate": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "find": "escaped.checked_add(4096)", "replace": "Some(escaped.saturating_add(4096))"}],
+      "expect": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "function": "writing", "category": "postcondition not satisfied"}]
+    },
+    "diagnostic_key_ignored": {
+      "defect": "Context keys take no space.",
+      "mutate": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "find": "held.checked_add(capacity)", "replace": "held.checked_add(0)"}],
+      "expect": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "function": "with_key", "category": "postcondition not satisfied"}]
+    },
     "w21_c16_diagnostics_include_context": {
       "defect": "Drops a single context entry.",
       "mutate": [

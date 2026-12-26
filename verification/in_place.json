@@ -32862,6 +32862,10 @@
         "rtdb_format::census::census_step::names_table": "rust/crates/format/src/census_step.rs",
         "rtdb_format::census::census_step::valid_counter": "rust/crates/format/src/census_step.rs",
         "rtdb_format::census::census_step::valid_version": "rust/crates/format/src/census_step.rs",
+        "rtdb_format::diagnostic::charges::reading": "rust/crates/format/src/diagnostic/charges.rs",
+        "rtdb_format::diagnostic::charges::retained": "rust/crates/format/src/diagnostic/charges.rs",
+        "rtdb_format::diagnostic::charges::with_key": "rust/crates/format/src/diagnostic/charges.rs",
+        "rtdb_format::diagnostic::charges::writing": "rust/crates/format/src/diagnostic/charges.rs",
         "rtdb_format::columns::columns_step::date_of": "rust/crates/format/src/columns_step.rs",
         "rtdb_format::columns::columns_step::interval_of": "rust/crates/format/src/columns_step.rs",
         "rtdb_format::columns::columns_step::interval_tag": "rust/crates/format/src/columns_step.rs",
@@ -32879,6 +32883,30 @@
         "rtdb_format::log_record::record_step::same_tag": "rust/crates/format/src/log_record/record_step.rs"
       },
       "controls": {
+        "diagnostic_drops_wire": {
+          "function": "rtdb_format::diagnostic::charges::retained",
+          "file": "rust/crates/format/src/diagnostic/charges.rs",
+          "find": "parsed.checked_add(n)",
+          "replace": "parsed.checked_add(0)"
+        },
+        "diagnostic_read_drops_scratch": {
+          "function": "rtdb_format::diagnostic::charges::reading",
+          "file": "rust/crates/format/src/diagnostic/charges.rs",
+          "find": "expanded.checked_add(4096)",
+          "replace": "Some(expanded)"
+        },
+        "diagnostic_write_ignores_escaping": {
+          "function": "rtdb_format::diagnostic::charges::writing",
+          "file": "rust/crates/format/src/diagnostic/charges.rs",
+          "find": "parsed.checked_mul(8)",
+          "replace": "parsed.checked_mul(1)"
+        },
+        "diagnostic_drops_context_entry": {
+          "function": "rtdb_format::diagnostic::charges::with_key",
+          "file": "rust/crates/format/src/diagnostic/charges.rs",
+          "find": "keyed.checked_add(256)",
+          "replace": "Some(keyed)"
+        },
         "gather_underprices_schema": {
           "function": "rtdb_format::batch::batch_step::copy_schema_bytes",
           "file": "rust/crates/format/src/batch/batch_step.rs",

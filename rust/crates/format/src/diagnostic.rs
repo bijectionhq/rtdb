@@ -7,6 +7,9 @@ use rtdb_budget::{allocation::allocation_overflow, memory::{MemoryBudget, Memory
 use crate::ipc::funded::RetainedBytes;
 use rtdb_value::error::{Anomaly, Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod charges;
+
 #[derive(Debug)]
 struct AnomalyAllocation { error: Anomaly, wire: Option<Bytes>, reservation: Arc<MemoryReservation> }
 
@@ -14,22 +17,23 @@ struct AnomalyAllocation { error: Anomaly, wire: Option<Bytes>, reservation: Arc
 pub struct RetainedAnomaly(Arc<AnomalyAllocation>);
 impl RetainedAnomaly {
     pub fn new(error: Anomaly, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = memory.reserve(anomaly_bytes(&error)?.checked_add(128).ok_or_else(allocation_overflow)?)?;
+        let reservation = memory.reserve(charges::retained(anomaly_bytes(&error)?, None).ok_or_else(allocation_overflow)?)?;
         Ok(Self(Arc::new(AnomalyAllocation { error, wire: None, reservation })))
     }
     /// Decodes a persisted JSON error representation.
     pub fn from_json(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let _transient = memory.reserve(bytes.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(allocation_overflow)?)?;
+        let _transient = memory.reserve(charges::reading(bytes.len()).ok_or_else(allocation_overflow)?)?;
         let error: Anomaly = serde_json::from_slice(bytes)
             .map_err(|error| Anomaly::from_code(crate::errors::INVALID_ANOMALY, error.to_string()))?;
-        let reservation = memory.reserve(anomaly_bytes(&error)?.checked_add(bytes.len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?)?;
+        let charge = charges::retained(anomaly_bytes(&error)?, Some(bytes.len())).ok_or_else(allocation_overflow)?;
+        let reservation = memory.reserve(charge)?;
         Ok(Self(Arc::new(AnomalyAllocation { error, wire: Some(Bytes::copy_from_slice(bytes)), reservation })))
     }
     pub fn encode(&self) -> Result<RetainedBytes> {
         if let Some(wire) = &self.0.wire {
             return RetainedBytes::from_retained(wire.clone(), Arc::clone(&self.0.reservation));
         }
-        let bound = anomaly_bytes(&self.0.error)?.checked_mul(8).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(allocation_overflow)?;
+        let bound = charges::writing(anomaly_bytes(&self.0.error)?).ok_or_else(allocation_overflow)?;
         let reservation = self.0.reservation.budget().reserve(bound)?;
         let encoded = serde_json::to_vec(&self.0.error)
             .map_err(|error| Anomaly::from_code(crate::errors::ENCODE_ANOMALY, error.to_string()))?;
@@ -45,14 +49,20 @@ fn anomaly_bytes(error: &Anomaly) -> Result<usize> {
         match value {
             serde_json::Value::String(value) => value.capacity().checked_add(128).ok_or_else(allocation_overflow),
             serde_json::Value::Array(values) => values.iter().try_fold(values.capacity().checked_mul(std::mem::size_of::<serde_json::Value>()).ok_or_else(allocation_overflow)?, |bytes, value| bytes.checked_add(json(value)?).ok_or_else(allocation_overflow)),
-            serde_json::Value::Object(values) => values.iter().try_fold(128usize, |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| bytes.checked_add(json(value).ok()?)).ok_or_else(allocation_overflow)),
+            serde_json::Value::Object(values) => values.iter().try_fold(128usize, |bytes, (key, value)| {
+                let keyed = charges::with_key(bytes, key.capacity()).ok_or_else(allocation_overflow)?;
+                keyed.checked_add(json(value)?).ok_or_else(allocation_overflow)
+            }),
             _ => Ok(128),
         }
     }
     let base = error.message.as_ref().map_or(0, String::capacity)
         .checked_add(error.diagnostics.retained_bytes()).and_then(|bytes| bytes.checked_add(256))
         .ok_or_else(allocation_overflow)?;
-    error.context.iter().try_fold(base, |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| bytes.checked_add(json(value).ok()?)).ok_or_else(allocation_overflow))
+    error.context.iter().try_fold(base, |bytes, (key, value)| {
+        let keyed = charges::with_key(bytes, key.capacity()).ok_or_else(allocation_overflow)?;
+        keyed.checked_add(json(value)?).ok_or_else(allocation_overflow)
+    })
 }
 
 #[cfg(test)]

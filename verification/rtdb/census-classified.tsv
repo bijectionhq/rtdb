@@ -13124,6 +13124,8 @@ rust/crates/format/src/derived.rs	object_key	shell	passes the fields of the reco
 rust/crates/format/src/derived.rs	same_definition	shell	gathers the equalities of the fields; derived_step::same_address, same_columns and same_definition decide
 rust/crates/format/src/derived.rs	serialize	shell	writes the text or number of the value through serde
 rust/crates/format/src/derived.rs	validate_name	shell	names::names_index decides; words the refusal
+rust/crates/format/src/diagnostic.rs	from_json	shell	reserves the reading and retained charges around Serde and a copy of the input bytes
+rust/crates/format/src/diagnostic.rs	new	shell	reserves the native retained charge and attaches it to the diagnostic
 rust/crates/format/src/entity_history.rs	append	shell	reserves and writes each range chosen by range_end
 rust/crates/format/src/entity_history.rs	batch_block	shell	returns the sole record block after single_batch
 rust/crates/format/src/entity_history.rs	binary	shell	borrows or copies a typed history cell or column
