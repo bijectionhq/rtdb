@@ -17,6 +17,7 @@ use crate::{
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
 use crate::restored_arming::RestoredArming;
+use crate::successor_fields::{PatchPage, SourcePage};
 use crate::portable_header::SealedHeader;
 use crate::samples::{Act, Phase, Versioned, Wide};
 use vstd::prelude::*;
@@ -108,6 +109,18 @@ pub fn each_entry_reads_back(
     a_written_record_reads_back(reference);
     a_written_record_reads_back(address);
     a_written_record_reads_back(handle);
+}
+
+/// A successor keeps the source page before the patch name and the named page and scope after it.
+pub fn successor_fields_read_back(source: &SourcePage, patch: &PatchPage) {
+    a_written_record_reads_back(source);
+    let bytes = image(patch);
+    let restored = read_image::<PatchPage>(bytes.as_slice());
+    assert(restored is Ok);
+    if let Ok(value) = restored {
+        proof { image_exact(patch, &value); }
+        assert(patch.same(&value));
+    }
 }
 
 /// The registers of restores and held answers, what a token key wraps and seals, and the head of a sealed session record.

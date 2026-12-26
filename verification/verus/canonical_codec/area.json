@@ -48,6 +48,8 @@
     "--verify-module",
     "family_header",
     "--verify-module",
+    "successor_fields",
+    "--verify-module",
     "portable_header",
     "--verify-module",
     "page_reference",
@@ -69,6 +71,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::laws::successor_fields_read_back": "verification/verus/canonical_codec/laws.rs",
     "proof::codec::image": "rust/crates/value/src/codec.rs",
     "proof::codec::read_image": "rust/crates/value/src/codec.rs",
     "proof::codec::tag_commit": "rust/crates/value/src/codec.rs",
@@ -88,6 +91,23 @@
     "proof::laws::a_restored_arming_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
+    "source_page_in_place_of_patch": {
+      "defect": "The reader takes the patch coordinates from the shorter source page.",
+      "mutate": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "find": "let bytes = image(patch);",
+          "replace": "let bytes = image(source);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "successor_fields_read_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "bytes_behind_a_record_are_ignored": {
       "defect": "A record is read from the front of longer bytes, so one value has many forms.",
       "mutate": [

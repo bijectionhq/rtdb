@@ -3,9 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use keyhome::{Error, Key32, Result, open as open_sealed, seal as seal_bytes};
-use rtdb_value::byte_reader::{Misread, Reader};
+use rtdb_value::{byte_reader::{Misread, Reader}, codec::{ImageError, image, read_image}};
 
 use super::{
+    successor_fields::{PatchPage, SourcePage},
     stored::{self, Entry, NAMES, NODES, PUNCTURES, SUCCESSORS, Shape, Unsound},
     super::ggm::{Cover, Leaf, Node, OBJECT_BITS, PAGE_BITS, Subtree},
 };
@@ -100,8 +101,8 @@ fn encode(keyring: &Keyring) -> Result<Vec<u8>> {
         .iter()
         .flat_map(|(leaf, all)| all.iter().map(move |successor| (leaf, successor)))
         .map(|(leaf, successor)| {
-            let head = [leaf.object.to_be_bytes(), leaf.page.to_be_bytes()].concat();
-            let tail = [&successor.page.to_be_bytes()[..], &successor.scope, &successor.segment.to_be_bytes()].concat();
+            let head = image(&SourcePage { object: leaf.object, page: leaf.page });
+            let tail = image(&PatchPage { page: successor.page, scope: successor.scope, segment: successor.segment });
             (head, successor.patch.as_bytes(), tail)
         })
         .collect();
@@ -118,10 +119,9 @@ fn read_subtree(entry: &Entry<'_>) -> std::result::Result<Subtree, Misread> {
     Ok(Subtree { depth: head.u8()?, prefix: head.u64_be()? })
 }
 
-fn read_successor(entry: &Entry<'_>) -> std::result::Result<(Leaf, u32, [u8; 16], u64), Misread> {
-    let (mut head, mut tail) = (Reader::new(entry.head), Reader::new(entry.tail));
-    let leaf = Leaf { object: head.u32_be()?, page: head.u32_be()? };
-    Ok((leaf, tail.u32_be()?, tail.array()?, tail.u64_be()?))
+fn read_successor(entry: &Entry<'_>) -> std::result::Result<(Leaf, PatchPage), ImageError> {
+    let SourcePage { object, page } = read_image(entry.head)?;
+    Ok((Leaf { object, page }, read_image(entry.tail)?))
 }
 
 fn text(entry: &Entry<'_>, what: &str) -> Result<String> {
@@ -158,7 +158,8 @@ fn decode(bytes: &[u8]) -> Result<Keyring> {
     }
     let mut successors: BTreeMap<Leaf, BTreeSet<Successor>> = BTreeMap::new();
     for entry in &stored.successors {
-        let (leaf, page, scope, segment) = read_successor(entry).map_err(cut)?;
+        let (leaf, PatchPage { page, scope, segment }) = read_successor(entry)
+            .map_err(|_| corrupt("a keyring body is truncated"))?;
         leaf.index()?;
         let patch = text(entry, "a patch name")?;
         successors.entry(leaf).or_default().insert(Successor { patch, page, scope, segment });
@@ -204,6 +205,17 @@ mod tests {
             successors: [(leaf(1), ["b", "aa", ""].map(|patch| successor(patch, 9)).into()), (leaf(2), [successor("b", 1)].into())].into(),
             names: [(2, "first".into()), (1, "second".into())].into(),
         }
+    }
+
+    #[test]
+    fn successor_fields_keep_the_run_order_and_refuse_extra_bytes() {
+        let head = image(&SourcePage { object: 0x01020304, page: 0x05060708 });
+        let mut tail = image(&PatchPage { page: 0x090a0b0c, scope: [13; 16], segment: 0x0e0f101112131415 });
+        assert_eq!(head, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(tail, [&[9, 10, 11, 12][..], &[13; 16], &[14, 15, 16, 17, 18, 19, 20, 21]].concat());
+        assert_eq!((head.len(), tail.len()), (SUCCESSORS.head, SUCCESSORS.tail));
+        tail.push(0);
+        assert!(read_successor(&Entry { head: &head, text: b"patch", tail: &tail }).is_err());
     }
 
     #[test]
