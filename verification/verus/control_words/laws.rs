@@ -34,14 +34,17 @@ fn the_floor_waits_for_every_older_append(
         allowed <= first_hi,
 {
     let opened = opening_floor(Some(floor));
-    let held = Some(HeldFloor { generation, floor: opened.floor, closes_after_micros: opened.closes_after_micros });
+    let held = Some((generation, HeldFloor { generation, floor: opened.floor, closes_after_micros: opened.closes_after_micros }));
     let first: Ruling<_, ()> = settling(held, generation, first_lo, first_hi, term, behind);
     assert(first is Write);
-    if let Ruling::Write(waits) = first {
+    if let Ruling::Write((record, waits)) = first {
+        assert(record == generation);
         assert(waits.floor == floor);
-        let held = Some(HeldFloor { generation, floor: waits.floor, closes_after_micros: waits.closes_after_micros });
+        let held = Some((record, HeldFloor { generation, floor: waits.floor, closes_after_micros: waits.closes_after_micros }));
         let second: Ruling<_, ()> = settling(held, generation, later_lo, later_hi, term, behind);
         assert(second is Write ==> later_lo > allowed + term + behind);
+        assert(second is Write <==> later_lo > first_hi + term + behind);
+        assert(second matches Ruling::Write((kept, _)) ==> kept == generation);
     }
 }
 
@@ -61,7 +64,7 @@ fn a_new_generation_is_distinct_from_its_replay(seen: u64, current: u64, same: b
 fn an_older_round_moves_no_floor(held: HeldFloor, judged: u64, lo: i64, hi: i64, term: u32, behind: u64)
     requires held.generation != judged,
 {
-    let ruling: Ruling<_, ()> = settling(Some(held), judged, lo, hi, term, behind);
+    let ruling: Ruling<_, ()> = settling(Some(((), held)), judged, lo, hi, term, behind);
     assert(ruling is Keep);
 }
 

@@ -4,7 +4,7 @@
 //! (`rtdb_cell::store_admission`). A caller's `ServedRevisions` never reaches it.
 
 use rtdb_domain::revision::RevisionSet;
-use rtdb_store::register::{Attempts, NumberedEdit, Ruling};
+use rtdb_store::register::{Attempts, NumberedEdit};
 use serde::{Deserialize, Serialize};
 
 use super::admission_floor_step::{HeldFloor, generation_available, opening_floor, replay_candidate, settling};
@@ -84,16 +84,13 @@ impl ControlRecords {
         let key = key(cell)?;
         let behind = witness.effective_bounds().into_inner().max_behind_us;
         let outcome = self.store_admissions().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
-            let floor = held.map(|record| HeldFloor {
+            let floor = held.map(|record| (record, HeldFloor {
                 generation: record.generation, floor: record.floor, closes_after_micros: record.closes_after_micros,
-            });
-            match (settling(floor, generation, witness.lo_micros(), witness.hi_micros(), TERM_MICROS, behind), held) {
-                (Ruling::Write(next), Some(record)) => Ruling::Write(StoreAdmissionRecord {
+            }));
+            settling(floor, generation, witness.lo_micros(), witness.hi_micros(), TERM_MICROS, behind)
+                .map(|(record, next)| StoreAdmissionRecord {
                     floor: next.floor, closes_after_micros: next.closes_after_micros, ..record.clone()
-                }),
-                (Ruling::Refuse(refusal), _) => Ruling::Refuse(refusal),
-                (Ruling::Keep, _) | (Ruling::Write(_), None) => Ruling::Keep,
-            }
+                })
         }).await?.into_update(&key)?;
         match outcome {
             UpdateOutcome::Applied(record) => Ok(Some(record.value)),

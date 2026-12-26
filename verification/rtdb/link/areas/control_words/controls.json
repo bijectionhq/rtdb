@@ -1,5 +1,19 @@
 [
   {
+    "name": "admission_discards_keeper_delay",
+    "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+    "find": "    else { hi_micros + term_micros + behind_micros }\n",
+    "replace": "    else { hi_micros + term_micros }\n",
+    "theorem": "link_last_acceptance"
+  },
+  {
+    "name": "admission_closes_at_equality",
+    "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+    "find": "ensures out == (closes < lo_micros)",
+    "replace": "ensures out == (closes <= lo_micros)",
+    "theorem": "link_wait_complete"
+  },
+  {
     "name": "another_registration_counts_as_own",
     "file": "rust/crates/cell-records/src/records/roster_step.rs",
     "find": "if names_one { seat.named } else { seat.expires_at_millis <= now_millis }",

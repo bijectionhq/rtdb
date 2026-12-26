@@ -13469,6 +13469,7 @@
         "rtdb_cell_records::records::admission_floor_step::opening_floor": "rust/crates/cell-records/src/records/admission_floor_step.rs",
         "rtdb_cell_records::records::admission_floor_step::replay_candidate": "rust/crates/cell-records/src/records/admission_floor_step.rs",
         "rtdb_cell_records::records::admission_floor_step::settling": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+        "rtdb_cell_records::records::admission_floor_step::wait_complete": "rust/crates/cell-records/src/records/admission_floor_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::any_set": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::can_bootstrap": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::closure_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
@@ -13831,6 +13832,18 @@
           "file": "rust/crates/cell-records/src/records/founder_step.rs",
           "find": "revision > 0 && revision - 1 == index",
           "replace": "revision > 0 && revision - 1 >= index"
+        },
+        "admission_moves_at_the_last_accepted_instant": {
+          "function": "rtdb_cell_records::records::admission_floor_step::wait_complete",
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "find": "    lo_micros > closes\n",
+          "replace": "    lo_micros >= closes\n"
+        },
+        "admission_waits_forever": {
+          "function": "rtdb_cell_records::records::admission_floor_step::settling",
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "find": "Some(last_acceptance(hi_micros, term_micros, behind_micros))",
+          "replace": "Some(i64::MAX)"
         },
         "admission_wraps_generation": {
           "function": "rtdb_cell_records::records::admission_floor_step::generation_available",

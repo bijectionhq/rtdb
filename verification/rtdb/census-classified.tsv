@@ -4076,6 +4076,7 @@ rust/crates/cell-records/src/records/store_admission.rs	contended	shell	construc
 rust/crates/cell-records/src/records/store_admission.rs	key	shell	names the current admission in the cell's StoreAdmission family
 rust/crates/cell-records/src/records/store_admission.rs	read_store_admission	shell	one read of the admission
 rust/crates/cell-records/src/records/store_admission.rs	set_store_admission	shell	generation_available gates the numbered edit, replay_candidate supplies its equality test and opening_floor carries the prior floor into the new record
+rust/crates/cell-records/src/records/store_admission.rs	settle_store_admission	shell	one exchange passes the record and witness to settling and copies its new floor and wait onto the returned record
 rust/crates/cell-records/src/records/store_admission.rs	store_admissions	shell	opens the cell's StoreAdmission register
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	read_principal_revocations	shell	passes the call to terminal_principal_revocations; open callees: terminal_principal_revocations (this file)
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	unavailable	shell	wraps the supplied wording in STORE

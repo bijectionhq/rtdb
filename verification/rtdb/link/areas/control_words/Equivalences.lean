@@ -1,5 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Cell.Membership
+import RTDB.Cell.StoreAdmission
 
 namespace RTDB.Link.control_words
 
@@ -29,6 +30,26 @@ theorem link_lease_held (expires : Option Int) (now : Int) :
     lease_held expires now ↔ expires.any (Membership.liveMatch (fun _ : Int => true) id now) = true := by
   cases expires <;> simp [lease_held, Membership.liveMatch, Option.any]
 
+theorem link_last_acceptance (upper : Int) (term behind : Nat) :
+    last_acceptance upper term behind = StoreAdmission.acceptanceEnd upper term behind := by
+  unfold last_acceptance StoreAdmission.acceptanceEnd
+  rw [Int.min_def]
+  split <;> split <;> omega
+
+theorem link_wait_complete (lower closes : Int) :
+    wait_complete lower closes ↔ StoreAdmission.waitComplete lower closes := by
+  simp only [wait_complete, StoreAdmission.waitComplete_iff]
+
+theorem admission_excludes_older_appends (upper lower allowed : Int) (term behind : Nat)
+    (representable : lower ≤ 9223372036854775807) (earlier : allowed ≤ upper)
+    (done : wait_complete lower (last_acceptance upper term behind)) :
+    allowed + (term : Int) + (behind : Int) < lower := by
+  rw [link_wait_complete, link_last_acceptance] at done
+  exact StoreAdmission.every_earlier_observation_has_expired upper lower allowed term behind representable earlier done
+
+#print axioms link_last_acceptance
+#print axioms link_wait_complete
+#print axioms admission_excludes_older_appends
 #print axioms link_seat_admitted
 #print axioms link_stays
 #print axioms link_lease_held
