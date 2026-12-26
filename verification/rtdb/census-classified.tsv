@@ -11515,7 +11515,6 @@ rust/crates/fold-persisted/src/catalog/pages.rs	empty	shell	thin catalog-pages w
 rust/crates/fold-persisted/src/catalog/pages.rs	empty_projection	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	fold_publish	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	follow	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	frontier	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	handle_absorbed_ask	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	is_patched	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	joined	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
@@ -12571,7 +12570,6 @@ rust/crates/fold-persisted/src/history/held_copies.rs	step	shell	asks `over_belo
 rust/crates/fold-persisted/src/history/held_copies.rs	step_held_copies	shell	makes the change of `step` on a copy
 rust/crates/fold-persisted/src/history/held_copies.rs	through	shell	Rekeys the state and closing position returned by fork_span at the unchanged first record.
 rust/crates/fold-persisted/src/history/index_rows.rs	encode	shell	maps a missing IndexRows payload to the checkpoint refusal and forwards every recorded bit
-rust/crates/fold-persisted/src/history/index_rows.rs	index_rows_whole	shell	passes the recorded bit and filtered birth census presence to entries_complete
 rust/crates/fold-persisted/src/history/index_rows.rs	require_index_rows	shell	refuses where `index_rows_whole` says no
 rust/crates/fold-persisted/src/history/index_rows.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/history/index_rows.rs	with_index_rows	shell	sets `index_rows` to the argument and gives the value back
@@ -38405,7 +38403,6 @@ rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	check_bounds	sh
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	decide	shell	orders bound, catalog, drop and grant checks and propagates publication refusals
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	drops_only_dead	shell	looks up the published table only for a claimed drop and passes its horizon evidence to permits_drop
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	granted	shell	projects ledger and input erase evidence into catalog grants and restricts receipts
-rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	reclaims_below	shell	projects the recorded and witnessed timestamps into permits_reclaim
 rust/crates/fold-persisted/src/persisted/read_set/histories.rs	entities_ever	shell	projects each first identity from the shared historical scan
 rust/crates/fold-persisted/src/persisted/read_set/histories.rs	label_index_versions	shell	reserves label_bytes and scans selected versions with cancellation and a final completeness check
 rust/crates/fold-persisted/src/persisted/read_set/histories.rs	label_live	shell	decodes expiry only for a lifetime-aware read and asks expiry_live_at
