@@ -12,6 +12,9 @@ pub mod read_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/memory_step.rs"]
 pub mod memory_step;
 
+#[path = "../../../rust/crates/typed/src/place_census/admission.rs"]
+pub mod census_admission;
+
 mod laws;
 
 fn main() {}

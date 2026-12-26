@@ -23,6 +23,8 @@ use crate::{
     summary_witness::SummaryWitness,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission;
 mod stored;
 
 pub enum Start {
@@ -125,7 +127,7 @@ impl<'a> Census<'a> {
     ) -> Result<Window<'a>> {
         let cut = self.cut;
         let context = self.retained_context(floor, inventory);
-        if resume.is_some_and(|cursor| cursor.cut != cut || cursor.context != context) {
+        if resume.is_some_and(|cursor| !admission::retained_resume(cursor.cut == cut, cursor.context == context)) {
             return Err(PageToken::invalid());
         }
         let range = occupancy::after(resume.map(|cursor| cursor.after.as_slice()));
@@ -169,9 +171,10 @@ impl<'a> Census<'a> {
         stamp.update(self.scope.read_fingerprint());
         stamp.update(self.erasure);
         let context = stamp.finalize().into();
-        if resume.is_some_and(|cursor| cursor.cut.basis.database_id() != cut.database_id()
-            || cursor.cut.basis.version() > cut.version() || cursor.context != context)
-        {
+        if resume.is_some_and(|cursor| !admission::held_resume(
+            cursor.cut.basis.database_id() == cut.database_id(), cursor.cut.basis.version().0, cut.version().0,
+            cursor.context == context,
+        )) {
             return Err(PageToken::invalid());
         }
         let range = occupancy::after(resume.map(|cursor| cursor.after.as_slice()));
@@ -296,9 +299,10 @@ impl Predecessor<'_> {
     /// Whether the table's generations, the erase state and the reader's authority at this predecessor are those the premise was
     /// sealed under.
     pub fn admits(&self, table: &TableRef, premise: &PlaceCensusPremise) -> bool {
-        occupancy::is_occupancy(&premise.section) && &premise.section.table == table && premise.erasure == self.erasure
-            && self.retained_generation == Some(premise.generation) && self.generation == Some(premise.generation)
-            && self.access == RowAccess::All
+        admission::table_admitted(
+            occupancy::is_occupancy(&premise.section), &premise.section.table == table, premise.erasure == self.erasure,
+            self.access == RowAccess::All, self.retained_generation, self.generation, premise.generation,
+        )
     }
 
     /// Whether the ordered publication predecessor still admits the R81 range of `premise`: the same live named hold, a witness cut
@@ -307,7 +311,9 @@ impl Predecessor<'_> {
     pub fn admits_range(
         &self, table: &TableRef, premise: &PlaceCensusRangePremise, since: u64, held: Option<&PlaceCensusHold>,
     ) -> bool {
-        held == Some(&premise.hold) && since >= premise.hold.from.0 && since <= self.version.0 && self.admits(table, &premise.census)
+        admission::range_admitted(
+            held == Some(&premise.hold), premise.hold.from.0, since, self.version.0, self.admits(table, &premise.census),
+        )
     }
 
     /// Judge an R81 range under the same live named hold at the ordered publication predecessor.
@@ -332,7 +338,7 @@ impl Predecessor<'_> {
             return Ok(Judgment::Invalid);
         }
         let new = count_new(premise.generation, since)?;
-        Ok(Judgment::Checked { conflict: (new != 0).then_some(self.version) })
+        Ok(Judgment::Checked { conflict: admission::conflict(new, self.version.0).map(Version) })
     }
 }
 
@@ -444,7 +450,15 @@ mod tests {
         assert!(matches!(verdict(&inside, Some(&renewed), 4), Judgment::Invalid), "another enrollment of the name judges nothing");
         assert!(matches!(verdict(&inside, Some(&held), 0), Judgment::Invalid), "a cut below the hold's start judges nothing");
         assert!(matches!(verdict(&inside, Some(&held), 10), Judgment::Invalid), "a cut above the predecessor judges nothing");
+        assert!(predecessor.admits_range(&table, &page, held.from.0, Some(&held)));
+        assert!(predecessor.admits_range(&table, &page, predecessor.version.0, Some(&held)));
         assert!(predecessor.admits_range(&table, &page, 4, Some(&held)));
+        for generation in [None, Some(2)] {
+            let changed = Predecessor { generation, ..predecessor };
+            assert!(matches!(changed.judge_range(&table, &page, 4, Some(&held), |_, _, _| {
+                panic!("an invalid generation must refuse before reading occupancy")
+            }).unwrap(), Judgment::Invalid));
+        }
         assert!(!Predecessor { erasure: [4; 32], ..predecessor }.admits_range(&table, &page, 4, Some(&held)), "a changed erasure state judges nothing");
     }
 }
