@@ -8,6 +8,7 @@
 #[path = "author_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod author_step;
+use author_step::UntypedPut;
 
 use rtdb_typed::{client_write::{Admitted, Cleared, clear_untyped}, model::UNITS};
 use rtdb_value::{error::{Anomaly, Result}, id::EntityId, unit_digest::untyped_row_keeps_units};
@@ -51,12 +52,13 @@ impl<'a> ClearedArm<'a> {
         let cleared = clear_untyped(effects.tables()).ok_or_else(|| Anomaly::from_code(crate::errors::SYSTEM_TABLE,
             "A system table takes no write of a transaction, and a typed table only a typed submission's"))?;
         for effect in &effects.rows {
-            if let RowEffect::Put { rows, .. } = effect && rows.iter().any(names_a_unit) {
-                return Err(untyped_row_keeps_units());
-            }
-            // A byte id is the key of a typed row, and staging stores a row by the kind of its id.
-            if let RowEffect::Put { rows, .. } = effect && rows.iter().any(|row| matches!(row.id, EntityId::Binary(_))) {
-                return Err(Anomaly::invalid_entity_id("An ID must be a string, keyword, signed integer, or UUID"));
+            let RowEffect::Put { rows, .. } = effect else { continue };
+            let unit = rows.iter().any(names_a_unit);
+            let binary = !unit && rows.iter().any(|row| matches!(row.id, EntityId::Binary(_)));
+            match author_step::untyped_put(unit, binary) {
+                UntypedPut::Clear => {}
+                UntypedPut::Unit => return Err(untyped_row_keeps_units()),
+                UntypedPut::BinaryId => return Err(Anomaly::invalid_entity_id("An ID must be a string, keyword, signed integer, or UUID")),
             }
         }
         Ok(Self { effects, cleared })

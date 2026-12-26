@@ -1570,17 +1570,21 @@ mod registration_tests {
 
     #[test]
     fn an_untyped_put_cannot_name_a_unit() {
-        let put = |units: Value| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows: vec![Row {
+        let row = |units: Value| Row {
             id: EntityId::Integer(1), valid: None,
             cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Cell::Value(units))]),
-        }], if_absent: false }]);
-        assert!(ClearedArm::of(&put(Value::Null)).is_ok(), "a SQL update copies a null");
-        assert!(ClearedArm::of(&put(Value::Utf8("unit".into()))).is_err(), "a cell that lists no units cannot be read back");
-        let effects = put(Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
+        };
+        let put = |rows| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows, if_absent: false }]);
+        assert!(ClearedArm::of(&put(vec![row(Value::Null)])).is_ok(), "a SQL update copies a null");
+        assert!(ClearedArm::of(&put(vec![row(Value::Utf8("unit".into()))])).is_err(), "a cell that lists no units cannot be read back");
+        let named = row(Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
+        let effects = put(vec![named.clone()]);
         let reserved = rtdb_value::unit_digest::require_application_column(rtdb_typed::model::UNITS).unwrap_err();
         let refused = ClearedArm::of(&effects).err().unwrap();
         assert_eq!(refused.code, reserved.code);
         assert!(refused.to_string().contains("delete it and put its content again through a typed submission"), "{refused}");
+        let mixed = put(vec![Row { id: EntityId::Binary(vec![1]), valid: None, cells: StructFields::default() }, named]);
+        assert_eq!(ClearedArm::of(&mixed).err().unwrap().code, reserved.code);
     }
 
     #[test]

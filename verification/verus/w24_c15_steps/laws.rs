@@ -5,6 +5,14 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Skipping the id scan on a unit violation preserves the refusal for the entire put.
+fn checking_units_before_ids_preserves_the_reason(unit: bool, binary: bool) {
+    let answer = author_step::untyped_put(unit, !unit && binary);
+    assert(answer == author_step::UntypedPut::Clear <==> !unit && !binary);
+    assert(answer == author_step::UntypedPut::Unit <==> unit);
+    assert(answer == author_step::UntypedPut::BinaryId <==> !unit && binary);
+}
+
 /// Reading the length recorded in a posting cannot move it to another bucket.
 fn rounding_twice_keeps_the_bucket(grid: &[u32], tokens: usize) -> (out: (u32, u32))
     requires counts::ordered_grid(grid@),

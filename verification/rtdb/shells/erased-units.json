@@ -468,7 +468,7 @@
         "rust/crates/tx/src/transact/decide/author.rs"
       ],
       "require": {
-        "an untyped put names no erasure unit, since no index would hold it": "Some\\(Cell::Value\\(units\\)\\) if !crate::erased_units::names_no_unit\\(Some\\(units\\)\\)\\)[\\s\\S]*?rows\\.iter\\(\\)\\.any\\(names_a_unit\\) \\{\\s*return Err\\(untyped_row_keeps_units\\(\\)\\);"
+        "an untyped put names no erasure unit, since no index would hold it": "fn names_a_unit\\(row: &Row\\) -> bool \\{\\s*matches!\\(row\\.cells\\.get\\(UNITS\\), Some\\(Cell::Value\\(units\\)\\) if !crate::erased_units::names_no_unit\\(Some\\(units\\)\\)\\)\\s*\\}[\\s\\S]*?let cleared = clear_untyped\\(effects\\.tables\\(\\)\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::SYSTEM_TABLE,\\s*\"[^\"\\n]+\"\\)\\)\\?;\\s*for effect in &effects\\.rows \\{\\s*let RowEffect::Put \\{ rows, \\.\\. \\} = effect else \\{ continue \\};\\s*let unit = rows\\.iter\\(\\)\\.any\\(names_a_unit\\);\\s*let binary = !unit && rows\\.iter\\(\\)\\.any\\(\\|row\\| matches!\\(row\\.id, EntityId::Binary\\(_\\)\\)\\);\\s*match author_step::untyped_put\\(unit, binary\\) \\{\\s*UntypedPut::Clear => \\{\\}\\s*UntypedPut::Unit => return Err\\(untyped_row_keeps_units\\(\\)\\),\\s*UntypedPut::BinaryId => return Err\\(Anomaly::invalid_entity_id\\(\"[^\"\\n]+\"\\)\\),\\s*\\}\\s*\\}\\s*Ok\\(Self \\{ effects, cleared \\}\\)"
       }
     },
     {

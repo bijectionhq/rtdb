@@ -81716,6 +81716,7 @@
         "rtdb_tx::transact::decide::author::author_step::effect_limit": "rust/crates/tx/src/transact/decide/author_step.rs",
         "rtdb_tx::transact::decide::author::author_step::engine_token": "rust/crates/tx/src/transact/decide/author_step.rs",
         "rtdb_tx::transact::decide::author::author_step::stage": "rust/crates/tx/src/transact/decide/author_step.rs",
+        "rtdb_tx::transact::decide::author::author_step::untyped_put": "rust/crates/tx/src/transact/decide/author_step.rs",
         "rtdb_tx::transact::decide::author::author_step::within_limit": "rust/crates/tx/src/transact/decide/author_step.rs",
         "rtdb_tx::transact::decide::held_copies::held_copies_step::bookkeeping": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
         "rtdb_tx::transact::decide::held_copies::held_copies_step::clean_metadata": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
@@ -85042,6 +85043,12 @@
           "file": "rust/crates/tx/src/transact/decide/author_step.rs",
           "find": "    if can_stage(writer, effects.len()) { Ok(()) } else { Err(()) }\n",
           "replace": "    if can_stage(writer, effects.len()) { Err(()) } else { Ok(()) }\n"
+        },
+        "w24_c15_author_untyped_put": {
+          "function": "rtdb_tx::transact::decide::author::author_step::untyped_put",
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "else if binary { UntypedPut::BinaryId }",
+          "replace": "else if binary { UntypedPut::Clear }"
         },
         "w24_c15_author_within_limit": {
           "function": "rtdb_tx::transact::decide::author::author_step::within_limit",

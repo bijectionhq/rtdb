@@ -17,6 +17,23 @@ pub(crate) enum Writer<C, E> {
     Nobody,
 }
 
+/// An untyped put is judged as a whole. A unit in any row takes precedence over a binary id.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum UntypedPut {
+    Clear,
+    Unit,
+    BinaryId,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Clear <==> !unit && !binary,
+    out is Unit <==> unit,
+    out is BinaryId <==> !unit && binary,
+))]
+pub(super) fn untyped_put(unit: bool, binary: bool) -> UntypedPut {
+    if unit { UntypedPut::Unit } else if binary { UntypedPut::BinaryId } else { UntypedPut::Clear }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn witnessed<C, E>(writer: Writer<C, E>) -> bool {

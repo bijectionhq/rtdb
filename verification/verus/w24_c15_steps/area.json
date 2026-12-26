@@ -52,6 +52,8 @@
     "proof::author_step::within_limit": "rust/crates/tx/src/transact/decide/author_step.rs",
     "proof::author_step::can_stage": "rust/crates/tx/src/transact/decide/author_step.rs",
     "proof::author_step::stage": "rust/crates/tx/src/transact/decide/author_step.rs",
+    "proof::author_step::untyped_put": "rust/crates/tx/src/transact/decide/author_step.rs",
+    "proof::laws::checking_units_before_ids_preserves_the_reason": "verification/verus/w24_c15_steps/laws.rs",
     "proof::selector_step::invalid_count": "rust/crates/value/src/place/selector_step.rs",
     "proof::selector_step::fits": "rust/crates/value/src/place/selector_step.rs",
     "proof::selector_step::separator": "rust/crates/value/src/place/selector_step.rs",
@@ -586,6 +588,40 @@
           "file": "rust/crates/tx/src/transact/decide/author_step.rs",
           "function": "effect_limit",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "untyped_put_allows_a_unit": {
+      "defect": "A put carrying a unit is admitted without a posting for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "find": "if unit { UntypedPut::Unit }",
+          "replace": "if unit { UntypedPut::Clear }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+          "function": "untyped_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_id_scan_hides_a_unit": {
+      "defect": "The caller skips the unit check whenever it sees a binary id.",
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c15_steps/laws.rs",
+          "find": "author_step::untyped_put(unit, !unit && binary)",
+          "replace": "author_step::untyped_put(unit && !binary, binary)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c15_steps/laws.rs",
+          "function": "checking_units_before_ids_preserves_the_reason",
+          "category": "assertion failed"
         }
       ]
     },

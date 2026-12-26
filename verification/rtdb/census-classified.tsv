@@ -37642,6 +37642,7 @@ rust/crates/tx/src/transact/adapter_resolve/staged.rs	require_stage_rights	shell
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staged_guard_reads	shell	requests the definition registry for the first guard round
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staging_unit_reads	shell	derives marker IIDs under the held lineage and emits the distinct read plan
 rust/crates/tx/src/transact/decide/author.rs	names_a_unit	shell	applies the erased unit check to a stored units cell
+rust/crates/tx/src/transact/decide/author.rs	of	shell	checks table clearance, projects the units and id kinds of each put into untyped_put and maps its typed refusal before retaining the arm
 rust/crates/tx/src/transact/decide/author.rs	stages	shell	maps the staging refusal to invalid_record
 rust/crates/tx/src/transact/decide/author.rs	typed	shell	passes the admitted clearance to the client constructor
 rust/crates/tx/src/transact/decide/author.rs	writes	shell	constructs the engine witness inside the decision boundary
