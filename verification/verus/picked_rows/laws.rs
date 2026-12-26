@@ -6,6 +6,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A mask containing hidden set bits cannot be reused, even if its raw bits cover the whole input.
+fn all_set_with_hidden_bits(bits: usize, rows: usize, visible: usize, hidden: usize)
+    requires bits == rows, visible + hidden == bits, hidden > 0,
+{
+    let fits = crate::selection_step::mask_fits(bits, rows);
+    let reuse = crate::selection_step::null_slots_clear(visible, bits);
+    let all = crate::selection_step::selects_all(visible, rows);
+    assert(fits && !reuse && !all);
+}
+
 /// The rows that `rows` pick from `pages`.
 pub open spec fn read<T>(pages: Seq<Seq<T>>, rows: Seq<Pick>) -> Seq<T> {
     Seq::new(rows.len(), |i: int| pages[rows[i].0 as int][rows[i].1 as int])

@@ -944,8 +944,8 @@ rust/crates/columnar/src/rows_only/tests.rs	rust/crates/columnar	test	11	0	0	0	0
 rust/crates/columnar/src/run_ends.rs	rust/crates/columnar	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	value_columns
 rust/crates/columnar/src/run_slice.rs	rust/crates/columnar	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	run_slice
 rust/crates/columnar/src/schema.rs	rust/crates/columnar	kernel+test	16	0	0	1	0	14	0	0	1	0	0	0	-
-rust/crates/columnar/src/selection.rs	rust/crates/columnar	kernel+test	14	0	0	4	0	5	0	3	2	0	0	0	-
-rust/crates/columnar/src/selection_step.rs	rust/crates/columnar	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	picked_rows
+rust/crates/columnar/src/selection.rs	rust/crates/columnar	kernel+test	14	0	0	5	0	2	0	5	2	0	0	0	-
+rust/crates/columnar/src/selection_step.rs	rust/crates/columnar	kernel+test	9	6	0	0	0	0	0	0	3	0	6	0	picked_rows
 rust/crates/columnar/src/spans.rs	rust/crates/columnar	kernel	8	0	0	1	0	6	0	0	0	1	0	0	-
 rust/crates/columnar/src/text.rs	rust/crates/columnar	kernel	5	0	0	0	0	4	0	0	0	1	0	0	-
 rust/crates/columnar/src/under_null.rs	rust/crates/columnar	kernel+test	14	9	0	0	0	0	0	0	5	0	9	0	under_null

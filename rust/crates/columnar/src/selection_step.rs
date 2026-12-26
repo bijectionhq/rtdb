@@ -24,6 +24,24 @@ pub fn indices_fit(indices: &[u32], rows: usize) -> bool {
     true
 }
 
+/// For a nullable predicate, a set bit behind a null would select an extra row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (selected == set_bits)))]
+pub fn null_slots_clear(selected: usize, set_bits: usize) -> bool {
+    set_bits == selected
+}
+
+/// A mask must have one bit per input row even if it selects no rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (bits == rows)))]
+pub fn mask_fits(bits: usize, rows: usize) -> bool {
+    rows == bits
+}
+
+/// In a mask with no nulls every true bit represents exactly one selected row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (selected == rows)))]
+pub fn selects_all(selected: usize, rows: usize) -> bool {
+    rows == selected
+}
+
 /// A single slice can stand for the predicate only when its first run accounts for every selected row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> start < end && start + selected == end,

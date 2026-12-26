@@ -22,6 +22,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::selection_step::mask_fits": "rust/crates/columnar/src/selection_step.rs",
+    "proof::selection_step::null_slots_clear": "rust/crates/columnar/src/selection_step.rs",
+    "proof::selection_step::selects_all": "rust/crates/columnar/src/selection_step.rs",
+    "proof::laws::all_set_with_hidden_bits": "verification/verus/picked_rows/laws.rs",
     "proof::selection_step::indices_fit": "rust/crates/columnar/src/selection_step.rs",
     "proof::selection_step::single_span": "rust/crates/columnar/src/selection_step.rs",
     "proof::selection_step::bitmap_bound": "rust/crates/columnar/src/selection_step.rs",
@@ -41,6 +45,21 @@
     "proof::laws::absent_rows_read_as_null": "verification/verus/picked_rows/laws.rs"
   },
   "controls": {
+    "selection_step_mask_fits": {
+      "defect": "A short predicate omits input rows.",
+      "mutate": [{"file": "rust/crates/columnar/src/selection_step.rs", "find": "    rows == bits", "replace": "    rows >= bits"}],
+      "expect": [{"file": "rust/crates/columnar/src/selection_step.rs", "function": "mask_fits", "category": "postcondition not satisfied"}]
+    },
+    "selection_step_null_slots_clear": {
+      "defect": "A set bit behind a null is lent as a true predicate.",
+      "mutate": [{"file": "rust/crates/columnar/src/selection_step.rs", "find": "    set_bits == selected", "replace": "    set_bits >= selected"}],
+      "expect": [{"file": "rust/crates/columnar/src/selection_step.rs", "function": "null_slots_clear", "category": "postcondition not satisfied"}]
+    },
+    "selection_step_selects_all": {
+      "defect": "A partial mask is dropped as redundant.",
+      "mutate": [{"file": "rust/crates/columnar/src/selection_step.rs", "find": "    rows == selected", "replace": "    rows >= selected"}],
+      "expect": [{"file": "rust/crates/columnar/src/selection_step.rs", "function": "selects_all", "category": "postcondition not satisfied"}]
+    },
     "a_missing_row_is_accepted": {
       "defect": "An index beyond the end of the batch is accepted.",
       "mutate": [{

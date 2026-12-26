@@ -43,17 +43,17 @@ impl PredicateSelection {
 
     pub fn is_empty(&self) -> bool { self.count == 0 }
 
-    pub fn is_all(&self) -> bool { self.count == self.mask.len() }
+    pub fn is_all(&self) -> bool { crate::selection_step::selects_all(self.count, self.mask.len()) }
 
     pub fn validate_len(&self, len: usize) -> Result<()> {
-        if self.mask.len() != len {
+        if !crate::selection_step::mask_fits(self.mask.len(), len) {
             return Err(invalid(crate::errors::COLUMN_FILTER, "Filter predicate length differs from its batch"));
         }
         Ok(())
     }
 
     pub fn from_arrow(mask: BooleanArray, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        if mask.null_count() == 0 || mask.true_count() == mask.values().count_set_bits() {
+        if mask.null_count() == 0 || crate::selection_step::null_slots_clear(mask.true_count(), mask.values().count_set_bits()) {
             // Search's builder leaves the value bits clear in null slots.
             return Self::settled(mask.into_parts().0, reservation);
         }
@@ -108,10 +108,15 @@ mod tests {
     #[test]
     fn only_logical_bits_count_and_incomplete_masks_refuse() {
         let memory = MemoryBudget::new(4096);
+        let empty = PredicateSelection::from_bits(std::iter::empty(), &memory).unwrap();
+        assert!(empty.is_empty() && empty.is_all());
+        assert!(empty.validate_len(1).is_err());
+        drop(empty);
         let bits = BooleanBuffer::from(vec![true, false, true, true, false, true]);
         let selection = PredicateSelection::settled(bits.slice(1, 4), memory.reserve(512).unwrap()).unwrap();
         assert_eq!(selection.count(), 2);
         assert_eq!(selection.contiguous_span(), Some(1..3));
+        assert!(!selection.is_all());
         drop(selection);
         for emitted in [0, 1, 3] {
             let result = PredicateSelection::build(2, &memory, |bits| {
