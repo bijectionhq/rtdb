@@ -12690,7 +12690,6 @@ rust/crates/fold-persisted/src/typed_cell.rs	stored	shell	one stored form for ea
 rust/crates/fold-persisted/src/typed_cell.rs	stored_primitive	shell	one stored cell for each infallible primitive value
 rust/crates/fold-persisted/src/typed_cell.rs	stored_scalar_type	shell	one stored scalar type for each scalar column type
 rust/crates/fold-persisted/src/typed_cell.rs	stored_type	shell	one stored type for each type of a column
-rust/crates/fold-persisted/src/typed_columns.rs	at	shell	clones the definition view with its version lowered by bounded
 rust/crates/fold-persisted/src/typed_columns.rs	columns	shell	installs the schema fields and maps each column decision to its stored type and optional backfill
 rust/crates/fold-persisted/src/typed_columns.rs	keep	shell	under the memo lock installs the supplied history only when covers does not already hold
 rust/crates/fold-persisted/src/typed_columns.rs	reaches_definition	shell	asks reached about the first applied definition for a table whose owner is typed
@@ -13996,7 +13995,6 @@ rust/crates/format/src/segment_bitmap.rs	intersects	shell	tests whether the inte
 rust/crates/format/src/segment_bitmap.rs	iter	shell	expands chunk words and maps each bit to a segment identifier
 rust/crates/format/src/segment_bitmap.rs	len	shell	sums literal populations and verified fill sizes
 rust/crates/format/src/segment_bitmap.rs	malformed	shell	translates a wire defect to the bitmap refusal
-rust/crates/format/src/segment_bitmap.rs	new	shell	constructs an empty chunk collection
 rust/crates/format/src/segment_bitmap.rs	next	shell	reads the lowest bit and commits the cleared word
 rust/crates/format/src/segment_bitmap.rs	union_with	shell	replaces the set only for a nonempty operand
 rust/crates/format/src/series_pack.rs	open	shell	checks the SHA prefix of read_envelope output and converts the count to native width
@@ -14130,7 +14128,6 @@ rust/crates/format/src/timeseries.rs	encode_into	shell	thin time-series block an
 rust/crates/format/src/timeseries.rs	encode_raw	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	encode_roaring	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	estimated_memory_bytes	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
-rust/crates/format/src/timeseries.rs	from_bools	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	from_byte	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	from_bytes	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	from_columns	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
@@ -18333,6 +18330,7 @@ rust/crates/log/src/database_scope/head_acts.rs	birth	shell	passes the call to t
 rust/crates/log/src/database_scope/head_acts.rs	retire_unborn	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/head_acts.rs	seal	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/head_acts.rs	set_annex	shell	passes the call to the inner heads
+rust/crates/log/src/database_scope/keeper_release.rs	ask_empty	shell	Passes the exact segment, issue time, evidence clock and timeout to Logkeeper's absence inspection.
 rust/crates/log/src/database_scope/keeper_release.rs	hand_over_installed	shell	forwards the ledger callback to the optional head register
 rust/crates/log/src/database_scope/keeper_release.rs	installed_keepers	shell	reads the optional head register or returns its empty inventory
 rust/crates/log/src/database_scope/keeper_release.rs	members_not_empty	shell	asks each member through the port returned by inspection and collects the outstanding duties
@@ -18387,7 +18385,6 @@ rust/crates/log/src/keeper/tier.rs	key	shell	projects the caller key from the co
 rust/crates/log/src/keeper/tier.rs	key	shell	projects the key from the configured boundary
 rust/crates/log/src/keeper/tier.rs	log	shell	locks the client slot and binds the new keeper client once
 rust/crates/log/src/keeper/tier.rs	log_config	shell	installs the tier budgets and selected pipeline depth
-rust/crates/log/src/keeper/tier.rs	node_ports	shell	clones the monotonic clock, entropy and wall clock ports from effects
 rust/crates/log/src/keeper/tier.rs	port	shell	clones the configured keeper port or connects the local identity over loopback
 rust/crates/log/src/keeper/tier.rs	port	shell	returns the configured port or constructs the local loopback port
 rust/crates/log/src/keeper/tier.rs	refresh_keepers	shell	maps the placement to discovery and asks the directory for a refresh
@@ -18397,7 +18394,6 @@ rust/crates/log/src/keeper/tier.rs	with_feed_key_lookup	shell	installs the feed 
 rust/crates/log/src/keeper/tier.rs	with_frame_facts	shell	installs frame facts before sharing the head registers
 rust/crates/log/src/keeper/tier.rs	with_frame_facts	shell	installs frame facts on the unshared register during construction
 rust/crates/log/src/limits.rs	backstop	shell	turns covers_escrow refusal into the quota anomaly and diagnostic
-rust/crates/log/src/limits.rs	from_quiet_ms	shell	packages silence_micros with supplied byte limits and default clock bounds
 rust/crates/log/src/lost_end.rs	accounts_for	shell	compares the endpoint, member counts and store coverage through loss evidence
 rust/crates/log/src/lost_end.rs	append	shell	checks successor membership and passes the evidence to extends
 rust/crates/log/src/lost_end.rs	begin	shell	starts an empty successor list and appends the first loss
