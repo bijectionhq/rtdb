@@ -79,7 +79,7 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "an exact physical source only matches within the common version prefix": "marks\\.retain\\(\\|mark\\| mark\\.version <= through\\);"
+        "an exact physical source only matches within the common version prefix": "if self\\.versions\\.values\\(\\)\\.flat_map\\(BTreeMap::values\\)\\.flatten\\(\\)\\.all\\(\\|mark\\| mask_step::source_prefix_covers\\(mark\\.version, through\\)\\) \\{\\s*return Cow::Borrowed\\(self\\);\\s*\\}\\s*let mut subjects = self\\.clone\\(\\);\\s*subjects\\.versions\\.retain\\(\\|_, rows\\| \\{\\s*rows\\.retain\\(\\|_, marks\\| \\{\\s*marks\\.retain\\(\\|mark\\| mask_step::source_prefix_covers\\(mark\\.version, through\\)\\);\\s*!marks\\.is_empty\\(\\)\\s*\\}\\);\\s*!rows\\.is_empty\\(\\)\\s*\\}\\);\\s*Cow::Owned\\(subjects\\)"
       }
     },
     {

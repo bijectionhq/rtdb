@@ -25,21 +25,50 @@ fn held_and_applied_share_the_same_prefix(recorded: bool, through: Option<u64>, 
 
 /// Left-out table selection and post-fill retention partition every table under any optional filter:
 /// a table selected for filling is never retained as still left out after that fill completes.
-proof fn left_out_fill_clears_selected_tables(has_filter: bool, table_in_filter: bool)
+fn left_out_fill_clears_selected_tables(has_filter: bool, table_in_filter: bool)
     ensures
         !((!has_filter || table_in_filter) && (has_filter && !table_in_filter)),
         (!has_filter || table_in_filter) || (has_filter && !table_in_filter),
 {
+    let selected = left_out_table_selected(has_filter, table_in_filter);
+    let retained = left_out_retained_after_fill(has_filter, table_in_filter);
+    assert(selected == !retained);
+    assert(!has_filter ==> selected);
+    assert(has_filter ==> selected == table_in_filter);
 }
 
 /// Mask projection modes partition all `(has_foreign, has_projected)` states without overlap.
-proof fn projection_modes_partition(has_foreign: bool, has_projected: bool)
+fn projection_modes_partition(has_foreign: bool, has_projected: bool)
     ensures
         !((!has_foreign && !has_projected) && (!has_foreign && has_projected)),
         !((!has_foreign && !has_projected) && has_foreign),
         !((!has_foreign && has_projected) && has_foreign),
         (!has_foreign && !has_projected) || (!has_foreign && has_projected) || has_foreign,
 {
+    let mode = history_projection_mode(has_foreign, has_projected);
+    assert(mode is BindForeign <==> has_foreign);
+    assert(mode is ClearProjected <==> (!has_foreign && has_projected));
+    assert(mode is BorrowAsIs <==> (!has_foreign && !has_projected));
+    let projected_after = match mode {
+        ProjectionMode::BorrowAsIs => has_projected,
+        ProjectionMode::ClearProjected => false,
+        ProjectionMode::BindForeign => true,
+    };
+    let rebound = history_projection_mode(has_foreign, projected_after);
+    assert(!(rebound is ClearProjected));
+    assert(rebound is BorrowAsIs <==> !has_foreign);
+}
+
+/// Rewinding an issuer removes exactly the suffix after the shared source prefix.
+/// A pre-existing source is lost at that cut exactly when its admission lies in this suffix.
+fn erase_crosses_shared_cut(source: u64, admitted: u64, cut: u64) {
+    let included = source_prefix_covers(source, cut);
+    let pruned = boundary_erased_above(true, source, cut);
+    let later = boundary_erased_above(true, admitted, cut);
+    let missed = erased_since_exact(source, admitted, cut);
+    assert(included == !pruned);
+    assert(missed == (included && later));
+    assert(source == cut && admitted > cut ==> missed);
 }
 
 /// Outer read shape validation admits PlaceSet only with zero explicit places and one family,

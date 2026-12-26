@@ -100,6 +100,7 @@
     "proof::laws::held_and_applied_share_the_same_prefix": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::left_out_fill_clears_selected_tables": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::projection_modes_partition": "verification/verus/typed_fold_core_steps/laws.rs",
+    "proof::laws::erase_crosses_shared_cut": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::read_outer_shape_exclusivity": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::term_budget_monotone_bound": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::group_two_pass_exact_once": "verification/verus/typed_fold_core_steps/laws.rs",
@@ -108,6 +109,57 @@
     "proof::laws::checked_add_bounds_disjoint_from_ok": "verification/verus/typed_fold_core_steps/laws.rs"
   },
   "controls": {
+    "fill_forgets_the_selected_filter": {
+      "defect": "The fill removes other tables from the left-out ledger when a subset was requested.",
+      "mutate": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "find": "let retained = left_out_retained_after_fill(has_filter, table_in_filter);",
+          "replace": "let retained = left_out_retained_after_fill(false, table_in_filter);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "function": "left_out_fill_clears_selected_tables",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "rebinding_a_local_history_keeps_the_stale_projection": {
+      "defect": "A second projection uses the stale flag from the original history even after a local clear.",
+      "mutate": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "find": "let rebound = history_projection_mode(has_foreign, projected_after);",
+          "replace": "let rebound = history_projection_mode(has_foreign, has_projected);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "function": "projection_modes_partition",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erase_is_dated_by_its_source_instead_of_its_admission": {
+      "defect": "An exact erase of an old source is missed when only its admission lies above the cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "find": "let missed = erased_since_exact(source, admitted, cut);",
+          "replace": "let missed = erased_since_exact(source, source, cut);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "function": "erase_crosses_shared_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_explicit_entry_is_lost_on_the_way_to_the_mask": {
       "defect": "The caller consults the retired prefix even for a recorded entry and forgets the direct evidence.",
       "mutate": [

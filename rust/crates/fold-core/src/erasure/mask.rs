@@ -51,7 +51,7 @@ impl ErasedSubjects {
         let mut subjects = self.clone();
         subjects.versions.retain(|_, rows| {
             rows.retain(|_, marks| {
-                marks.retain(|mark| mark.version <= through);
+                marks.retain(|mark| mask_step::source_prefix_covers(mark.version, through));
                 !marks.is_empty()
             });
             !rows.is_empty()
