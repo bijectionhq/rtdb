@@ -63,17 +63,17 @@ impl CollectionRecords<'_> {
                 Claimant::EraseJob { .. } => By::EraseJob,
                 Claimant::LogTail { .. } => By::LogTail,
             };
-            match (late_claim::step(by, claim.ring.is_some(), erases_ended), claim.ring) {
+            match late_claim::step(by, claim.ring, erases_ended) {
                 // An erase job is no writer of this database, and a relative may read its patch.
-                (Step::Keep, ring) => others.extend(ring),
-                (Step::Destroy, Some(ring)) => {
+                Step::Keep(ring) => others.extend(ring),
+                Step::Destroy(ring) => {
                     let (uploads, claims) = rings.entry(ring).or_default();
                     uploads.insert(claim.object.clone());
                     claims.push(claim);
                 }
                 // An upload without a keyring holds no row. The log can name a payload that a relative staged, and one of this
                 // writer has its custody record.
-                (Step::Release, _) | (Step::Destroy, None) => self.release_claims(database, &[claim]).await?,
+                Step::Release => self.release_claims(database, &[claim]).await?,
             }
         }
         for (ring, (uploads, claims)) in rings {
@@ -83,10 +83,10 @@ impl CollectionRecords<'_> {
                 Err(error) => sort_failure(object.clone(), error, &mut damaged, &mut failed),
             }
         }
-        match (late_claim::told(failed.is_some(), !damaged.is_empty()), failed) {
-            (_, Some(error)) => Err(error),
-            (Told::Destroyed, None) => Ok(LateWrites::Destroyed(unread)),
-            (Told::Damaged | Told::Again, None) => Ok(LateWrites::Damaged(damaged)),
+        match late_claim::told(failed, !damaged.is_empty()) {
+            Told::Again(error) => Err(error),
+            Told::Destroyed => Ok(LateWrites::Destroyed(unread)),
+            Told::Damaged => Ok(LateWrites::Damaged(damaged)),
         }
     }
 
@@ -168,10 +168,9 @@ fn regions(found: KeyringRegions) -> Regions {
 
 /// One object that fails holds up no other. A damaged one is for an operator, and any other failure is for the next pass.
 fn sort_failure(object: ObjectKey, error: Anomaly, damaged: &mut BTreeSet<ObjectKey>, failed: &mut Option<Anomaly>) {
-    if error.is(&Kind::Fault(FaultKind::CorruptObject)) {
+    let corrupt = error.is(&Kind::Fault(FaultKind::CorruptObject));
+    if let Some(object) = late_claim::failure(failed, corrupt, object, error) {
         damaged.insert(object);
-    } else {
-        failed.get_or_insert(error);
     }
 }
 

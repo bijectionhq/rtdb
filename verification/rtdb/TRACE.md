@@ -1338,7 +1338,7 @@ The table says what is registered. A run record says what passed.
 | [`lane_split`](../verus/lane_split/area.json) | 2 | 4 | `rust/crates/typed/src/changes/lane_split.rs` |
 | [`lapsed_before_grant`](../verus/lapsed_before_grant/area.json) | 3 | 7 | `rust/crates/writer/src/pipeline/turns/lapses.rs` |
 | [`last_below`](../verus/last_below/area.json) | 10 | 11 | `rust/crates/fold-persisted/src/persisted/last_below.rs` |
-| [`late_claim`](../verus/late_claim/area.json) | 4 | 6 | `rust/crates/reclaim-ledger/src/collection/late_claim.rs` |
+| [`late_claim`](../verus/late_claim/area.json) | 6 | 10 | `rust/crates/reclaim-ledger/src/collection/late_claim.rs` |
 | [`late_key`](../verus/late_key/area.json) | 6 | 11 | `rust/crates/reclaim-ledger/src/collection/late_key.rs` |
 | [`late_retirement`](../verus/late_retirement/area.json) | 6 | 4 | `rust/crates/erasure/src/pending_retirements/late.rs` |
 | [`lawful_keys`](../verus/lawful_keys/area.json) | 22 | 10 | `rust/crates/value/src/lawful_keys.rs` |

@@ -54819,6 +54819,7 @@
         "rtdb_reclaim_ledger::collection::key_sweep::listed": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::key_sweep::rotated": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::key_sweep::unconfirmed": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+        "rtdb_reclaim_ledger::collection::late_claim::failure": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
         "rtdb_reclaim_ledger::collection::late_claim::step": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
         "rtdb_reclaim_ledger::collection::late_claim::told": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
         "rtdb_reclaim_ledger::collection::late_key::before_cut": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
@@ -55066,11 +55067,23 @@
           "find": "if id(rows[at]) == segment { return true; }",
           "replace": "if id(rows[at]) == segment { return false; }"
         },
+        "late_claim_failure_forgets_the_first_error": {
+          "function": "rtdb_reclaim_ledger::collection::late_claim::failure",
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "if first.is_none() { *first = Some(error); }",
+          "replace": "*first = Some(error);"
+        },
         "late_claim_step_writer_always_releases": {
           "function": "rtdb_reclaim_ledger::collection::late_claim::step",
           "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
-          "find": "By::Writer => if ringed { Step::Destroy } else { Step::Release },",
+          "find": "By::Writer => match ring { Some(key) => Step::Destroy(key), None => Step::Release },",
           "replace": "By::Writer => Step::Release,"
+        },
+        "late_claim_told_ignores_damage": {
+          "function": "rtdb_reclaim_ledger::collection::late_claim::told",
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "(None, true) => Told::Damaged,",
+          "replace": "(None, true) => Told::Destroyed,"
         },
         "late_key_is_gone_always_false": {
           "function": "rtdb_reclaim_ledger::collection::late_key::is_gone",

@@ -257,7 +257,7 @@
         "rust/crates/reclaim-ledger/src/collection/late_writes.rs"
       ],
       "require": {
-        "the claim of an erase job is released after a disposal only under the mark that refused it": "let erases_ended = ending::is_closed\\(self\\.store, database, EndMark::Erases\\)\\.await\\?;[\\s\\S]*?Claimant::EraseJob\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*By::EraseJob,[\\s\\S]*?match\\s*\\(late_claim::step\\(by,\\s*claim\\.ring\\.is_some\\(\\),\\s*erases_ended\\),\\s*claim\\.ring\\)\\s*\\{[\\s\\S]*?\\(Step::Release,\\s*_\\)\\s*\\|\\s*\\(Step::Destroy,\\s*None\\)\\s*=>\\s*self\\.release_claims\\(database,\\s*&\\[claim\\]\\)\\.await\\?,"
+        "the claim of an erase job is released after a disposal only under the mark that refused it": "let erases_ended = ending::is_closed\\(self\\.store, database, EndMark::Erases\\)\\.await\\?;[\\s\\S]*?Claimant::EraseJob\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*By::EraseJob,[\\s\\S]*?match\\s+late_claim::step\\(by,\\s*claim\\.ring,\\s*erases_ended\\)\\s*\\{[\\s\\S]*?Step::Keep\\(ring\\)\\s*=>\\s*others\\.extend\\(ring\\),\\s*Step::Destroy\\(ring\\)\\s*=>\\s*\\{\\s*let \\(uploads, claims\\) = rings\\.entry\\(ring\\)\\.or_default\\(\\);\\s*uploads\\.insert\\(claim\\.object\\.clone\\(\\)\\);\\s*claims\\.push\\(claim\\);\\s*\\}[\\s\\S]*?Step::Release\\s*=>\\s*self\\.release_claims\\(database,\\s*&\\[claim\\]\\)\\.await\\?,[\\s\\S]*?match late_claim::told\\(failed, !damaged\\.is_empty\\(\\)\\) \\{\\s*Told::Again\\(error\\) => Err\\(error\\),\\s*Told::Destroyed => Ok\\(LateWrites::Destroyed\\(unread\\)\\),\\s*Told::Damaged => Ok\\(LateWrites::Damaged\\(damaged\\)\\),"
       }
     },
     {

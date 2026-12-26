@@ -17,52 +17,93 @@ pub(super) enum By {
     LogTail,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Step {
+pub(super) enum Step<R> {
     /// The claim goes, and nothing has to be destroyed for it.
     Release,
     /// The claim stays, and with it the keyring that it names.
-    Keep,
+    Keep(Option<R>),
     /// The claim goes once its keyring is destroyed.
-    Destroy,
+    Destroy(R),
 }
 
 /// How a pass ended.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Told {
+pub(super) enum Told<E> {
     /// Something could not be asked or destroyed. The next pass goes on.
-    Again,
+    Again(E),
     /// Every key but those of damaged objects is destroyed.
     Damaged,
     Destroyed,
 }
 
-/// `ringed` says that the claim names a keyring, and `erases_ended` that no erase job can store under a claim of its own any more.
+/// A claim sends its own ring to destruction or protection.
+/// Only a closed erase mark rules out a future write under an erase job's claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Destroy <==> by is Writer && ringed,
+        out is Destroy <==> by is Writer && ring is Some,
+        out matches Step::Destroy(key) ==> ring == Some(key),
         out is Keep <==> by is EraseJob && !erases_ended,
+        out matches Step::Keep(held) ==> held == ring,
+        out is Release <==> (by is Writer && ring is None) || (by is EraseJob && erases_ended) || by is LogTail,
 ))]
-pub(super) fn step(by: By, ringed: bool, erases_ended: bool) -> Step {
+pub(super) fn step<R>(by: By, ring: Option<R>, erases_ended: bool) -> Step<R> {
     match by {
-        By::Writer => if ringed { Step::Destroy } else { Step::Release },
-        By::EraseJob => if erases_ended { Step::Release } else { Step::Keep },
+        By::Writer => match ring { Some(key) => Step::Destroy(key), None => Step::Release },
+        By::EraseJob => if erases_ended { Step::Release } else { Step::Keep(ring) },
         By::LogTail => Step::Release,
     }
 }
 
-/// `failed` says that one key at least was not settled, and `damaged` that one is damaged.
+/// Corruption identifies the object for the operator.
+/// Every other error keeps the pass pending under the first such failure.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out is Destroyed <==> !failed && !damaged, out is Again <==> failed,
+    ensures
+        out == if corrupt { Some(object) } else { None },
+        *final(first) == if corrupt || old(first).is_some() { *old(first) } else { Some(error) },
 ))]
-pub(super) fn told(failed: bool, damaged: bool) -> Told {
+pub(super) fn failure<O, E>(first: &mut Option<E>, corrupt: bool, object: O, error: E) -> Option<O> {
+    if corrupt { return Some(object); }
+    if first.is_none() { *first = Some(error); }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Destroyed <==> failed is None && !damaged,
+    out is Damaged <==> failed is None && damaged,
+    out is Again <==> failed is Some,
+    out matches Told::Again(error) ==> failed == Some(error),
+))]
+pub(super) fn told<E>(failed: Option<E>, damaged: bool) -> Told<E> {
     match (failed, damaged) {
-        (true, _) => Told::Again,
-        (false, true) => Told::Damaged,
-        (false, false) => Told::Destroyed,
+        (Some(error), _) => Told::Again(error),
+        (None, true) => Told::Damaged,
+        (None, false) => Told::Destroyed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_writer_ring_goes_to_destruction() {
+        assert!(matches!(step(By::Writer, Some(7), false), Step::Destroy(7)));
+        assert!(matches!(step::<u8>(By::Writer, None, true), Step::Release));
+        assert!(matches!(step(By::EraseJob, Some(9), false), Step::Keep(Some(9))));
+        assert!(matches!(step::<u8>(By::EraseJob, None, false), Step::Keep(None)));
+        assert!(matches!(step(By::EraseJob, Some(9), true), Step::Release));
+        assert!(matches!(step(By::LogTail, Some(9), false), Step::Release));
+    }
+
+    #[test]
+    fn damage_and_retry_keep_their_own_evidence() {
+        let mut first = None;
+        assert_eq!(failure(&mut first, true, 7, 1), Some(7));
+        assert!(matches!(told(first, true), Told::Damaged));
+        assert_eq!(failure(&mut first, false, 8, 2), None);
+        assert_eq!(failure(&mut first, true, 9, 3), Some(9));
+        assert_eq!(failure(&mut first, false, 10, 4), None);
+        assert!(matches!(told(first, true), Told::Again(2)));
+        assert!(matches!(told(first, false), Told::Again(2)));
+        assert!(matches!(told::<u8>(None, false), Told::Destroyed));
     }
 }

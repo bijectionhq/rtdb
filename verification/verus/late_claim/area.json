@@ -12,7 +12,9 @@
   ],
   "required_functions": {
     "proof::late_claim::step": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+    "proof::late_claim::failure": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
     "proof::late_claim::told": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+    "proof::laws::damage_after_a_retry": "verification/verus/late_claim/laws.rs",
     "proof::laws::a_claim_goes_after_its_key": "verification/verus/late_claim/laws.rs",
     "proof::laws::no_key_is_left_only_if_each_was_settled": "verification/verus/late_claim/laws.rs"
   },
@@ -22,7 +24,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
-          "find": "By::Writer => if ringed { Step::Destroy } else { Step::Release },",
+          "find": "By::Writer => match ring { Some(key) => Step::Destroy(key), None => Step::Release },",
           "replace": "By::Writer => Step::Release,"
         }
       ],
@@ -39,7 +41,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
-          "find": "By::EraseJob => if erases_ended { Step::Release } else { Step::Keep },",
+          "find": "By::EraseJob => if erases_ended { Step::Release } else { Step::Keep(ring) },",
           "replace": "By::EraseJob => Step::Release,"
         }
       ],
@@ -51,13 +53,81 @@
         }
       ]
     },
+    "a_kept_erase_loses_its_ring": {
+      "defect": "The pass keeps an erase claim but forgets which ring it protects.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "else { Step::Keep(ring) }",
+          "replace": "else { Step::Keep(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retry_replaces_the_first_error": {
+      "defect": "The second failure discards the original reason the pass could not settle.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "if first.is_none() { *first = Some(error); }",
+          "replace": "*first = Some(error);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "function": "failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "corruption_is_forgotten": {
+      "defect": "A damaged object vanishes from the operator's report.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "if corrupt { return Some(object); }",
+          "replace": "if corrupt { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "function": "failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "damage_erases_the_retry": {
+      "defect": "The report of a damaged object hides a failure to settle another key.",
+      "mutate": [
+        {
+          "file": "verification/verus/late_claim/laws.rs",
+          "find": "(address, told(failed, address.is_some()))",
+          "replace": "(address, told(None, address.is_some()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/late_claim/laws.rs",
+          "function": "damage_after_a_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_damaged_key_counts_as_destroyed": {
       "defect": "The pass says that no key is left though one is damaged.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
-          "find": "(false, true) => Told::Damaged,",
-          "replace": "(false, true) => Told::Destroyed,"
+          "find": "(None, true) => Told::Damaged,",
+          "replace": "(None, true) => Told::Destroyed,"
         }
       ],
       "expect": [
@@ -73,8 +143,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
-          "find": "(true, _) => Told::Again,",
-          "replace": "(true, true) => Told::Again,\n        (true, false) => Told::Destroyed,"
+          "find": "(Some(error), _) => Told::Again(error),",
+          "replace": "(Some(error), true) => Told::Again(error),\n        (Some(_), false) => Told::Destroyed,"
         }
       ],
       "expect": [
@@ -90,8 +160,8 @@
       "mutate": [
         {
           "file": "verification/verus/late_claim/laws.rs",
-          "find": "    matches!(step(by, ringed, erases_ended), Step::Release)\n",
-          "replace": "    matches!(step(by, ringed, erases_ended), Step::Release | Step::Keep)\n"
+          "find": "    matches!(step(by, ring, erases_ended), Step::Release)\n",
+          "replace": "    matches!(step(by, ring, erases_ended), Step::Release | Step::Keep(_))\n"
         }
       ],
       "expect": [
@@ -108,7 +178,7 @@
         {
           "file": "verification/verus/late_claim/laws.rs",
           "find": "told(failed, damaged)",
-          "replace": "told(false, damaged)"
+          "replace": "told(None::<usize>, damaged)"
         }
       ],
       "expect": [
