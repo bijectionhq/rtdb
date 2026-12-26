@@ -2141,7 +2141,7 @@ rust/crates/adapter-server/src/protocol/fields.rs	anchored	shell	fields_step::an
 rust/crates/adapter-server/src/protocol/fields.rs	birth_provenance	shell	verify_birth_cut decides
 rust/crates/adapter-server/src/protocol/fields.rs	change_groups	shell	Compares live range marks and projects each registered table, transition target, receipt and image grant into event_disclosed.
 rust/crates/adapter-server/src/protocol/fields.rs	database_id	shell	fields_step::id_sized decides
-rust/crates/adapter-server/src/protocol/fields.rs	event_images	shell	fields_step::images_asked decides
+rust/crates/adapter-server/src/protocol/fields.rs	event_images	shell	Projects the event arm, erased place and id widths, before images and projection into images_asked.
 rust/crates/adapter-server/src/protocol/fields.rs	exact_writer_seal	shell	refuses a seal that commits nothing
 rust/crates/adapter-server/src/protocol/fields.rs	feed_interval	shell	fields_step::interval_fits decides
 rust/crates/adapter-server/src/protocol/fields.rs	fork_birth_proves	shell	fields_step::born_at decides

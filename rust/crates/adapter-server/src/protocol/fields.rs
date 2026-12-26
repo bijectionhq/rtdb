@@ -242,10 +242,11 @@ fn event_images(event: &proto::RowEvent, ids_only: bool) -> bool {
     let shown = match event.event {
         Some(Event::Put(_)) => step::Shown::Put,
         Some(Event::Delete(_)) => step::Shown::Delete,
-        _ => step::Shown::Other,
+        Some(Event::ErasedAddress(_)) => step::Shown::ErasedAddress(event.place.len(), event.id.len()),
+        Some(Event::Touched(_) | Event::Erased(_) | Event::Schema(_) | Event::ErasedRange(_) | Event::InstantSeries(_))
+        | None => step::Shown::Other,
     };
-    let keyed_address = matches!(event.event, Some(Event::ErasedAddress(_))) && (!event.place.is_empty() || !event.id.is_empty());
-    step::images_asked(shown, !event.before.is_empty(), ids_only) && !keyed_address
+    step::images_asked(shown, !event.before.is_empty(), ids_only)
 }
 
 pub fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> bool {
@@ -343,6 +344,21 @@ pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<Db, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erased_address_rejects_each_component_of_row_material() {
+        let address = proto::RowEvent {
+            event: Some(proto::row_event::Event::ErasedAddress(proto::Empty {})),
+            ..Default::default()
+        };
+        for ids_only in [false, true] {
+            assert!(event_images(&address, ids_only));
+            let key = bytes::Bytes::from_static(b"k");
+            assert!(!event_images(&proto::RowEvent { place: key.clone(), ..address.clone() }, ids_only));
+            assert!(!event_images(&proto::RowEvent { id: key, ..address.clone() }, ids_only));
+            assert!(!event_images(&proto::RowEvent { before: vec![0], ..address.clone() }, ids_only));
+        }
+    }
 
     #[test]
     fn a_refused_size_names_the_limit_that_judged_it() {

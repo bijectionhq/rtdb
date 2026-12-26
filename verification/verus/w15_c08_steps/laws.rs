@@ -52,6 +52,17 @@ proof fn an_ended_lease_serves_nobody(admitted: bool)
 {
 }
 
+/// An erased address is identified by table and receipt alone in either projection.
+fn erased_disclosure(
+    place: usize, id: usize, before: bool, ids_only: bool, of_table: bool,
+    transition: Option<bool>, receipt: bool, event: bool,
+) {
+    let images = fields_step::images_asked(fields_step::Shown::ErasedAddress(place, id), before, ids_only);
+    let allowed = fields_step::event_disclosed(of_table, transition, receipt, event, images);
+    assert(allowed <==> (of_table && transition != Some(false) && receipt && event
+        && place == 0 && id == 0 && !before));
+}
+
 /// No cut has two kinds of origin.
 proof fn a_cut_has_one_origin(digest: usize, position: Option<u64>)
     ensures

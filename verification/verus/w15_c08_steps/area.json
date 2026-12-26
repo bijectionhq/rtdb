@@ -46,6 +46,7 @@
     "proof::fields_step::anchored": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::time_stated": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::event_disclosed": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+    "proof::laws::erased_disclosure": "verification/verus/w15_c08_steps/laws.rs",
     "proof::fields_step::images_asked": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::born_at": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::longest_key": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
@@ -591,6 +592,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "erased_address_reveals_id": {
+      "defect": "A receipt-bound erased address leaks the row id when the place is empty.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","find":"=> place == 0 && id == 0 && !before,\n","replace":"=> place == 0 && !before,\n"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","function":"images_asked","category":"postcondition not satisfied"}]
     },
     "w15_c08_fields_images_asked": {
       "defect": "Admits rows from before beside an erase.",

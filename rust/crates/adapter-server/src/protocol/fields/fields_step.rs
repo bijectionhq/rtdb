@@ -24,7 +24,9 @@ pub enum Origin {
 pub enum Shown {
     Put,
     Delete,
-    /// An erase, or no event at all.
+    /// Only the table and receipt identify this event. Both row key widths must be zero.
+    ErasedAddress(usize, usize),
+    /// Another imageless event, or no event at all.
     Other,
 }
 
@@ -115,12 +117,14 @@ pub(super) fn event_disclosed(of_table: bool, transition: Option<bool>, receipt:
 /// Whether an event brings images that its interest asked for. An interest in ids gets no row, and only a put or a delete
 /// has rows from before.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> ((ids_only ==> !(shown is Put) && !before) && (before ==> !(shown is Other))),
+    ensures out <==> ((ids_only ==> !(shown is Put) && !before) && (before ==> !(shown is Other))
+        && (shown matches Shown::ErasedAddress(place, id) ==> place == 0 && id == 0 && !before)),
 ))]
 pub(super) fn images_asked(shown: Shown, before: bool, ids_only: bool) -> bool {
     match shown {
         Shown::Put => !ids_only,
         Shown::Delete => !(before && ids_only),
+        Shown::ErasedAddress(place, id) => place == 0 && id == 0 && !before,
         Shown::Other => !before,
     }
 }

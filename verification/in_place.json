@@ -7790,6 +7790,12 @@
           "find": "    length == 16\n",
           "replace": "    length >= 16\n"
         },
+        "erased_address_reveals_place": {
+          "function": "rtdb_adapter_server::protocol::fields::fields_step::images_asked",
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "find": "=> place == 0 && id == 0 && !before,\n",
+          "replace": "=> id == 0 && !before,\n"
+        },
         "w15_c08_fields_images_asked": {
           "function": "rtdb_adapter_server::protocol::fields::fields_step::images_asked",
           "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",

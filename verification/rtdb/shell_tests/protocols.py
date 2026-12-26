@@ -2303,7 +2303,11 @@ class ProtocolsShellTests(ShellCase):
     def test_erased_change_addresses_keep_receipts_and_reject_row_material(self):
         for law, original, replacement in (
             ("a receipt-bound erased address carries no row key",
-             "!event.place.is_empty() || !event.id.is_empty()", "!event.place.is_empty()"),
+             "step::Shown::ErasedAddress(event.place.len(), event.id.len())", "step::Shown::ErasedAddress(event.place.len(), 0)"),
+            ("a receipt-bound erased address carries no row key",
+             "step::Shown::ErasedAddress(event.place.len(), event.id.len())", "step::Shown::ErasedAddress(0, event.id.len())"),
+            ("a receipt-bound erased address carries no row key",
+             "step::images_asked(shown, !event.before.is_empty(), ids_only)", "step::images_asked(shown, false, ids_only)"),
             ("the erased address wire shape requires its receipt and carries only its table",
              "event.writer_receipt.is_none() || !event.place.is_empty()", "!event.place.is_empty()"),
             ("the erased address wire shape requires its receipt and carries only its table",
