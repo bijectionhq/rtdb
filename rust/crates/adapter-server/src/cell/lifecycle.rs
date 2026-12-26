@@ -57,11 +57,18 @@ enum Done {
     Created(proto::Created),
     Dropped(proto::Dropped),
     Forked(ForkedChild),
+    EndedChild(proto::refusal::Gone),
     ForkDiscarded(proto::ForkDiscarded),
     Restored(proto::RestoreDone),
     TerminalSealed(proto::TerminalSealed),
     Suspended(proto::SuspensionReceipt),
     Resumed(proto::ResumptionReceipt),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ForkAnswer {
+    Born(ForkedChild),
+    Ended(proto::refusal::Gone),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -174,9 +181,11 @@ impl BoundLifecycle {
         }
     }
 
-    pub async fn fork(&self, request: DecodedFork) -> Ordered<ForkedChild> {
+    pub async fn fork(&self, request: DecodedFork) -> Ordered<ForkAnswer> {
+        let replay = request.mode == Some(proto::LifecycleMode::ReplayOnly);
         match self.run(Request::Fork(request)).await? {
-            Done::Forked(forked) => Ok(forked),
+            Done::Forked(forked) => Ok(ForkAnswer::Born(forked)),
+            Done::EndedChild(end) if replay => Ok(ForkAnswer::Ended(end)),
             _ => Err(Refused::open(unavailable())),
         }
     }

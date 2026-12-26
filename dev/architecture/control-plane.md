@@ -221,6 +221,9 @@ A split at an inherited cut is refused `CutUnsealable` with the version that the
 A log or an archive that does not answer is refused `SealUnavailable`, and the same order can be repeated.
 A Drop never needs the seal of a cut, so a database can always be deleted.
 Replay reads the retained decision through the lifecycle desk, and replies are checked against the admitted request.
+An authorized replay reports a terminal child through `ForkReply.ended_child`, including a loss with no surviving prefix.
+An ordinary Gone refusal names the parent. A client never needs to resolve either database again to infer which ended.
+A spent id by itself establishes neither a parent relation nor that the original order had no effect.
 
 Terminal evidence is create-only at the database and Cold predecessor version.
 The terminal CAS uses that exact predecessor, and the committed End selects the evidence used for replay.

@@ -2339,6 +2339,9 @@ rule AttachPublishesAReservedFork {
     -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
     -- Cell.Route under Read on the parent returns the original preparation pool for the exact child, parent cut and effective feed key, within the grant ceiling.
+    -- Only a replay whose parent is established may disclose an ended child in ForkReply.ended_child.
+    -- Its successor can be known without a surviving cut. Gone in a refusal concerns the parent alone.
+    -- An unrelated unread birth or loss remains unsettled. A spent id discloses no lineage.
     -- A reservation has no serving generation. A miss returns the ordinary parent route, never evidence that no fork stands.
     -- Replay and discard require separate parent lifecycle authority in the selected pool. A conflicting recorded pool refuses both before receipt lookup or admission.
     -- Both peers derive the discard reservation from the authenticated cell and reservation pool, child id, requested feed key and original fork retry key.

@@ -1126,7 +1126,7 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
     for (end, cause) in [(DatabaseEnd::Dropped, GoneCause::Dropped), (DatabaseEnd::Ended, GoneCause::Ended), (lost(), GoneCause::Lost)] {
         *dispatcher.fork.lock() = ended(end);
         for child in [standing, disposed] {
-            let Err(Reason::Gone(told)) = reason_of(caller.fork(replay(child)).await) else { panic!("{child} ended") };
+            let Ok(crate::cell::lifecycle::ForkAnswer::Ended(told)) = caller.fork(replay(child)).await else { panic!("{child} ended") };
             assert_eq!(told.cause, i32::from(cause), "{child}");
         }
         assert_eq!(reason_of(caller.fork(replay(foreign)).await), Err(Reason::Forbidden(Empty {})), "it was forked from another database");

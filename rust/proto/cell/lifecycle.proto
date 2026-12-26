@@ -432,7 +432,11 @@ message ForkReply {
   bytes database_id = 100;
   oneof outcome {
     Forked forked = 1;
+    // Gone here concerns the parent. A spent id alone discloses no child's history.
     rtdb.data.v1.Refusal refusal = 2;
+    // REPLAY_ONLY. Authorized disposition of database_id, including loss without a surviving cut.
+    // This is a read of the child end, never evidence that no earlier fork was applied.
+    rtdb.data.v1.Refusal.Gone ended_child = 3;
   }
 }
 

@@ -7,7 +7,42 @@ use sha2::{Digest, Sha256};
 
 use crate::cell::v1::{ForkDiscarded, ForkRequest, ForkReservationQuery, RouteReply, RouteRequest, fork_discarded::Fence, route_reply::Outcome};
 
+/// Only an authorized replay identifies the child as ended. A loss can
+/// identify a successor before any shared prefix has been established.
+#[derive(Debug, PartialEq)]
+pub enum ForkEnd {
+    Spent,
+    Lost { successor: [u8; 16], surviving_prefix: Option<crate::data::v1::Cut> },
+}
+
 impl ForkRequest {
+    pub fn admit_ended_child(&self, echoed: &[u8], end: crate::data::v1::refusal::Gone) -> Result<ForkEnd> {
+        use crate::{cell::v1::LifecycleMode, data::v1::refusal::GoneCause};
+        let malformed = || Invalid::Malformed.anomaly();
+        if self.mode != LifecycleMode::ReplayOnly as i32 || self.child_database_id.as_ref() != echoed
+            || echoed.len() != 16 || echoed == [0; 16] || end.current_scope.is_some()
+        {
+            return Err(Invalid::Identity.anomaly());
+        }
+        match GoneCause::try_from(end.cause).map_err(|_| malformed())? {
+            GoneCause::Dropped | GoneCause::Ended if end.rescope.is_none() => Ok(ForkEnd::Spent),
+            GoneCause::Lost => {
+                let target = end.rescope.ok_or_else(malformed)?;
+                let successor: [u8; 16] = target.database_id.as_deref().ok_or_else(malformed)?
+                    .try_into().map_err(|_| malformed())?;
+                if successor == [0; 16] || successor == echoed || target.certificate.is_some()
+                    || target.surviving_prefix.as_ref().is_some_and(|cut| {
+                        cut.database_id.as_ref() != echoed || cut.position.is_none_or(|v| v != 0 && cut.time_micros.is_none())
+                    })
+                {
+                    return Err(Invalid::Identity.anomaly());
+                }
+                Ok(ForkEnd::Lost { successor, surviving_prefix: target.surviving_prefix })
+            }
+            GoneCause::Dropped | GoneCause::Ended | GoneCause::Unspecified | GoneCause::Rebound => Err(malformed()),
+        }
+    }
+
     /// The directory read that recovers this fork's preparation pool. The
     /// order, including its original key and evidence, stays with the caller.
     pub fn reservation_route(&self) -> Result<RouteRequest> {
@@ -101,6 +136,32 @@ mod tests {
     use super::*;
     use bytes::Bytes;
     use crate::cell::v1::{DiscardedForkHead, discarded_fork_head::Birth};
+
+    #[test]
+    fn replay_binds_even_a_prefixless_loss_to_its_child() {
+        use crate::{cell::v1::LifecycleMode, data::v1::{Cut, refusal::{Gone, GoneCause, Rescope}}};
+        let child = [7; 16];
+        let mut fork = ForkRequest {
+            child_database_id: Bytes::copy_from_slice(&child),
+            mode: LifecycleMode::ReplayOnly as i32,
+            ..Default::default()
+        };
+        let mut gone = Gone { cause: GoneCause::Ended as i32, ..Default::default() };
+        assert_eq!(fork.admit_ended_child(&child, gone.clone()).unwrap(), ForkEnd::Spent);
+        gone.cause = GoneCause::Lost as i32;
+        gone.rescope = Some(Rescope { database_id: Some(Bytes::from_static(&[8; 16])), ..Default::default() });
+        assert_eq!(fork.admit_ended_child(&child, gone.clone()).unwrap(),
+            ForkEnd::Lost { successor: [8; 16], surviving_prefix: None });
+        assert!(fork.admit_ended_child(&[1; 16], gone.clone()).is_err());
+        gone.rescope.as_mut().unwrap().surviving_prefix = Some(Cut {
+            database_id: Bytes::from_static(&[1; 16]), position: Some(5), time_micros: Some(6),
+        });
+        assert!(fork.admit_ended_child(&child, gone.clone()).is_err());
+        gone.rescope.as_mut().unwrap().surviving_prefix.as_mut().unwrap().database_id = fork.child_database_id.clone();
+        assert!(fork.admit_ended_child(&child, gone.clone()).is_ok());
+        fork.mode = LifecycleMode::Order as i32;
+        assert!(fork.admit_ended_child(&child, gone).is_err());
+    }
 
     #[test]
     fn only_a_route_for_the_same_fork_names_its_reservation_pool() {

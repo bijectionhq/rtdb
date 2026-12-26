@@ -578,11 +578,14 @@ impl LifecycleApi {
                             let ours = hosted_step::replay_parent(capability.is_some(), recorded.is_some(), None)
                                 || self.ended_fork_of(&key, (parent_db, child), birth.as_deref()).await.map_err(before)?;
                             let lost = matches!(&end, DatabaseEnd::Lost(_));
-                            Err(match hosted_step::replay_end(end, ours, unread, lost) {
-                                hosted_step::EndReplay::Disclose(end) => Refused::replayed(told_end(child, &end)),
-                                hosted_step::EndReplay::Spent => Refused::replayed(Reason::ForkIdSpent(Empty {})),
-                                hosted_step::EndReplay::Unsettled => Refused::open(unavailable()),
-                            })
+                            match hosted_step::replay_end(end, ours, unread, lost) {
+                                hosted_step::EndReplay::Disclose(end) => match told_end(child, &end) {
+                                    Reason::Gone(gone) => Ok(Done::EndedChild(gone)),
+                                    other => Err(Refused::open(other)),
+                                },
+                                hosted_step::EndReplay::Spent => Err(Refused::replayed(Reason::ForkIdSpent(Empty {}))),
+                                hosted_step::EndReplay::Unsettled => Err(Refused::open(unavailable())),
+                            }
                         }
                         Ok(_) => Err(Refused::open(unavailable())),
                         Err(error) => Err(replay_refusal(&error)),
