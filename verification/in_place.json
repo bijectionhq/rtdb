@@ -74874,6 +74874,8 @@
         "rtdb_query_operators::list_collection::list_collection_step::span_fits": "rust/crates/query-operators/src/list_collection_step.rs",
         "rtdb_query_operators::list_collection::list_collection_step::view_layout": "rust/crates/query-operators/src/list_collection_step.rs",
         "rtdb_query_operators::list_collection::list_collection_step::whole_array": "rust/crates/query-operators/src/list_collection_step.rs",
+        "rtdb_query_operators::literals::literals_step::gather_row": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::singleton": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::all_null": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::cell_allowed": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::copy_bound": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -76601,6 +76603,18 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "joined_width(parent, if ordinality { 2 } else { 1 })",
           "replace": "joined_width(parent, 1)"
+        },
+        "values_gather_ignores_ragged_row": {
+          "function": "rtdb_query_operators::literals::literals_step::gather_row",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if !row_width(cells, width) { return false; }",
+          "replace": "if !row_width(cells, width) { return true; }"
+        },
+        "values_singleton_ignores_declared_type": {
+          "function": "rtdb_query_operators::literals::literals_step::singleton",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    if rows == 1 && plain && valid && same_type { owner } else { None }",
+          "replace": "    if rows == 1 && plain && valid { owner } else { None }"
         },
         "values_drop_header": {
           "function": "rtdb_query_operators::literals::literals_step::inventory",

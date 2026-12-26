@@ -3525,8 +3525,8 @@ rust/crates/query-operators/src/list.rs	rust/crates/query-operators	kernel	18	0	
 rust/crates/query-operators/src/list_collection.rs	rust/crates/query-operators	kernel	8	0	0	0	0	0	0	8	0	0	0	0	-
 rust/crates/query-operators/src/list_collection_step.rs	rust/crates/query-operators	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w25_c13_steps
 rust/crates/query-operators/src/list_step.rs	rust/crates/query-operators	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w23_c14_steps
-rust/crates/query-operators/src/literals.rs	rust/crates/query-operators	kernel	14	0	0	2	0	2	0	10	0	0	0	0	-
-rust/crates/query-operators/src/literals/literals_step.rs	rust/crates/query-operators	kernel+test	30	20	0	0	0	0	0	0	7	3	20	0	w21_c18_steps
+rust/crates/query-operators/src/literals.rs	rust/crates/query-operators	kernel	15	0	0	2	0	0	0	12	0	1	0	0	-
+rust/crates/query-operators/src/literals/literals_step.rs	rust/crates/query-operators	kernel+test	34	22	0	0	0	0	0	0	9	3	22	0	w21_c18_steps
 rust/crates/query-operators/src/literals/tests.rs	rust/crates/query-operators	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/query-operators/src/mark.rs	rust/crates/query-operators	kernel+test	67	0	0	0	0	0	0	60	2	5	0	0	-
 rust/crates/query-operators/src/mark_pairs.rs	rust/crates/query-operators	kernel	2	1	0	0	0	0	0	0	0	1	1	0	mark_pairs

@@ -45,6 +45,12 @@ async fn uniform_multi_row_values_gather_bound_cells_with_order_duplicates_and_n
     let fallback = materialize_columns(&different_layouts, 1, &execution).await.unwrap().unwrap();
     assert_eq!(fallback.columns[0].value(0).unwrap(), Value::Null);
     assert_eq!(fallback.columns[0].value(1).unwrap(), Value::Binary(vec![0, 255]));
+    let ragged = [vec![param(2), param(1)], vec![param(0)]];
+    assert!(materialize_bound_rows(&ragged, 2, &execution).unwrap().is_none());
+    assert!(materialize_columns(&ragged, 2, &execution).await.is_err());
+    let single = materialize_columns(&[vec![param(4), param(0)]], 2, &execution).await.unwrap().unwrap();
+    assert_eq!(single.columns[0].value(0).unwrap(), Value::Null);
+    assert_eq!(single.columns[1].value(0).unwrap(), Value::Utf8("é".into()));
     drop(execution);
 
     let Column::Arrow { array, field, logical } = &nullable_batch.columns[0] else { panic!("Expected nullable text"); };

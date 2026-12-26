@@ -52,6 +52,12 @@ fn literal_cell(expression: &Expr) -> Option<&Value> {
     match expression { Expr::Literal(value) => Some(value), _ => None }
 }
 
+enum ColumnInput<'a> {
+    Evaluate,
+    Gather { nulls: usize },
+    Borrow(rtdb_columnar::FundedArrowCell<'a>),
+}
+
 pub async fn materialize_columns(
     rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution,
 ) -> Result<Option<rtdb_columnar::ColumnBatch>> {
@@ -75,16 +81,20 @@ pub async fn materialize_columns(
         let reservation = memory.reserve(bytes)?;
         let gathered = if gather { bound_values_nulls(rows, position, execution)? } else { None };
         let values = Vec::with_capacity(literals_step::scratch_capacity(rows.len(), gathered.is_some()));
-        Ok((values, reservation, None, gathered))
+        let input = match gathered {
+            Some(nulls) => ColumnInput::Gather { nulls },
+            None => ColumnInput::Evaluate,
+        };
+        Ok((values, reservation, input))
     }).collect::<Result<Vec<_>>>()?;
     let input = Schema::default();
     for (index, expressions) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
         if !literals_step::row_width(expressions.len(), width) { return Err(invalid(crate::errors::TABLE_WIDTH, "Table row does not match its declared width")); }
         let scope = execution.scope()?;
-        for (expression, (column, reservation, bound, gathered)) in expressions.iter().zip(&mut columns) {
+        for (expression, (column, reservation, mode)) in expressions.iter().zip(&mut columns) {
             let invocation = execution.prepare_expression(expression, &input, &scope)?;
-            if gathered.is_some() { continue; }
+            if !matches!(mode, ColumnInput::Evaluate) { continue; }
             if rows.len() == 1
                 && let Expr::Parameter { index, .. } = expression
                 && let Some((source, row)) = execution.parameters.arrow_input(*index)
@@ -92,12 +102,11 @@ pub async fn materialize_columns(
                 && let Some(field) = source.schema().fields().get(*index)
                 && let Some(adopted) = source.columns().get(*index)
             {
-                if plain_field(array, field) && array.is_valid(row)
-                    && let Ok(logical) = rtdb_columnar::from_field(field)
-                    && &logical == invocation.result_type()
-                    && let Some(owner) = adopted.sole_adopted_reservation()
-                {
-                    *bound = Some(FundedArrowCell { array, field, logical: None, owner, row });
+                let plain = plain_field(array, field);
+                let valid = plain && array.is_valid(row);
+                let same_type = valid && rtdb_columnar::from_field(field).as_ref().ok() == Some(invocation.result_type());
+                if let Some(owner) = literals_step::singleton(rows.len(), plain, valid, same_type, adopted.sole_adopted_reservation()) {
+                    *mode = ColumnInput::Borrow(FundedArrowCell { array, field, logical: None, owner, row });
                     continue;
                 }
             }
@@ -108,19 +117,19 @@ pub async fn materialize_columns(
         }
     }
     let mut output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
-    for (position, (values, scratch, bound, gathered)) in columns.into_iter().enumerate() {
-        if let Some(cell) = bound {
-            let reservation = memory.reserve_with_backing(1024, std::iter::once(Arc::clone(cell.owner)))?;
-            let field = Arc::new(arrow_schema::Field::new("value", cell.field.data_type().clone(), false));
-            let logical = rtdb_columnar::from_field(&field)?;
-            let column = Column::Arrow { array: cell.array.slice(cell.row, 1), field, logical: Some(logical) };
-            drop((values, scratch));
-            output.append_funded_column(column, reservation, memory)?;
-            continue;
-        }
-        let (column, reservation) = match gathered {
-            Some(nulls) => pack_bound_values_column(rows, position, nulls, execution)?,
-            None => pack_evaluated_column(&values, memory)?,
+    for (position, (values, scratch, mode)) in columns.into_iter().enumerate() {
+        let (column, reservation) = match mode {
+            ColumnInput::Borrow(cell) => {
+                let reservation = memory.reserve_with_backing(1024, std::iter::once(Arc::clone(cell.owner)))?;
+                let field = Arc::new(arrow_schema::Field::new("value", cell.field.data_type().clone(), false));
+                let logical = rtdb_columnar::from_field(&field)?;
+                let column = Column::Arrow { array: cell.array.slice(cell.row, 1), field, logical: Some(logical) };
+                drop((values, scratch));
+                output.append_funded_column(column, reservation, memory)?;
+                continue;
+            }
+            ColumnInput::Gather { nulls } => pack_bound_values_column(rows, position, nulls, execution)?,
+            ColumnInput::Evaluate => pack_evaluated_column(&values, memory)?,
         };
         drop((values, scratch));
         output.append_column(column, reservation, memory)?;
@@ -228,10 +237,10 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
     let Some(leading) = rows.first() else { return Ok(None); };
     for (index, row) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
-        if !literals_step::row_width(row.len(), width) || row.iter().zip(leading).any(|(expression, first)| {
-            let candidate = cell(expression).zip(cell(first))
+        if !literals_step::gather_row(row.len(), width, |at| {
+            let candidate = row.get(at).and_then(cell).zip(leading.get(at).and_then(cell))
                 .map(|((array, row), (first, _))| ((array, row), array.data_type() == first.data_type()));
-            literals_step::gather_cell(candidate).is_none()
+            literals_step::gather_cell(candidate).is_some()
         }) {
             return Ok(None);
         }

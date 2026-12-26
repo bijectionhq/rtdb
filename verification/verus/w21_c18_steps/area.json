@@ -42,6 +42,8 @@
     "proof::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+    "proof::literals_step::gather_row": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::singleton": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::literal_offset": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::measure_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::packing": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -98,6 +100,16 @@
     "proof::laws::both_restore_endpoints_still_consult_the_ancestor": "verification/verus/w21_c18_steps/laws.rs"
   },
   "controls": {
+    "values_gather_ignores_ragged_row": {
+      "defect": "A ragged row reaches the copy step.",
+      "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"if !row_width(cells, width) { return false; }","replace":"if !row_width(cells, width) { return true; }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"gather_row","category":"postcondition not satisfied"}]
+    },
+    "values_singleton_ignores_declared_type": {
+      "defect": "A singleton borrows an array with the wrong invocation result type.",
+      "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"    if rows == 1 && plain && valid && same_type { owner } else { None }","replace":"    if rows == 1 && plain && valid { owner } else { None }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"singleton","category":"postcondition not satisfied"}]
+    },
     "values_gather_mixed_layout": {
       "defect": "A parameter from a different physical layout passes the column check.",
       "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"Some((_, false)) | None => None,","replace":"Some((cell, false)) => Some(cell), None => None,"}],

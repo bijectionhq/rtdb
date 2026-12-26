@@ -24248,6 +24248,8 @@ rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Borrows an Ar
 rust/crates/query-operators/src/literals.rs	bound_values_nulls	shell	Visits same-type parameter cells with cancellation and returns the null count from measure_cell under the signed offset limit.
 rust/crates/query-operators/src/literals.rs	cell_payload	shell	Reads validity before the Arrow UTF-8 or binary length and reports no variable payload for fixed width cells.
 rust/crates/query-operators/src/literals.rs	literal_cell	shell	Borrows the value from a literal expression and declines other variants.
+rust/crates/query-operators/src/literals.rs	materialize_bound_rows	shell	Supplies Arrow layout checks to gather_row and gather_cell, validates prepared parameter types and performs the allocation and copy selected by measure_cell and plan_gather.
+rust/crates/query-operators/src/literals.rs	materialize_columns	shell	Reserves checked scratch, prepares invocations in row order and dispatches each column to evaluation, a funded singleton or a gather using try_gather, gather_result and singleton.
 rust/crates/query-operators/src/literals.rs	materialize_literal_rows	shell	Reserves scratch using value_bytes and plus, delegates scalar typing and packing and transfers each charge to the batch.
 rust/crates/query-operators/src/literals.rs	next_batch	shell	Reads the page selected by replay_page and wraps its Arrow buffers under field_bytes charges or delegates row evaluation to materialize_columns.
 rust/crates/query-operators/src/literals.rs	pack_bound_values_column	shell	Invokes the Arrow packer selected by packing, funds the copy with copy_bound and settles the reservation to the array size.

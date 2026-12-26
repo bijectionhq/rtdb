@@ -183,6 +183,43 @@ pub(super) fn gather_cell<T>(candidate: Option<(T, bool)>) -> Option<T> {
     }
 }
 
+/// Reject ragged rows before probing any cell.
+/// A declined row has a first incompatible column, even when the remaining columns are unreadable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: usize| i < width ==> #[trigger] call_requires(compatible, (i,)),
+    ensures
+        out ==> cells == width,
+        out ==> forall|i: usize| i < width ==> #[trigger] call_ensures(compatible, (i,), true),
+        !out && cells == width ==> exists|at: usize| at < width
+            && #[trigger] call_ensures(compatible, (at,), false)
+            && (forall|i: usize| i < at ==> #[trigger] call_ensures(compatible, (i,), true)),
+))]
+pub(super) fn gather_row<F: Fn(usize) -> bool>(cells: usize, width: usize, compatible: F) -> bool {
+    if !row_width(cells, width) { return false; }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            cells == width,
+            at <= width,
+            forall|i: usize| i < width ==> #[trigger] call_requires(compatible, (i,)),
+            forall|i: usize| i < at ==> #[trigger] call_ensures(compatible, (i,), true),
+        decreases width - at,
+    ))]
+    while at < width {
+        if !compatible(at) { return false; }
+        at += 1;
+    }
+    true
+}
+
+/// A borrowed singleton has no nullable wrapper and must retain the adopted source reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if rows == 1 && plain && valid && same_type { owner } else { None },
+))]
+pub(super) fn singleton<R>(rows: usize, plain: bool, valid: bool, same_type: bool, owner: Option<R>) -> Option<R> {
+    if rows == 1 && plain && valid && same_type { owner } else { None }
+}
+
 /// Offset overflow declines the whole gather before its allocation is considered.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -256,6 +293,25 @@ pub(crate) fn scratch_capacity(rows: usize, gathered: bool) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_width_mismatch_or_first_incompatible_cell_ends_the_probe() {
+        assert!(gather_row(0, 0, |_| unreachable!()));
+        assert!(!gather_row(1, 2, |_| unreachable!()));
+        assert!(!gather_row(3, 2, |_| unreachable!()));
+        assert!(gather_row(3, 3, |i| i < 3));
+        assert!(!gather_row(3, 3, |i| { assert!(i <= 1); i == 0 }));
+    }
+
+    #[test]
+    fn a_singleton_borrows_only_the_owner_of_a_valid_compatible_cell() {
+        assert_eq!(singleton(1, true, true, true, Some(17)), Some(17));
+        assert_eq!(singleton(2, true, true, true, Some(17)), None);
+        assert_eq!(singleton(1, false, true, true, Some(17)), None);
+        assert_eq!(singleton(1, true, false, true, Some(17)), None);
+        assert_eq!(singleton(1, true, true, false, Some(17)), None);
+        assert_eq!(singleton::<usize>(1, true, true, true, None), None);
+    }
 
     #[test]
     fn gather_keeps_the_exact_parameter_and_row_only_for_matching_types() {
