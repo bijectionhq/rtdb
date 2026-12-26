@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/database/src/feeds/adapter_read/strict_scan.rs"
+      ],
+      "require": {
+        "the physical cursor keeps the bound cut and the first unexamined cell": "(?s)plan_page_step::scan_resume\\(after\\.goes_on\\(cut\\.basis, context\\), cells\\.start, \\*next, cells\\.end_wide\\(\\)\\) =>\\s*\\(\\*next, predecessor\\.clone\\(\\)\\),\\s*Some\\(_\\) => return Err\\(rtdb_typed::query::page_ended\\(\\)\\),\\s*\\};\\s*let remaining = CellRange::new\\(start, cells\\.end\\)\\?;.*?let run = remaining;.*?\\(end, resume\\) = plan_page_step::scan_page\\(page\\.next, run\\.end\\);.*?let window = CellRange::new\\(start, end\\)\\?;.*?let answer = match resume \\{\\s*Some\\(next\\) => Answer::SectionRows \\{\\s*rows: delivered,\\s*resume: SectionCursor \\{ cut: cut\\.basis, context, position: SectionPosition::StrictScan \\{ next, predecessor: None \\} \\},\\s*\\},\\s*None => Answer::Rows \\{ rows: delivered, resume: None \\},.*?scan: Some\\(ScanPage \\{ window, predecessor \\}\\)",
+        "the scan binds each unchanged table identity to the original window": "(?s)read_bindings: vec!\\[scan_binding\\(head, query, cut, \\*cells\\)\\?\\].*?let tables = query\\.predicate\\.selected_tables\\(\\)\\.into_iter\\(\\)\\.map\\(\\|name\\| \\{\\s*let table = name\\.table_ref\\(\\);\\s*let changed = meta\\.definition_changed_between\\(&table, cut\\.basis\\.version\\(\\), meta\\.head\\(\\)\\.basis\\);\\s*let found = snapshot\\.table_entry\\(&table\\)\\.map\\(\\|entry\\| entry\\.oid\\);\\s*let oid = plan_page_step::scan_oid\\(changed, found\\)\\.ok_or_else\\(required\\)\\?;\\s*Ok\\(\\(name, oid\\)\\)\\s*\\}\\)\\.collect::<Result<_>>\\(\\)\\?;\\s*Ok\\(ReadBinding \\{ tables, windows: vec!\\[cells\\], row_cells: Vec::new\\(\\) \\}\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {

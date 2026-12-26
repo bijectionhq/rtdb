@@ -60,6 +60,40 @@ def scanEvidence (expected : Option Bool) (certified : Bool) (queries : Nat) : P
   | none => certified = false
   | some same => same = true ∧ certified = true ∧ queries = 1
 
+/-- The first unexamined cell must advance within the original half-open window. -/
+def scanResume (bound : Bool) (start cell stop : Nat) : Prop :=
+  bound = true ∧ start < cell ∧ cell < stop
+
+/-- Physical exhaustion covers the remaining suffix, including an unbounded end. -/
+def scanPage (next requested : Option Nat) : Option Nat × Option Nat :=
+  let stop := match next with
+    | none => requested
+    | some cell => some cell
+  (stop, if stop = requested then none else stop)
+
+def scanOid (changed : Bool) (found : Option Nat) : Option Nat :=
+  if changed then none else found
+
+theorem a_scan_binds_exactly_the_unchanged_catalog_identity (changed : Bool) (found : Option Nat) (oid : Nat) :
+    scanOid changed found = some oid ↔ changed = false ∧ found = some oid := by
+  cases changed <;> simp [scanOid]
+
+#print axioms a_scan_binds_exactly_the_unchanged_catalog_identity
+
+theorem completed_scan_issues_no_cursor (next requested : Option Nat) :
+    (scanPage next requested).2 = none ↔ (scanPage next requested).1 = requested := by
+  cases next with
+  | none => simp [scanPage]
+  | some cell => by_cases last : some cell = requested <;> simp [scanPage, last]
+
+theorem resumed_scan_keeps_the_boundary {start cell stop : Nat} {bound : Bool}
+    (resume : scanResume bound start cell stop) :
+    bound = true ∧ start < cell ∧ scanPage (some cell) (some stop) = (some cell, some cell) := by
+  exact ⟨resume.1, resume.2.1, by simp [scanPage, Nat.ne_of_lt resume.2.2]⟩
+
+#print axioms completed_scan_issues_no_cursor
+#print axioms resumed_scan_keeps_the_boundary
+
 /-- The selected incarnation has opened by the cut that answers the request. -/
 def generationCut (asked : Option Nat) (position marker : Nat) : Prop :=
   (asked = none ∨ asked = some position) ∧ marker ≤ position

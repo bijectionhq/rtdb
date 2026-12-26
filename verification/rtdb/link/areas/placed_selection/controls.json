@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_scan_can_resume_at_the_exclusive_end",
+    "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "find": "bound && start < next && next < end",
+    "replace": "bound && start < next && next <= end",
+    "theorem": "link_scan_resume"
+  },
+  {
+    "name": "a_completed_scan_issues_another_cursor",
+    "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "find": "if requested == Some(cell) { (requested, None) }",
+    "replace": "if requested == Some(cell) { (requested, next) }",
+    "theorem": "link_scan_page_spec"
+  },
+  {
+    "name": "a_replacement_table_certifies_the_scan",
+    "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "find": "if changed { None } else { found }",
+    "replace": "found",
+    "theorem": "link_scan_oid_spec"
+  },
+  {
     "name": "same_width_foreign_cut",
     "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
     "find": "held == asked && stored == requested && signed_time == asked_time",

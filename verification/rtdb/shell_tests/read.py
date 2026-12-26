@@ -4,6 +4,18 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_strict_scan_window_and_table_binding(self):
+        cursor = "the physical cursor keeps the bound cut and the first unexamined cell"
+        tables = "the scan binds each unchanged table identity to the original window"
+        for law, original, mutant in (
+            (cursor, "after.goes_on(cut.basis, context)", "true"),
+            (cursor, "scan_page(page.next, run.end)", "scan_page(run.end, run.end)"),
+            (cursor, "CellRange::new(start, end)?", "CellRange::new(cells.start, end)?"),
+            (tables, "scan_binding(head, query, cut, *cells)?", "scan_binding(head, query, cut, window)?"),
+            (tables, "scan_oid(changed, found)", "scan_oid(false, found)"),
+        ):
+            self.check_rejected_replacements("strict-scan-producer", law, original, (mutant,))
+
     def test_only_the_left_puts_unresolved_gap_opens_a_start(self):
         closure = "default histories keep the full prefix and only settled narrow windows use a live closure"
         start = "a movable start belongs to the put at the left edge and uses its own clipped newer bound"

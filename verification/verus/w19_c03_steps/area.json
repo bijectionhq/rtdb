@@ -47,6 +47,8 @@
     "proof::laws::missed_erase_search": "verification/verus/w19_c03_steps/laws.rs",
     "proof::plan_page_step::withheld": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
     "proof::plan_page_step::flushed_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::scan_oid": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::scan_page": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
     "proof::plan_page_step::scan_resume": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
     "proof::plan_page_step::holds_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
     "proof::plan_page_step::lost_sketches": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
@@ -71,6 +73,57 @@
     "proof::laws::a_covered_floor_stays_covered": "verification/verus/w19_c03_steps/laws.rs"
   },
   "controls": {
+    "scan_binds_replaced_table": {
+      "defect": "A table that changed since the selected cut lends its current identifier to the old scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "Some(oid) if !changed => Some(oid)",
+          "replace": "Some(oid) => Some(oid)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "scan_oid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_continues_at_requested_end": {
+      "defect": "A scan continues even when the last window reaches its requested end.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "if cell == end => (next, None)",
+          "replace": "if cell == end => (next, next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "scan_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_forgets_unbounded_continuation": {
+      "defect": "The page resumes at the requested limit, dropping an unfinished suffix even on an unbounded scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "(Some(_), _) => (next, next)",
+          "replace": "(Some(_), _) => (next, requested)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "scan_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "scan_resume_exclusive_end": {
       "defect": "A terminal cursor opens another scan.",
       "mutate": [

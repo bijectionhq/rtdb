@@ -46,6 +46,19 @@ pub(super) open spec fn batch_of(limit: int, held: int, least: int, most: int, l
     at_most(at_most(at_least(at_least(limit + 1 - held, 0), least), most), at_least(left, 0))
 }
 
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.scanPage
+pub(super) open spec fn scan_page_spec(next: Option<u64>, requested: Option<u64>) -> (Option<u64>, Option<u64>) {
+    match next {
+        None => (requested, None),
+        Some(cell) => if requested == Some(cell) { (requested, None) } else { (next, next) },
+    }
+}
+
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.scanOid
+pub(super) open spec fn scan_oid_spec(changed: bool, found: Option<u32>) -> Option<u32> {
+    if changed { None } else { found }
+}
+
 }
 
 /// Why a plan gets no statistics, if it gets none. What a reader may not see comes first, so that no other answer tells of it.
@@ -196,8 +209,29 @@ pub(super) fn told_nanos(nanos: u128) -> u64 {
 
 /// A bound cursor must advance into the original window. Its exclusive end can be 2^64.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (bound && start < next && (next as int) < end),
+    out == (bound && start < next && next < end),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.scanResume
 pub(super) fn scan_resume(bound: bool, start: u64, next: u64, end: u128) -> bool {
     bound && next > start && (next as u128) < end
+}
+
+/// The completed window ends at the physical boundary even if no row matched.
+/// Only an intermediate boundary issues a continuation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == scan_page_spec(next, requested)))]
+pub(super) fn scan_page(next: Option<u64>, requested: Option<u64>) -> (Option<u64>, Option<u64>) {
+    match (next, requested) {
+        (None, _) => (requested, None),
+        (Some(cell), Some(end)) if cell == end => (next, None),
+        (Some(_), _) => (next, next),
+    }
+}
+
+/// The head catalog can supply an identity only if the definition survived from the selected cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == scan_oid_spec(changed, found)))]
+pub(super) fn scan_oid(changed: bool, found: Option<u32>) -> Option<u32> {
+    match found {
+        Some(oid) if !changed => Some(oid),
+        _ => None,
+    }
 }

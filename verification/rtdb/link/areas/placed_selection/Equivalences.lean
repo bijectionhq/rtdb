@@ -5,6 +5,34 @@ namespace RTDB.Link.placed_selection
 
 open RTDB.Read.SelectionBinding
 
+theorem link_scan_resume (bound : Bool) (start cell stop : Nat) :
+    scan_resume bound start cell stop ↔ scanResume bound start cell stop := by
+  simp [scan_resume, scanResume, and_assoc]
+
+theorem link_scan_page_spec (next requested : Option Nat) :
+    scan_page_spec next requested = scanPage next requested := by
+  cases next with
+  | none => simp [scan_page_spec, scanPage]
+  | some cell =>
+    by_cases last : requested = some cell
+    · subst requested
+      simp [scan_page_spec, scanPage]
+    · simp [scan_page_spec, scanPage, last, Ne.symm last]
+
+theorem link_scan_oid_spec (changed : Bool) (found : Option Nat) :
+    scan_oid_spec changed found = scanOid changed found := by
+  cases changed <;> rfl
+
+theorem scan_continuation_exact (next requested : Option Nat) :
+    (scan_page_spec next requested).2 = none ↔ (scan_page_spec next requested).1 = requested := by
+  rw [link_scan_page_spec]
+  exact completed_scan_issues_no_cursor next requested
+
+#print axioms link_scan_resume
+#print axioms link_scan_page_spec
+#print axioms link_scan_oid_spec
+#print axioms scan_continuation_exact
+
 theorem link_oid_stands (oid : Nat) (prior : Option Bool) :
     oid_stands oid prior ↔ catalogEntry oid prior := by
   cases prior with

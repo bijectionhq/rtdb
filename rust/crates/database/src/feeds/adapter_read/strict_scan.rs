@@ -48,8 +48,8 @@ pub(crate) async fn read_strict_scan_at(
     }
     let limit = effective_limit(*limit);
     let tables = BTreeSet::from([table.clone()]);
-    let mut end = Some(start);
-    let mut examined = 0;
+    let (end, resume);
+    let examined;
     let mut delivered = Vec::new();
     {
         let run = remaining;
@@ -58,8 +58,8 @@ pub(crate) async fn read_strict_scan_at(
             &table, super::shown_from(&defined, rtdb_typed::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, &mut budget,
             typed_put(&defined, visibility, RowAccess::All), put_bytes,
         ).await?;
-        end = page.next.or(run.end);
-        examined += page.histories.len();
+        (end, resume) = plan_page_step::scan_page(page.next, run.end);
+        examined = page.histories.len();
         for (_, events) in page.histories {
             let mut rows = Vec::new();
             visit_row_versions(&captured, cut, Some(cut.system_time), defined.def.valid_time(), events, &mut budget, |version, row| {
@@ -87,11 +87,12 @@ pub(crate) async fn read_strict_scan_at(
         executor: read::Executor::StrictScan,
         access: AccessPath::WholeTable, index: None, secondary_index: None, index_entries: 0,
         rows_examined: examined as u64, rows_returned: delivered.len() as u64, ranked_candidates: 0,
-        sections_read: 0, serve_ns: storage.engine_files().monotonic().now().into_std().saturating_duration_since(started.into_std())
-            .as_nanos().min(u128::from(u64::MAX)) as u64,
+        sections_read: 0, serve_ns: plan_page_step::told_nanos(
+            storage.engine_files().monotonic().now().into_std().saturating_duration_since(started.into_std()).as_nanos(),
+        ),
         exact: true, exact_fallback: None, member_roots: 0,
     }).into_iter().collect();
-    let answer = match end.filter(|end| Some(*end) != cells.end) {
+    let answer = match resume {
         Some(next) => Answer::SectionRows {
             rows: delivered,
             resume: SectionCursor { cut: cut.basis, context, position: SectionPosition::StrictScan { next, predecessor: None } },
@@ -123,11 +124,10 @@ fn scan_binding(head: &CapturedHead, query: &Query, cut: Cut, cells: CellRange) 
         .with_context("cut", cut.basis.position().into());
     let tables = query.predicate.selected_tables().into_iter().map(|name| {
         let table = name.table_ref();
-        if meta.definition_changed_between(&table, cut.basis.version(), meta.head().basis) {
-            return Err(required());
-        }
-        let entry = snapshot.table_entry(&table).ok_or_else(required)?;
-        Ok((name, entry.oid))
+        let changed = meta.definition_changed_between(&table, cut.basis.version(), meta.head().basis);
+        let found = snapshot.table_entry(&table).map(|entry| entry.oid);
+        let oid = plan_page_step::scan_oid(changed, found).ok_or_else(required)?;
+        Ok((name, oid))
     }).collect::<Result<_>>()?;
     Ok(ReadBinding { tables, windows: vec![cells], row_cells: Vec::new() })
 }
@@ -141,4 +141,24 @@ fn scan_resume_requires_binding_and_strict_progress_even_in_the_last_cell() {
     assert!(!scan_resume(true, 4, 6, 6));
     assert!(scan_resume(true, 4, 5, 6));
     assert!(scan_resume(true, u64::MAX - 1, u64::MAX, 1u128 << 64));
+}
+
+#[cfg(test)]
+#[test]
+fn a_scan_stops_at_the_requested_end_even_when_the_reader_reports_that_cell() {
+    use super::plan_page_step::scan_page;
+    assert_eq!(scan_page(Some(4), Some(5)), (Some(4), Some(4)));
+    assert_eq!(scan_page(Some(5), Some(5)), (Some(5), None));
+    assert_eq!(scan_page(None, Some(5)), (Some(5), None));
+    assert_eq!(scan_page(Some(u64::MAX), None), (Some(u64::MAX), Some(u64::MAX)));
+    assert_eq!(scan_page(None, None), (None, None));
+}
+
+#[cfg(test)]
+#[test]
+fn a_replaced_catalog_entry_cannot_certify_an_earlier_scan() {
+    use super::plan_page_step::scan_oid;
+    assert_eq!(scan_oid(false, Some(17)), Some(17));
+    assert_eq!(scan_oid(true, Some(17)), None);
+    assert_eq!(scan_oid(false, None), None);
 }

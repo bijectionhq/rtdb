@@ -26686,6 +26686,8 @@
         "rtdb_database::feeds::adapter_read::plan_page_step::lost_sketches": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::next_least": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::resumes_inside": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+        "rtdb_database::feeds::adapter_read::plan_page_step::scan_oid": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+        "rtdb_database::feeds::adapter_read::plan_page_step::scan_page": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::scan_resume": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::sums_sections": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::told_nanos": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
@@ -27465,6 +27467,24 @@
           "file": "rust/crates/database/src/feeds/line_point.rs",
           "find": "if end <= cursor { None } else { Some(end) }",
           "replace": "if end < cursor { None } else { Some(end) }"
+        },
+        "scan_binds_replaced_table": {
+          "function": "rtdb_database::feeds::adapter_read::plan_page_step::scan_oid",
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "Some(oid) if !changed => Some(oid)",
+          "replace": "Some(oid) => Some(oid)"
+        },
+        "scan_continues_at_requested_end": {
+          "function": "rtdb_database::feeds::adapter_read::plan_page_step::scan_page",
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "if cell == end => (next, None)",
+          "replace": "if cell == end => (next, next)"
+        },
+        "scan_forgets_unbounded_continuation": {
+          "function": "rtdb_database::feeds::adapter_read::plan_page_step::scan_page",
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "(Some(_), _) => (next, next)",
+          "replace": "(Some(_), _) => (next, requested)"
         },
         "scan_resume_exclusive_end": {
           "function": "rtdb_database::feeds::adapter_read::plan_page_step::scan_resume",
