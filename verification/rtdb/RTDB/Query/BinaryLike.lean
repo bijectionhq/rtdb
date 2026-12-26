@@ -32,7 +32,8 @@ theorem empty_iff (pattern : List UInt8) :
           subst tail
           intro t member
           rcases List.mem_cons.mp member with same | later
-          · exact same.symm ▸ wild
+          · rw [same]
+            exact wild
           · exact ih.mp matched t later
         | cons => simp at eq
       · contradiction
@@ -43,6 +44,39 @@ theorem percent_iff (pattern input : List UInt8) :
     matchesBytes (37 :: pattern) input ↔ ∃ front tail : List UInt8, front ++ tail = input ∧ matchesBytes pattern tail := by
   rw [matchesBytes]
   simp [isPercent, consumesByte]
+
+/-- On nonempty input a percent can skip or extend its prefix by one byte.
+Every other token must consume just the current byte. -/
+theorem cons_iff (token byte : UInt8) (pattern input : List UInt8) :
+    matchesBytes (token :: pattern) (byte :: input) ↔
+      (isPercent token ∧
+        (matchesBytes pattern (byte :: input) ∨ matchesBytes (token :: pattern) input)) ∨
+      (consumesByte token byte ∧ matchesBytes pattern input) := by
+  constructor
+  · intro matched
+    rw [matchesBytes] at matched
+    rcases matched with ⟨wild, front, tail, eq, rest⟩ | ⟨head, tail, eq, single, rest⟩
+    · cases front with
+      | nil =>
+        change tail = byte :: input at eq
+        subst tail
+        exact .inl ⟨wild, .inl rest⟩
+      | cons first later =>
+        change first :: (later ++ tail) = byte :: input at eq
+        refine .inl ⟨wild, .inr ?_⟩
+        rw [matchesBytes]
+        exact .inl ⟨wild, later, tail, (List.cons.inj eq).2, rest⟩
+    · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      exact .inr ⟨single, rest⟩
+  · intro step
+    rw [matchesBytes]
+    rcases step with ⟨wild, zeroBytes | more⟩ | ⟨single, rest⟩
+    · exact .inl ⟨wild, [], byte :: input, rfl, zeroBytes⟩
+    · rw [matchesBytes] at more
+      rcases more with ⟨_, front, tail, eq, rest⟩ | ⟨head, _, _, single, _⟩
+      · exact .inl ⟨wild, byte :: front, tail, congrArg (List.cons byte) eq, rest⟩
+      · exact (disjoint token head wild single).elim
+    · exact .inr ⟨byte, input, rfl, single, rest⟩
 
 theorem adjacent_percents (pattern input : List UInt8) :
     matchesBytes (37 :: 37 :: pattern) input ↔ matchesBytes (37 :: pattern) input := by
@@ -56,7 +90,7 @@ theorem adjacent_percents (pattern input : List UInt8) :
 
 theorem underscore_iff (pattern : List UInt8) (byte : UInt8) (input : List UInt8) :
     matchesBytes (95 :: pattern) (byte :: input) ↔ matchesBytes pattern input := by
-  rw [matchesBytes]
+  rw [cons_iff]
   have ne : (95 : UInt8) ≠ 37 := by decide
   simp [isPercent, consumesByte, ne]
 
@@ -64,5 +98,9 @@ theorem controls : ¬ matchesBytes [95] [] ∧ matchesBytes [95] [255] ∧ ¬ co
   rw [empty_iff, underscore_iff]
   have ne : (95 : UInt8) ≠ 37 := by decide
   simp [matchesBytes, isPercent, consumesByte, ne]
+
+#print axioms cons_iff
+#print axioms adjacent_percents
+#print axioms controls
 
 end RTDB.Query.BinaryLike
