@@ -9,6 +9,8 @@ use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::RowAcces
 mod read_op;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod event_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod units_step;
 
 /// A redaction has no label that could authorize disclosure of the assertion.
 pub fn project_read_op(op: EventOp, access: RowAccess<'_>) -> EventOp {
@@ -92,7 +94,8 @@ pub(crate) fn page_event_mask(
     masks: &LineageErasures, table: &TableRef, event: &impl EncodedEvent, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<EventMask> {
     captured_mask(masks, table, event.header(), || {
-        Ok(rtdb_catalog::readable(rtdb_catalog::erasure_units_of(table, event, memory))?.unwrap_or_default())
+        let read = rtdb_catalog::readable(rtdb_catalog::erasure_units_of(table, event, memory))?;
+        Ok(units_step::known_units(read))
     })
 }
 

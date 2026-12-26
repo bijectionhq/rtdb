@@ -32,6 +32,7 @@
     "proof::pressure_step::known": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
     "proof::pressure_step::counted": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
     "proof::pressure_step::reads_are_bounded": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::laws::only_readable_units_can_close_a_page_row": "verification/verus/w20_c02_steps/laws.rs",
     "proof::laws::demand_ignores_the_order_of_members": "verification/verus/w20_c02_steps/laws.rs",
     "proof::laws::a_missed_writer_stays_missed": "verification/verus/w20_c02_steps/laws.rs",
     "proof::laws::an_admitted_window_is_the_true_time": "verification/verus/w20_c02_steps/laws.rs",
@@ -40,6 +41,23 @@
     "proof::laws::a_filled_coefficient_keeps_its_digits": "verification/verus/w20_c02_steps/laws.rs"
   },
   "controls": {
+    "w20_c02_units_known_units": {
+      "defect": "Drops every recorded attachment before the mask can inspect it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/units_step.rs",
+          "find": "match read { Some(units) => units, None => Vec::new() }",
+          "replace": "Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/units_step.rs",
+          "function": "known_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c02_scope_owed_with": {
       "defect": "Forgets the new bytes in what a scope owes.",
       "mutate": [

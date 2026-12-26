@@ -23568,6 +23568,7 @@
         "rtdb_fold_persisted::erasure::read_op::operation": "rust/crates/fold-persisted/src/erasure/read_op.rs",
         "rtdb_fold_persisted::erasure::read_op::slot": "rust/crates/fold-persisted/src/erasure/read_op.rs",
         "rtdb_fold_persisted::erasure::read_op::told": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+        "rtdb_fold_persisted::erasure::units_step::known_units": "rust/crates/fold-persisted/src/erasure/units_step.rs",
         "rtdb_fold_persisted::head::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs",
         "rtdb_fold_persisted::head::cold_input::judged_at": "rust/crates/fold-persisted/src/head/cold_input.rs",
         "rtdb_fold_persisted::head::head_step::birth_census_matches": "rust/crates/fold-persisted/src/head/head_step.rs",
@@ -28008,6 +28009,12 @@
           "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
           "find": "    match (schema, name) {\n        (Some(x), Some(y)) => Some((x, y)),\n        (None, _) | (Some(_), None) => None,\n    }\n}",
           "replace": "    match (schema, name) {\n        (Some(x), Some(y)) => Some((y, x)),\n        (None, _) | (Some(_), None) => None,\n    }\n}"
+        },
+        "w20_c02_units_known_units": {
+          "function": "rtdb_fold_persisted::erasure::units_step::known_units",
+          "file": "rust/crates/fold-persisted/src/erasure/units_step.rs",
+          "find": "match read { Some(units) => units, None => Vec::new() }",
+          "replace": "Vec::new()"
         },
         "w20_c06_register_comes_after": {
           "function": "rtdb_fold_persisted::census::register::register_step::comes_after",
