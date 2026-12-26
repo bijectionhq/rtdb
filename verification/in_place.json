@@ -115274,6 +115274,8 @@
         "rtdb_writer::pipeline::writer::commit_run::an_erase_is_appended_only_under_its_due": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
         "rtdb_writer::pipeline::writer::commit_run::begin": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
         "rtdb_writer::pipeline::writer::confirmed::prefix_step::Asked::answers": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+        "rtdb_writer::pipeline::writer::confirmed::prefix_step::captured_through": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+        "rtdb_writer::pipeline::writer::confirmed::prefix_step::doubted": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
         "rtdb_writer::pipeline::writer::cut_action::CutAction::classify": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
         "rtdb_writer::pipeline::writer::cut_action::CutPhase::next": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
         "rtdb_writer::pipeline::writer::cut_action::checkpoint_follows_files": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
@@ -115779,6 +115781,18 @@
         "rtdb_writer::speculation::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs"
       },
       "controls": {
+        "a_prefix_is_published_before_its_erase_notice": {
+          "function": "rtdb_writer::pipeline::writer::confirmed::prefix_step::captured_through",
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "    if owed_notice { return None; }\n",
+          "replace": ""
+        },
+        "a_clean_replacement_clears_an_unknown_append": {
+          "function": "rtdb_writer::pipeline::writer::confirmed::prefix_step::doubted",
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "(fenced || unknown) || (now_fenced || now_unknown)",
+          "replace": "fenced || now_fenced || now_unknown"
+        },
         "finite_retry_reopens_an_unbounded_hold": {
           "function": "rtdb_writer::pipeline::writer::erase_hold::hold_step::next",
           "file": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",

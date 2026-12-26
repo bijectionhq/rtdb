@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_pending_notice_publishes_the_head",
+    "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "find": "if owed_notice { None } else { Some(through) }",
+    "replace": "Some(through)",
+    "theorem": "link_captured_through_spec"
+  },
+  {
+    "name": "a_new_fence_is_ignored",
+    "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "find": "fenced || unknown || now_fenced || now_unknown",
+    "replace": "fenced || unknown || now_unknown",
+    "theorem": "link_doubted_spec"
+  },
+  {
+    "name": "a_withdrawn_snapshot_stands",
+    "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "find": "owns && !doubted && live",
+    "replace": "owns && !doubted",
+    "theorem": "link_prefix_stands"
+  },
+  {
+    "name": "a_target_can_outrun_the_last_mask",
+    "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "find": "target <= through && last_masking <= through",
+    "replace": "target <= through",
+    "theorem": "link_prefix_covers"
+  }
+]

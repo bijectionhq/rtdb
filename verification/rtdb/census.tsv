@@ -5522,8 +5522,8 @@ rust/crates/writer/src/pipeline/writer/asked.rs	rust/crates/writer	kernel+test	1
 rust/crates/writer/src/pipeline/writer/attempt_error.rs	rust/crates/writer	kernel	2	1	0	0	0	0	0	0	0	1	1	0	writer_upkeep
 rust/crates/writer/src/pipeline/writer/beacon_step.rs	rust/crates/writer	kernel	5	4	0	0	0	0	0	0	0	1	4	0	beacon_step
 rust/crates/writer/src/pipeline/writer/commit_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	erase_due
-rust/crates/writer/src/pipeline/writer/confirmed.rs	rust/crates/writer	kernel+test	8	0	0	0	0	2	1	0	5	0	0	0	-
-rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs	rust/crates/writer	kernel+test	4	1	0	0	0	0	0	0	2	1	1	0	confirmed_prefix
+rust/crates/writer/src/pipeline/writer/confirmed.rs	rust/crates/writer	kernel+test	8	0	0	0	0	0	1	2	5	0	0	0	-
+rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs	rust/crates/writer	kernel+test	7	1	2	0	0	0	0	0	3	1	3	0	confirmed_prefix
 rust/crates/writer/src/pipeline/writer/cut_action.rs	rust/crates/writer	kernel	6	0	2	0	0	0	0	0	0	4	2	0	-
 rust/crates/writer/src/pipeline/writer/cut_attempt.rs	rust/crates/writer	kernel	4	2	0	0	0	0	0	0	0	2	2	0	cut_attempt
 rust/crates/writer/src/pipeline/writer/cut_slot.rs	rust/crates/writer	kernel	9	6	1	0	0	0	0	0	0	2	7	0	cut_attempt

@@ -72,6 +72,7 @@ import RTDB.Writer.SessionClaim
 import RTDB.Writer.Suspension
 import RTDB.Writer.SuspensionKind
 import RTDB.Writer.Policy
+import RTDB.Writer.ConfirmedPrefix
 import RTDB.Writer.Controls
 import RTDB.Writer.Handoff
 import RTDB.Writer.HoldCapture

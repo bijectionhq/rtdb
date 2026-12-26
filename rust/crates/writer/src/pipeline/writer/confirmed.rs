@@ -17,10 +17,10 @@ pub(super) struct CommittedPrefix {
 impl CommittedPrefix {
     pub(super) fn capture(database: &WriterCore) -> Option<Self> {
         let state = database.seat.phase.ready()?;
-        if state.transactions.owed_notice().is_some() { return None; }
+        let through = prefix_step::captured_through(state.head.0, state.transactions.owed_notice().is_some())?;
         let stand = database.db_log.seat()?.stand();
         let head = state.capture_basis(database.durable_transactions().ok()?.head().clone()).ok()?;
-        Some(Self { stand, through: state.head, head })
+        Some(Self { stand, through: Lsn(through), head })
     }
 
     /// Whether this prefix answers `cut` under the seat of `snapshot`. A parked database has no published prefix to ask.
@@ -32,7 +32,9 @@ impl CommittedPrefix {
             target: target.0,
             last_masking: last_masking.0,
             owns_segment: current.owns_segment(segment),
-            doubted: self.stand.fence_seen() || self.stand.unknown_seen() || current.fence_seen() || current.unknown_seen(),
+            doubted: prefix_step::doubted(
+                self.stand.fence_seen(), self.stand.unknown_seen(), current.fence_seen(), current.unknown_seen(),
+            ),
             live: snapshot.decision.is_live(),
             in_flight: snapshot.decision.mark.position > self.head.cut().basis.position(),
         }.answers()

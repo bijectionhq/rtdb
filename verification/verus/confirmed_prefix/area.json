@@ -8,11 +8,48 @@
   ],
   "required_functions": {
     "proof::prefix_step::Asked::answers": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "proof::prefix_step::captured_through": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "proof::prefix_step::doubted": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "proof::laws::a_captured_answer_is_clear": "verification/verus/confirmed_prefix/laws.rs",
     "proof::laws::an_answered_read_misses_no_record_and_no_erase": "verification/verus/confirmed_prefix/laws.rs",
     "proof::laws::a_doubted_seat_answers_nothing": "verification/verus/confirmed_prefix/laws.rs",
     "proof::laws::a_longer_prefix_still_answers": "verification/verus/confirmed_prefix/laws.rs"
   },
   "controls": {
+    "a_prefix_is_published_before_its_erase_notice": {
+      "defect": "The captured head can serve before readers have been notified of the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "    if owed_notice { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "function": "captured_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clean_replacement_clears_an_unknown_append": {
+      "defect": "A replacement stand with no uncertainty clears an unresolved append on the publishing stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "(fenced || unknown) || (now_fenced || now_unknown)",
+          "replace": "fenced || now_fenced || now_unknown"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "function": "doubted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unseen_erase_is_passed": {
       "defect": "A read is answered although the prefix does not hold the last erase of the cut, so it shows an erased row.",
       "mutate": [

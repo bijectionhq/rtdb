@@ -40,19 +40,52 @@ pub(super) enum Answers {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: confirmed_prefix = RTDB.Writer.ConfirmedPrefix.capture
+pub(super) open spec fn captured_through_spec(through: u64, owed_notice: bool) -> Option<u64> {
+    if owed_notice { None } else { Some(through) }
+}
+
+// lean-link: confirmed_prefix = RTDB.Writer.ConfirmedPrefix.doubted
+pub(super) open spec fn doubted_spec(fenced: bool, unknown: bool, now_fenced: bool, now_unknown: bool) -> bool {
+    fenced || unknown || now_fenced || now_unknown
+}
+
+// lean-link: confirmed_prefix = RTDB.Writer.ConfirmedPrefix.stands
+pub(super) open spec fn prefix_stands(owns: bool, doubted: bool, live: bool) -> bool {
+    owns && !doubted && live
+}
+
+// lean-link: confirmed_prefix = RTDB.Writer.ConfirmedPrefix.covers
+pub(super) open spec fn prefix_covers(through: u64, target: u64, last_masking: u64) -> bool {
+    target <= through && last_masking <= through
+}
+
 impl Asked {
     /// Nothing speaks against the seat that published the prefix.
     pub(super) open spec fn stands(self) -> bool {
-        self.owns_segment && !self.doubted && self.live
+        prefix_stands(self.owns_segment, self.doubted, self.live)
     }
 
     /// The prefix holds every record that the read must see, and every erase of the cut.
     pub(super) open spec fn covers(self) -> bool {
-        self.target <= self.through && self.last_masking <= self.through
+        prefix_covers(self.through, self.target, self.last_masking)
     }
 }
 
 } // verus!
+
+/// An erase still owed to readers prevents publication even at an otherwise durable head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == captured_through_spec(through, owed_notice)))]
+pub(super) fn captured_through(through: u64, owed_notice: bool) -> Option<u64> {
+    if owed_notice { return None; }
+    Some(through)
+}
+
+/// Neither a clean current stand nor a clean original stand clears uncertainty on the other one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == doubted_spec(fenced, unknown, now_fenced, now_unknown)))]
+pub(super) fn doubted(fenced: bool, unknown: bool, now_fenced: bool, now_unknown: bool) -> bool {
+    (fenced || unknown) || (now_fenced || now_unknown)
+}
 
 impl Asked {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -73,6 +106,17 @@ mod tests {
 
     const AT_TARGET: Asked =
         Asked { through: 7, target: 7, last_masking: 5, owns_segment: true, doubted: false, live: true, in_flight: false };
+
+    #[test]
+    fn a_prefix_keeps_its_exact_end_and_neither_stand_can_clear_the_other() {
+        assert_eq!(captured_through(u64::MAX, false), Some(u64::MAX));
+        assert_eq!(captured_through(0, true), None);
+        assert!(!doubted(false, false, false, false));
+        assert!(doubted(true, false, false, false));
+        assert!(doubted(false, true, false, false));
+        assert!(doubted(false, false, true, false));
+        assert!(doubted(false, false, false, true));
+    }
 
     #[test]
     fn only_an_undoubted_prefix_at_the_target_answers_now() {

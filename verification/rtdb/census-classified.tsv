@@ -38985,6 +38985,8 @@ rust/crates/writer/src/pipeline/flush/root_size.rs	growing	shell	Formats each se
 rust/crates/writer/src/pipeline/flush/root_size.rs	history_remedy	shell	Formats the history floor guidance with the permanent erase qualification.
 rust/crates/writer/src/pipeline/flush/root_size.rs	remedy	shell	Selects the operator guidance for the reported root section.
 rust/crates/writer/src/pipeline/flush/root_size.rs	told	shell	Publishes section sizes and reports a nonempty diagnostic without changing the write result.
+rust/crates/writer/src/pipeline/writer/confirmed.rs	answers	shell	Refuses a cold cut and projects the hot cut, both stands, liveness and position into doubted and Asked::answers
+rust/crates/writer/src/pipeline/writer/confirmed.rs	capture	shell	Forwards the ready head and notice debt to captured_through and keeps its exact end only with a seat and durable capture_basis
 rust/crates/writer/src/pipeline/writer/leave.rs	ask	shell	Publishes leave_step::begin under the sender lock and returns the guard.
 rust/crates/writer/src/pipeline/writer/leave.rs	asked	shell	Waits for a positive command count and remains pending after sender closure.
 rust/crates/writer/src/pipeline/writer/leave.rs	default	shell	Opens the watch channel at leave_step::initial.
