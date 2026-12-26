@@ -140,7 +140,7 @@
         "rust/crates/adapter-api/src/evidence/retired_wire.rs"
       ],
       "require": {
-        "the refusal of an unread field names it and never says of an answer that nothing was applied": "(?s)fn unread\\(message: &str, number: u32, mode: Check\\) -> Status \\{\\s*let request = crate::status::unread_field_status\\(message, number\\);\\s*if !unread_effect_unknown\\(mode\\) \\{\\s*return request;\\s*\\}.*?with_prior_use_unknown\\(\\)\\);.*?data::RefusalEffect::MayHaveApplied\\);.*?SCHEMAS\\.walk\\(schema, bytes, admit_during_walk\\(mode\\)\\).*?Fault::NoField \\{ message, number \\} => unread\\(message, number, mode\\),"
+        "the refusal of an unread field names it and never says of an answer that nothing was applied": "(?s)fn unread\\(message: &str, number: u32, mode: Check\\) -> Status \\{\\s*let request = crate::status::unread_field_status\\(message, number\\);\\s*if !unread_effect_unknown\\(mode\\) \\{\\s*return request;\\s*\\}.*?with_prior_use_unknown\\(\\)\\);.*?data::RefusalEffect::MayHaveApplied\\);.*?SCHEMAS\\.walk\\(schema, bytes, admit_evidence\\(mode\\)\\).*?Fault::NoField \\{ message, number \\} => unread\\(message, number, mode\\),"
       }
     },
     {

@@ -13,6 +13,9 @@ mod census_step;
 #[path = "../../../rust/crates/query-operators/src/keys/equality/equality_step.rs"]
 mod equality_step;
 
+#[path = "../../../rust/crates/adapter-api/src/evidence/retired_wire_step.rs"]
+mod retired_wire_step;
+
 mod laws;
 
 fn main() {}

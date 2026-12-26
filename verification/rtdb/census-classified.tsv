@@ -184,9 +184,9 @@ rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	verify	shell	c
 rust/crates/adapter-api/src/evidence/reply.rs	birth_cut	shell	birth_cut_frame and admit_writer decide; open callees: birth_cut_frame (adapter-api/src/evidence/certificate.rs), required (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_frame and admit_writer decide; open callees: inherited_cut_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide; open callees: inherited_page_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
-rust/crates/adapter-api/src/evidence/retired_wire.rs	check	shell	passes admit_during_walk to Schemas::walk and translates its typed faults
+rust/crates/adapter-api/src/evidence/retired_wire.rs	check	shell	passes admit_evidence to Schemas::walk and translates its typed faults
 rust/crates/adapter-api/src/evidence/retired_wire.rs	check_reply_fields	shell	passes Reply to check and discards the walk accounting
-rust/crates/adapter-api/src/evidence/retired_wire.rs	check_request_fields	shell	projects the field walk and retained bytes into request_charge
+rust/crates/adapter-api/src/evidence/retired_wire.rs	check_request_fields	shell	projects the field walk and retained bytes into request_memory
 rust/crates/adapter-api/src/evidence/retired_wire.rs	decode	shell	copies one tonic frame and requires the Reply walk before Prost decoding
 rust/crates/adapter-api/src/evidence/retired_wire.rs	decode_refusal	shell	checks the refusal frame before delegating decoding to Prost
 rust/crates/adapter-api/src/evidence/retired_wire.rs	decoder	shell	packages the descriptor lookup with the reply type

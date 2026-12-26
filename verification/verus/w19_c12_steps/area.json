@@ -41,6 +41,10 @@
     "proof::operand_step::null_is_decisive": "rust/crates/typed/src/filter/operand_step.rs",
     "proof::operand_step::keyset_width": "rust/crates/typed/src/filter/operand_step.rs",
     "proof::operand_step::needs_shape": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::laws::reads_share_the_query_bound": "verification/verus/w19_c12_steps/laws.rs",
+    "proof::laws::a_longer_retained_frame_never_frees_memory": "verification/verus/w19_c12_steps/laws.rs",
+    "proof::laws::an_unread_reply_never_proves_nonexecution": "verification/verus/w19_c12_steps/laws.rs",
+    "proof::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::same_name": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::read_message": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::queries_field": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
@@ -83,6 +87,61 @@
     "proof::fetch_step::stored_answer": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"
   },
   "controls": {
+    "wire_name_reversed": {
+      "defect": "A different descriptor name passes the comparison.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "name == expected", "replace": "name != expected"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "same_name", "category": "postcondition not satisfied"}]
+    },
+    "wire_sealed_unbounded": {
+      "defect": "Sealed reads can send an unbounded query list.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": " || same_name(message, \".rtdb.data.v1.SealedReadRequest\")", "replace": ""}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "read_message", "category": "postcondition not satisfied"}]
+    },
+    "wire_query_spelling": {
+      "defect": "The query list escapes its bound because only a different field is recognized.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "same_name(field, \"queries\")", "replace": "same_name(field, \"query\")"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "queries_field", "category": "postcondition not satisfied"}]
+    },
+    "wire_query_overreach": {
+      "defect": "The query cap is imposed on every field of a read.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "read_message(message) && queries_field(field)", "replace": "read_message(message) || queries_field(field)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "query_limit", "category": "postcondition not satisfied"}]
+    },
+    "wire_charge_boundary": {
+      "defect": "An exact fit is mistaken for overflow.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "more <= usize::MAX - held", "replace": "more < usize::MAX - held"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "charge_fits", "category": "postcondition not satisfied"}]
+    },
+    "wire_charge_unadded": {
+      "defect": "Additional bytes are omitted even when the sum fits.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "Some(held + more)", "replace": "Some(held)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "exact_charge", "category": "postcondition not satisfied"}]
+    },
+    "wire_charge_wrap": {
+      "defect": "Overflow resets the charge to zero.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "None => usize::MAX,", "replace": "None => 0,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "capped_charge", "category": "postcondition not satisfied"}]
+    },
+    "wire_unbilled_overhead": {
+      "defect": "The retained message excludes allocation overhead.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "capped_charge(message, overhead)", "replace": "message"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "retained_bytes", "category": "postcondition not satisfied"}]
+    },
+    "wire_unbilled_walk": {
+      "defect": "Allocations counted by the field walk are omitted.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "capped_charge(walked, retained_bytes", "replace": "capped_charge(0, retained_bytes"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "request_memory", "category": "postcondition not satisfied"}]
+    },
+    "wire_refusal_rechecked": {
+      "defect": "A status relay tries to admit the evidence while unpacking a refusal.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "Check::Request | Check::Refusal => false,", "replace": "Check::Request => false, Check::Refusal => true,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "admit_evidence", "category": "postcondition not satisfied"}]
+    },
+    "wire_unread_reply_settled": {
+      "defect": "An unread reply is mistaken for proof of nonexecution.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "Check::Reply | Check::Refusal => true,", "replace": "Check::Reply => false, Check::Refusal => true,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "unread_effect_unknown", "category": "postcondition not satisfied"}]
+    },
     "ranked_layout_bool_tag": {
       "defect": "The truncation flag is lost.",
       "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ if value { 1 } else { 0 } }", "replace": "{ 0 }"}],

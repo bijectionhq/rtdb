@@ -52,9 +52,9 @@
     "proof::lexer_step::lead": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
     "proof::lexer_step::quoted": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
     "proof::lexer_step::unescaped": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
-    "proof::message_step::request_charge": "rust/crates/adapter-api/src/message_step.rs",
-    "proof::message_step::admit_during_walk": "rust/crates/adapter-api/src/message_step.rs",
-    "proof::message_step::unread_effect_unknown": "rust/crates/adapter-api/src/message_step.rs",
+    "proof::retired_wire_step::request_memory": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::admit_evidence": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::conditions": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
@@ -689,15 +689,15 @@
       "defect": "Leaves retained request bytes out of the memory reservation.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/message_step.rs",
-          "find": "walked.saturating_add(frame)",
-          "replace": "walked"
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "retained_bytes(frame, message, overhead)",
+          "replace": "retained_bytes(0, message, overhead)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/message_step.rs",
-          "function": "request_charge",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "request_memory",
           "category": "postcondition not satisfied"
         }
       ]
@@ -706,15 +706,15 @@
       "defect": "Skips evidence admission before returning a reply.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
           "find": "Check::Reply => true,",
           "replace": "Check::Reply => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/message_step.rs",
-          "function": "admit_during_walk",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "admit_evidence",
           "category": "postcondition not satisfied"
         }
       ]
@@ -723,14 +723,14 @@
       "defect": "Treats an unread refusal as proof of nonexecution.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
           "find": "Check::Reply | Check::Refusal => true,",
           "replace": "Check::Reply => true, Check::Refusal => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
           "function": "unread_effect_unknown",
           "category": "postcondition not satisfied"
         }

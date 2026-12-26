@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind};
 pub use rtdb_wire::fields::Walked;
 use rtdb_wire::fields::{Admit, Fault, Rules, Schemas, TEXT_BYTES};
 
-use crate::message_step::{Check, admit_during_walk, unread_effect_unknown};
+use super::retired_wire_step::{Check, admit_evidence, query_limit, request_memory, unread_effect_unknown};
 use crate::data::v1::{self as data, refusal::{InvalidRequest, Reason, UnreadField}};
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
@@ -60,7 +60,7 @@ static SCHEMAS: LazyLock<Schemas<Status>> = LazyLock::new(|| {
 
 /// A read names at most [`MAX_QUERIES`] queries.
 fn most(message: &str, field: &str) -> Option<usize> {
-    (matches!(message, ".rtdb.data.v1.ReadRequest" | ".rtdb.data.v1.SealedReadRequest") && field == "queries").then_some(MAX_QUERIES)
+    query_limit(message, field, MAX_QUERIES)
 }
 
 fn schema<M: Name>() -> Result<&'static MessageSchema, Status> {
@@ -88,7 +88,7 @@ fn malformed_reply(error: prost::DecodeError) -> Status {
 }
 
 fn check(bytes: &[u8], schema: &'static MessageSchema, mode: Check) -> Result<Walked, Status> {
-    SCHEMAS.walk(schema, bytes, admit_during_walk(mode)).map_err(|fault| match fault {
+    SCHEMAS.walk(schema, bytes, admit_evidence(mode)).map_err(|fault| match fault {
         Fault::NoField { message, number } => unread(message, number, mode),
         Fault::Extension => crate::status::edep_refusal(super::certificate::unsupported_extension()),
         Fault::Refused(status) => status,
@@ -102,7 +102,7 @@ fn check(bytes: &[u8], schema: &'static MessageSchema, mode: Check) -> Result<Wa
 pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
     let walked = check(bytes, schema::<M>()?, Check::Request)?;
     // The bytes of a request may stay with the message, whose fields point into them.
-    let memory = crate::message_step::request_charge(walked.memory, bytes.len(), size_of::<M>(), TEXT_BYTES);
+    let memory = request_memory(walked.memory, bytes.len(), size_of::<M>(), TEXT_BYTES);
     Ok(Walked { memory, ..walked })
 }
 
@@ -172,6 +172,26 @@ mod tests {
     use crate::{evidence::certificate::UNSUPPORTED_CUT_EXTENSION, status};
     use data::edep_evidence::Observation;
     use prost::encoding::bytes::encode;
+
+    #[test]
+    fn only_queries_on_read_messages_have_a_descriptor_limit() {
+        for message in [".rtdb.data.v1.ReadRequest", ".rtdb.data.v1.SealedReadRequest"] {
+            assert_eq!(most(message, "queries"), Some(MAX_QUERIES));
+            assert_eq!(most(message, "query"), None);
+            assert_eq!(most(message, "Queries"), None);
+        }
+        for other in ["rtdb.data.v1.ReadRequest", ".rtdb.data.v1.ReadRequestExtra", ".rtdb.data.v1.ReadPage"] {
+            assert_eq!(most(other, "queries"), None);
+        }
+    }
+
+    #[test]
+    fn request_charge_saturates_during_retention_and_during_the_final_sum() {
+        assert_eq!(request_memory(5, 7, 11, 13), 36);
+        assert_eq!(request_memory(0, 0, usize::MAX, 1), usize::MAX);
+        assert_eq!(request_memory(0, usize::MAX, 1, 0), usize::MAX);
+        assert_eq!(request_memory(1, usize::MAX, 0, 0), usize::MAX);
+    }
 
     fn assert_unread(status: Status, message: &str, number: u32, effect: data::RefusalEffect) {
         assert_eq!(status.code(), tonic::Code::InvalidArgument);

@@ -80,11 +80,19 @@
         "rtdb_adapter_api::evidence::recovery_certificate_step::uuid_bytes_valid": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::witnessed_moment_valid": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::writer_fence_loss_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
-        "rtdb_adapter_api::message_step::admit_during_walk": "rust/crates/adapter-api/src/message_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::admit_evidence": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::capped_charge": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::charge_fits": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::exact_charge": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::queries_field": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::query_limit": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::read_message": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::request_memory": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::retained_bytes": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::same_name": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
         "rtdb_adapter_api::message_step::conditions": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
-        "rtdb_adapter_api::message_step::request_charge": "rust/crates/adapter-api/src/message_step.rs",
-        "rtdb_adapter_api::message_step::unread_effect_unknown": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -1127,8 +1135,8 @@
           "replace": "{ Some(0) }"
         },
         "w17_c05_message_admit_during_walk": {
-          "function": "rtdb_adapter_api::message_step::admit_during_walk",
-          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::admit_evidence",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
           "find": "Check::Reply => true,",
           "replace": "Check::Reply => false,",
           "defect": "Skips evidence admission before returning a reply."
@@ -1148,15 +1156,15 @@
           "defect": "Calls a recorded refusal uncertain."
         },
         "w17_c05_message_request_charge": {
-          "function": "rtdb_adapter_api::message_step::request_charge",
-          "file": "rust/crates/adapter-api/src/message_step.rs",
-          "find": "walked.saturating_add(frame)",
-          "replace": "walked",
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::request_memory",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "retained_bytes(frame, message, overhead)",
+          "replace": "retained_bytes(0, message, overhead)",
           "defect": "Leaves retained request bytes out of the memory reservation."
         },
         "w17_c05_message_unread_effect_unknown": {
-          "function": "rtdb_adapter_api::message_step::unread_effect_unknown",
-          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::unread_effect_unknown",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
           "find": "Check::Reply | Check::Refusal => true,",
           "replace": "Check::Reply => true, Check::Refusal => false,",
           "defect": "Treats an unread refusal as proof of nonexecution."
@@ -1805,6 +1813,54 @@
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
           "find": "    } else if rows {\n        StagedForm::Mixed",
           "replace": "    } else if rows {\n        StagedForm::Rows"
+        },
+        "w19_c12_wire_charge_boundary": {
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::charge_fits",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "more <= usize::MAX - held",
+          "replace": "more < usize::MAX - held"
+        },
+        "w19_c12_wire_charge_unadded": {
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::exact_charge",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "Some(held + more)",
+          "replace": "Some(held)"
+        },
+        "w19_c12_wire_charge_wrap": {
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::capped_charge",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "None => usize::MAX,",
+          "replace": "None => 0,"
+        },
+        "w19_c12_wire_name_reversed": {
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::same_name",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "name == expected",
+          "replace": "name != expected"
+        },
+        "w19_c12_wire_query_overreach": {
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::query_limit",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "read_message(message) && queries_field(field)",
+          "replace": "read_message(message) || queries_field(field)"
+        },
+        "w19_c12_wire_query_spelling": {
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::queries_field",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "same_name(field, \"queries\")",
+          "replace": "same_name(field, \"query\")"
+        },
+        "w19_c12_wire_sealed_unbounded": {
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::read_message",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": " || same_name(message, \".rtdb.data.v1.SealedReadRequest\")",
+          "replace": ""
+        },
+        "w19_c12_wire_unbilled_overhead": {
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::retained_bytes",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "capped_charge(message, overhead)",
+          "replace": "message"
         }
       }
     },

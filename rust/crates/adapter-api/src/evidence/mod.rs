@@ -35,6 +35,8 @@ pub mod member_read;
 pub mod edep;
 
 pub mod retired_wire;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retired_wire_step;
 
 /// The bytes that `fill` writes.
 fn cbor(fill: impl FnOnce(&mut Writer) -> &mut Writer) -> Vec<u8> {

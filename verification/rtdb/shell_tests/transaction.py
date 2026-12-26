@@ -4359,7 +4359,7 @@ class TransactionShellTests(ShellCase):
             ("the refusal of an unread field names it and never says of an answer that nothing was applied",
              "if !unread_effect_unknown(mode) {", ("if unread_effect_unknown(mode) {",)),
             ("the refusal of an unread field names it and never says of an answer that nothing was applied",
-             "SCHEMAS.walk(schema, bytes, admit_during_walk(mode))", ("SCHEMAS.walk(schema, bytes, false)",)),
+             "SCHEMAS.walk(schema, bytes, admit_evidence(mode))", ("SCHEMAS.walk(schema, bytes, false)",)),
             ("the retired attachment check descends through all declared message fields",
              "field_route(wire == WireType::LengthDelimited, field.child, depth)",
              ("field_route(wire == WireType::LengthDelimited, None, depth)",)),

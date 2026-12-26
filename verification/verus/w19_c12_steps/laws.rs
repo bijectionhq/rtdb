@@ -1,6 +1,6 @@
 //! Consequences of the contracts used by the production encoders and readers.
 
-use crate::{decoded_schema_step, fetch_step, layout_step, operand_step, reaction_cuts_step};
+use crate::{decoded_schema_step, fetch_step, layout_step, operand_step, reaction_cuts_step, retired_wire_step};
 use vstd::prelude::*;
 
 verus! {
@@ -42,6 +42,26 @@ proof fn hidden_held_unit_is_refused(bytes: usize, limit: usize)
 }
 
 
+
+fn reads_share_the_query_bound(maximum: usize) {
+    let ordinary = retired_wire_step::query_limit(".rtdb.data.v1.ReadRequest", "queries", maximum);
+    let sealed = retired_wire_step::query_limit(".rtdb.data.v1.SealedReadRequest", "queries", maximum);
+    assert(ordinary == Some(maximum) && sealed == ordinary);
+}
+
+fn a_longer_retained_frame_never_frees_memory(walked: usize, frame: usize, longer: usize, message: usize, overhead: usize) {
+    let first = retired_wire_step::request_memory(walked, frame, message, overhead);
+    let second = retired_wire_step::request_memory(walked, longer, message, overhead);
+    assert(first >= frame && first >= walked && first >= message && first >= overhead);
+    assert(frame <= longer ==> first <= second);
+}
+
+fn an_unread_reply_never_proves_nonexecution(mode: retired_wire_step::Check) {
+    let admits = retired_wire_step::admit_evidence(mode);
+    let uncertain = retired_wire_step::unread_effect_unknown(mode);
+    assert(admits ==> uncertain);
+    assert(!admits && uncertain <==> mode is Refusal);
+}
 
 proof fn checkpoint_order_and_rewind(version: u64, marker: u64)
     ensures

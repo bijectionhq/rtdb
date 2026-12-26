@@ -12,6 +12,9 @@ mod reaction_cuts_step;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"]
 mod fetch_step;
 
+#[path = "../../../rust/crates/adapter-api/src/evidence/retired_wire_step.rs"]
+mod retired_wire_step;
+
 mod laws;
 
 fn main() {}
