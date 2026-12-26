@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::hot_and_general_agree": "verification/verus/floor_raise/laws.rs",
     "proof::raise::sealed_over": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::raise::judge": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::raise::held_by": "rust/crates/log/src/restorable_floor/raise.rs",
@@ -15,6 +16,15 @@
     "proof::raise::judge_hot": "rust/crates/log/src/restorable_floor/raise.rs"
   },
   "controls": {
+    "unrelated_reservation_blocks_raise": {
+      "defect": "Refuse a floor even when the only reserved group is strictly beyond it.",
+      "mutate": [
+        {"file": "verification/verus/floor_raise/laws.rs", "find": "&& !held_by(reserved, at)", "replace": "&& reserved.is_none()"}
+      ],
+      "expect": [
+        {"file": "verification/verus/floor_raise/laws.rs", "function": "a_raise_keeps_what_a_recovery_reads", "category": "postcondition not satisfied"}
+      ]
+    },
     "an_image_short_of_the_floor_is_enough": {
       "defect": "The floor passes the end of the parked image, and collection drops records that only the log holds.",
       "mutate": [

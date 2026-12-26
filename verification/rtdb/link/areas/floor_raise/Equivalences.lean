@@ -26,4 +26,20 @@ theorem link_may_raise (found : Found) (head : Head) (candidate : Cut) (position
 
 #print axioms link_may_raise
 
+/-- Once a permitted raise lands, a competing proposal cannot reuse its
+observed version, and a fresh observation cannot lower or repeat the floor. -/
+theorem raise_excludes_replay (found : Found) (head : Head) (candidate other : Cut)
+    (position : Nat) (same : found.floor = head.floor.position)
+    (allowed : may_raise found candidate.position position) :
+    ∃ updated, raiseAnnex head head.version candidate = some updated ∧
+      raiseAnnex updated head.version other = none ∧
+      (other.position ≤ candidate.position → raiseAnnex updated updated.version other = none) := by
+  have won := ((link_may_raise found head candidate position same).mp allowed).2
+  refine ⟨_, won, ?_, ?_⟩
+  · simp [raiseAnnex, Nat.ne_of_lt (Nat.lt_succ_self head.version)]
+  · intro order
+    simp [raiseAnnex, Nat.not_lt.mpr order]
+
+#print axioms raise_excludes_replay
+
 end RTDB.Link.floor_raise
