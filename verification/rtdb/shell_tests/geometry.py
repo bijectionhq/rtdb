@@ -82,6 +82,15 @@ class GeometryShellTests(ShellCase):
 
     def test_geodesic_encounters_keep_the_radius_and_the_distance_at_each_cut(self):
         for law, original, mutant in (
+            ("fixed metric pieces transfer the clipped span and the measured minimum together",
+             "pieces::append(&mut answer, Encounter { from: start, to: end, closest, distance_m })",
+             "pieces::append(&mut answer, Encounter { from: start, to: end, closest: start, distance_m })"),
+            ("the geodesic solver joins every crossing and lone contact in ascending span order",
+             "profile.lone_contacts(&mut pieces);", ""),
+            ("the geodesic solver joins every crossing and lone contact in ascending span order",
+             "a.from.total_cmp(&b.from)", "b.from.total_cmp(&a.from)"),
+            ("the geodesic solver joins every crossing and lone contact in ascending span order",
+             "append(&mut answer, piece);", "answer.push(piece);"),
             ("the geodesic radius guard uses the received word and preserves the refusal",
              "encounter_step::admits_radius(within_m.to_bits())", "encounter_step::admits_radius(within_m.abs().to_bits())"),
             ("the neighbour comparison uses the current cut and an existing adjacent cut in that order",

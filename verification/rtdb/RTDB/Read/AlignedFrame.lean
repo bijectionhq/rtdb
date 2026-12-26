@@ -52,15 +52,19 @@ private theorem word_le (n x : Nat) (fits : x < 256 ^ n) (bs : Bytes) :
   rw [List.take_left' (le_length n x), List.drop_left' (le_length n x), number_le n x fits]
 
 private def padding (stop : Nat) : Bytes := List.replicate ((8 - stop % 8) % 8) 0
-private def advance (stop : Nat) : Nat := stop + (padding stop).length
+def advance (stop : Nat) : Nat := stop + (padding stop).length
 
 theorem aligned_end (stop : Nat) : advance stop = (stop + 7) / 8 * 8 := by
   simp only [advance, padding, List.length_replicate]
   omega
 
+def epochFits (stop limit : Nat) : Prop :=
+  ∃ start, stop ≤ start ∧ start % 8 = 0 ∧ start + 8 ≤ limit
+
 /-- The first aligned offset after a field fits exactly when some complete epoch can follow it. -/
 theorem epoch_room (stop limit : Nat) :
-    advance stop + 8 ≤ limit ↔ ∃ start, stop ≤ start ∧ start % 8 = 0 ∧ start + 8 ≤ limit := by
+    advance stop + 8 ≤ limit ↔ epochFits stop limit := by
+  unfold epochFits
   rw [aligned_end]
   constructor
   · intro fits
@@ -92,7 +96,7 @@ private def vStart (c : Nat) (r : Row) := advance (c + r.key.length)
 private def lStart (c : Nat) (r : Row) := advance (vStart c r + r.value.length)
 private def eStart (c : Nat) (r : Row) := advance (lStart c r + r.label.length)
 
-private def directory : Nat → List Row → Bytes
+def directory : Nat → List Row → Bytes
   | _, [] => []
   | c, r :: rs =>
     le 4 c ++ (le 4 (c + r.key.length) ++ (le 4 (vStart c r + r.value.length) ++
@@ -104,7 +108,7 @@ private def payload : Nat → List Row → Bytes
     padded c r.key ++ (padded (vStart c r) r.value ++ (padded (lStart c r) r.label ++
       (le 8 r.epoch ++ payload (eStart c r + 8) rs)))
 
-private theorem directory_length (c : Nat) (rows : List Row) :
+theorem directory_length (c : Nat) (rows : List Row) :
     (directory c rows).length = 16 * rows.length := by
   induction rows generalizing c with
   | nil => rfl
@@ -442,6 +446,7 @@ end Lease
 #print axioms Lease.cancellation_control
 
 #print axioms aligned_end
+#print axioms directory_length
 #print axioms epoch_room
 #print axioms minimum_frame
 #print axioms roundtrip

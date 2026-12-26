@@ -46071,6 +46071,9 @@
         "rtdb_geometry::encounters::geodesic::geodesic_step::sort_steps": "rust/crates/geometry/src/encounters/geodesic_step.rs",
         "rtdb_geometry::encounters::geodesic::geodesic_step::split_depth": "rust/crates/geometry/src/encounters/geodesic_step.rs",
         "rtdb_geometry::encounters::geodesic::geodesic_step::stands_on_pole": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "rtdb_geometry::encounters::pieces::append": "rust/crates/geometry/src/encounters/pieces.rs",
+        "rtdb_geometry::encounters::pieces::instant": "rust/crates/geometry/src/encounters/pieces.rs",
+        "rtdb_geometry::encounters::pieces::throughout": "rust/crates/geometry/src/encounters/pieces.rs",
         "rtdb_geometry::encounters::time_step::fresh_pair": "rust/crates/geometry/src/encounters/time_step.rs",
         "rtdb_geometry::encounters::time_step::intersection": "rust/crates/geometry/src/encounters/time_step.rs",
         "rtdb_geometry::encounters::time_step::offsets": "rust/crates/geometry/src/encounters/time_step.rs",
@@ -46611,6 +46614,30 @@
           "file": "rust/crates/geometry/src/admission_step.rs",
           "find": "if above > slots { Some(slots) }",
           "replace": "if above > slots { Some(above) }"
+        },
+        "encounter_detached_instant": {
+          "function": "rtdb_geometry::encounters::pieces::append",
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "find": "        (piece.closest, piece.distance_m)\n    } else",
+          "replace": "        (previous.closest, piece.distance_m)\n    } else"
+        },
+        "encounter_instant_extends_to_end": {
+          "function": "rtdb_geometry::encounters::pieces::instant",
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "find": "from: at, to: at, closest: at",
+          "replace": "from: at, to: 1.0, closest: at"
+        },
+        "encounter_splits_touching_pieces": {
+          "function": "rtdb_geometry::encounters::pieces::append",
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "find": "!at_most(piece.from, previous.to)",
+          "replace": "!is_above(previous.to, piece.from)"
+        },
+        "encounter_throughout_last_minimum": {
+          "function": "rtdb_geometry::encounters::pieces::throughout",
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "find": "to: 1.0, closest: 0.0",
+          "replace": "to: 1.0, closest: 1.0"
         },
         "encounter_early_start": {
           "function": "rtdb_geometry::encounters::time_step::intersection",
@@ -103603,6 +103630,10 @@
         "rtdb_value::aligned::aligned_step::starts_at": "rust/crates/value/src/aligned_step.rs",
         "rtdb_value::aligned::aligned_step::supported": "rust/crates/value/src/aligned_step.rs",
         "rtdb_value::aligned::aligned_step::zero_padding": "rust/crates/value/src/aligned_step.rs",
+        "rtdb_value::aligned::layout::aligned": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::aligned::layout::capacity": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::aligned::layout::epoch_end": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::aligned::layout::payload": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::bytes_value32": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::encode": "rust/crates/value/src/big_endian.rs",

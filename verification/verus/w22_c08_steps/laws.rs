@@ -2,6 +2,7 @@
 
 use crate::{
     carry_step as carry, geodesic_step as geodesic, ledger_step as ledger, reactions_step as reactions,
+    pieces::{Encounter, append, instant},
     restored_opening_step as opening,
 };
 use vstd::prelude::*;
@@ -141,6 +142,18 @@ fn the_minimum_is_independent_of_direction(from: f64, to: f64, first: f64, secon
     let reverse = geodesic::closest_cut(to, from, second, first);
     assert(forward != reverse ==> first.ieee_le(second) && second.ieee_le(first));
     assert(forward != reverse ==> forward == from && reverse == to);
+}
+
+/// A point exactly at the end neither splits the encounter nor moves a tied minimum.
+fn touching_preserves_the_first_minimum(start: f64, end: f64, closest: f64, distance: f64)
+    requires crate::float::ieee(), crate::float::number(end),
+{
+    let mut answer = Vec::new();
+    append(&mut answer, Encounter { from: start, to: end, closest, distance_m: distance });
+    append(&mut answer, instant(end, distance));
+    assert(answer@.len() == 1);
+    assert(answer@[0].from == start && answer@[0].to == end);
+    assert(answer@[0].closest == closest && answer@[0].distance_m == distance);
 }
 
 /// Halving ends: an interval at the deepest level is never halved.

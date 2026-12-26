@@ -6,6 +6,7 @@
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/typed/src/bound/ledger.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs",
+    "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/encounters/geodesic.rs"
   ],
   "flags": [
@@ -52,6 +53,10 @@
     "proof::geodesic_step::crossing": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::is_above_middle": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::sort_steps": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "proof::pieces::append": "rust/crates/geometry/src/encounters/pieces.rs",
+    "proof::pieces::instant": "rust/crates/geometry/src/encounters/pieces.rs",
+    "proof::pieces::throughout": "rust/crates/geometry/src/encounters/pieces.rs",
+    "proof::laws::touching_preserves_the_first_minimum": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::a_kept_count_goes_to_one_place": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::a_forgetful_meter_starts_again": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::what_is_written_is_opened": "verification/verus/w22_c08_steps/laws.rs",
@@ -69,6 +74,58 @@
     "proof::laws::halving_ends": "verification/verus/w22_c08_steps/laws.rs"
   },
   "controls": {
+    "encounter_instant_extends_to_end": {
+      "defect": "A lone contact lasts until the end of the motion.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/encounters/pieces.rs",
+        "find": "from: at, to: at, closest: at",
+        "replace": "from: at, to: 1.0, closest: at"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/encounters/pieces.rs",
+        "function": "instant",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "encounter_throughout_last_minimum": {
+      "defect": "The last instant wins when the separation stays constant.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/encounters/pieces.rs",
+        "find": "to: 1.0, closest: 0.0",
+        "replace": "to: 1.0, closest: 1.0"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/encounters/pieces.rs",
+        "function": "throughout",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "encounter_splits_touching_pieces": {
+      "defect": "Equal endpoints force two encounters.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/encounters/pieces.rs",
+        "find": "!at_most(piece.from, previous.to)",
+        "replace": "!is_above(previous.to, piece.from)"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/encounters/pieces.rs",
+        "function": "append",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "encounter_detached_instant": {
+      "defect": "A new shorter distance keeps the old minimum's timestamp.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/encounters/pieces.rs",
+        "find": "        (piece.closest, piece.distance_m)\n    } else",
+        "replace": "        (previous.closest, piece.distance_m)\n    } else"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/encounters/pieces.rs",
+        "function": "append",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w22_c08_carry_ended": {
       "defect": "Shows nothing for a step that was closed in time.",
       "mutate": [

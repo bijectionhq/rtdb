@@ -1,0 +1,23 @@
+[
+  {
+    "name": "an_aligned_field_consumes_another_word",
+    "file": "rust/crates/value/src/aligned/layout.rs",
+    "find": "(stop + 7) / 8 * 8",
+    "replace": "(stop + 8) / 8 * 8",
+    "theorem": "link_aligned_spec"
+  },
+  {
+    "name": "one_directory_offset_is_not_charged",
+    "file": "rust/crates/value/src/aligned/layout.rs",
+    "find": "16 + 16 * count\n",
+    "replace": "16 + 12 * count\n",
+    "theorem": "link_payload_spec"
+  },
+  {
+    "name": "an_epoch_needs_a_spare_byte",
+    "file": "rust/crates/value/src/aligned/layout.rs",
+    "find": "    start + 8 <= limit\n",
+    "replace": "    start + 8 < limit\n",
+    "theorem": "link_epoch_end_spec"
+  }
+]

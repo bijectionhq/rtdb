@@ -7,7 +7,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod geodesic_step;
 
-use super::Encounter;
+use super::{Encounter, pieces::{append, instant, throughout}};
 use geodesic_step::Crossing;
 use crate::{
     predicates::point_distance,
@@ -191,26 +191,6 @@ pub(super) fn validate_radius(within_m: f64) -> Result<(), GeometryRefusal> {
     Ok(())
 }
 
-/// The paths stay apart by one distance the whole time.
-fn throughout(distance_m: f64) -> Encounter {
-    Encounter {
-        from: 0.0,
-        to: 1.0,
-        closest: 0.0,
-        distance_m,
-    }
-}
-
-/// The paths meet for one instant.
-fn instant(at: f64, distance_m: f64) -> Encounter {
-    Encounter {
-        from: at,
-        to: at,
-        closest: at,
-        distance_m,
-    }
-}
-
 /// Whether both paths stand on the pole that the left one starts on.
 fn share_pole(left: [Pos; 2], right: [Pos; 2]) -> bool {
     let latitude = left[0][1];
@@ -249,7 +229,11 @@ pub fn intervals(
         pieces.len().max(2).ilog2() as usize + 1,
     ))?;
     pieces.sort_by(|a, b| a.from.total_cmp(&b.from).then(a.to.total_cmp(&b.to)));
-    Ok(joined(pieces))
+    let mut answer = Vec::new();
+    for piece in pieces {
+        append(&mut answer, piece);
+    }
+    Ok(answer)
 }
 
 /// The encounters within a radius of zero: single instants.
@@ -409,26 +393,6 @@ impl Profile {
             }
         }
     }
-}
-
-/// The union of pieces in ascending order. Pieces that meet are one encounter.
-fn joined(pieces: Vec<Encounter>) -> Vec<Encounter> {
-    let mut answer: Vec<Encounter> = Vec::new();
-    for piece in pieces {
-        if let Some(previous) = answer
-            .last_mut()
-            .filter(|previous| piece.from <= previous.to)
-        {
-            previous.to = previous.to.max(piece.to);
-            if piece.distance_m < previous.distance_m {
-                previous.closest = piece.closest;
-                previous.distance_m = piece.distance_m;
-            }
-        } else {
-            answer.push(piece);
-        }
-    }
-    answer
 }
 
 #[cfg(test)]

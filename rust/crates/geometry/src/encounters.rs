@@ -13,6 +13,9 @@ pub mod geodesic;
 mod encounter_step;
 use encounter_step::{Cover, MotionFault};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pieces;
+pub use pieces::Encounter;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod time_step;
 
 /// One declared separation model governs candidate dilation and refinement.
@@ -101,14 +104,6 @@ impl Metric {
 }
 
 pub const PROFILE: &str = "wgs84-fixed-latitude-equirectangular-v1";
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Encounter {
-    pub from: f64,
-    pub to: f64,
-    pub closest: f64,
-    pub distance_m: f64,
-}
 
 fn validate_fixed_metric(reference_latitude: f64, within_m: f64) -> Result<(), GeometryRefusal> {
     if !encounter_step::admits_metric(reference_latitude.to_bits(), within_m.to_bits()) {
@@ -377,20 +372,7 @@ pub fn intervals(
             let distance = libm::hypot(a[0] + v[0] * at, a[1] + v[1] * at);
             (from + start, from + end, from + at, distance)
         };
-        if let Some(previous) = answer.last_mut().filter(|previous| start <= previous.to) {
-            previous.to = previous.to.max(end);
-            if distance_m < previous.distance_m {
-                previous.closest = closest;
-                previous.distance_m = distance_m;
-            }
-        } else {
-            answer.push(Encounter {
-                from: start,
-                to: end,
-                closest,
-                distance_m,
-            });
-        }
+        pieces::append(&mut answer, Encounter { from: start, to: end, closest, distance_m });
     }
     Ok(answer)
 }
@@ -398,6 +380,23 @@ pub fn intervals(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gap_starts_a_piece_and_touching_retains_the_first_equal_minimum() {
+        let mut answer = Vec::new();
+        pieces::append(&mut answer, pieces::instant(0.0, 0.5));
+        pieces::append(&mut answer, Encounter { from: 0.25, to: 0.5, closest: 0.25, distance_m: 2.0 });
+        pieces::append(&mut answer, Encounter { from: 0.5, to: 1.0, closest: 0.75, distance_m: 2.0 });
+        assert_eq!(answer, vec![
+            pieces::instant(0.0, 0.5),
+            Encounter { from: 0.25, to: 1.0, closest: 0.25, distance_m: 2.0 },
+        ]);
+        pieces::append(&mut answer, pieces::instant(0.875, 1.0));
+        assert_eq!(answer, vec![
+            pieces::instant(0.0, 0.5),
+            Encounter { from: 0.25, to: 1.0, closest: 0.875, distance_m: 1.0 },
+        ]);
+    }
 
     #[test]
     fn both_metrics_share_the_closed_radius_range_at_either_pole() {
