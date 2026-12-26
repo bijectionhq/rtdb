@@ -1,15 +1,13 @@
 //! Bounded keeper annex for a head that names immutable control evidence.
 
 use super::*;
-use super::optional::{optional, write};
+use super::optional::{optional, read_deadlines, write, write_deadlines};
 use rtdb_value::field::array as take;
 
 const TAG: &[u8] = b"rtdb/head-annex/v10";
 const FLOOR_TIME: u16 = 1 << 0;
 const FLOOR_LSN: u16 = 1 << 1;
 const CEILING: u16 = 1 << 2;
-const SLOTS: u16 = 1 << 3;
-const FIRED: u16 = 1 << 4;
 const RETAINED_SLOTS: u16 = 1 << 7;
 /// Only the End of a drop has it. Such an annex has no open slots, whose room the digest takes.
 const END_ORDER: u16 = 1 << 11;
@@ -37,10 +35,8 @@ pub(super) fn decode(mut input: &[u8]) -> Option<HeadAnnex> {
     let time_micros = optional(&mut input, flags, FLOOR_TIME)?.map(i64::from_be_bytes);
     let floor_lsn = optional(&mut input, flags, FLOOR_LSN)?.map(u64::from_be_bytes).map(Lsn);
     let version_ceiling = optional(&mut input, flags, CEILING)?.map(u64::from_be_bytes).map(Version);
-    let row_deadlines = RowDeadlineRoots {
-        slots: optional(&mut input, flags, SLOTS)?,
-        fired: optional(&mut input, flags, FIRED)?,
-    };
+    let (slots, fired) = read_deadlines(&mut input, flags)?;
+    let row_deadlines = RowDeadlineRoots { slots, fired };
     let (collected_before, collection_candidate, mut input) = collection::read(input, position, flags)?;
     let retained_deadline_slots = optional(&mut input, flags, RETAINED_SLOTS)?;
     let neutral_digest = match pending {
@@ -74,8 +70,7 @@ pub(super) fn encode(annex: &HeadAnnex, control: ControlDigest) -> Bytes {
     write(&mut out, &mut flags, FLOOR_TIME, annex.floor.time_micros.map(i64::to_be_bytes));
     write(&mut out, &mut flags, FLOOR_LSN, annex.floor_lsn.map(|at| at.0.to_be_bytes()));
     write(&mut out, &mut flags, CEILING, annex.version_ceiling.map(|ceiling| ceiling.0.to_be_bytes()));
-    write(&mut out, &mut flags, SLOTS, annex.row_deadlines.slots);
-    write(&mut out, &mut flags, FIRED, annex.row_deadlines.fired);
+    flags |= write_deadlines(&mut out, annex.row_deadlines.slots, annex.row_deadlines.fired);
     flags |= collection::append(&mut out, annex.collected_before, annex.collection_candidate);
     write(&mut out, &mut flags, RETAINED_SLOTS, annex.retained_deadline_slots);
     if let Some(neutral) = annex.neutral_digest {

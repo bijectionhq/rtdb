@@ -2,6 +2,7 @@
 // it untouched, and fields split the input without a gap or an overlap.
 
 use crate::big_endian;
+use crate::optional::{Root, root_bytes};
 use crate::field::{a_part_is_taken, be_number, prefixed, bytes32, numbers_have_one_form, prefixed_field, put_u32, put_u64, taken, u32_le, u64_le};
 use vstd::bytes::*;
 use vstd::prelude::*;
@@ -120,6 +121,47 @@ fn flagged_round_trip<const N: usize>(value: Option<[u8; N]>, before: u16, flag:
         assert(cursor@ == suffix@);
     }
     (read, cursor.len(), flags)
+}
+
+/// M59 for the two bounded deadline fields, including every byte of the next section.
+fn deadline_pair_round_trip(slots: Root, fired: Root, other: u16, suffix: &[u8]) -> (out: Option<(Root, Root)>)
+    requires other & 24u16 == 0,
+    ensures out == Some((slots, fired)),
+{
+    let mut wire = Vec::new();
+    let mask = crate::optional::write_deadlines(&mut wire, slots, fired);
+    let flags = other | mask;
+    crate::field::put(&mut wire, suffix);
+    proof {
+        assert(other & 24u16 == 0 && (mask == 0 || mask == 8 || mask == 16 || mask == 24)
+            ==> ((other | mask) & !24u16 == other
+                && ((other | mask) & 8u16 != 0) == (mask == 8 || mask == 24)
+                && ((other | mask) & 16u16 != 0) == (mask == 16 || mask == 24))) by (bit_vector);
+        assert(flags & !24u16 == other);
+        assert((flags & 8u16 != 0) == slots.is_some());
+        assert((flags & 16u16 != 0) == fired.is_some());
+        assert(wire@ =~= root_bytes(slots) + root_bytes(fired) + suffix@);
+    }
+    let mut cursor = wire.as_slice();
+    let (open, done) = crate::optional::read_deadlines(&mut cursor, flags)?;
+    proof {
+        let first = root_bytes(slots);
+        let second = root_bytes(fired);
+        let a = root_bytes(open);
+        let b = root_bytes(done);
+        assert(first.len() == a.len() && second.len() == b.len());
+        assert(wire@ =~= first + (second + suffix@));
+        assert(wire@ =~= a + (b + cursor@));
+        a_part_is_taken(first, second + suffix@);
+        a_part_is_taken(a, b + cursor@);
+        assert(first == a && second + suffix@ == b + cursor@);
+        a_part_is_taken(second, suffix@);
+        a_part_is_taken(b, cursor@);
+        assert(second == b && cursor@ == suffix@);
+        if let (Some(left), Some(right)) = (slots, open) { assert(left =~= right); }
+        if let (Some(left), Some(right)) = (fired, done) { assert(left =~= right); }
+    }
+    Some((open, done))
 }
 
 /// Two written numbers are read back in order.

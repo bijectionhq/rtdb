@@ -36,6 +36,9 @@
     "proof::laws::held_votes_round_trip": "verification/verus/byte_fields/laws.rs",
     "proof::optional::put_optional": "rust/crates/log/src/head_annex/optional.rs",
     "proof::optional::read_optional": "rust/crates/log/src/head_annex/optional.rs",
+    "proof::optional::write_deadlines": "rust/crates/log/src/head_annex/optional.rs",
+    "proof::optional::read_deadlines": "rust/crates/log/src/head_annex/optional.rs",
+    "proof::laws::deadline_pair_round_trip": "verification/verus/byte_fields/laws.rs",
     "proof::optional::write": "rust/crates/log/src/head_annex/optional.rs",
     "proof::optional::optional": "rust/crates/log/src/head_annex/optional.rs",
     "proof::laws::tagged_round_trip": "verification/verus/byte_fields/laws.rs",
@@ -101,6 +104,21 @@
       "defect": "Replace the recovered segment with the all-zero identity.",
       "mutate": [{"file": "verification/verus/byte_fields/laws.rs", "find": "    Some((id, end))", "replace": "    Some(([0u8; 16], end))"}],
       "expect": [{"file": "verification/verus/byte_fields/laws.rs", "function": "held_votes_round_trip", "category": "postcondition not satisfied"}]
+    },
+    "annex_drops_the_fired_bit": {
+      "defect": "Discard the fired root presence bit after writing both roots.",
+      "mutate": [{"file":"rust/crates/log/src/head_annex/optional.rs","find":"    mask\n}","replace":"    mask & 8\n}"}],
+      "expect": [{"file":"rust/crates/log/src/head_annex/optional.rs","function":"write_deadlines","category":"postcondition not satisfied"}]
+    },
+    "annex_transposes_deadline_roots": {
+      "defect": "A decoder exchanges the open slots with the fired root.",
+      "mutate": [{"file":"rust/crates/log/src/head_annex/optional.rs","find":"    Some((slots, fired))\n}","replace":"    Some((fired, slots))\n}"}],
+      "expect": [{"file":"rust/crates/log/src/head_annex/optional.rs","function":"read_deadlines","category":"postcondition not satisfied"}]
+    },
+    "annex_round_trip_repeats_the_open_root": {
+      "defect": "Report the open digest twice instead of the two independently optional roots.",
+      "mutate": [{"file":"verification/verus/byte_fields/laws.rs","find":"    Some((open, done))","replace":"    Some((open, open))"}],
+      "expect": [{"file":"verification/verus/byte_fields/laws.rs","function":"deadline_pair_round_trip","category":"postcondition not satisfied"}]
     },
     "annex_unknown_tag_is_absent": {
       "defect": "Read an unknown field tag as an absent field.",

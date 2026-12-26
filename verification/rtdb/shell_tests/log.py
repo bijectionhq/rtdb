@@ -331,6 +331,11 @@ class LogShellTests(ShellCase):
 
     def test_both_annexes_use_the_collection_section(self):
         for law, original, changed in (
+            ("the bounded deadline pair precedes collection in slots and fired order",
+             "let (slots, fired) = read_deadlines(&mut input, flags)?;", "let (fired, slots) = read_deadlines(&mut input, flags)?;"),
+            ("the bounded deadline pair precedes collection in slots and fired order",
+             "flags |= write_deadlines(&mut out, annex.row_deadlines.slots, annex.row_deadlines.fired);",
+             "flags = write_deadlines(&mut out, annex.row_deadlines.slots, annex.row_deadlines.fired);"),
             ("the bounded layout carries both collection positions and the deadline through the shared section",
              "collection::read(input, position, flags)?", "collection::read(input, u64::MAX, flags)?"),
             ("the bounded layout carries both collection positions and the deadline through the shared section",

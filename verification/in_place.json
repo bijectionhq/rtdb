@@ -68711,8 +68711,10 @@
         "rtdb_log::head_annex::head_annex_step::standing_payload": "rust/crates/log/src/head_annex_step.rs",
         "rtdb_log::head_annex::optional::optional": "rust/crates/log/src/head_annex/optional.rs",
         "rtdb_log::head_annex::optional::put_optional": "rust/crates/log/src/head_annex/optional.rs",
+        "rtdb_log::head_annex::optional::read_deadlines": "rust/crates/log/src/head_annex/optional.rs",
         "rtdb_log::head_annex::optional::read_optional": "rust/crates/log/src/head_annex/optional.rs",
         "rtdb_log::head_annex::optional::write": "rust/crates/log/src/head_annex/optional.rs",
+        "rtdb_log::head_annex::optional::write_deadlines": "rust/crates/log/src/head_annex/optional.rs",
         "rtdb_log::head_step::admit_resume_decision": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::check_floor_presence": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::combine_policy_fits": "rust/crates/log/src/head_step.rs",
@@ -69393,6 +69395,18 @@
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
       },
       "controls": {
+        "annex_drops_the_fired_bit": {
+          "function": "rtdb_log::head_annex::optional::write_deadlines",
+          "file": "rust/crates/log/src/head_annex/optional.rs",
+          "find": "    mask\n}",
+          "replace": "    mask & 8\n}"
+        },
+        "annex_transposes_deadline_roots": {
+          "function": "rtdb_log::head_annex::optional::read_deadlines",
+          "file": "rust/crates/log/src/head_annex/optional.rs",
+          "find": "    Some((slots, fired))\n}",
+          "replace": "    Some((fired, slots))\n}"
+        },
         "annex_ignores_present_field": {
           "function": "rtdb_log::head_annex::optional::optional",
           "file": "rust/crates/log/src/head_annex/optional.rs",
