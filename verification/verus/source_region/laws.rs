@@ -1,9 +1,16 @@
 // An erase of a family imported from a lost region is not purged by what this storage domain destroyed alone
 // (RTDB `Erase.ReplacedRegion`).
-use crate::source_region::{PurgeStanding, purge_standing};
+use crate::source_region::{PurgeStanding, carried_observation, purge_standing};
 use vstd::prelude::*;
 
 verus! {
+
+fn a_carried_purge_records_the_exact_stamp(destroyed: bool, pending: bool, recorded: Option<i64>, at: i64) {
+    let observed = carried_observation(destroyed, pending, recorded);
+    assert(observed == Some(at) <==> (destroyed && !pending && recorded == Some(at)));
+    let repeated = carried_observation(destroyed, pending, observed);
+    assert(repeated == observed);
+}
 
 /// SOURCE-REGION-1: no settlement of this storage domain purges an erase while a lost region has no statement.
 fn an_imported_family_waits_for_a_statement(settled_here: bool) {

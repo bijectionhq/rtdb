@@ -11,10 +11,11 @@ use rtdb_value::{
     coord::{Cut, DatabaseId, TimedCut},
     error::Result,
     settle::record_at,
+    timestamp::Timestamp,
 };
 use uuid::Uuid;
 
-use super::{ErasureRecords, RetiredErase, lost_regions::{LostRegions, outstanding_since}, source_region::{PurgeStanding, carried_standing}};
+use super::{ErasureRecords, RetiredErase, lost_regions::{LostRegions, outstanding_since}, source_region::carried_observation};
 
 impl ErasureRecords<'_> {
     /// The erase of this issuer at `position` as `replacement` can answer for it, a database of the family that an import bore
@@ -26,22 +27,40 @@ impl ErasureRecords<'_> {
         let (requested_at, erase_by) = (erase.requested_at, erase.erase_by);
         let target = rtdb_history::erasure_time::purge_target(erase.t_e).unwrap_or(erase_by);
         let lost = LostRegions::read(self.store, replacement).await?;
+        let destroyed = !lost.destroyed.is_empty();
+        let pending = !lost.outstanding.is_empty();
         let stated = record_at(lost.destroyed.iter().map(|region| Some(region.recorded_at)));
         let mut evidence = PurgeFacts {
             erased, databases: vec![DatabaseId::from_uuid(self.issuer)], held: rtdb_typed::held_losses::copies_of(&erase.held_losses),
-            backups: 0, pages: 0, derived: 0, sections: 0, settled: stated.filter(|_| lost.outstanding.is_empty()),
+            backups: 0, pages: 0, derived: 0, sections: 0,
+            settled: carried_observation(destroyed, pending, stated.map(|at| at.0)).map(Timestamp),
             audited: &Default::default(), routers: &Default::default(), routers_at: None, kept_totals: Default::default(),
             durable: None, family_mask_digest: None,
         }.evidence();
         evidence.lost_regions = lost.destroyed;
-        let standing = carried_standing(!evidence.lost_regions.is_empty(), !lost.outstanding.is_empty());
-        let state = match (standing, evidence.record_at()) {
-            (PurgeStanding::Purged, Some(observed)) => ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence },
-            (standing, _) => ErasureState::Pending {
+        let state = match carried_observation(destroyed, pending, evidence.record_at().map(|at| at.0)) {
+            Some(at) => ErasureState::Purged { erased, requested_at, observed: Timestamp(at), target, erase_by, evidence },
+            None => ErasureState::Pending {
                 erased, requested_at, target, erase_by, family_masked: true,
-                replica_unavailable_regions: if standing == PurgeStanding::SourceOutstanding { outstanding_since(lost.outstanding) } else { Default::default() },
+                replica_unavailable_regions: outstanding_since(lost.outstanding),
             },
         };
         Ok(Some(RetiredErase { state, erase_ordinals: erase.erase_ordinals, held_losses: erase.held_losses }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_carried_receipt_requires_every_statement_and_its_own_record_time() {
+        for (destroyed, pending) in [(false, false), (false, true), (true, true)] {
+            assert_eq!(carried_observation(destroyed, pending, Some(11)), None);
+        }
+        assert_eq!(carried_observation(true, false, None), None);
+        for at in [i64::MIN, 0, i64::MAX] {
+            assert_eq!(carried_observation(true, false, Some(at)), Some(at));
+        }
     }
 }

@@ -160,7 +160,7 @@
         "rust/crates/erasure/src/settlement/carried.rs"
       ],
       "require": {
-        "the receipt of a carried erase waits for the statement about every lost region": "LostRegions::read\\(self\\.store, replacement\\)\\.await\\?;[\\s\\S]*?evidence\\.lost_regions = lost\\.destroyed;\\s*let standing = carried_standing\\(!evidence\\.lost_regions\\.is_empty\\(\\), !lost\\.outstanding\\.is_empty\\(\\)\\);\\s*let state = match \\(standing, evidence\\.record_at\\(\\)\\) \\{"
+        "the receipt of a carried erase waits for the statement about every lost region": "let lost = LostRegions::read\\(self\\.store, replacement\\)\\.await\\?;\\s*let destroyed = !lost\\.destroyed\\.is_empty\\(\\);\\s*let pending = !lost\\.outstanding\\.is_empty\\(\\);\\s*let stated = record_at\\(lost\\.destroyed\\.iter\\(\\)\\.map\\(\\|region\\| Some\\(region\\.recorded_at\\)\\)\\);[\\s\\S]*?settled: carried_observation\\(destroyed, pending, stated\\.map\\(\\|at\\| at\\.0\\)\\)\\.map\\(Timestamp\\),[\\s\\S]*?evidence\\.lost_regions = lost\\.destroyed;\\s*let state = match carried_observation\\(destroyed, pending, evidence\\.record_at\\(\\)\\.map\\(\\|at\\| at\\.0\\)\\) \\{\\s*Some\\(at\\) => ErasureState::Purged \\{ erased, requested_at, observed: Timestamp\\(at\\), target, erase_by, evidence \\},\\s*None => ErasureState::Pending \\{\\s*erased, requested_at, target, erase_by, family_masked: true,\\s*replica_unavailable_regions: outstanding_since\\(lost\\.outstanding\\),"
       }
     }
   ]

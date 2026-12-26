@@ -38,6 +38,15 @@ theorem carried_ready_iff (destroyed pending : Bool) :
     carriedReady destroyed pending = true ↔ destroyed = true ∧ pending = false := by
   cases destroyed <;> cases pending <;> decide
 
+/-- Every statement has to be present before a recorded time can date a carried receipt. -/
+def carriedStamp (destroyed pending : Bool) (recorded : Option Int) : Option Int :=
+  if carriedReady destroyed pending then recorded else none
+
+theorem carried_stamp_iff (destroyed pending : Bool) (recorded : Option Int) (observed : Int) :
+    carriedStamp destroyed pending recorded = some observed ↔
+      destroyed = true ∧ pending = false ∧ recorded = some observed := by
+  cases destroyed <;> cases pending <;> simp [carriedStamp, carriedReady, purges]
+
 inductive Region
   | here
   | lost
@@ -81,6 +90,12 @@ def outstanding (recorded stated : List Loss) : Bool := recorded.any fun loss =>
 theorem outstanding_false_iff (recorded stated : List Loss) :
     outstanding recorded stated = false ↔ ∀ loss ∈ recorded, loss ∈ stated := by
   simp [outstanding, List.any_eq_false]
+
+theorem a_carried_receipt_covers_each_loss (recorded stated : List Loss) (stamp : Option Int) (observed : Int)
+    (receipt : carriedStamp (!stated.isEmpty) (outstanding recorded stated) stamp = some observed) :
+    stated.isEmpty = false ∧ (∀ loss ∈ recorded, loss ∈ stated) ∧ stamp = some observed := by
+  obtain ⟨nonempty, complete, dated⟩ := (carried_stamp_iff _ _ _ _).mp receipt
+  exact ⟨by simpa using nonempty, (outstanding_false_iff _ _).mp complete, dated⟩
 
 /-- A purged erase has no copy here and none in any region the family was ever lost from. -/
 theorem a_purged_erase_has_no_copy_after_any_number_of_losses (here : Copy → Prop) (lost : Loss → Copy → Prop)

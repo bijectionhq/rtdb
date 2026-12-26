@@ -1797,7 +1797,7 @@ The table says what is registered. A run record says what passed.
 | [`slot_end`](../verus/slot_end/area.json) | 15 | 15 | `rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs` |
 | [`slot_table`](../verus/slot_table/area.json) | 24 | 17 | `rust/crates/query-operators/src/slot_table.rs` |
 | [`sorted_prefix`](../verus/sorted_prefix/area.json) | 5 | 6 | `rust/crates/plan/src/sorted_prefix.rs` |
-| [`source_region`](../verus/source_region/area.json) | 4 | 2 | `rust/crates/erasure/src/settlement/source_region.rs` |
+| [`source_region`](../verus/source_region/area.json) | 7 | 6 | `rust/crates/erasure/src/settlement/source_region.rs` |
 | [`spatial_candidates`](../verus/spatial_candidates/area.json) | 6 | 10 | `rust/crates/geometry/src/spatial_index/sought.rs` |
 | [`spatial_declaration`](../verus/spatial_declaration/area.json) | 4 | 2 | `rust/crates/format/src/spatial_index_spec/frame.rs` |
 | [`spatial_key`](../verus/spatial_key/area.json) | 36 | 22 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/spatial_key.rs` |

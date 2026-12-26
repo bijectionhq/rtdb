@@ -13,6 +13,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::source_region::carried_observation": "rust/crates/erasure/src/settlement/source_region.rs",
+    "proof::laws::a_carried_purge_records_the_exact_stamp": "verification/verus/source_region/laws.rs",
     "proof::source_region::carried_standing": "rust/crates/erasure/src/settlement/source_region.rs",
     "proof::source_region::purge_standing": "rust/crates/erasure/src/settlement/source_region.rs",
     "proof::laws::an_imported_family_waits_for_a_statement": "verification/verus/source_region/laws.rs",
@@ -20,6 +22,16 @@
     "proof::laws::a_family_no_region_holds_is_purged_by_its_receipt": "verification/verus/source_region/laws.rs"
   },
   "controls": {
+    "an_undated_carried_receipt_gets_epoch_zero": {
+      "defect": "Complete regional statements manufacture a time for an undated receipt.",
+      "mutate": [{"file": "rust/crates/erasure/src/settlement/source_region.rs", "find": "PurgeStanding::Purged => recorded,", "replace": "PurgeStanding::Purged => match recorded { Some(at) => Some(at), None => Some(0) },"}],
+      "expect": [{"file": "rust/crates/erasure/src/settlement/source_region.rs", "function": "carried_observation", "category": "postcondition not satisfied"}]
+    },
+    "a_partial_date_escapes_a_pending_region": {
+      "defect": "The date of one statement settles a carried receipt despite another outstanding loss.",
+      "mutate": [{"file": "rust/crates/erasure/src/settlement/source_region.rs", "find": "PurgeStanding::SourceOutstanding | PurgeStanding::Owed => None,", "replace": "PurgeStanding::SourceOutstanding | PurgeStanding::Owed => recorded,"}],
+      "expect": [{"file": "rust/crates/erasure/src/settlement/source_region.rs", "function": "carried_observation", "category": "postcondition not satisfied"}]
+    },
     "partial_statements_clear_import": {
       "defect": "One statement excuses a second outstanding region.",
       "mutate": [

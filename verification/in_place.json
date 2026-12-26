@@ -27509,6 +27509,7 @@
         "rtdb_erasure::settlement::settlement_step::source_stands": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::stands_in": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::summed": "rust/crates/erasure/src/settlement_step.rs",
+        "rtdb_erasure::settlement::source_region::carried_observation": "rust/crates/erasure/src/settlement/source_region.rs",
         "rtdb_erasure::settlement::source_region::carried_standing": "rust/crates/erasure/src/settlement/source_region.rs",
         "rtdb_erasure::settlement::source_region::purge_standing": "rust/crates/erasure/src/settlement/source_region.rs",
         "rtdb_erasure::storage::storage_step::archive_inputs": "rust/crates/erasure/src/storage_step.rs",
@@ -28061,6 +28062,13 @@
           "file": "rust/crates/erasure/src/overlooked.rs",
           "find": "    if permanent { Ok(None) } else { Err(error) }",
           "replace": "    Ok(None)"
+        },
+        "an_undated_carried_receipt_gets_epoch_zero": {
+          "function": "rtdb_erasure::settlement::source_region::carried_observation",
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "find": "PurgeStanding::Purged => recorded,",
+          "replace": "PurgeStanding::Purged => match recorded { Some(at) => Some(at), None => Some(0) },",
+          "defect": "Complete regional statements manufacture a time for an undated receipt."
         },
         "partial_statements_clear_import": {
           "function": "rtdb_erasure::settlement::source_region::carried_standing",

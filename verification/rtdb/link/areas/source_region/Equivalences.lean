@@ -12,6 +12,12 @@ theorem link_carried_ready (destroyed pending : Bool) :
   rw [RTDB.Erase.ReplacedRegion.carried_ready_iff]
   cases destroyed <;> cases pending <;> simp [carried_ready]
 
+theorem link_carried_stamp (destroyed pending : Bool) (recorded : Option Int) :
+    carried_stamp destroyed pending recorded =
+      RTDB.Erase.ReplacedRegion.carriedStamp destroyed pending recorded := by
+  simp [carried_stamp, RTDB.Erase.ReplacedRegion.carriedStamp, link_carried_ready]
+
+#print axioms link_carried_stamp
 #print axioms link_carried_ready
 #print axioms link_purges
 

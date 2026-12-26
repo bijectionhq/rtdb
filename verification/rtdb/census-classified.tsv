@@ -10378,6 +10378,7 @@ rust/crates/erasure/src/settlement.rs	source_progress	shell	source_stands of set
 rust/crates/erasure/src/settlement.rs	sources_current	shell	asks discharge_sources, closed_again, source_progress and source_logs in turn and collects the logs
 rust/crates/erasure/src/settlement.rs	standing_members	shell	lists the members that the settlement does not record as disposed
 rust/crates/erasure/src/settlement.rs	state	shell	foreign_cut of settlement_step.rs decides the refusal; asks `settlement` and wraps its answer
+rust/crates/erasure/src/settlement/carried.rs	carried	shell	Reads carried marks and checked losses, applies carried_observation to line and receipt dates and reports outstanding_since on a pending decision
 rust/crates/erasure/src/settlement/lost_regions.rs	outstanding_since	shell	Groups outstanding losses by region and folds settlement_step::earliest_loss over each group
 rust/crates/erasure/src/settlement/lost_regions.rs	read	shell	Partitions replaced_regions by checked region_destruction reads and hashes the signed bytes, propagating read and encoding failures
 rust/crates/erasure/src/settlement/missing.rs	debts	shell	Reads the archive debt count for the committed basis, using zero as the default when no archive is configured

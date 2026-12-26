@@ -41,6 +41,11 @@ pub open spec fn carried_ready(destroyed: bool, pending: bool) -> bool {
     destroyed && !pending
 }
 
+// lean-link: source_region = RTDB.Erase.ReplacedRegion.carriedStamp
+pub open spec fn carried_stamp(destroyed: bool, pending: bool, recorded: Option<i64>) -> Option<i64> {
+    if carried_ready(destroyed, pending) { recorded } else { None }
+}
+
 }
 
 /// `settled_here` says that every line of the receipt settled in this storage domain, and `region_outstanding`
@@ -69,4 +74,15 @@ pub(super) fn purge_standing(settled_here: bool, region_outstanding: bool) -> Pu
 ))]
 pub(super) fn carried_standing(destroyed: bool, pending: bool) -> PurgeStanding {
     purge_standing(destroyed || pending, pending)
+}
+
+/// A date from a partial set of statements cannot settle a line or date a receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == carried_stamp(destroyed, pending, recorded),
+))]
+pub(super) fn carried_observation(destroyed: bool, pending: bool, recorded: Option<i64>) -> Option<i64> {
+    match carried_standing(destroyed, pending) {
+        PurgeStanding::Purged => recorded,
+        PurgeStanding::SourceOutstanding | PurgeStanding::Owed => None,
+    }
 }

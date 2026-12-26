@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_carried_receipt_loses_its_only_time",
+    "file": "rust/crates/erasure/src/settlement/source_region.rs",
+    "find": "if carried_ready(destroyed, pending) { recorded } else { None }",
+    "replace": "if carried_ready(destroyed, pending) { None } else { recorded }",
+    "theorem": "link_carried_stamp"
+  },
+  {
     "name": "one_statement_clears_all_losses",
     "file": "rust/crates/erasure/src/settlement/source_region.rs",
     "find": "    destroyed && !pending",
