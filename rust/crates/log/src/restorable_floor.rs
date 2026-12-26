@@ -98,11 +98,9 @@ impl DatabaseLog {
             raise::HotEdit::Write { raises } => raises,
         };
         let annex = open.value_mut();
-        if raises {
-            annex.floor = floor;
-            annex.floor_lsn = Some(at);
-        }
-        if let Some(trim) = trim { annex.row_deadlines.slots = trim.to; }
+        (annex.floor, annex.floor_lsn, annex.row_deadlines.slots) = raise::hot_fields(
+            raises, (annex.floor, annex.floor_lsn), (floor, at), annex.row_deadlines.slots, trim.map(|trim| trim.to),
+        );
         let committed = self.update_annex(open).await?;
         if !raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position) {
             return Err(Refusal::Corrupted.into());
@@ -244,6 +242,23 @@ mod tests {
         assert!(!trim_ready(5, 4, false));
         assert!(reached(u64::MAX, u64::MAX));
         assert!(!reached(u64::MAX - 1, u64::MAX));
+    }
+
+    #[test]
+    fn a_trim_alone_keeps_the_time_and_archive_of_the_original_cut() {
+        let held = RestorableFloor { position: 13, time_micros: Some(23) };
+        let tied = RestorableFloor { position: 13, time_micros: Some(27) };
+        let raised = RestorableFloor { position: 14, time_micros: Some(31) };
+        let current = (held, Some(Lsn(7)));
+        let slots = Some([9u8; 32]);
+        assert_eq!(raise::hot_fields(false, current, (tied, Lsn(8)), slots, Some(None)), (held, Some(Lsn(7)), None));
+        assert_eq!(raise::hot_fields(true, current, (raised, Lsn(8)), slots, None), (raised, Some(Lsn(8)), slots));
+        assert_eq!(
+            raise::hot_fields(true, current, (raised, Lsn(8)), slots, Some(Some([5; 32]))),
+            (raised, Some(Lsn(8)), Some([5; 32])),
+        );
+        assert!(raise::held_by(Some(8), 8));
+        assert!(!raise::held_by(Some(9), 8));
     }
 
     #[test]

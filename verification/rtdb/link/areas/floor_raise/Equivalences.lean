@@ -34,6 +34,22 @@ theorem link_incarnation_floor_spec (database : FloorCut) (cap birth : Option Fl
 #print axioms link_floor_bound_spec
 #print axioms link_incarnation_floor_spec
 
+theorem link_trim_ready (version prepared : Nat) (pending : Bool) :
+    trim_ready version prepared pending ↔ trimReady version prepared pending := by
+  cases pending <;> simp [trim_ready, trimReady]
+
+theorem link_held_by (reserved : Option Nat) (position : Nat) :
+    held_by reserved position ↔ deadlineBlocks reserved position := by
+  cases reserved <;> simp [held_by, deadlineBlocks]
+
+theorem link_reached (stored target : Nat) :
+    reached stored target ↔ floorReached stored target := by
+  simp [reached, floorReached]
+
+#print axioms link_trim_ready
+#print axioms link_held_by
+#print axioms link_reached
+
 theorem link_may_raise (found : Found) (head : Head) (candidate : Cut) (position : Nat)
     (same : found.floor = head.floor.position) :
     may_raise found candidate.position position ↔

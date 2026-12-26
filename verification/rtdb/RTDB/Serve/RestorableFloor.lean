@@ -65,6 +65,32 @@ theorem an_annex_raise_preserves_the_scope_cut_and_feed (head updated : Head) (e
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, allowed.2⟩
   · simp [raiseAnnex, allowed] at won
 
+def trimReady (version prepared : Nat) (pending : Bool) : Prop :=
+  version = prepared ∧ pending = false
+
+def deadlineBlocks (reserved : Option Nat) (position : Nat) : Prop :=
+  ∃ group, reserved = some group ∧ group ≤ position
+
+def floorReached (stored target : Nat) : Prop := target ≤ stored
+
+/-- An admitted raise over a reserved group leaves the group above the physical archive boundary. -/
+theorem reserved_append_survives (position group : Nat)
+    (free : ¬deadlineBlocks (some group) position) : position < group :=
+  Nat.lt_of_not_ge (fun held => free ⟨group, rfl, held⟩)
+
+/-- A successful raise satisfies the requested floor and consumes its trim's head revision. -/
+theorem raise_consumes_trim (head updated : Head) (candidate : Cut) (prepared : Nat)
+    (pending : Bool) (ready : trimReady head.version prepared pending)
+    (won : raiseAnnex head head.version candidate = some updated) :
+    floorReached updated.floor.position candidate.position ∧ ¬trimReady updated.version prepared false := by
+  obtain ⟨next, _, _, _, _, _, stored, _⟩ :=
+    an_annex_raise_preserves_the_scope_cut_and_feed head updated head.version candidate won
+  constructor
+  · rw [stored]
+    exact Nat.le_refl _
+  · intro stale
+    exact (Nat.ne_of_lt (Nat.lt_succ_self head.version)) (ready.1.trans (stale.1.symm.trans next))
+
 def sealHead (head : Head) (expected writerEpoch : Nat) (recorded : Cut) : Option Head :=
   if expected = head.version then
     some { head with

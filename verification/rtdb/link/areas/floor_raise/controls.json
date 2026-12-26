@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_trim_ignores_a_reserved_append",
+    "file": "rust/crates/log/src/restorable_floor/raise.rs",
+    "find": "ensures out == (version == prepared && !pending),",
+    "replace": "ensures out == (version == prepared),",
+    "theorem": "link_trim_ready"
+  },
+  {
+    "name": "a_group_at_the_cut_no_longer_blocks",
+    "file": "rust/crates/log/src/restorable_floor/raise.rs",
+    "find": "Some(group) => group <= at,",
+    "replace": "Some(group) => group < at,",
+    "theorem": "link_held_by"
+  },
+  {
+    "name": "a_readback_must_overshoot_the_floor",
+    "file": "rust/crates/log/src/restorable_floor/raise.rs",
+    "find": "ensures out == (target <= stored),",
+    "replace": "ensures out == (target < stored),",
+    "theorem": "link_reached"
+  },
+  {
     "name": "an_equal_fork_birth_replaces_the_time_witness",
     "file": "rust/crates/cell/src/head_access/head_access_step.rs",
     "find": "Some(cut) => if cut.position < current.position { cut } else { current },",

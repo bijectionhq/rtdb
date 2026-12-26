@@ -5194,11 +5194,11 @@ rust/crates/log/src/refusal/word.rs	told_word	verus	keep	r-w1-core	What a table 
 rust/crates/log/src/refusal/word.rs	w16_c07_steps	verus	keep	r-w1-core	W16-C07: Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets. (w16_c07_steps)	design	active
 rust/crates/log/src/region_answer.rs	region_answer	verus	keep	r-w11-adapter	RTDB.Read.ReturnedRegion a_replaced_region_answers_only_within_the_bound/a_region_that_returns_answers_nothing: a cell that another region replaced answers no read once its node could learn of it, and one that cannot reach the witness answers for a bounded time	design	active
 rust/crates/log/src/released_record.rs	segment_collection	verus	keep	r-w3-reclaim	The permission to destroy one log record: made for the asked position, only where the trim cut covers it	design	active
-rust/crates/log/src/restorable_floor.rs	floor_raise	verus	keep	r-w1-core	When the restorable floor may rise	inferred	active
+rust/crates/log/src/restorable_floor.rs	floor_raise	verus	keep	r-w1-core	Restorable floor and deadline slots share a hot head comparison and checked readback	inferred	active
 rust/crates/log/src/restorable_floor.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/restorable_floor.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
 rust/crates/log/src/restorable_floor.rs	w25_c20_steps	verus	keep	r-w1-core	W25-C20: Cut view bounds, catalog keys, probe evidence, retained history, quarantine reports and leave commands. (w25_c20_steps)	inferred	active
-rust/crates/log/src/restorable_floor/raise.rs	floor_raise	verus	keep	r-w1-core	When the restorable floor may rise	design	active
+rust/crates/log/src/restorable_floor/raise.rs	floor_raise	verus	keep	r-w1-core	Which cut and archive position survive a trim under RTDB.Serve.RestorableFloor.trimReady, deadlineBlocks and floorReached	design	active
 rust/crates/log/src/restorable_floor/release.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/restorable_floor_step.rs	w25_c20_steps	verus	keep	r-w1-core	W25-C20: Cut view bounds, catalog keys, probe evidence, retained history, quarantine reports and leave commands. (w25_c20_steps)	design	active
 rust/crates/log/src/retry.rs	pause_step	verus	keep	r-w1-core	The pause of a repeated step: the first one, then doubled up to the longest (pause_step)	inferred	active

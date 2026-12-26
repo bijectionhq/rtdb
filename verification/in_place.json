@@ -64412,6 +64412,7 @@
         "rtdb_log::released_record::ReleasedRecord::of": "rust/crates/log/src/released_record.rs",
         "rtdb_log::restorable_floor::raise::direct_park": "rust/crates/log/src/restorable_floor/raise.rs",
         "rtdb_log::restorable_floor::raise::held_by": "rust/crates/log/src/restorable_floor/raise.rs",
+        "rtdb_log::restorable_floor::raise::hot_fields": "rust/crates/log/src/restorable_floor/raise.rs",
         "rtdb_log::restorable_floor::raise::judge": "rust/crates/log/src/restorable_floor/raise.rs",
         "rtdb_log::restorable_floor::raise::judge_hot": "rust/crates/log/src/restorable_floor/raise.rs",
         "rtdb_log::restorable_floor::raise::reached": "rust/crates/log/src/restorable_floor/raise.rs",
@@ -65396,6 +65397,12 @@
           "file": "rust/crates/log/src/released_record.rs",
           "find": "if cut.covers(db, at) { Some(Self { at }) } else { None }",
           "replace": "if cut.covers(db, at) { None } else { None }"
+        },
+        "restorable_floor_trim_alone_rewrites_the_cut": {
+          "function": "rtdb_log::restorable_floor::raise::hot_fields",
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "if raises { (candidate, Some(at)) } else { current }",
+          "replace": "if raises || trim.is_some() { (candidate, Some(at)) } else { current }"
         },
         "restorable_floor_reuses_a_changed_epoch": {
           "function": "rtdb_log::restorable_floor::raise::same_authority",

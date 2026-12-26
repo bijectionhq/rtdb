@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::removal_preserves_a_stationary_cut": "verification/verus/floor_raise/laws.rs",
+    "proof::raise::hot_fields": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::laws::retry_after_a_writer_change": "verification/verus/floor_raise/laws.rs",
     "proof::laws::trim_needs_its_idle_annex": "verification/verus/floor_raise/laws.rs",
     "proof::raise::direct_park": "rust/crates/log/src/restorable_floor/raise.rs",
@@ -22,6 +24,28 @@
     "proof::raise::judge_hot": "rust/crates/log/src/restorable_floor/raise.rs"
   },
   "controls": {
+    "trim_alone_rewrites_the_cut": {
+      "defect": "A directory-only trim changes the time and archive of a stationary floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "if raises { (candidate, Some(at)) } else { current }",
+          "replace": "if raises || trim.is_some() { (candidate, Some(at)) } else { current }"
+        }
+      ],
+      "expect": [{"file": "rust/crates/log/src/restorable_floor/raise.rs", "function": "hot_fields", "category": "postcondition not satisfied"}]
+    },
+    "a_trim_cannot_clear_the_directory": {
+      "defect": "A trim silently keeps the old deadline slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "let directory = match trim { Some(to) => to, None => slots };",
+          "replace": "let directory = slots;"
+        }
+      ],
+      "expect": [{"file": "rust/crates/log/src/restorable_floor/raise.rs", "function": "hot_fields", "category": "postcondition not satisfied"}]
+    },
     "retry_forgives_epoch_change": {
       "defect": "The retry compares the observed writer epoch to itself and misses a writer change.",
       "mutate": [{"file": "verification/verus/floor_raise/laws.rs", "find": "checked_epoch: checked, writer_epoch: writer", "replace": "checked_epoch: writer, writer_epoch: writer"}],

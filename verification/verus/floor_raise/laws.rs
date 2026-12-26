@@ -44,6 +44,24 @@ fn trim_needs_its_idle_annex(
     assert(edit matches HotEdit::Write { raises } ==> raises == (floor < target));
 }
 
+/// A prepared trim that removes the directory can stand alone or accompany a raise.
+/// Only a raise moves the physical boundary.
+fn removal_preserves_a_stationary_cut(
+    floor: u64, old_at: Option<u64>, target: u64, at: u64, slots: Option<u64>, version: u64,
+) {
+    let ready = trim_ready(version, version, false);
+    let edit = judge_hot(floor, target, None, at, Some(ready));
+    match edit {
+        HotEdit::Write { raises } => {
+            let changed = hot_fields(raises, (floor, old_at), (target, at), slots, Some(None));
+            assert(changed.2 is None);
+            assert(changed.0 == if target <= floor { floor } else { target });
+            assert(changed.1 == if target <= floor { old_at } else { Some(at) });
+        }
+        HotEdit::Nothing | HotEdit::Held | HotEdit::Moved => assert(false),
+    }
+}
+
 /// A head that was sealed over once more is not the observed one, so its holds are read again.
 fn a_second_seal_is_no_direct_park(observed: u64)
     requires

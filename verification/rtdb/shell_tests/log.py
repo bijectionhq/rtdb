@@ -1245,7 +1245,9 @@ class LogShellTests(ShellCase):
         policy = "the policy floor checks the current writer and holds before the physical CAS"
         for law, original, replacement in (
             (atomic, "reserved, at.0, staged_here", "reserved, floor.position, staged_here"),
-            (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
+            (atomic, "(annex.floor, annex.floor_lsn), (floor, at),", "(annex.floor, None), (floor, at),"),
+            (atomic, "(floor, at), annex.row_deadlines.slots,", "(floor, Lsn(floor.position)), annex.row_deadlines.slots,"),
+            (atomic, "annex.row_deadlines.slots, trim.map(|trim| trim.to),", "annex.row_deadlines.slots, None,"),
             (atomic, "raise::trim_ready(version.0, trim.over.0,", "raise::trim_ready(version.0, version.0,"),
             (atomic, "trim.over.0, annex.has_pending_row_deadline_append()", "trim.over.0, false"),
             (atomic, "if !raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position)", "if false"),

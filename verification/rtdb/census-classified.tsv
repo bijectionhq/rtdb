@@ -21068,10 +21068,12 @@ rust/crates/log/src/refusal.rs	unread_evidence	shell	puts evidence that did not 
 rust/crates/log/src/refusal.rs	weighed	shell	gives the code of an anomaly and its gone database to the step
 rust/crates/log/src/refusal.rs	write_anomaly	shell	puts the anomaly of a write into its row
 rust/crates/log/src/refusal.rs	write_error	shell	puts a write failure into its row
+rust/crates/log/src/restorable_floor.rs	compare_hot_retention	shell	Checks the hot head tag and passes its annex fields to trim_ready, judge_hot and hot_fields before the one CAS. reached checks the readback.
 rust/crates/log/src/restorable_floor.rs	decode	shell	projects the floor from HeadAnnex::decode and propagates decode failure
 rust/crates/log/src/restorable_floor.rs	decoded_snapshot	shell	Decodes one head annex and passes its coordinates to restorable_floor_step::snapshot.
 rust/crates/log/src/restorable_floor.rs	from_head	shell	projects floor and retention fields from the annex and maps decode failure to Corrupted
-rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	passes the call to install_restorable_floor_over; SealSends::conclude decides what an error says; open callees: install_restorable_floor_over (this file)
+rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	Passes the call to install_restorable_floor_over and a failure to SealSends::conclude.
+rust/crates/log/src/restorable_floor.rs	install_restorable_floor_over	shell	Projects the original and observed head into same_authority, direct_park and judge. The retry loop applies held_by before resend and reached on a receipt.
 rust/crates/log/src/restorable_floor.rs	raise_restorable_floor	shell	passes the call to install_restorable_floor with its own cut as the archive boundary
 rust/crates/log/src/restorable_floor.rs	record_collection	shell	Reads keeper time and commits the annex only when record_release advances it.
 rust/crates/log/src/restorable_floor.rs	record_release	shell	release::advance judges the floor, prior candidate and collection receipt using the witnessed deadline and lease callbacks
