@@ -1226,6 +1226,7 @@ rust/crates/columnar/src/schema.rs	w19_c14_steps	verus	keep	r-w1-core	W19-C14: O
 rust/crates/columnar/src/schema_step.rs	w19_c14_steps	verus	keep	r-w1-core	W19-C14: Ordered key families, scalar readers, Arrow schemas, scan visibility, reservation payloads and name validation. (w19_c14_steps)	design	active
 rust/crates/columnar/src/selection.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
 rust/crates/columnar/src/selection_step.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
+rust/crates/columnar/src/spans.rs	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
 rust/crates/columnar/src/spans.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/text.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 rust/crates/columnar/src/under_null.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active

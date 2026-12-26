@@ -12924,6 +12924,7 @@
         "rtdb_columnar::charge_step::is_new": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::keeper": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
+        "rtdb_columnar::charge_step::span_charges": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::column_presence::a_count_tells_the_cells": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::presence": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::visible_presence": "rust/crates/columnar/src/column_presence.rs",
@@ -13460,6 +13461,12 @@
           "file": "rust/crates/columnar/src/join_growth.rs",
           "find": "if doubled < 16 { 16 }",
           "replace": "if doubled < 16 { 8 }"
+        },
+        "null_runs_lose_their_source_slots": {
+          "function": "rtdb_columnar::charge_step::span_charges",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "count.checked_mul(slot_size)",
+          "replace": "vectors.checked_mul(slot_size)"
         },
         "vector_family_count": {
           "function": "rtdb_columnar::hash::family::Family::count",

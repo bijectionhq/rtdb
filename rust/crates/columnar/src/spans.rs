@@ -107,11 +107,10 @@ pub fn lend_column_spans<'a>(
 
     let count = vectors + null_runs;
     let logical_bytes = layout.and_then(|(_, logical)| logical.as_ref()).map_or(Ok(0), LogicalType::retained_bytes)?;
-    let run_bytes = count.checked_mul(RowRuns::<Option<usize>>::RUN_BYTES).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-    let vector_bytes = count.checked_mul(size_of::<Option<StoredVector>>())
-        .and_then(|bytes| bytes.checked_add(vectors.checked_mul(logical_bytes)?))
-        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-    let mut charge = context.memory().reserve(run_bytes.checked_add(vector_bytes).ok_or_else(size_error)?)?;
+    let (run_bytes, total) = crate::charge_step::span_charges(
+        count, vectors, RowRuns::<Option<usize>>::RUN_BYTES, size_of::<Option<StoredVector>>(), logical_bytes,
+    ).ok_or_else(size_error)?;
+    let mut charge = context.memory().reserve(total)?;
     let reservation = sole_charge(&mut charge)?.split_off(run_bytes)?;
     let mut runs: RowRuns<Option<usize>> = RowRuns::with_capacity(count);
     let mut sources = Vec::with_capacity(count);

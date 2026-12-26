@@ -88,9 +88,67 @@ pub fn settled(descriptors: usize, allocated: usize, buffers: usize) -> Option<u
     Some(sum + 256)
 }
 
+/// Each span run needs a source slot, even a null run.
+/// Only actual vectors clone their logical type.
+/// Return the part split off for runs and the total reservation before that split.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some((runs, total)) ==>
+        runs == count * run_size + 256 &&
+        total == runs + count * slot_size + vectors * logical + 256,
+    out is None ==> count * run_size + count * slot_size + vectors * logical + 512 > usize::MAX,
+))]
+pub fn span_charges(count: usize, vectors: usize, run_size: usize, slot_size: usize, logical: usize) -> Option<(usize, usize)> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(count as int * run_size as int >= 0) by(nonlinear_arith)
+            requires count >= 0, run_size >= 0;
+        assert(count as int * slot_size as int >= 0) by(nonlinear_arith)
+            requires count >= 0, slot_size >= 0;
+        assert(vectors as int * logical as int >= 0) by(nonlinear_arith)
+            requires vectors >= 0, logical >= 0;
+    }
+    let runs = match count.checked_mul(run_size) {
+        Some(n) => n,
+        None => return None,
+    };
+    let runs = match runs.checked_add(256) {
+        Some(n) => n,
+        None => return None,
+    };
+    let slots = match count.checked_mul(slot_size) {
+        Some(n) => n,
+        None => return None,
+    };
+    let types = match vectors.checked_mul(logical) {
+        Some(n) => n,
+        None => return None,
+    };
+    let sources = match slots.checked_add(types) {
+        Some(n) => n,
+        None => return None,
+    };
+    let sources = match sources.checked_add(256) {
+        Some(n) => n,
+        None => return None,
+    };
+    match runs.checked_add(sources) {
+        Some(total) => Some((runs, total)),
+        None => None,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn span_slots_include_null_runs_and_the_combined_charge_must_fit() {
+        assert_eq!(span_charges(3, 2, 8, 16, 5), Some((280, 594)));
+        assert_eq!(span_charges(1, 0, 0, usize::MAX - 512, usize::MAX), Some((256, usize::MAX)));
+        assert_eq!(span_charges(1, 1, 0, usize::MAX - 512, 1), None);
+        assert_eq!(span_charges(2, 2, 0, 0, usize::MAX), None);
+        assert_eq!(span_charges(2, 0, usize::MAX, 0, 0), None);
+    }
 
     #[test]
     fn a_buffer_has_its_blocks_its_keeper_and_its_charge() {
