@@ -203,6 +203,74 @@ fn standard_enter_then_leave<S: Ord, T: Stored<S>>(
     (found, fresh, removed)
 }
 
+/// The answer comes from the last edit of this key, or from the initial set at position -1.
+spec fn source_of_answer<S>(
+    edits: Seq<(S, bool)>, end: int, key: S, initial: bool, answer: bool, at: int,
+) -> bool {
+    &&& -1 <= at < end
+    &&& if at == -1 { answer == initial } else { edits[at] == (key, answer) }
+    &&& forall|j: int| at < j < end ==> (#[trigger] edits[j]).0 != key
+}
+
+spec fn follows_edits<S: Ord>(initial: BTreeSet<S>, set: BTreeSet<S>, edits: Seq<(S, bool)>, end: int, key: S) -> bool {
+    exists|at: int| #[trigger] source_of_answer(edits, end, key, initial.has(key), set.has(key), at)
+}
+
+/// Each edit reports a change exactly when the probe disagreed with the requested state.
+/// After any number of edits an unrelated key still has its original answer.
+fn standard_edit_history<S: Ord + Copy>(set: &mut BTreeSet<S>, edits: &[(S, bool)])
+    requires obeys_cmp::<S>(), obeys_cmp_concrete_eq::<S>(), btree_set_inv(old(set)),
+    ensures
+        btree_set_inv(final(set)),
+        forall|key: S| #[trigger] follows_edits(*old(set), *final(set), edits@, edits@.len() as int, key),
+{
+    proof {
+        assert forall|key: S| #[trigger] follows_edits(*old(set), *set, edits@, 0, key) by {
+            assert(source_of_answer(edits@, 0, key, old(set).has(key), set.has(key), -1));
+        }
+    }
+    let mut end = 0usize;
+    while end < edits.len()
+        invariant
+            end <= edits@.len(), obeys_cmp::<S>(), obeys_cmp_concrete_eq::<S>(), btree_set_inv(set),
+            forall|key: S| #[trigger] follows_edits(*old(set), *set, edits@, end as int, key),
+        decreases edits@.len() - end,
+    {
+        let (key, wanted) = edits[end];
+        let ghost before = *set;
+        let found = set_probe(set, &key);
+        proof { standard_holds(before, key, found); }
+        let changed = if wanted {
+            let fresh = set_enter(set, key);
+            proof { standard_enter(before, *set, key, fresh); }
+            fresh
+        } else {
+            let removed = set_leave(set, &key);
+            proof { standard_leave(before, *set, key, removed); }
+            removed
+        };
+        assert(changed == (found != wanted));
+        proof {
+            assert forall|other: S| #[trigger] follows_edits(*old(set), *set, edits@, end + 1, other) by {
+                if key == other {
+                    assert(set.has(key) == wanted);
+                    assert(source_of_answer(edits@, end + 1, other, old(set).has(other), set.has(other), end as int));
+                } else {
+                    assert(set.has(other) == before.has(other));
+                    assert(follows_edits(*old(set), before, edits@, end as int, other));
+                    let at = choose|at: int| #[trigger] source_of_answer(
+                        edits@, end as int, other, old(set).has(other), before.has(other), at);
+                    assert forall|j: int| at < j < end + 1 implies (#[trigger] edits@[j]).0 != other by {
+                        if j == end { assert(edits@[j].0 == key); }
+                    }
+                    assert(source_of_answer(edits@, end + 1, other, old(set).has(other), set.has(other), at));
+                }
+            }
+        }
+        end += 1;
+    }
+}
+
 /// A borrowed lookup and its owned insert reach the same name when the key clones faithfully.
 fn borrowed_key_round_trip<S: Ord + Clone>(set: &mut BTreeSet<S>, key: &S) -> (answers: (bool, bool, bool))
     requires
