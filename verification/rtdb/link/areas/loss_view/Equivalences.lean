@@ -96,4 +96,51 @@ theorem link_sibling_end_spec (founder candidate : Nat) (held expires : Int) :
 #print axioms link_birth_check_spec
 #print axioms link_sibling_end_spec
 
+theorem link_source_matches_spec (image lost : Nat) :
+    source_matches_spec image lost ↔ rootSource image lost = true := by
+  simp [source_matches_spec, rootSource, eq_comm]
+
+theorem link_same_basis_spec (database : Bool) (version bound : Nat) :
+    same_basis_spec database version bound ↔ sameBasis database version bound = true := by
+  cases database <;> simp [same_basis_spec, sameBasis]
+
+theorem link_exact_cut (basis : Bool) (time certified : Int) :
+    exact_cut basis time certified ↔ exactCut basis time certified = true := by
+  cases basis <;> simp [exact_cut, exactCut]
+
+theorem link_whole_point (cut filtered : Bool) :
+    whole_point cut filtered ↔ wholePoint cut filtered = true := by
+  cases cut <;> cases filtered <;> simp [whole_point, wholePoint]
+
+theorem link_admissible (source binding point : Bool) :
+    admissible source binding point ↔ rootAdmitted source binding point = true := by
+  cases source <;> cases binding <;> cases point <;> simp [admissible, rootAdmitted]
+
+theorem link_retry (matching empty : Bool) :
+    retry matching empty ↔ retryRoot matching empty = true := by
+  cases matching <;> cases empty <;> simp [retry, retryRoot]
+
+theorem link_may_inherit_spec (disposed : Bool) :
+    may_inherit_spec disposed ↔ liveReplacement disposed = true := by
+  cases disposed <;> simp [may_inherit_spec, liveReplacement]
+
+private def evidenceOf : HeadOrigin → HeadEvidence
+  | .created => .Created
+  | .reopened same => .Reopened same
+
+theorem link_select_head_spec (evidence : HeadOrigin) :
+    select_head_spec (evidenceOf evidence) ↔ headStands evidence = true := by
+  cases evidence with
+  | created => simp [select_head_spec, evidenceOf, headStands]
+  | reopened same => cases same <;> simp [select_head_spec, evidenceOf, headStands]
+
+#print axioms link_source_matches_spec
+#print axioms link_same_basis_spec
+#print axioms link_exact_cut
+#print axioms link_whole_point
+#print axioms link_admissible
+#print axioms link_retry
+#print axioms link_may_inherit_spec
+#print axioms link_select_head_spec
+
 end RTDB.Link.loss_view

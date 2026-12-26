@@ -5006,6 +5006,21 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_replacement_root_evidence(self):
+        for law, original, mutant in (
+            ("an imported root checks the source, binding, full cut and filter before driving the birth",
+             "point.cut.basis.version.0, binding.cut.basis.version.0", "point.cut.basis.version.0, point.cut.basis.version.0"),
+            ("an imported root checks the source, binding, full cut and filter before driving the birth",
+             "root_step::whole_image(cut, point.filter.is_some())", "root_step::whole_image(cut, false)"),
+            ("a retry reopens only a matching imported birth on an empty basis",
+             "matches!(published.basis, RootBasis::Empty)", "true"),
+            ("an import writes its birth record and its birth root under that timer alone",
+             "if !root_step::may_inherit(storage.disposal_admitted(replacement).await?)", "if false"),
+            ("an import writes its birth record and its birth root under that timer alone",
+             "if !root_step::may_inherit(storage.disposal_admitted(*replacement).await?)", "if false"),
+        ):
+            self.check_rejected_replacements("lost-regions", law, original, (mutant,))
+
     def test_replacement_source_and_siblings(self):
         for law, original, mutant in (
             ("the partner binds an unfiltered image to the replacement, cut, family and loss before inheritance",

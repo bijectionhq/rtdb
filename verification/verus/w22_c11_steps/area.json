@@ -27,6 +27,8 @@
     "proof::pool_feed_step::report_missing": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::send_changes": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::receive": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::root_step::select_head": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+    "proof::laws::a_root_keeps_the_whole_certified_cut": "verification/verus/w22_c11_steps/laws.rs",
     "proof::root_step::source_matches": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
     "proof::root_step::same_basis": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
     "proof::root_step::same_cut": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
@@ -481,6 +483,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "root_takes_another_head": {
+      "defect": "Adopts a pre-existing head whose cold image differs from the published root.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs", "find": "HeadEvidence::Reopened(same) => if same", "replace": "HeadEvidence::Reopened(same) => if !same"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs", "function": "select_head", "category": "postcondition not satisfied"}]
+    },
+    "root_drops_the_created_head": {
+      "defect": "Loses the newly created head before arming its deadlines.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs", "find": "HeadEvidence::Created => Some((cold, head)),", "replace": "HeadEvidence::Created => None,"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs", "function": "select_head", "category": "postcondition not satisfied"}]
     },
     "w22_c11_root_may_inherit": {
       "defect": "Treats a disposed replacement as live.",

@@ -6285,10 +6285,12 @@ rust/crates/cell/src/lifecycle/region_recovery/root.rs	another_birth	shell	const
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	bear	shell	checks image evidence and drives the replacement plan
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	birth_error	shell	translates the unfinished plan into typed anomalies
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	disposed	shell	reports a disposed replacement by database id
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	inherit	shell	Arms the attempt timer and checks may_inherit against the disposal read before writing the family record
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	keep_open_erases	shell	records the open erases in the masking domain
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	published	shell	loads and decodes the birth before comparing its evidence
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	realm	shell	names its Cell; open callees: try_from (cell/src/peer.rs)
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	reopen	shell	reads the published root and returns its digest
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	stand_head	shell	Stages inherited deadlines and passes the created or independently reopened head and root to select_head
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	admits	shell	admits_coordinator decides; open callees: admits_coordinator (this file)
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	admits_coordinator	shell	ship_step::may_ask decides; compares the peer's scope
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	certified	shell	ship_step::pass_failed decides; splits the answers of a pass

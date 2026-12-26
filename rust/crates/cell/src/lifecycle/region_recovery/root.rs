@@ -122,7 +122,7 @@ impl ReplacementRoot for ImportedRoots {
     async fn inherit(&self, replacement: Uuid, founder: Uuid, replaced: &ReplacedRegions) -> Result<()> {
         let storage = self.databases.opener();
         self.recording(replacement, async {
-            if storage.disposal_admitted(replacement).await? { return Err(disposed(replacement)); }
+            if !root_step::may_inherit(storage.disposal_admitted(replacement).await?) { return Err(disposed(replacement)); }
             inherit_birth(storage.store().as_ref(), replacement, founder, replaced).await
         }).await
     }
@@ -172,14 +172,16 @@ impl ImportedRoots {
         let deadlines = birth_deadlines::stage_imported(
             self.databases.opener(), log.db.cell.as_str(), Db(replacement), &imported, &cold.root, &inherited,
         ).await?;
-        match log.create_with_deadlines(cold.root.clone(), deadlines).await {
-            Ok(head) => Ok(Some((cold, head))),
+        let (evidence, head) = match log.create_with_deadlines(cold.root.clone(), deadlines).await {
+            Ok(head) => (root_step::HeadEvidence::Created, head),
             Err(WriteError::Definite(Refusal::Exists)) => {
                 let head = log.observe_head().await.map_err(log_error)?.head;
-                Ok((ColdImage::of_cold_head(&head.value).as_ref() == Some(&cold)).then_some((cold, head)))
+                let same = ColdImage::of_cold_head(&head.value).as_ref() == Some(&cold);
+                (root_step::HeadEvidence::Reopened(same), head)
             }
-            Err(error) => Err(write_error(error)),
-        }
+            Err(error) => return Err(write_error(error)),
+        };
+        Ok(root_step::select_head(evidence, cold, head))
     }
 
     /// Carries out one act of `birth`. An error says nothing of whether a write landed.
@@ -206,7 +208,7 @@ impl ImportedRoots {
             // The import has no bound in time, so the root is published by an attempt of its own.
             Act::Publish(cold) => {
                 self.recording(*replacement, async {
-                    if storage.disposal_admitted(*replacement).await? { return Err(disposed(*replacement)); }
+                    if !root_step::may_inherit(storage.disposal_admitted(*replacement).await?) { return Err(disposed(*replacement)); }
                     put_birth_root(storage.store().as_ref(), *replacement, &cold, None).await
                 }).await?;
                 Told::Published(cold)

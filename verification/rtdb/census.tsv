@@ -880,8 +880,8 @@ rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs	rust/crates/cell	
 rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs	rust/crates/cell	kernel+test	20	12	0	0	0	0	0	0	3	5	12	0	region_pass;w19_c18_steps
 rust/crates/cell/src/lifecycle/region_recovery/release_run.rs	rust/crates/cell	kernel	9	3	0	0	0	0	0	0	0	6	2	0	release_run
 rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs	rust/crates/cell	kernel	7	3	0	0	0	0	0	0	0	4	2	0	replacement_run
-rust/crates/cell/src/lifecycle/region_recovery/root.rs	rust/crates/cell	kernel+test	24	0	0	1	0	3	1	8	11	0	0	0	-
-rust/crates/cell/src/lifecycle/region_recovery/root_step.rs	rust/crates/cell	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c11_steps
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	rust/crates/cell	kernel+test	24	0	0	1	0	1	1	10	11	0	0	0	-
+rust/crates/cell/src/lifecycle/region_recovery/root_step.rs	rust/crates/cell	kernel+test	12	1	8	0	0	0	0	0	2	1	9	0	w22_c11_steps
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	rust/crates/cell	kernel+test	38	0	0	2	0	0	3	21	12	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs	rust/crates/cell	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w17_c02_steps
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	rust/crates/cell	kernel+test	21	0	0	2	0	0	0	14	5	0	0	0	-

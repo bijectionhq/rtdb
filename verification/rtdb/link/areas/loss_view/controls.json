@@ -1,5 +1,61 @@
 [
   {
+    "name": "a_root_imports_another_database",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+    "find": "    lost == image",
+    "replace": "    lost != image",
+    "theorem": "link_source_matches_spec"
+  },
+  {
+    "name": "a_root_drops_the_version",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+    "find": "    version == bound && database",
+    "replace": "    database",
+    "theorem": "link_same_basis_spec"
+  },
+  {
+    "name": "a_root_accepts_a_later_instant",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+    "find": "    time == certified && basis",
+    "replace": "    time >= certified && basis",
+    "theorem": "link_exact_cut"
+  },
+  {
+    "name": "a_root_ignores_the_filter",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+    "find": "    !filtered && cut",
+    "replace": "    cut",
+    "theorem": "link_whole_point"
+  },
+  {
+    "name": "a_root_loses_its_image_binding",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+    "find": "    point && binding && source",
+    "replace": "    point && source",
+    "theorem": "link_admissible"
+  },
+  {
+    "name": "a_retry_ignores_the_root_basis",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+    "find": "    empty && matching",
+    "replace": "    matching",
+    "theorem": "link_retry"
+  },
+  {
+    "name": "a_disposed_replacement_can_inherit",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+    "find": "    disposed == false",
+    "replace": "    disposed == true",
+    "theorem": "link_may_inherit_spec"
+  },
+  {
+    "name": "an_unrelated_head_stands",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+    "find": "HeadEvidence::Reopened(same) => same,",
+    "replace": "HeadEvidence::Reopened(same) => !same,",
+    "theorem": "link_select_head_spec"
+  },
+  {
     "name": "a_replacement_uses_its_own_source_id",
     "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "find": "replacement != 0 && replacement != source && !filtered",

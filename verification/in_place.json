@@ -11892,6 +11892,7 @@
         "rtdb_cell::lifecycle::region_recovery::root::root_step::same_basis": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
         "rtdb_cell::lifecycle::region_recovery::root::root_step::same_birth": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
         "rtdb_cell::lifecycle::region_recovery::root::root_step::same_cut": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::root::root_step::select_head": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
         "rtdb_cell::lifecycle::region_recovery::root::root_step::source_matches": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
         "rtdb_cell::lifecycle::region_recovery::root::root_step::whole_image": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
         "rtdb_cell::lifecycle::region_recovery::shipping::ship_step::holder_configured": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
@@ -15969,6 +15970,18 @@
           "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
           "find": "    source && binding && point\n",
           "replace": "    source && point\n"
+        },
+        "root_takes_another_head": {
+          "function": "rtdb_cell::lifecycle::region_recovery::root::root_step::select_head",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+          "find": "HeadEvidence::Reopened(same) => if same",
+          "replace": "HeadEvidence::Reopened(same) => if !same"
+        },
+        "root_drops_the_created_head": {
+          "function": "rtdb_cell::lifecycle::region_recovery::root::root_step::select_head",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+          "find": "HeadEvidence::Created => Some((cold, head)),",
+          "replace": "HeadEvidence::Created => None,"
         },
         "w22_c11_root_may_inherit": {
           "function": "rtdb_cell::lifecycle::region_recovery::root::root_step::may_inherit",

@@ -163,6 +163,55 @@ theorem the_family_window_covers_every_sibling (founder candidate : Nat) (held e
 
 #print axioms the_family_window_covers_every_sibling
 
+def rootSource (image lost : Nat) : Bool := decide (image = lost)
+
+def sameBasis (database : Bool) (version bound : Nat) : Bool := database && decide (version = bound)
+
+def exactCut (basis : Bool) (time certified : Int) : Bool := basis && decide (time = certified)
+
+def wholePoint (cut filtered : Bool) : Bool := cut && !filtered
+
+def rootAdmitted (source binding point : Bool) : Bool := source && binding && point
+
+theorem a_born_root_keeps_the_certified_version_and_instant
+    {image lost version bound : Nat} {time certified : Int} {database binding filtered : Bool}
+    (accepted : rootAdmitted (rootSource image lost) binding
+      (wholePoint (exactCut (sameBasis database version bound) time certified) filtered) = true) :
+    image = lost ∧ binding = true ∧ database = true ∧ version = bound ∧ time = certified ∧ filtered = false := by
+  simpa [rootAdmitted, rootSource, wholePoint, exactCut, sameBasis, and_assoc] using accepted
+
+#print axioms a_born_root_keeps_the_certified_version_and_instant
+
+def retryRoot (matching empty : Bool) : Bool := matching && empty
+
+def liveReplacement (disposed : Bool) : Bool := !disposed
+
+inductive HeadOrigin where
+  | created
+  | reopened (same : Bool)
+
+def headStands : HeadOrigin → Bool
+  | .created => true
+  | .reopened same => same
+
+theorem a_reopened_head_keeps_the_published_birth
+    {matching empty same : Bool} (published : retryRoot matching empty = true)
+    (confirmed : headStands (.reopened same) = true) :
+    matching = true ∧ empty = true ∧ same = true := by
+  simp [retryRoot] at published
+  exact ⟨published.1, published.2, confirmed⟩
+
+theorem a_disposed_replacement_can_neither_inherit_nor_publish
+    {beforeInheritance beforePublication : Bool}
+    (inherits : liveReplacement beforeInheritance = true)
+    (publishes : liveReplacement beforePublication = true) :
+    beforeInheritance = false ∧ beforePublication = false := by
+  simp [liveReplacement] at inherits publishes
+  exact ⟨inherits, publishes⟩
+
+#print axioms a_reopened_head_keeps_the_published_birth
+#print axioms a_disposed_replacement_can_neither_inherit_nor_publish
+
 def acceptsEvidence (bucket installed opened sameRoot : Bool) : Bool :=
   if installed then bucket && opened && sameRoot else bucket && !opened
 

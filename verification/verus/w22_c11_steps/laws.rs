@@ -43,6 +43,18 @@ fn a_new_component_consumes_one_place(held: usize, prefix: usize, limit: usize, 
     assert(fits == (held + prefix + 2 <= limit));
 }
 
+proof fn a_root_keeps_the_whole_certified_cut(
+    image: u128, lost: u128, binding: bool, database: bool, version: u64, bound: u64,
+    time: i64, certified: i64, filtered: bool,
+)
+    requires root_step::admissible(root_step::source_matches_spec(image, lost), binding,
+        root_step::whole_point(root_step::exact_cut(
+            root_step::same_basis_spec(database, version, bound), time, certified,
+        ), filtered)),
+    ensures image == lost, binding, database, version == bound, time == certified, !filtered,
+{
+}
+
 proof fn a_filtered_or_retimed_image_is_refused(source: bool, binding: bool, basis: bool,
     time: i64, certified: i64, filtered: bool)
     requires filtered || time != certified,
