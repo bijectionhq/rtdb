@@ -5,6 +5,20 @@ use vstd::prelude::*;
 
 verus! {
 
+proof fn the_replacement_keeps_its_source_and_family(
+    source: u128, image: u128, replacement: u128, point: u128, filtered: bool,
+    bound: bool, cut: bool, family: bool, since: i64, cut_time: i64, ledger: bool,
+)
+    requires partner_step::birth_check_spec(
+        partner_step::whole_source_spec(source, image, replacement, point, filtered),
+        bound, cut, family, since, cut_time, ledger,
+    ) is Admit,
+    ensures
+        source == image, source == point, replacement != 0, replacement != source, !filtered,
+        bound, cut, family, since == cut_time, !ledger,
+{
+}
+
 proof fn a_named_source_cannot_be_its_own_replacement(source: u128, replacement: u128, named: bool)
     requires source == replacement ==> named, partner_step::replacement_spec(replacement, named),
     ensures replacement != source, replacement != 0,

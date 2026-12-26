@@ -875,8 +875,8 @@ rust/crates/cell/src/lifecycle/region_recovery/installer.rs	rust/crates/cell	ker
 rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs	rust/crates/cell	kernel	15	11	0	0	0	0	0	0	0	4	11	0	w13_c09_steps
 rust/crates/cell/src/lifecycle/region_recovery/installer/tests.rs	rust/crates/cell	test	27	0	0	0	0	0	0	0	27	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs	rust/crates/cell	kernel+test	8	0	4	0	0	0	0	0	2	2	4	0	-
-rust/crates/cell/src/lifecycle/region_recovery/partner.rs	rust/crates/cell	kernel	25	0	0	4	0	2	0	16	0	3	0	0	-
-rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs	rust/crates/cell	kernel	11	9	2	0	0	0	0	0	0	0	11	0	w19_c17_steps
+rust/crates/cell/src/lifecycle/region_recovery/partner.rs	rust/crates/cell	kernel	26	0	0	4	0	0	0	19	0	3	0	0	-
+rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs	rust/crates/cell	kernel+test	18	9	5	0	0	0	0	0	3	1	14	0	w19_c17_steps
 rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs	rust/crates/cell	kernel+test	20	12	0	0	0	0	0	0	3	5	12	0	region_pass;w19_c18_steps
 rust/crates/cell/src/lifecycle/region_recovery/release_run.rs	rust/crates/cell	kernel	9	3	0	0	0	0	0	0	0	6	2	0	release_run
 rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs	rust/crates/cell	kernel	7	3	0	0	0	0	0	0	0	4	2	0	replacement_run

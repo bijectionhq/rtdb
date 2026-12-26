@@ -6253,7 +6253,9 @@ rust/crates/cell/src/lifecycle/region_recovery/installer.rs	unsettled	shell	desc
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	used_id	shell	formats the spent replacement refusal
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	vouch	shell	compares the current tag and reads the winning claim standing on conflict
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	answer	shell	dispatches the partner request to its storage operation
+rust/crates/cell/src/lifecycle/region_recovery/partner.rs	bear	shell	The partner folds sibling_end over the manifest and the plane checks the replacement before inheriting the lineage and bearing its root
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	certificate_answer	shell	renders the certificate or its typed refusal in the partner protocol
+rust/crates/cell/src/lifecycle/region_recovery/partner.rs	check_replacement	shell	Projects database identities and certified birth coordinates into whole_source and birth_check, then renders their verdict
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	destination	shell	projects the replacement cell and partner region into the destination check
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	fault	shell	wraps the supplied message in KEY_HOME_FAULT
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	from	shell	projects recovery request fields or translates the founder bound for the partner protocol

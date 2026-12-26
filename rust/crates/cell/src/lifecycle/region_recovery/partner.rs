@@ -191,6 +191,26 @@ pub enum PartnerAnswer {
     GivenUp { names: Option<Uuid> },
 }
 
+fn check_replacement(birth: &ReplacementBirth<'_>) -> Result<()> {
+    use partner_step::BirthCheck;
+    let ReplacementBirth { source, lost, replacement, point, binding, image, lineage } = birth;
+    let whole = partner_step::whole_source(
+        source.as_u128(), image.database().as_u128(), replacement.as_u128(),
+        u128::from_be_bytes(point.cut.basis.database_id()), point.filter.is_some(),
+    );
+    match partner_step::birth_check(
+        whole, *binding == image.binding(binding.certificate_digest), point.cut == binding.cut,
+        lineage.founder() == binding.lineage, lost.since().0, point.cut.system_time.0,
+        image.birth().class == ImageClass::Ledger,
+    ) {
+        BirthCheck::Mismatch => Err(fault("A replacement birth disagrees with its checked image")),
+        BirthCheck::Ledger => Err(Anomaly::from_code(
+            rtdb_cell_records::errors::LEDGER_CLASS, "A ledger database is never succeeded from surviving history",
+        )),
+        BirthCheck::Admit => Ok(()),
+    }
+}
+
 /// The storage plane of this Cell: roots the family at the replacement, wraps the inherited family key under this Cell's
 /// key home and bears the replacement's catalog through the [`ReplacementRoot`]. Every step is idempotent.
 pub struct ReplacementPlane {
@@ -213,19 +233,8 @@ impl ReplacementPlane {
     /// Check the birth against its image, then inherit the family and bear the replacement. Nothing is written before
     /// the checks pass.
     pub async fn bear(&self, birth: ReplacementBirth<'_>) -> Result<PartnerBirth> {
+        check_replacement(&birth)?;
         let ReplacementBirth { source, lost, replacement, point, binding, image, lineage } = &birth;
-        if image.database() != *source || replacement.is_nil() || replacement == source
-            || point.filter.is_some() || point.cut.basis.database_id() != *source.as_bytes()
-            || *binding != image.binding(binding.certificate_digest) || point.cut != binding.cut
-            || lineage.founder() != binding.lineage || lost.since() != point.cut.system_time
-        {
-            return Err(fault("A replacement birth disagrees with its checked image"));
-        }
-        if image.birth().class == ImageClass::Ledger {
-            return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::LEDGER_CLASS, "A ledger database is never succeeded from surviving history",
-            ));
-        }
         let access = match image.birth().rebased(&self.cell)?.access {
             ImageAccess::Closed => None,
             ImageAccess::Hidden => Some(TenantAccess::Hidden),
@@ -518,8 +527,11 @@ impl PartnerRecovery {
         let (_, logical) = RecoveryImage::cut(&image);
         let manifest = cut.manifest();
         // The siblings that are still to be imported need the key that this birth adopts.
-        let images_end = manifest.databases.iter().filter(|cut| cut.bucket.founder == database.bucket.founder)
-            .fold(database.bucket.expires_at, |end, cut| end.max(cut.bucket.expires_at));
+        let images_end = manifest.databases.iter().fold(database.bucket.expires_at, |end, cut| {
+            Timestamp(partner_step::sibling_end(
+                database.bucket.founder.as_u128(), cut.bucket.founder.as_u128(), end.0, cut.bucket.expires_at.0,
+            ))
+        });
         let lost = ReplacedRegion::new(
             &manifest.cell, fence.loss.operation, &manifest.source_region, logical.system_time, images_end,
         )?;

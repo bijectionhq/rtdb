@@ -118,6 +118,51 @@ theorem a_capture_bears_the_local_birth_of_the_recorded_writer
 
 #print axioms a_capture_bears_the_local_birth_of_the_recorded_writer
 
+def wholeSource (source image replacement point : Nat) (filtered : Bool) : Bool :=
+  decide (source = image ∧ source = point ∧ replacement ≠ 0 ∧ replacement ≠ source ∧ filtered = false)
+
+inductive BirthJudgment where
+  | mismatch
+  | ledger
+  | admitBirth
+
+def birthCheck (whole bound cut family : Bool) (since cutTime : Int) (ledger : Bool) : BirthJudgment :=
+  if whole = true ∧ bound = true ∧ cut = true ∧ family = true ∧ since = cutTime then
+    if ledger then .ledger else .admitBirth
+  else .mismatch
+
+theorem a_replacement_inherits_only_the_whole_data_image
+    {source image replacement point : Nat} {filtered bound cut family ledger : Bool} {since cutTime : Int}
+    (accepted : birthCheck (wholeSource source image replacement point filtered)
+      bound cut family since cutTime ledger = .admitBirth) :
+    source = image ∧ source = point ∧ replacement ≠ 0 ∧ replacement ≠ source ∧ filtered = false ∧
+      bound = true ∧ cut = true ∧ family = true ∧ since = cutTime ∧ ledger = false := by
+  unfold birthCheck at accepted
+  split at accepted
+  · rename_i h
+    obtain ⟨whole, boundOk, cutOk, familyOk, timeOk⟩ := h
+    simp [wholeSource] at whole
+    obtain ⟨sameImage, samePoint, named, distinct, unfiltered⟩ := whole
+    cases ledger
+    · exact ⟨sameImage, samePoint, named, distinct, unfiltered, boundOk, cutOk, familyOk, timeOk, rfl⟩
+    · simp at accepted
+  · contradiction
+
+#print axioms a_replacement_inherits_only_the_whole_data_image
+
+def siblingEnd (founder candidate : Nat) (held expires : Int) : Int :=
+  if founder = candidate then max held expires else held
+
+theorem the_family_window_covers_every_sibling (founder candidate : Nat) (held expires : Int) :
+    held ≤ siblingEnd founder candidate held expires ∧
+      (founder = candidate → expires ≤ siblingEnd founder candidate held expires) ∧
+      (founder ≠ candidate → siblingEnd founder candidate held expires = held) := by
+  by_cases same : founder = candidate
+  · simp [siblingEnd, same, Int.le_max_left, Int.le_max_right]
+  · simp [siblingEnd, same]
+
+#print axioms the_family_window_covers_every_sibling
+
 def acceptsEvidence (bucket installed opened sameRoot : Bool) : Bool :=
   if installed then bucket && opened && sameRoot else bucket && !opened
 

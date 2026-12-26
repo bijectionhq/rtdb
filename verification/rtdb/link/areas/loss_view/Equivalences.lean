@@ -68,4 +68,32 @@ theorem link_still_seated_spec (same : Bool) (epoch wanted : Nat) (transient : B
 #print axioms link_serving_cut_spec
 #print axioms link_still_seated_spec
 
+theorem link_whole_source_spec (source image replacement point : Nat) (filtered : Bool) :
+    whole_source_spec source image replacement point filtered ↔
+      wholeSource source image replacement point filtered = true := by
+  cases filtered <;> simp [whole_source_spec, wholeSource, and_assoc]
+
+private def judgmentOf : BirthJudgment → BirthCheck
+  | .mismatch => .Mismatch
+  | .ledger => .Ledger
+  | .admitBirth => .Admit
+
+theorem link_birth_check_spec (whole bound cut family : Bool) (since cutTime : Int) (ledger : Bool) :
+    birth_check_spec whole bound cut family since cutTime ledger =
+      judgmentOf (birthCheck whole bound cut family since cutTime ledger) := by
+  by_cases h : whole = true ∧ bound = true ∧ cut = true ∧ family = true ∧ since = cutTime <;>
+    cases ledger <;> simp [birth_check_spec, judgmentOf, birthCheck, and_assoc, h]
+
+theorem link_sibling_end_spec (founder candidate : Nat) (held expires : Int) :
+    sibling_end_spec founder candidate held expires = siblingEnd founder candidate held expires := by
+  by_cases same : founder = candidate
+  · by_cases later : held < expires
+    · simp [sibling_end_spec, siblingEnd, same, later, Int.max_eq_right (Int.le_of_lt later)]
+    · simp [sibling_end_spec, siblingEnd, same, later, Int.max_eq_left (Int.le_of_not_gt later)]
+  · simp [sibling_end_spec, siblingEnd, same]
+
+#print axioms link_whole_source_spec
+#print axioms link_birth_check_spec
+#print axioms link_sibling_end_spec
+
 end RTDB.Link.loss_view

@@ -4985,6 +4985,19 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_replacement_source_and_siblings(self):
+        for law, original, mutant in (
+            ("the partner binds an unfiltered image to the replacement, cut, family and loss before inheritance",
+             "check_replacement(&birth)?;", ""),
+            ("the partner binds an unfiltered image to the replacement, cut, family and loss before inheritance",
+             "point.cut == binding.cut,", "true,"),
+            ("an import extends the lost region window with every later expiry in the same family",
+             "cut.bucket.founder.as_u128(), end.0", "database.bucket.founder.as_u128(), end.0"),
+            ("an import extends the lost region window with every later expiry in the same family",
+             "logical.system_time, images_end,", "logical.system_time, database.bucket.expires_at,"),
+        ):
+            self.check_rejected_replacements("lost-regions", law, original, (mutant,))
+
     def test_capture_binding(self):
         for law, original, mutant in (
             ("a captured birth binds the source realm and its own statement",
