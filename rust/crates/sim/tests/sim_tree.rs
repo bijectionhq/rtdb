@@ -206,6 +206,23 @@ fn cold_replay_folds_opening_flush_cut_before_subsequent_flush_cut() {
 }
 
 #[test]
+fn newest_replay_base_skips_overtaken_pending_root_under_random_diverge_erasure() {
+    let rec: Recording = concat!(
+        "bijection/dst-run/1\n",
+        "suite rtdb-cluster\n",
+        "steps 7\n",
+        "0 0 2 fault\n",
+        "4 0 6 fault\n",
+        "5 0 6 fault\n",
+        "6 0 6 fault\n",
+    )
+    .parse()
+    .unwrap();
+    let outcome = tell(&start, &rec.choices, rec.steps, &Allowed::default());
+    assert_eq!(outcome.broken, None, "{:?}", outcome.story);
+}
+
+#[test]
 fn the_same_choices_give_the_same_cluster() {
     let taken = |step, name: &'static str, option| Taken { step, name: name.into(), nth: 0, option };
     let choices = [

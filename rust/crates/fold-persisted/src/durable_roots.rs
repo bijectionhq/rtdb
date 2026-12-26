@@ -1607,6 +1607,22 @@ async fn select_image(
     select_listed(store, db, keys, named, None).await?.any()
 }
 
+/// Whether `root` is an unambiguous replay base under `held`.
+/// Once `held` publishes a winner at `root.0`, only that published winner qualifies; losing pending uploads kept so
+/// erase jobs reach their files cannot shadow it. While `held` holds `root` pending with no published winner at
+/// `root.0`, it qualifies only as the sole pending upload at that cut: multiple pending uploads mean an overtaken
+/// attempt shares the position, and because no root at `root.0` is covered yet, the log retains every record back
+/// to the previous covered root.
+fn replay_base_unambiguous(held: &RootRegister, root: rtdb_reclaim_ledger::collection::RegisteredRoot) -> bool {
+    if let Some(winner) = held.root_published().find(|published| published.0 == root.0) {
+        return winner == root;
+    }
+    if held.holds(root) {
+        return held.pending().iter().filter(|pending| pending.0 == root.0).count() == 1;
+    }
+    true
+}
+
 /// Keys arrive newest first. Only the matching publisher's siblings can supersede its committed checkpoint.
 /// `held` skips every root it no longer supplies. A birth root has no root of this database to release.
 async fn select_listed(
@@ -1616,6 +1632,12 @@ async fn select_listed(
     for key in keys {
         if search.best_key().is_some_and(|best| publication_prefix(best) != publication_prefix(&key)) {
             break;
+        }
+        if let Some(held) = held
+            && let Some(root) = root_key_identity(db, &key)
+            && !replay_base_unambiguous(held, root)
+        {
+            continue;
         }
         let standing = held.and_then(|held| root_key_identity(db, &key).map(|root| Standing::of(held.holds(root), held.supplies(root))));
         if !search.opens(standing) {
@@ -3209,6 +3231,35 @@ pub(crate) mod tests {
             assert!(damage.is_some());
             assert!(matches!(image.unwrap().decode().unwrap(), ColdRoot::Empty { .. }));
             assert!(newest_replay_base(store, db, None).await.unwrap().undamaged().is_err(), "a damaged root is never read as absent");
+        }
+
+        #[tokio::test]
+        async fn newest_replay_base_skips_losing_and_ambiguous_pending_rivals_at_same_cut() {
+            use crate::durable_roots::publication;
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+            let db = Uuid::from_u128(1);
+            let (store, _log, writer) = seven_records(db).await;
+            let store = store.as_ref();
+            let base = root_at(4, 3);
+            let winner = root_at(7, 5);
+            let loser = root_at(7, 9);
+            for root in [&base, &winner, &loser] {
+                publication::put_unstaged_root(store, db, 1, root, certified(writer.as_ref(), root)).await.unwrap();
+            }
+            let records = CollectionRecords::new(store);
+
+            // When (7, [5; 32]) is published and a losing rival (7, [9; 32]) with a higher digest stays pending
+            // for erase jobs, replay selection picks the published winner rather than the pending loser.
+            records.write_root_register(db, 1, [(4, [3; 32]), (7, [5; 32])], [(7, [9; 32])]).await.unwrap();
+            let selected = newest_replay_base(store, db, None).await.unwrap().undamaged().unwrap().unwrap();
+            assert_eq!((selected.through, selected.catalog().unwrap()), (Lsn(7), [5; 32]));
+
+            // While two pending uploads share cut 7 with no published winner yet, neither is unambiguous;
+            // replay selection falls back to the prior covered cut at 4.
+            records.write_root_register(db, 1, [(4, [3; 32])], [(7, [5; 32]), (7, [9; 32])]).await.unwrap();
+            let fallback = newest_replay_base(store, db, None).await.unwrap().undamaged().unwrap().unwrap();
+            assert_eq!((fallback.through, fallback.catalog().unwrap()), (Lsn(4), [3; 32]));
         }
 
         /// A birth root answers below a damaged root while no root is published. After that only an empty birth does.

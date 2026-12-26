@@ -1391,6 +1391,7 @@ rule RecordDeclaredLoss {
     -- The durable point is the newest checkpoint over the roots the database owns by record: its root register's published roots and each root a live fork edge admitted, never one it only pins provisionally (fold-persisted durable_roots::durable_point, newest_owned_checkpoint). At one position a published root precedes a copy only an edge keeps.
     -- An owned root whose object is gone and that is no longer the newest one sends the search back to a fresh read of the owned roots, never down the list of the earlier read.
     -- A writer or reader may replay a certified pending base only with its ordered suffix.
+    -- Replay base selection skips any pending upload at a cut that already has a published winner, and skips ambiguous cuts with multiple pending uploads so recovery falls back to the prior covered cut.
     -- The walk verifies its checkpoint evidence and, at a wake, resolves the full installed reference across publishers.
     -- A writer withholds an unpublished base from succession and rearms the erase work over its replacement.
     -- A certified root object the register holds pending, or not at all, is never the point: an erase may have overtaken it before its RootPublish, and its files may hold what the erase hides (13 F13-13). The successor's birth refuses it too (RegisteredRetainedRoot::require_published).
