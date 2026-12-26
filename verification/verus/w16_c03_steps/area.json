@@ -68,7 +68,9 @@
     "proof::ast_step::nulls_first": "rust/crates/xtql/src/ast_step.rs",
     "proof::ast_step::takes_symbol": "rust/crates/xtql/src/ast_step.rs",
     "proof::ast_step::single_binding": "rust/crates/xtql/src/ast_step.rs",
-    "proof::ast_step::leading_unit": "rust/crates/xtql/src/ast_step.rs"
+    "proof::ast_step::leading_unit": "rust/crates/xtql/src/ast_step.rs",
+    "proof::net_step::io_after_poll": "rust/crates/net/src/net_step.rs",
+    "proof::laws::io_requires_a_live_sample_and_pending_timer": "verification/verus/w16_c03_steps/laws.rs"
   },
   "controls": {
     "short_write_sends_tail": {
@@ -893,6 +895,40 @@
         {
           "file": "rust/crates/xtql/src/ast_step.rs",
           "function": "leading_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timer_skipped_permits_io": {
+      "defect": "A failed sample lets the stream proceed when the expiry timer was never polled.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "matches!(timer_ready, Some(false))",
+          "replace": "!matches!(timer_ready, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "io_after_poll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timer_ready_permits_io": {
+      "defect": "I/O continues despite a ready timer.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "matches!(timer_ready, Some(false))",
+          "replace": "timer_ready.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "io_after_poll",
           "category": "postcondition not satisfied"
         }
       ]

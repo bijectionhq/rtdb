@@ -5,6 +5,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A ready expiry timer vetoes even a sample that was live on all three clocks.
+fn io_requires_a_live_sample_and_pending_timer(
+    closed: bool, regressed: bool, reversed: bool, due: bool, elapsed: u128, lifetime: u128,
+    usable: bool, wall: i64, endpoint: i64, ready: bool,
+) {
+    let ordered = net_step::tick_window(regressed, reversed, due);
+    let current = net_step::peer_window(elapsed, lifetime, usable, wall, endpoint);
+    let timer = if !closed && ordered && current { Some(ready) } else { None };
+    let pass = net_step::io_after_poll(timer);
+    assert(pass <==> (!closed && !regressed && !reversed && !due && elapsed < lifetime
+        && usable && wall < endpoint && !ready));
+}
+
 /// A transport may consume any prefix of what it was offered, including nothing.
 /// The consumed bytes and an unshortened retry reconstruct the entire original frame.
 fn partial_write_reassembles(buf: &[u8], short: bool, written: usize) {

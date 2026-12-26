@@ -104,6 +104,15 @@ pub(crate) fn live_peer(sampled: Option<bool>) -> bool {
     }
 }
 
+/// A failed lifetime sample skips the timer. Only a sampled peer with a pending timer can perform I/O.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (timer_ready == Some(false)),
+))]
+// lean-link: peer_expiry = RTDB.Trust.CertificateEnd.permitsIo
+pub(crate) fn io_after_poll(timer_ready: Option<bool>) -> bool {
+    matches!(timer_ready, Some(false))
+}
+
 /// Whether a byte of a host belongs to the syntax around it: `/`, `:`, `[` or `]`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> byte == 47 || byte == 58 || byte == 91 || byte == 93,

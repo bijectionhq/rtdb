@@ -53,7 +53,7 @@ rust/crates/log	kernel+out-of-scope	3651	709	62	287	0	122	33	1097	1046	295	45.80
 rust/crates/log-release	kernel	11	4	1	5	0	0	0	1	0	0	90.91	4	36.36	0
 rust/crates/maintenance	kernel	1163	163	11	80	0	129	6	337	397	40	34.99	173	23.83	0
 rust/crates/native-api	kernel	212	27	0	16	0	39	1	82	35	12	26.06	27	16.36	0
-rust/crates/net	kernel+out-of-scope	224	28	6	34	0	0	18	74	58	6	42.50	34	21.25	0
+rust/crates/net	kernel+out-of-scope	225	28	7	34	0	0	18	74	58	6	42.86	35	21.74	0
 rust/crates/observe	kernel	110	13	0	20	0	0	1	54	15	7	37.50	13	14.77	0
 rust/crates/outbound	kernel	173	23	0	24	0	0	4	94	19	9	32.41	23	15.86	0
 rust/crates/pg-codec	kernel	373	48	0	6	0	46	0	198	58	17	18.12	48	16.11	0

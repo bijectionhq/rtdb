@@ -1,5 +1,19 @@
 [
   {
+    "name": "poll_skipped_counts_as_pending",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (timer_ready == Some(false)),",
+    "replace": "ensures out == (timer_ready != Some(true)),",
+    "theorem": "link_io_after_poll"
+  },
+  {
+    "name": "poll_ready_permits_io",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (timer_ready == Some(false)),",
+    "replace": "ensures out == (timer_ready == Some(true)),",
+    "theorem": "link_io_after_poll"
+  },
+  {
     "name": "unrepresentable_sample_bounds_lifetime",
     "file": "rust/crates/net/src/net_step.rs",
     "find": "ensures out == (representable && i64::MIN < micros && micros < i64::MAX),",

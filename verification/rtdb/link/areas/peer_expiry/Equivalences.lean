@@ -13,6 +13,10 @@ theorem link_live_peer (sampled : Option Bool) :
     live_peer sampled ↔ positiveSample sampled := by
   simp [live_peer, positiveSample]
 
+theorem link_io_after_poll (timerReady : Option Bool) :
+    io_after_poll timerReady ↔ permitsIo timerReady := by
+  simp [io_after_poll, permitsIo]
+
 theorem link_can_bind (tls bound backwards : Bool) :
     can_bind tls bound backwards ↔ initialBinding tls bound backwards := by
   cases tls <;> cases bound <;> cases backwards <;> simp [can_bind, initialBinding]
@@ -94,6 +98,27 @@ theorem checked_peer_precedes_end
     obtain ⟨converted, _, finite⟩ := (link_wall_usable _ _).mp (of_decide_eq_true valid)
     exact ⟨⟨span.1, span.2, rfl, remaining⟩, active, converted, finite, start, finish, early, beforeEnd⟩
 
+open scoped Classical in
+/-- The actual I/O gate still requires an unexpired sample even when the timer is pending. -/
+theorem permitted_io_precedes_end
+    {previous first last deadline elapsed lifetime reading time notAfter behind : Nat}
+    {closed ready usable : Bool}
+    (skew : time ≤ reading + behind)
+    (permit : io_after_poll (if closed = false ∧
+      tick_window (decide (first < previous)) (decide (last < first)) (decide (last ≥ deadline)) ∧
+      peer_window elapsed lifetime usable (Int.ofNat reading) (Int.ofNat (notAfter - behind))
+      then some ready else none)) :
+    closed = false ∧ ready = false ∧ previous ≤ first ∧ first ≤ last ∧ last < deadline ∧
+      elapsed < lifetime ∧ time < notAfter := by
+  rw [link_io_after_poll] at permit
+  unfold permitsIo at permit
+  split at permit
+  · rename_i live
+    exact ⟨live.1, Option.some.inj permit, poll_has_time_at_every_clock skew live.2.1 live.2.2⟩
+  · contradiction
+
+#print axioms link_io_after_poll
+#print axioms permitted_io_precedes_end
 #print axioms link_wall_usable
 #print axioms link_live_peer
 #print axioms checked_peer_precedes_end

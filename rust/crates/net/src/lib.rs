@@ -209,15 +209,17 @@ impl StreamExpiry {
     }
 
     fn poll(&mut self, clock: &dyn Monotonic, cx: &mut Context<'_>, writing: bool) -> io::Result<()> {
-        if !self.sample_live(clock) {
-            return Err(peer_expired_io());
+        let timer_ready = self.sample_live(clock).then(|| {
+            let timer = if writing { &mut self.write } else { &mut self.read };
+            timer.as_mut().poll(cx).is_ready()
+        });
+        if step::io_after_poll(timer_ready) {
+            return Ok(());
         }
-        let timer = if writing { &mut self.write } else { &mut self.read };
-        if timer.as_mut().poll(cx).is_ready() {
+        if timer_ready.is_some() {
             self.closed.cancel();
-            return Err(peer_expired_io());
         }
-        Ok(())
+        Err(peer_expired_io())
     }
 }
 

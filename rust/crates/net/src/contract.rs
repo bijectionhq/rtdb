@@ -727,8 +727,11 @@ mod tests {
 
 #[test]
 fn peer_poll_requires_all_three_clocks_to_stay_in_bounds() {
-    use crate::net_step::{live_peer, peer_window, stands_at, tick_window, wall_usable};
+    use crate::net_step::{io_after_poll, live_peer, peer_window, stands_at, tick_window, wall_usable};
 
+    assert!(!io_after_poll(None));
+    assert!(!io_after_poll(Some(true)));
+    assert!(io_after_poll(Some(false)));
     assert!(!live_peer(None));
     assert!(!live_peer(Some(false)));
     assert!(live_peer(Some(true)));

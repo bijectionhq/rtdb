@@ -38,6 +38,9 @@ def usableWall (micros : Int) (representable : Bool) : Prop :=
 /-- The stream has a bound lifetime and its current sample succeeds. -/
 def positiveSample (sampled : Option Bool) : Prop := sampled = some true
 
+/-- No timer is polled after a failed sample. A ready timer ends the lifetime before I/O. -/
+def permitsIo (timerReady : Option Bool) : Prop := timerReady = some false
+
 /-- A monotonic sample brackets the wall read without going backwards or reaching the deadline. -/
 def orderedSample (regressed reversed due : Bool) : Prop :=
   regressed = false ∧ reversed = false ∧ due = false
