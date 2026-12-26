@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/effects/src/plaintext_hold.rs"],
+      "require": {
+        "the hold uses elapsed time including suspend and a period in the same units": "pub fn within\\([^{}]+\\{\\s*within_micros\\(self\\.at\\.elapsed\\(clock\\)\\.as_micros\\(\\), period\\.as_micros\\(\\)\\)\\s*\\}",
+        "the owner checks its own hold on the supplied clock": "pub fn holds\\([^{}]+\\{\\s*self\\.within\\(self\\.hold, clock\\)\\s*\\}",
+        "the place limit receives the full period in nanoseconds": "pub const fn fits\\([^{}]+\\{\\s*fits_nanos\\(period\\.as_nanos\\(\\), place\\)\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/effects/src/lib.rs"
       ],

@@ -8053,6 +8053,9 @@ rust/crates/effects/src/lib.rs	yield_now	shell	yields once
 rust/crates/effects/src/manual.rs	at_micros	shell	the fixed clock wraps the supplied microseconds
 rust/crates/effects/src/manual.rs	now	shell	the shared wall clock wraps one sequentially consistent microsecond load
 rust/crates/effects/src/panics.rs	withhold_panic_values	shell	installs the stderr hook and asks constant_panic_text which payload text may be printed
+rust/crates/effects/src/plaintext_hold.rs	fits	shell	passes the full nanosecond period and place to fits_nanos
+rust/crates/effects/src/plaintext_hold.rs	holds	shell	passes the stored hold and supplied clock to within
+rust/crates/effects/src/plaintext_hold.rs	within	shell	samples suspend-inclusive elapsed time and passes both durations to within_micros
 rust/crates/effects/src/system.rs	effects	shell	wires one Host to the timeline, wall clock and entropy ports with the platform CPU meter
 rust/crates/effects/src/system.rs	entropy	shell	opens the host entropy port
 rust/crates/effects/src/system.rs	monotonic	shell	opens the host timeline port
