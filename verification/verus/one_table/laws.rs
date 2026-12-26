@@ -78,6 +78,46 @@ fn standard_read_after_replace<K: Ord, V>(
     previous
 }
 
+/// One reader folds the definition frame over the prefix it has seen.
+spec fn reader<K, V>(initial: Option<V>, key: K, edits: Seq<(K, V)>) -> Option<V> {
+    edits.fold_left(initial, |held: Option<V>, edit: (K, V)| defined_entry(edit.0, key, held, Some(edit.1)))
+}
+
+/// Every overwrite reports the entry at the preceding cut, including on repeated keys.
+/// A lookup of any key after the last edit sees the same sequence of frames as the fold.
+fn standard_replacements<K: Ord + Copy, V: Copy>(map: &mut BTreeMap<K, V>, edits: &[(K, V)], probe: &K)
+    requires obeys_cmp::<K>(), obeys_cmp_concrete_eq::<K>(), btree_map_inv(old(map)),
+    ensures
+        btree_map_inv(final(map)),
+        forall|key: K| #[trigger] final(map).held(key) == reader(old(map).held(key), key, edits@),
+{
+    let mut end = 0usize;
+    while end < edits.len()
+        invariant
+            end <= edits@.len(), obeys_cmp::<K>(), obeys_cmp_concrete_eq::<K>(), btree_map_inv(map),
+            forall|key: K| #[trigger] map.held(key) == reader(old(map).held(key), key, edits@.take(end as int)),
+        decreases edits@.len() - end,
+    {
+        let (key, made) = edits[end];
+        let ghost before = *map;
+        let previous = standard_read_after_replace(map, key, made, probe);
+        proof {
+            let prefix = edits@.take(end as int);
+            let next = edits@.take(end + 1);
+            assert(previous == reader(old(map).held(key), key, prefix));
+            assert(next.drop_last() =~= prefix);
+            assert(next.last() == (key, made));
+            assert forall|other: K| #[trigger] map.held(other) == reader(old(map).held(other), other, next) by {
+                reveal_with_fuel(Seq::fold_left, 2);
+                assert(before.held(other) == reader(old(map).held(other), other, prefix));
+                assert(map.held(other) == defined_entry(key, other, before.held(other), Some(made)));
+            }
+        }
+        end += 1;
+    }
+    assert(edits@.take(end as int) =~= edits@);
+}
+
 /// The second edit reads the first result on a repeated key, including a deletion.
 /// Its write takes precedence exactly at its own key.
 fn two_edits_in_order<K: Copy, V, M: Rows<K, V>, F: FnOnce(Option<V>) -> Option<V>, G: FnOnce(Option<V>) -> Option<V>>(

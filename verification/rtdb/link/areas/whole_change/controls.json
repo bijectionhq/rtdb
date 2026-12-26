@@ -19,5 +19,11 @@
     "find": "if other == table { made } else { held }",
     "replace": "if other == table { match made { Some(value) => Some(value), None => held } } else { held }",
     "theorem": "link_defined_entry"
+  },
+  {
+    "name": "a_replacement_becomes_a_removal_in_the_log",
+    "find": "(edit.1, .define edit.2.1 (some edit.2.2))",
+    "replace": "(edit.1, .define edit.2.1 none)",
+    "theorem": "standard_replacements"
   }
 ]

@@ -534,13 +534,16 @@ mod tests {
     #[test]
     fn a_standard_map_is_a_map() {
         let (mut map, mut plain) = (BTreeMap::<u32, u32>::default(), Plain::default());
+        let mut replacements = map.clone();
         let mut before = Vec::new();
         agrees_ascending(&map, &plain);
         for step in 0..96_u32 {
             if step % 16 == 0 { before.push((map.clone(), plain.clone())); }
             let key = step * 7 % 24;
+            assert_eq!(map_replace(&mut replacements, key, step), plain.get(key));
             map.set(key, step);
             plain.put(key, Some(step));
+            assert_eq!(replacements, map);
             agrees_ascending(&map, &plain);
         }
         for (map, plain) in &before { agrees_ascending(map, plain); }

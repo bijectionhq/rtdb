@@ -13,6 +13,7 @@
     "proof::keyed::map_probe": "rust/crates/value/src/keyed.rs",
     "proof::keyed::map_replace": "rust/crates/value/src/keyed.rs",
     "proof::laws::standard_read_after_replace": "verification/verus/one_table/laws.rs",
+    "proof::laws::standard_replacements": "verification/verus/one_table/laws.rs",
     "proof::laws::standard_map_frame": "verification/verus/one_table/laws.rs",
     "proof::laws::standard_get": "verification/verus/one_table/laws.rs",
     "proof::laws::standard_set": "verification/verus/one_table/laws.rs",
@@ -20,6 +21,32 @@
     "proof::laws::a_change_leaves_every_other_table": "verification/verus/one_table/laws.rs"
   },
   "controls": {
+    "the_overwritten_entry_comes_from_the_initial_snapshot": {
+      "defect": "A later replacement of the same key returns the value from before the first edit.",
+      "mutate": [{
+        "file": "verification/verus/one_table/laws.rs",
+        "find": "assert(previous == reader(old(map).held(key), key, prefix));",
+        "replace": "assert(previous == old(map).held(key));"
+      }],
+      "expect": [{
+        "file": "verification/verus/one_table/laws.rs",
+        "function": "standard_replacements",
+        "category": "assertion failed"
+      }]
+    },
+    "a_read_ignores_the_final_edit": {
+      "defect": "The last key retains the value seen immediately before the final replacement.",
+      "mutate": [{
+        "file": "verification/verus/one_table/laws.rs",
+        "find": "assert(map.held(other) == defined_entry(key, other, before.held(other), Some(made)));",
+        "replace": "assert(map.held(other) == before.held(other));"
+      }],
+      "expect": [{
+        "file": "verification/verus/one_table/laws.rs",
+        "function": "standard_replacements",
+        "category": "assertion failed"
+      }]
+    },
     "a_repeat_reads_the_preceding_snapshot": {
       "defect": "The second edit reads the original value even when the first one just changed or removed that entry.",
       "mutate": [

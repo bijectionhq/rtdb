@@ -50,6 +50,40 @@ theorem two_edits_in_order {K V : Type} [Nonempty K] [Nonempty V]
         intro other
         rw [(link_defined_entry _ _ _ _).mpr right other, (link_defined_entry _ _ _ _).mpr left other]
 
+/-- The pointwise fold in `standard_replacements` characterizes a whole run of definitions.
+Record positions do not affect the order in which the map sees them. -/
+theorem standard_replacements {K V : Type} [Nonempty K] [Nonempty V]
+    (before after : K → Option V) (edits : List (Nat × K × V)) :
+    (∀ key, after key = edits.foldl
+      (fun held edit => defined_entry edit.2.1 key held (some edit.2.2)) (before key)) ↔
+      RTDB.Transaction.WholeChange.Runs
+        (edits.map fun edit => (edit.1, .define edit.2.1 (some edit.2.2))) before after := by
+  induction edits generalizing before with
+  | nil =>
+    constructor
+    · intro same
+      have h : after = before := funext same
+      rw [h]
+      exact .nil
+    · intro run
+      cases run
+      exact fun _ => rfl
+  | cons edit edits ih =>
+    simp only [List.foldl_cons, List.map_cons]
+    constructor
+    · intro step
+      let middle : K → Option V := fun key => defined_entry edit.2.1 key (before key) (some edit.2.2)
+      have first := (link_defined_entry before middle edit.2.1 (some edit.2.2)).mp (fun _ => rfl)
+      exact .cons first ((ih middle).mp step)
+    · intro run
+      cases run with
+      | cons first tail =>
+        intro key
+        have rest := (ih _).mpr tail key
+        rw [(link_defined_entry _ _ _ _).mpr first key] at rest
+        exact rest
+
+#print axioms standard_replacements
 #print axioms two_edits_in_order
 #print axioms link_counts
 #print axioms link_defined_entry
