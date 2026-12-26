@@ -5,6 +5,45 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Request the retained decisions only for a strictly newer durable cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires position < through ==> call_requires(retained, (position, through)),
+    ensures
+        position >= through ==> out is None,
+        position < through ==> call_ensures(retained, (position, through), out),
+))]
+pub(super) fn advance_span<H, F: FnOnce(u64, u64) -> Option<H>>(position: u64, through: u64, retained: F) -> Option<H> {
+    if position < through { retained(position, through) } else { None }
+}
+
+/// A residual read needs fresh evidence. Keep both error paths distinct from the ordinary miss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires pending == Ok::<usize, E>(0usize) ==> call_requires(rebase, ()),
+    ensures
+        pending matches Err(error) ==> out == Err::<Option<R>, E>(error),
+        pending matches Ok(left) ==> ((out == Ok::<Option<R>, E>(None)) == (left > 0)),
+        pending == Ok::<usize, E>(0usize) ==> (match out {
+            Ok(Some(reads)) => call_ensures(rebase, (), Ok::<R, E>(reads)),
+            Err(error) => call_ensures(rebase, (), Err::<R, E>(error)),
+            Ok(None) => false,
+        }),
+))]
+pub(super) fn rebase_complete<R, E, F: FnOnce() -> Result<R, E>>(
+    pending: Result<usize, E>, rebase: F,
+) -> Result<Option<R>, E> {
+    match pending {
+        Err(error) => Err(error),
+        Ok(left) => if left > 0 {
+            Ok(None)
+        } else {
+            match rebase() {
+                Ok(reads) => Ok(Some(reads)),
+                Err(error) => Err(error),
+            }
+        },
+    }
+}
+
 /// Outcome of judging a pre-resolved candidate against the retained conflict window.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

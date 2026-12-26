@@ -108,7 +108,7 @@ impl ConflictWindow {
     /// Ends every snapshot taken so far and clears the sliding footprint window.
     #[allow(clippy::expect_used, reason = "A number used twice would let a snapshot of an ended generation pass as live, so the writer must stop.")]
     pub(crate) fn next_generation(&mut self) {
-        self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");
+        self.generation.generation = kept_run::successor(self.generation.generation).expect("speculative generation exhausted");
         self.live = Arc::new(());
         self.written.clear();
         self.written_bytes = 0;
@@ -121,7 +121,7 @@ impl ConflictWindow {
         self.footprint_index.record(&footprint, &write);
         self.written_bytes = self.written_bytes.saturating_add(bytes);
         self.written.push_back(WrittenDecision { footprint, write, bytes });
-        while (self.written.len() > self.max_decisions || self.written_bytes > self.max_bytes)
+        while kept_run::evict(self.written.len(), self.written_bytes, self.max_decisions, self.max_bytes)
             && let Some(removed) = self.written.pop_front()
         {
             self.written_bytes = self.written_bytes.saturating_sub(removed.bytes);
@@ -173,17 +173,12 @@ impl ConflictWindow {
     ) -> Result<Option<ReadSet>> {
         let position = reads.cut().basis.position();
         let through = cut.basis.position();
-        if position >= through {
-            return Ok(None);
-        }
-        let Some((written, staged)) = self.retained_interval(SnapshotMark { generation, position }, through) else {
-            return Ok(None);
-        };
+        let Some((written, staged)) = window_step::advance_span(position, through, |position, through| {
+            self.retained_interval(SnapshotMark { generation, position }, through)
+        }) else { return Ok(None) };
         let touched = reads.touched(position, &written);
-        if !reads.bring_forward(touched, &staged, cut, masks, admission)?.is_empty() {
-            return Ok(None);
-        }
-        reads.rebase(cut, ReadSet::empty(cut)).map(Some)
+        let pending = reads.bring_forward(touched, &staged, cut, masks, admission).map(|keys| keys.len());
+        window_step::rebase_complete(pending, || reads.rebase(cut, ReadSet::empty(cut)))
     }
 
     /// Whether any decision in `history` wrote a non-home placement to any table in `candidate_tables`.
@@ -509,6 +504,8 @@ mod tests {
 
     #[test]
     fn generation_invalidation_clears_window_and_drops_liveness() {
+        assert_eq!(kept_run::successor(u64::MAX - 1), Some(u64::MAX));
+        assert_eq!(kept_run::successor(u64::MAX), None);
         let memory = MemoryBudget::new(1 << 22);
         let table = docs_table();
         let mut window = ConflictWindow::new([1; 16]);
@@ -545,6 +542,18 @@ mod tests {
         let replacement = ConflictWindow::new([2; 16]);
         assert_ne!(replacement.generation().incarnation, gen0.incarnation);
         assert_eq!(replacement.generation().generation, 0);
+    }
+
+    #[test]
+    fn receipt_rebase_requires_a_newer_cut_and_no_unresolved_keys() {
+        let span = |from, through| window_step::advance_span(from, through, |a, b| Some((a, b)));
+        assert_eq!(span(3, 3), None);
+        assert_eq!(span(3, 2), None);
+        assert_eq!(span(3, 4), Some((3, 4)));
+        assert_eq!(window_step::rebase_complete::<u8, u8, _>(Ok(1), || unreachable!()), Ok(None));
+        assert_eq!(window_step::rebase_complete::<u8, u8, _>(Err(9), || unreachable!()), Err(9));
+        assert_eq!(window_step::rebase_complete::<u8, u8, _>(Ok(0), || Err(7)), Err(7));
+        assert_eq!(window_step::rebase_complete::<u8, u8, _>(Ok(0), || Ok(5)), Ok(Some(5)));
     }
 
     #[tokio::test]

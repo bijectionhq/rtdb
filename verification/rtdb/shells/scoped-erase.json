@@ -37,7 +37,7 @@
         "rust/crates/writer/src/speculation/conflict_window.rs"
       ],
       "require": {
-        "a new speculative generation is greater in the same writer incarnation and invalidates earlier snapshots": "self\\.generation\\.generation\\s*=\\s*self\\.generation\\.generation\\.checked_add\\(1\\)\\.expect\\(\\\"speculative generation exhausted\\\"\\);\\s*self\\.live\\s*=\\s*Arc::new\\(\\(\\)\\);"
+        "a new speculative generation is greater in the same writer incarnation and invalidates earlier snapshots": "self\\.generation\\.generation\\s*=\\s*kept_run::successor\\(self\\.generation\\.generation\\)\\.expect\\(\\\"speculative generation exhausted\\\"\\);\\s*self\\.live\\s*=\\s*Arc::new\\(\\(\\)\\);\\s*self\\.written\\.clear\\(\\);\\s*self\\.written_bytes = 0;\\s*self\\.footprint_index\\.clear\\(\\);"
       }
     }
   ]

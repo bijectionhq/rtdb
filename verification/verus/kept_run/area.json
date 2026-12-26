@@ -7,6 +7,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::kept_run::successor": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+    "proof::kept_run::evict": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+    "proof::window_step::advance_span": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+    "proof::window_step::rebase_complete": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+    "proof::laws::old_marks_die_even_for_an_empty_suffix": "verification/verus/kept_run/laws.rs",
+    "proof::laws::a_rebase_returns_only_complete_evidence": "verification/verus/kept_run/laws.rs",
     "proof::window_step::allow_rebind": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
     "proof::window_step::receipt_conflict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
     "proof::laws::receipt_admission": "verification/verus/kept_run/laws.rs",
@@ -22,6 +28,91 @@
     "proof::window_step::window_verdict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs"
   },
   "controls": {
+    "a_generation_stays_live": {
+      "defect": "The writer reuses a generation when invalidating its snapshots.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "current.checked_add(1)",
+          "replace": "current.checked_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "both_bounds_must_be_exceeded": {
+      "defect": "A full suffix remains above the budget until the count and byte limits are both exceeded.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "count > max_count || bytes > max_bytes",
+          "replace": "count > max_count && bytes > max_bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "function": "evict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_durable_interval_is_ignored": {
+      "defect": "Receipt advancement fails even when a newer cut has complete retained evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "if position < through { retained(position, through) } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "function": "advance_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forwarding_failure_becomes_a_miss": {
+      "defect": "An error carrying touched reads through the erasure masks is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "match pending {\n        Err(error) => Err(error),",
+          "replace": "match pending {\n        Err(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "function": "rebase_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successful_rebase_is_discarded": {
+      "defect": "Complete rebased evidence is discarded as if it still needed fresh keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "Ok(reads) => Ok(Some(reads)),",
+          "replace": "Ok(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "function": "rebase_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_whole_table_write_is_disjoint": {
       "defect": "The writer treats the lack of a row batch as proof that the receipt iid was untouched.",
       "mutate": [
@@ -44,8 +135,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
-          "find": "            Err(error) => Err(error),",
-          "replace": "            Err(_) => Ok(WindowVerdict::Conflict),"
+          "find": "\n            Err(error) => Err(error),",
+          "replace": "\n            Err(_) => Ok(WindowVerdict::Conflict),"
         }
       ],
       "expect": [

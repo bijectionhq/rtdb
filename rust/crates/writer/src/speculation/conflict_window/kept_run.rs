@@ -8,6 +8,24 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Generation exhaustion must never resurrect a discarded mark.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> current == u64::MAX,
+        out matches Some(next) ==> next == current + 1,
+))]
+pub(super) fn successor(current: u64) -> Option<u64> {
+    current.checked_add(1)
+}
+
+/// A suffix stays available only while it fits both bounds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (count <= max_count && bytes <= max_bytes),
+))]
+pub(super) fn evict(count: usize, bytes: u64, max_count: usize, max_bytes: u64) -> bool {
+    count > max_count || bytes > max_bytes
+}
+
 /// Exactly the positions in (from, through] of this generation must fit in a deque index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

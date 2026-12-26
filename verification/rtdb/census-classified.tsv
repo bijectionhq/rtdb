@@ -33809,7 +33809,7 @@ rust/crates/writer/src/runtime.rs	unreadable_stream	shell	Maps coordinate decodi
 rust/crates/writer/src/speculation.rs	acknowledge	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	acknowledge_applied	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	admission_bytes	shell	passes the call on with its own arguments
-rust/crates/writer/src/speculation.rs	advance_receipts	shell	passes the call on with its own arguments; open callees: advance_receipts_through (writer/src/speculation/conflict_window.rs)
+rust/crates/writer/src/speculation.rs	advance_receipts	shell	selects the durable cut and erasure masks for the conflict window
 rust/crates/writer/src/speculation.rs	apply_staged_group	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	armings	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	build_preresolved	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
@@ -33821,7 +33821,7 @@ rust/crates/writer/src/speculation.rs	finalize_parallel_rebound	shell	Speculativ
 rust/crates/writer/src/speculation.rs	fold_control	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	fold_witness	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	grant_predecessor_time	shell	passes the call on with its own arguments; open callees: latest_inherited (fold-core/src/erasure/mask.rs)
-rust/crates/writer/src/speculation.rs	has_retained_range	shell	passes the call on with its own arguments; open callees: has_retained_range (writer/src/speculation/conflict_window.rs)
+rust/crates/writer/src/speculation.rs	has_retained_range	shell	passes the mark and upper bound to the conflict window
 rust/crates/writer/src/speculation.rs	holds_rows_through	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	invalid_record	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	invalidate_speculative_cache	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
@@ -33832,7 +33832,7 @@ rust/crates/writer/src/speculation.rs	meta	shell	gives back what it holds; open 
 rust/crates/writer/src/speculation.rs	moved_over	shell	builds the value from its own arguments; open callees: predecessor_meta (this file)
 rust/crates/writer/src/speculation.rs	needed	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	new	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
-rust/crates/writer/src/speculation.rs	next_generation	shell	passes the call on with its own arguments; open callees: next_generation (writer/src/speculation/conflict_window.rs), invalidate_speculative_cache (this file)
+rust/crates/writer/src/speculation.rs	next_generation	shell	resets the conflict window and invalidates the speculative cache
 rust/crates/writer/src/speculation.rs	order_error	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	parallel_preresolved_eligible	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	parallel_receipt_iid	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
@@ -33864,8 +33864,11 @@ rust/crates/writer/src/speculation.rs	withdraw	shell	Speculative head orchestrat
 rust/crates/writer/src/speculation/candidate.rs	materialize	shell	passes the call on with its own arguments
 rust/crates/writer/src/speculation/candidate.rs	settle_erased_staging	shell	passes the call on with its own arguments; open callees: settle_erased_staging (writer/src/pipeline/writer/publication.rs or writer/src/speculation.rs)
 rust/crates/writer/src/speculation/conflict_window.rs	admit_conflict_window	shell	connects the judgment to allow_rebind with a lazy lookup on the candidate anchor, key and predecessor
+rust/crates/writer/src/speculation/conflict_window.rs	advance_receipts_through	shell	forwards the retained interval through the cut's erasure masks and gives the residual count or error to rebase_complete
 rust/crates/writer/src/speculation/conflict_window.rs	has_receipt_iid_conflict	shell	scans the receipts table headers for the iid and passes batch evidence to receipt_conflict
 rust/crates/writer/src/speculation/conflict_window.rs	has_retained_range	shell	reports whether retained_range returned an iterator
+rust/crates/writer/src/speculation/conflict_window.rs	next_generation	shell	installs the checked successor and a fresh liveness token and clears the old suffix and index
+rust/crates/writer/src/speculation/conflict_window.rs	record_written	shell	updates the byte tally and footprint index while removing oldest entries as directed by evict
 rust/crates/writer/src/speculation/conflict_window.rs	retained_interval	shell	unzips the footprints and writes from the same retained_range iterator
 rust/crates/writer/src/speculation/conflict_window.rs	retained_range	shell	locates the deque end and folds its requested suffix through KeptRun, with required_count, suffix_start and finish deciding admission
 rust/crates/xtql/src/ast.rs	anonymous_function	shell	names the parameters that anonymous_parameters counted

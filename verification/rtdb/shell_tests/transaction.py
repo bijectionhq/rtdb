@@ -310,9 +310,11 @@ class TransactionShellTests(ShellCase):
              'pub fn end_generation_and_withdraw_from(&mut self, position: u64) -> Vec<TxKey> {\n        self.next_generation();',
              ('pub fn end_generation_and_withdraw_from(&mut self, position: u64) -> Vec<TxKey> {',)),
             ("a new speculative generation is greater in the same writer incarnation and invalidates earlier snapshots",
-             'self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
-             ('self.generation.generation = self.generation.generation.checked_add(0).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
-              'self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");',)),
+             'self.generation.generation = kept_run::successor(self.generation.generation).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
+             ('self.generation.generation = kept_run::successor(0).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
+              'self.generation.generation = kept_run::successor(self.generation.generation).expect("speculative generation exhausted");',)),
+            ("a new speculative generation is greater in the same writer incarnation and invalidates earlier snapshots",
+             "self.footprint_index.clear();", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

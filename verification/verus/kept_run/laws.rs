@@ -1,9 +1,27 @@
 // A read moves forward only over decisions that are all kept and in order.
-use crate::kept_run::{after, required_count, suffix_start};
-use crate::window_step::{allow_rebind, window_verdict};
+use crate::kept_run::{after, required_count, successor, suffix_start};
+use crate::window_step::{allow_rebind, rebase_complete, window_verdict};
 use vstd::prelude::*;
 
 verus! {
+
+fn old_marks_die_even_for_an_empty_suffix(current: u64, position: u64) {
+    match successor(current) {
+        Some(next) => {
+            let count = required_count(current == next, position, position);
+            assert(count is None);
+        },
+        None => { assert(current == u64::MAX); },
+    }
+}
+
+fn a_rebase_returns_only_complete_evidence(pending: Result<usize, u8>, updated: Result<u64, u8>) {
+    let rebase = || -> (out: Result<u64, u8>) ensures out == updated { updated };
+    let answer = rebase_complete(pending, rebase);
+    assert(answer matches Ok(Some(value)) ==> (pending == Ok::<usize, u8>(0usize) && updated == Ok::<u64, u8>(value)));
+    assert(answer matches Err(error) ==> (pending == Err::<usize, u8>(error)
+        || (pending == Ok::<usize, u8>(0usize) && updated == Err::<u64, u8>(error))));
+}
 
 /// Exact composition of the retained-history read, receipt conflict check and visibility update.
 /// A header error matters only when the receipt is the sole read needing an update.
