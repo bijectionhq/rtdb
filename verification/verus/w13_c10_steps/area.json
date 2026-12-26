@@ -38,6 +38,13 @@
     "proof::laws::terminal_reencodes": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::cursor_scope": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::head_advances": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::needs_audience": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::head_cut": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::seal_cut": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::accepts_birth": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::notify_due": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::laws::cursor_stamp": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::seal_progress": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::split_extent": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::split_children": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::resumed_writer_bound": "verification/verus/w13_c10_steps/laws.rs",
@@ -535,6 +542,31 @@
       "defect": "A head can regress behind the cursor.",
       "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"Some(version) => next > version,","replace":"Some(version) => next != version,"}],
       "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"head_advances","category":"postcondition not satisfied"}]
+    },
+    "watch_accepts_request_as_membership": {
+      "defect": "A cursor supplied by the requester bypasses the audience check.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"!listed && !matches!(held, Some(true))","replace":"!listed && held.is_none()"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"needs_audience","category":"postcondition not satisfied"}]
+    },
+    "watch_stamp_crosses_position": {
+      "defect": "An advancing cursor borrows the time at an earlier cut.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"if at == old && time.is_none()","replace":"if at >= old && time.is_none()"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"head_cut","category":"postcondition not satisfied"}]
+    },
+    "watch_repeats_unsigned_advance": {
+      "defect": "A repeated seal advances without a quorum observation.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"None if advance => if commit > last","replace":"None if true => if commit > last"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"seal_cut","category":"postcondition not satisfied"}]
+    },
+    "watch_birth_crosses_key": {
+      "defect": "A birth under another feed key is accepted for the database.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"    same_database && same_key","replace":"    same_database"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"accepts_birth","category":"postcondition not satisfied"}]
+    },
+    "watch_probes_deferred_due": {
+      "defect": "A row deadline is probed before the page carries its change.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"row_due && matches!(applied, Applied::Consumed)","replace":"row_due"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"notify_due","category":"postcondition not satisfied"}]
     },
     "watch_split_empty": {
       "defect": "The reader reconstructs a split with no successor.",

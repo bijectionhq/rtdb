@@ -46,6 +46,23 @@ fn resumed_writer_bound(cell: bool, pool: bool, scope: bool, cut: bool, writer: 
     assert(bound && writer == u64::MAX ==> !advances);
 }
 
+/// A prior time never moves to a new cut, even when a loss permits rollback.
+fn cursor_stamp(old: u64, at: u64, time: i64, lost: bool) {
+    let update = watch::head_cut(Some((old, Some(time))), at, None, lost);
+    assert((update is Keep) <==> (at < old && !lost));
+    assert((update == watch::HeadCut::Replace(Some(time))) <==> (at == old));
+}
+
+/// Only quorum evidence can advance a repeated seal. An ordinary advance cannot pass either signed bound.
+fn seal_progress(old: u64, base: u64, commit: u64, last: u64, quorum: u64) {
+    let duplicate = watch::seal_cut(false, None, commit, last, base, Some(old));
+    let refreshed = watch::seal_cut(false, Some(quorum), commit, last, base, Some(old));
+    let signed = watch::seal_cut(true, None, commit, last, base, Some(old));
+    assert(duplicate is None);
+    assert((refreshed == Some(quorum)) <==> (quorum >= base && quorum > old));
+    assert(signed matches Some(at) ==> at >= base && at > old && at <= commit && at <= last);
+}
+
 /// The count is checked before constructing the successor list.
 fn split_roster(count: usize, limit: usize, parent: bool, distinct: usize) {
     let fits = watch::split_extent(count, limit);

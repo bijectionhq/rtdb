@@ -3850,6 +3850,11 @@
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::database_bytes": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::genesis_failure": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::head_advances": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::needs_audience": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::head_cut": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::seal_cut": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::accepts_birth": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::notify_due": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::head_progress": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::replay_end": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::retry_limit": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -7010,6 +7015,36 @@
           "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
           "find": "Some(version) => next > version,",
           "replace": "Some(version) => next >= version,"
+        },
+        "watch_accepts_request_as_membership": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::needs_audience",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "!listed && !matches!(held, Some(true))",
+          "replace": "!listed && held.is_none()"
+        },
+        "watch_stamp_crosses_position": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::head_cut",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "if at == old && time.is_none()",
+          "replace": "if at >= old && time.is_none()"
+        },
+        "watch_repeats_unsigned_advance": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::seal_cut",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "None if advance => if commit > last",
+          "replace": "None if true => if commit > last"
+        },
+        "watch_birth_crosses_key": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::accepts_birth",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    same_database && same_key",
+          "replace": "    same_database"
+        },
+        "watch_probes_deferred_due": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::notify_due",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "row_due && matches!(applied, Applied::Consumed)",
+          "replace": "row_due"
         },
         "watch_oversize_split": {
           "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::split_extent",

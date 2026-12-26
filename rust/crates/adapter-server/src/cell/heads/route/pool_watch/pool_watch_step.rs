@@ -147,6 +147,79 @@ pub(crate) fn head_advances(prior: Option<u64>, next: u64) -> bool {
     }
 }
 
+/// A request-supplied cursor does not prove membership. A prior change on this page does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (held != Some(true) && !listed),
+))]
+pub(super) fn needs_audience(held: Option<bool>, listed: bool) -> bool {
+    !listed && !matches!(held, Some(true))
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum HeadCut {
+    Keep,
+    Replace(Option<i64>),
+}
+
+/// Only a declared loss can move the committed cursor back. A prior time belongs to its exact position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match prior {
+        None => HeadCut::Replace(time),
+        Some((old, stamp)) =>
+            if old > at && !lost { HeadCut::Keep }
+            else if old == at && time is None { HeadCut::Replace(stamp) }
+            else { HeadCut::Replace(time) },
+    },
+))]
+pub(super) fn head_cut(prior: Option<(u64, Option<i64>)>, at: u64, time: Option<i64>, lost: bool) -> HeadCut {
+    if let Some((old, stamp)) = prior {
+        if !lost && at < old { return HeadCut::Keep; }
+        if at == old && time.is_none() { return HeadCut::Replace(stamp); }
+    }
+    HeadCut::Replace(time)
+}
+
+/// An idle writer's repeated seal can advance only on a fresh quorum observation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == {
+        let candidate = match quorum {
+            Some(point) => point,
+            None => if commit < last { commit } else { last },
+        };
+        let newer = match prior { None => true, Some(old) => old < candidate };
+        if (advance || quorum is Some) && base <= candidate && newer { Some(candidate) } else { None }
+    },
+))]
+pub(super) fn seal_cut(
+    advance: bool, quorum: Option<u64>, commit: u64, last: u64, base: u64, prior: Option<u64>,
+) -> Option<u64> {
+    let at = match quorum {
+        Some(position) => position,
+        None if advance => if commit > last { last } else { commit },
+        None => return None,
+    };
+    if at < base { return None; }
+    if let Some(old) = prior {
+        if at <= old { return None; }
+    }
+    Some(at)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_database && same_key),
+))]
+pub(super) fn accepts_birth(same_database: bool, same_key: bool) -> bool {
+    same_database && same_key
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (applied is Consumed && row_due),
+))]
+pub(super) fn notify_due(applied: Applied, row_due: bool) -> bool {
+    row_due && matches!(applied, Applied::Consumed)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (count > 0 && count <= limit),
 ))]
@@ -323,6 +396,41 @@ pub(crate) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disclosure_requires_membership_and_due_probes_require_delivery() {
+        assert!(needs_audience(None, false));
+        assert!(needs_audience(Some(false), false));
+        assert!(!needs_audience(Some(false), true));
+        assert!(!needs_audience(Some(true), false));
+        assert!(!accepts_birth(false, true));
+        assert!(!accepts_birth(true, false));
+        assert!(accepts_birth(true, true));
+        assert!(notify_due(Applied::Consumed, true));
+        assert!(!notify_due(Applied::Consumed, false));
+        assert!(!notify_due(Applied::PageFull, true));
+        assert!(!notify_due(Applied::AwaitingPredecessor, true));
+    }
+
+    #[test]
+    fn only_a_loss_lowers_the_cut_and_a_stamp_never_moves_with_it() {
+        use HeadCut::*;
+        let held = Some((7, Some(41)));
+        assert_eq!(head_cut(held, 6, None, false), Keep);
+        assert_eq!(head_cut(held, 6, None, true), Replace(None));
+        assert_eq!(head_cut(held, 7, None, false), Replace(Some(41)));
+        assert_eq!(head_cut(held, 7, Some(42), true), Replace(Some(42)));
+        assert_eq!(head_cut(held, 8, None, false), Replace(None));
+    }
+
+    #[test]
+    fn a_duplicate_seal_needs_a_quorum_and_only_a_newer_cut_can_raise_the_cursor() {
+        assert_eq!(seal_cut(false, None, 9, 8, 7, None), None);
+        assert_eq!(seal_cut(false, Some(7), 6, 8, 7, None), Some(7));
+        assert_eq!(seal_cut(true, None, 9, 8, 7, Some(7)), Some(8));
+        assert_eq!(seal_cut(true, None, 6, 8, 7, None), None);
+        assert_eq!(seal_cut(true, Some(8), 9, 9, 7, Some(8)), None);
+    }
 
     #[test]
     fn replay_refuses_a_gap_even_at_the_ceiling_and_only_retries_a_strict_prefix() {

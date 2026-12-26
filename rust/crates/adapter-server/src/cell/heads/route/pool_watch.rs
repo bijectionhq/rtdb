@@ -573,7 +573,7 @@ impl PoolWatch {
         if changes.left_out.contains(&database) {
             return Ok(Applied::Consumed);
         }
-        if !cursors.get(&id).is_some_and(|held| held.admitted) && !changes.by_database.contains_key(&id)
+        if pool_watch_step::needs_audience(cursors.get(&id).map(|held| held.admitted), changes.by_database.contains_key(&id))
             && self.member_birth_key(node, principal, database).await.map_err(|error| refusal(&error))?.is_none()
         {
             changes.left_out.insert(database);
@@ -587,94 +587,17 @@ impl PoolWatch {
                 ..Default::default()
             });
 
-        let observed = HeadObservation::from_parts(
-            Versioned {
-                pool: change.db.pool.clone(),
-                value: change.head.clone(),
-                version: HeadVersion(change.head_version),
-                annex: Bytes::new(),
-            },
-            rtdb_value::coord::WriterEpoch(change.head_version),
-            HeadVersion(change.head_version),
-            Default::default(),
-        );
-        verifier.verify_head(&change.db, &observed).map_err(unverified)?;
-        if matches!(&observed.head.value, Head::Hot { genesis, .. } if genesis.feed_key.as_bytes() != change.feed_key.as_ref()) {
-            return Err(incomplete());
-        }
-        let head = wire_head(&observed, &change.db, &id)?;
-        let is_lost = matches!(change.kind, FeedChangeKind::Ended(FeedEndKind::Lost));
-
-        if state.head.as_ref().is_none_or(|before| head.version > before.version) {
-            if !links_head(verifier, &change.db, &state, &observed, is_lost, &head)? {
-                return Ok(Applied::AwaitingPredecessor);
-            }
-            if state
-                .committed
-                .as_ref()
-                .is_none_or(|prior| head.cut.as_ref().is_some_and(|cut| cut.position >= prior.position))
-                || is_lost
-            {
-                state.committed = head.cut.clone().map(|mut cut| {
-                    if let Some(previous) = state
-                        .committed
-                        .as_ref()
-                        .filter(|previous| previous.position == cut.position)
-                    {
-                        cut.time_micros = cut.time_micros.or(previous.time_micros);
-                    }
-                    cut
-                });
-            }
-            if is_lost {
-                state.last = None;
-            }
-            state.head = Some(head.clone());
-        }
-
-        if let Some((genesis, seal)) = &change.seal {
-            let step = seal_step(verifier, &state, &change.feed_key, genesis, seal).await?;
-            if step == SealStep::Wait {
-                return Ok(Applied::AwaitingPredecessor);
-            }
-            // A writer that is idle since its last batch may not have signed that batch as committed, so a repeated seal
-            // still raises the position when the quorum itself was asked.
-            if step == SealStep::Advance || quorum.is_some() {
-                let committed = quorum.unwrap_or_else(|| seal.commit.min(seal.last));
-                if committed >= genesis.base
-                    && state
-                        .committed
-                        .as_ref()
-                        .is_none_or(|cut| cut.position < Some(committed.0))
-                {
-                    let before = state.committed.as_ref().map(proto::Cut::told).transpose().map_err(|_| incomplete())?;
-                    let time_micros = match verifier
-                        .time_at(genesis, Lsn(before.map_or(0, |cut| cut.position)), committed)
-                        .await
-                        .map_err(|error| refusal(&error))?
-                    {
-                        WatchTime::Batch(time) => Some(time),
-                        WatchTime::NoBatch => before.and_then(|cut| cut.time_micros),
-                        WatchTime::Missing => None,
-                    };
-                    state.committed = Some(proto::Cut {
-                        database_id: id.clone(),
-                        position: Some(committed.0),
-                        time_micros,
-                    });
-                }
-            }
-            if step == SealStep::Advance {
-                state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
-            }
-        }
+        let Some(head) = advance_cursor(verifier, change, quorum, &id, &mut state).await? else {
+            return Ok(Applied::AwaitingPredecessor);
+        };
 
         let mut line = None;
         let detail = if let Some(birth_bytes) = &change.birth {
             let birth = rtdb_log::sealed_frame::SealedBirth::decode(birth_bytes).map_err(|_| incomplete())?;
-            if !birth.witness.genesis.db.same_database(&change.db)
-                || birth.witness.genesis.feed_key.as_bytes() != change.feed_key.as_ref()
-            {
+            if !pool_watch_step::accepts_birth(
+                birth.witness.genesis.db.same_database(&change.db),
+                birth.witness.genesis.feed_key.as_bytes() == change.feed_key.as_ref(),
+            ) {
                 return Err(incomplete());
             }
             line = Some(birth.version_line(node.frame_facts()).map_err(|_| incomplete())?);
@@ -716,8 +639,8 @@ impl PoolWatch {
             CHANGE_BYTES,
             MAX_GRPC_MESSAGE_BYTES,
         )?;
-        if applied == Applied::Consumed && matches!(change.kind, FeedChangeKind::RowDue { .. }) {
-            changes.row_due.insert(uuid::Uuid::from_u128(change.db.db.0));
+        if pool_watch_step::notify_due(applied, matches!(change.kind, FeedChangeKind::RowDue { .. })) {
+            changes.row_due.insert(database);
         }
         Ok(applied)
     }
@@ -885,6 +808,76 @@ pub(super) fn wire_head(
         cut: Some(proto::Cut { database_id: id.clone(), position: Some(at), time_micros: observed.cut.time_micros }),
         frame_digest: observed.cut.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
     })
+}
+
+/// Authenticates a head and its seal against the private copy of this page's cursor.
+/// A predecessor gap discards that copy before it can enter the page.
+async fn advance_cursor(
+    verifier: &PoolFeedVerifier,
+    change: &FeedChange,
+    quorum: Option<Lsn>,
+    id: &Bytes,
+    state: &mut proto::PoolWatchDatabaseCursor,
+) -> Reply<Option<proto::PoolWatchHead>> {
+    let observed = HeadObservation::from_parts(
+        Versioned {
+            pool: change.db.pool.clone(),
+            value: change.head.clone(),
+            version: HeadVersion(change.head_version),
+            annex: Bytes::new(),
+        },
+        rtdb_value::coord::WriterEpoch(change.head_version),
+        HeadVersion(change.head_version),
+        Default::default(),
+    );
+    verifier.verify_head(&change.db, &observed).map_err(unverified)?;
+    if matches!(&observed.head.value, Head::Hot { genesis, .. } if genesis.feed_key.as_bytes() != change.feed_key.as_ref()) {
+        return Err(incomplete());
+    }
+    let head = wire_head(&observed, &change.db, id)?;
+    if pool_watch_step::head_advances(state.head.as_ref().map(|before| before.version), head.version) {
+        let lost = matches!(change.kind, FeedChangeKind::Ended(FeedEndKind::Lost));
+        if !links_head(verifier, &change.db, state, &observed, lost, &head)? {
+            return Ok(None);
+        }
+        let prior = state.committed.as_ref().and_then(|cut| cut.position.map(|at| (at, cut.time_micros)));
+        let mut cut = head.cut.clone().ok_or_else(incomplete)?;
+        let at = cut.position.ok_or_else(incomplete)?;
+        if let pool_watch_step::HeadCut::Replace(time) = pool_watch_step::head_cut(prior, at, cut.time_micros, lost) {
+            cut.time_micros = time;
+            state.committed = Some(cut);
+        }
+        if lost { state.last = None; }
+        state.head = Some(head.clone());
+    }
+
+    if let Some((genesis, seal)) = &change.seal {
+        let advance = match seal_step(verifier, state, &change.feed_key, genesis, seal).await? {
+            SealStep::Wait => return Ok(None),
+            SealStep::Advance => true,
+            SealStep::Duplicate => false,
+        };
+        let prior = state.committed.as_ref().and_then(|cut| cut.position);
+        if let Some(at) = pool_watch_step::seal_cut(
+            advance, quorum.map(|point| point.0), seal.commit.0, seal.last.0, genesis.base.0, prior,
+        ) {
+            let before = state.committed.as_ref().map(proto::Cut::told).transpose().map_err(|_| incomplete())?;
+            let time_micros = match verifier
+                .time_at(genesis, Lsn(before.map_or(0, |cut| cut.position)), Lsn(at))
+                .await
+                .map_err(|error| refusal(&error))?
+            {
+                WatchTime::Batch(time) => Some(time),
+                WatchTime::NoBatch => before.and_then(|cut| cut.time_micros),
+                WatchTime::Missing => None,
+            };
+            state.committed = Some(proto::Cut { database_id: id.clone(), position: Some(at), time_micros });
+        }
+        if advance {
+            state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
+        }
+    }
+    Ok(Some(head))
 }
 
 fn links_head(

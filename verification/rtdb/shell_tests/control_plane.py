@@ -3137,8 +3137,28 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "an advance is told only to a reader that the audience of its database admits",
-                ".is_some_and(|held| held.admitted) &&",
-                ".is_some() &&",
+                "cursors.get(&id).map(|held| held.admitted)",
+                "cursors.get(&id).map(|_| true)",
+            ),
+            (
+                "only a consumed change with authenticated cursor and matching birth can trigger a due probe",
+                "birth.witness.genesis.db.same_database(&change.db),",
+                "true,",
+            ),
+            (
+                "only a consumed change with authenticated cursor and matching birth can trigger a due probe",
+                "pool_watch_step::notify_due(applied,",
+                "pool_watch_step::notify_due(Applied::Consumed,",
+            ),
+            (
+                "a linked head borrows a stamp only through the cut decision and a repeated seal needs quorum",
+                "pool_watch_step::head_cut(prior, at, cut.time_micros, lost)",
+                "pool_watch_step::head_cut(prior, at, cut.time_micros, true)",
+            ),
+            (
+                "a linked head borrows a stamp only through the cut decision and a repeated seal needs quorum",
+                "SealStep::Duplicate => false,",
+                "SealStep::Duplicate => true,",
             ),
             (
                 "a cursor that a request brought proves no audience",
