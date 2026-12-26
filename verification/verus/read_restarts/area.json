@@ -10,12 +10,47 @@
   "required_functions": {
     "proof::step::next": "rust/crates/session/src/restart/step.rs",
     "proof::laws::a_read_restarts_four_times_at_most": "verification/verus/read_restarts/laws.rs",
+    "proof::laws::damage_after_a_missing_file": "verification/verus/read_restarts/laws.rs",
     "proof::laws::another_failure_is_told_at_once": "verification/verus/read_restarts/laws.rs",
     "proof::laws::a_kept_snapshot_is_read_once": "verification/verus/read_restarts/laws.rs",
     "proof::step::snapshot_for": "rust/crates/session/src/restart/step.rs",
     "proof::step::needs_transaction": "rust/crates/session/src/restart/step.rs"
   },
   "controls": {
+    "a_missing_file_spends_the_unreadable_restart": {
+      "defect": "The total count advances correctly but a missing file consumes the unreadable unit restart first.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "missing: held.missing + 1, unreadable: held.unreadable",
+          "replace": "missing: if held.unreadable { held.missing + 1 } else { held.missing }, unreadable: true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_missing_file_always_restarts": {
+      "defect": "A second missing file is guaranteed another attempt even after the first spent the last missing-file restart.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_restarts/laws.rs",
+          "find": "next(one, Loss::Damaged, Snapshot::Renewed)",
+          "replace": "next(one, Loss::Missing, Snapshot::Renewed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_restarts/laws.rs",
+          "function": "damage_after_a_missing_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "another_failure_is_treated_as_an_erase": {
       "defect": "another failure is told as an erase",
       "mutate": [

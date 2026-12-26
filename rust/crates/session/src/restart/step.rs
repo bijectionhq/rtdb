@@ -72,7 +72,13 @@ pub(super) open spec fn count(held: Restarted) -> int { held.missing + if held.u
     ensures
         out matches Next::Restart(after) ==> snapshot is Renewed && !(loss is Other) && count(after) == count(held) + 1
             && (held.missing <= READ_RESTARTS ==> after.missing <= READ_RESTARTS),
-        out is Exhausted ==> snapshot is Renewed && loss is Missing && held.missing >= READ_RESTARTS,
+        (out is Exhausted) == (snapshot is Renewed && loss is Missing && held.missing >= READ_RESTARTS),
+        (out is Restart) == (snapshot is Renewed && (
+            (loss is Missing && held.missing < READ_RESTARTS)
+            || ((loss is Erased || loss is Damaged) && !held.unreadable))),
+        out matches Next::Restart(after) ==> (
+            after.missing == held.missing + (if loss is Missing { 1int } else { 0int })
+            && after.unreadable == (held.unreadable || loss is Erased || loss is Damaged)),
         (out is Superseded) == (snapshot is Kept && (loss is Missing || loss is Erased)),
         snapshot is Renewed && loss is Missing ==> !(out is Fail),
         snapshot is Renewed && (loss is Erased || loss is Damaged) && !held.unreadable ==> out is Restart,
@@ -119,6 +125,17 @@ pub(super) fn needs_transaction(snapshot: Snapshot, stopped: bool, loss: Loss, k
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_file_and_a_damaged_unit_spend_independent_restarts() {
+        for (first, second) in [(Loss::Missing, Loss::Damaged), (Loss::Erased, Loss::Missing)] {
+            let held = Restarted { missing: READ_RESTARTS - 1, unreadable: false };
+            let Next::Restart(one) = next(held, first, Snapshot::Renewed) else { panic!() };
+            let Next::Restart(both) = next(one, second, Snapshot::Renewed) else { panic!() };
+            assert!(matches!(next(both, Loss::Missing, Snapshot::Renewed), Next::Exhausted));
+            assert!(matches!(next(both, Loss::Damaged, Snapshot::Renewed), Next::Fail));
+        }
+    }
 
     #[test]
     fn stopped_work_and_a_key_still_needed_after_delivery_have_distinct_outcomes() {

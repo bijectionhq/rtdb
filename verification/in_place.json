@@ -46106,6 +46106,12 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "session_independent_restart_budgets": {
+          "function": "rtdb_session::restart::step::next",
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "missing: held.missing + 1, unreadable: held.unreadable",
+          "replace": "missing: if held.unreadable { held.missing + 1 } else { held.missing }, unreadable: true"
+        },
         "a_used_handle_ends": {
           "function": "rtdb_session::node_runtime::registry::lease_step::lapses",
           "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",

@@ -1,6 +1,6 @@
 // What bounds the attempts of one read.
 
-use crate::step::{Loss, Next, Restarted, Snapshot, count, next};
+use crate::step::{Loss, Next, READ_RESTARTS, Restarted, Snapshot, count, next};
 use vstd::prelude::*;
 
 verus! {
@@ -29,6 +29,21 @@ fn a_read_restarts_four_times_at_most(losses: &[Loss]) -> (restarts: usize)
         at = at + 1;
     }
     restarts
+}
+
+/// Losing a file cannot spend the one opportunity to recover from an unreadable unit.
+fn damage_after_a_missing_file(missing: u32) -> (continued: bool)
+    requires missing < READ_RESTARTS,
+    ensures continued,
+{
+    let held = Restarted { missing, unreadable: false };
+    match next(held, Loss::Missing, Snapshot::Renewed) {
+        Next::Restart(one) => match next(one, Loss::Damaged, Snapshot::Renewed) {
+            Next::Restart(_) => true,
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 /// A failure that a newer root does not cure is told at once.
