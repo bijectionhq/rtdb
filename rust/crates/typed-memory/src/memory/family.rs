@@ -347,6 +347,11 @@ impl Families {
 
     pub fn retired_member(&self, id: Id) -> bool { self.retired_root(id).is_some() }
 
+    /// Check a host's recorded Drop without disclosing any reservation key.
+    pub fn retired_by_drop(&self, id: Id) -> bool {
+        matches!(self.retired.get(&id), Some(Retirement::Member { closure: None, .. }))
+    }
+
     fn retired_root(&self, id: Id) -> Option<Id> { self.retired.get(&id)?.root() }
 
     pub fn descends_from(&self, id: Id, ancestor: Id) -> bool {
@@ -983,10 +988,13 @@ mod tests {
         let bytes = directory.export_full_snapshot_bytes([&parent]).unwrap();
         let (mut opened, _) = Families::from_full_snapshot_bytes(&BTreeMap::from([(root, [8; 32])]), &bytes).unwrap();
         assert!(opened.retired_member(branch));
+        assert!(!opened.retired_by_drop(branch));
         assert!(opened.retire(root));
         let opened = Families::reopen(&opened.snapshot().unwrap()).unwrap();
         assert!(opened.retired_member(root));
+        assert!(opened.retired_by_drop(root));
         assert!(opened.retired_unborn(child));
+        assert!(!opened.retired_by_drop(child));
     }
 
     #[test]

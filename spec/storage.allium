@@ -33,6 +33,7 @@
 -- The first control frame is after the selected cut and no later than the end, even when the parent had advanced beyond the requested cut.
 -- No retired child retains its filter material or digest.
 -- An ordinary member drop is a spent identity with no reservation closure.
+-- An embedding can confirm an ordinary drop independently of its request records without learning a fork key.
 -- Replay takes the key and any live birth, never a disposition supplied by the host.
 -- Fork replay reports no decision only for a fresh identity without a receipt.
 -- A matching expiry or discard survives retirement.
