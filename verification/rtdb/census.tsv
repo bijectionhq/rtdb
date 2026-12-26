@@ -3568,7 +3568,7 @@ rust/crates/sql-ident/src/lexicon.rs	rust/crates/sql-ident	kernel+test	10	8	0	0	
 rust/crates/sql-ident/src/lib.rs	rust/crates/sql-ident	kernel+test	11	0	0	0	0	0	0	6	5	0	0	0	-
 rust/crates/sql-ident/src/qualified.rs	rust/crates/sql-ident	kernel	3	3	0	0	0	0	0	0	0	0	3	0	sql_ident
 rust/crates/sql-ident/src/quoting.rs	rust/crates/sql-ident	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	sql_ident
-rust/crates/sql-ident/src/unquoted.rs	rust/crates/sql-ident	kernel+test	11	10	0	0	0	0	0	0	1	0	10	0	sql_ident
+rust/crates/sql-ident/src/unquoted.rs	rust/crates/sql-ident	kernel+test	12	11	0	0	0	0	0	0	1	0	11	0	sql_ident
 rust/crates/sql-indexes/src/common.rs	rust/crates/sql-indexes	kernel	28	0	0	3	0	0	0	25	0	0	0	0	-
 rust/crates/sql-indexes/src/common/common_step.rs	rust/crates/sql-indexes	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w15_c04_steps
 rust/crates/sql-indexes/src/ordered.rs	rust/crates/sql-indexes	kernel+test	26	0	0	0	0	16	0	0	10	0	0	0	-
@@ -3580,7 +3580,7 @@ rust/crates/sql-indexes/src/spatial/geometry_tests.rs	rust/crates/sql-indexes	te
 rust/crates/sql-indexes/src/spatial/spatial_step.rs	rust/crates/sql-indexes	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w14_c08_steps
 rust/crates/sql-indexes/src/vector.rs	rust/crates/sql-indexes	kernel+test	9	0	0	1	0	6	0	0	2	0	0	0	-
 rust/crates/sql-indexes/src/vector/read.rs	rust/crates/sql-indexes	kernel+test	10	0	0	1	0	6	1	0	2	0	0	0	-
-rust/crates/sql-syntax/src/ast.rs	rust/crates/sql-syntax	kernel	42	0	0	0	0	1	0	2	0	39	0	0	-
+rust/crates/sql-syntax/src/ast.rs	rust/crates/sql-syntax	kernel+test	43	0	0	0	0	0	0	3	1	39	0	0	-
 rust/crates/sql-syntax/src/budget.rs	rust/crates/sql-syntax	kernel+test	13	0	0	8	0	0	0	4	1	0	0	0	-
 rust/crates/sql-syntax/src/diagnostic.rs	rust/crates/sql-syntax	kernel+test	22	0	0	7	0	5	0	4	3	3	0	0	-
 rust/crates/sql-syntax/src/infix.rs	rust/crates/sql-syntax	kernel+test	5	2	0	0	0	0	0	0	1	2	2	0	sql_infix

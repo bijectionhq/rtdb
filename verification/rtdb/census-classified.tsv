@@ -24166,10 +24166,10 @@ rust/crates/session/src/txn.rs	try_from	shell	projects the access mode of the wi
 rust/crates/session/src/txn.rs	until	shell	BoundedIdentity::new decides; constructs the refusal
 rust/crates/session/src/visibility.rs	number_at	shell	reads the batch time at the supplied position and projects that cut under the scope labels
 rust/crates/session/src/visibility.rs	query	shell	admit_scoped decides; its read goes on under the reader's labels; open callees: admit_scoped (database/src/visibility.rs)
-rust/crates/sql-ident/src/lib.rs	fold_unquoted_ident	shell	unquoted::fold decides the text
 rust/crates/sql-ident/src/lib.rs	is_keyword	shell	lexicon::is_keyword_in decides over SPELLINGS
 rust/crates/sql-ident/src/lib.rs	is_unquoted_identifier	shell	qualified::is_unquoted_identifier decides over SPELLINGS
 rust/crates/sql-ident/src/lib.rs	lookup	shell	lexicon::lookup_in decides over ALL_KEYWORDS and SPELLINGS
+rust/crates/sql-ident/src/lib.rs	normalize_ident	shell	Converts the bytes chosen by unquoted::normalize back to UTF-8
 rust/crates/sql-ident/src/lib.rs	parse_qualified	shell	qualified::parse_qualified_bytes decides the byte parts; converts UTF-8
 rust/crates/sql-ident/src/lib.rs	quote_ident	shell	qualified::quote_ident_bytes decides the text; converts UTF-8
 rust/crates/sql-indexes/src/common.rs	capture	shell	opens the capture of one index at the cut
@@ -24272,6 +24272,7 @@ rust/crates/sql-indexes/src/spatial.rs	spatial_plugin	shell	constructs or looks 
 rust/crates/sql-indexes/src/spatial.rs	spatial_ranges	shell	walks postings of the kinds and covers that spatial_step names
 rust/crates/sql-indexes/src/spatial.rs	validate	shell	option and column checks of spatial_step with their typed refusals
 rust/crates/sql-syntax/src/ast.rs	exprs	shell	Views the tuple payload or borrows the scalar as a singleton slice
+rust/crates/sql-syntax/src/ast.rs	normalized	shell	Forwards the decoded text and the stored quoting flag to normalize_ident
 rust/crates/sql-syntax/src/ast.rs	span	shell	Projects the stored tuple span or the scalar expression span
 rust/crates/sql-syntax/src/budget.rs	charge_bytes	shell	Retains the reservation from the memory port for each nonzero charge
 rust/crates/sql-syntax/src/budget.rs	charge_work	shell	Installs the parser_step::charge_work total or translates refusal into PARSE_WORK_LIMIT

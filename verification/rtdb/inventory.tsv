@@ -5258,7 +5258,7 @@ rust/crates/sql-ident/src/lexicon.rs	sql_ident	verus	keep	r-w4-query	sql_ident p
 rust/crates/sql-ident/src/lib.rs	sql_ident	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 rust/crates/sql-ident/src/qualified.rs	sql_ident	verus	keep	r-w4-query	sql_ident parse_qualified_bytes, is_unquoted_identifier, quote_ident_bytes: qualified identifier parsing and quoting over bytes (Verus sql_ident)	design	active
 rust/crates/sql-ident/src/quoting.rs	sql_ident	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
-rust/crates/sql-ident/src/unquoted.rs	sql_ident	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
+rust/crates/sql-ident/src/unquoted.rs	sql_ident	verus	keep	r-w4-query	simple_reads_back and normalize preserve quoted identifiers and fold ordinary names to a fixed point (Verus sql_ident)	design	active
 rust/crates/sql-indexes/src/common.rs	w15_c04_steps	verus	keep	r-w1-core	W15-C04: Pure decisions for read footprints, ordered reads, SQL index claims, receipt births, timer histograms and class balancing. (w15_c04_steps)	inferred	active
 rust/crates/sql-indexes/src/common/common_step.rs	w15_c04_steps	verus	keep	r-w1-core	W15-C04: Pure decisions for read footprints, ordered reads, SQL index claims, receipt births, timer histograms and class balancing. (w15_c04_steps)	design	active
 rust/crates/sql-indexes/src/ordered.rs	key_span	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	inferred	active
@@ -5274,6 +5274,7 @@ rust/crates/sql-indexes/src/spatial.rs	ordered_selection	verus	keep	r-w4-query	R
 rust/crates/sql-indexes/src/spatial.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	inferred	active
 rust/crates/sql-indexes/src/spatial.rs	w14_c08_steps	verus	keep	r-w1-core	Pure decisions for geodesic cases, head annex records, the decoded page cache, transaction outcomes, merged page layouts and spatial claims. (w14_c08_steps)	inferred	active
 rust/crates/sql-indexes/src/spatial/spatial_step.rs	w14_c08_steps	verus	keep	r-w1-core	Pure decisions for geodesic cases, head annex records, the decoded page cache, transaction outcomes, merged page layouts and spatial claims. (w14_c08_steps)	design	active
+rust/crates/sql-syntax/src/ast.rs	sql_ident	verus	keep	r-w4-query	Ident passes the decoded text and quoting flag to normalize for case folding (Verus sql_ident)	design	active
 rust/crates/sql-syntax/src/budget.rs	w7_db_cell_sql_steps	verus	keep	r-w4-query	Parser recursion depth and expression tree height use bounded level transitions (w7_db_cell_sql_steps)	design	active
 rust/crates/sql-syntax/src/diagnostic.rs	w7_db_cell_sql_steps	verus	keep	r-w4-query	Furthest failure choice and least enclosing byte span (w7_db_cell_sql_steps)	design	active
 rust/crates/sql-syntax/src/infix.rs	sql_infix	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active

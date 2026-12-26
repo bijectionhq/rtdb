@@ -172,16 +172,16 @@ pub fn quote_ident(ident: &str) -> String {
     String::from_utf8(qualified::quote_ident_bytes(SPELLINGS, ident.as_bytes())).expect("A quoted identifier is UTF-8")
 }
 
-/// Applies RTDB SQL unquoted identifier case folding (ASCII lowercase, the verified `unquoted::fold`).
-#[allow(clippy::expect_used, reason = "`unquoted::fold` is verified to change only ASCII letters of a UTF-8 text.")]
-pub fn fold_unquoted_ident(raw: &str) -> String {
-    String::from_utf8(unquoted::fold(raw.as_bytes())).expect("A folded identifier is UTF-8")
+/// Normalizes one decoded identifier, folding ASCII capitals only when it was unquoted.
+#[allow(clippy::expect_used, reason = "`unquoted::normalize` preserves every non-ASCII byte and maps ASCII to ASCII.")]
+pub fn normalize_ident(raw: &str, quoted: bool) -> String {
+    String::from_utf8(unquoted::normalize(raw.as_bytes(), quoted)).expect("A normalized identifier is UTF-8")
 }
 
 /// Splits a qualified name into the identifiers it names, the inverse of joining [`quote_ident`] parts with `.`.
 ///
 /// A quoted part keeps its text, reading `""` as `"`, and may hold `.` and spaces.
-/// An unquoted part is folded with [`fold_unquoted_ident`].
+/// An unquoted part uses the same ASCII folding as [`normalize_ident`].
 /// SQL whitespace around a part is ignored.
 /// Refuses a part that starts no identifier, and an unterminated quote. Other text after an identifier is refused where
 /// `strict`, and else ends the name before it, as in PostgreSQL's `parse_ident`.

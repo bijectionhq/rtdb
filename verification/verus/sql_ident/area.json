@@ -1,7 +1,8 @@
 {
   "summary": "A quoted SQL identifier reads back exactly: quote doubles every quote between two quotes, read_quoted reads the body with a doubled quote as one, and round_trip shows reading a quoted identifier, followed by anything not starting with a quote, returns the identifier and stops after its closing quote. The unquoted path is verified too: a part is the longest run of identifier bytes and is empty where none starts (word_end), SQL whitespace around it is skipped (skip_spaces), it folds ASCII letters to lowercase (fold), and a name written unquoted (simple) reads back as itself (simple_reads_back). The keyword lookup is verified against the table generated from the single source list: lexicon::position answers the first entry a word spells, ASCII case-insensitively (spells_keyword), or none when it spells none, and with distinct spellings (a compile-time assertion) first_is_only makes that entry the only one.",
   "caller_sources": [
-    "rust/crates/sql-ident/src/lib.rs"
+    "rust/crates/sql-ident/src/lib.rs",
+    "rust/crates/sql-syntax/src/ast.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -22,6 +23,7 @@
     "proof::unquoted::skip_spaces": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::word_end": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::fold": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::normalize": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::fold_range": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::simple": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::simple_reads_back": "rust/crates/sql-ident/src/unquoted.rs",
@@ -328,6 +330,23 @@
         {
           "file": "rust/crates/sql-ident/src/unquoted.rs",
           "function": "is_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "folds_delimited_identifiers": {
+      "defect": "The reader lowercases decoded quoted names and leaves ordinary names unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "    if quoted {\n",
+          "replace": "    if !quoted {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "normalize",
           "category": "postcondition not satisfied"
         }
       ]

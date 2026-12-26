@@ -17,11 +17,24 @@ pub struct Ident {
 
 impl Ident {
     pub fn normalized(&self) -> String {
-        if self.quoted {
-            self.value.clone()
-        } else {
-            rtdb_sql_ident::fold_unquoted_ident(&self.value)
-        }
+        rtdb_sql_ident::normalize_ident(&self.value, self.quoted)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn decoded_identifiers_agree_with_the_qualified_name_reader() {
+    for (spelling, decoded, quoted, expected) in [
+        ("MiX_É9", "MiX_É9", false, "mix_É9"),
+        ("\"MiX_É9\"", "MiX_É9", true, "MiX_É9"),
+        ("\"A\"\".B\"", "A\".B", true, "A\".B"),
+    ] {
+        let mut ident = Ident { value: decoded.into(), quoted, span: Span::new(0, spelling.len()) };
+        let normalized = ident.normalized();
+        assert_eq!(normalized, expected);
+        assert_eq!(rtdb_sql_ident::parse_qualified(spelling, true), Some(vec![normalized.clone()]));
+        ident.value = normalized;
+        assert_eq!(ident.normalized(), expected);
     }
 }
 

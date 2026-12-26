@@ -58401,6 +58401,7 @@
         "rtdb_sql_ident::unquoted::is_start": "rust/crates/sql-ident/src/unquoted.rs",
         "rtdb_sql_ident::unquoted::is_word_byte": "rust/crates/sql-ident/src/unquoted.rs",
         "rtdb_sql_ident::unquoted::lower_byte": "rust/crates/sql-ident/src/unquoted.rs",
+        "rtdb_sql_ident::unquoted::normalize": "rust/crates/sql-ident/src/unquoted.rs",
         "rtdb_sql_ident::unquoted::simple": "rust/crates/sql-ident/src/unquoted.rs",
         "rtdb_sql_ident::unquoted::simple_reads_back": "rust/crates/sql-ident/src/unquoted.rs",
         "rtdb_sql_ident::unquoted::skip_spaces": "rust/crates/sql-ident/src/unquoted.rs",
@@ -58424,6 +58425,12 @@
           "file": "rust/crates/sql-ident/src/quoting.rs",
           "find": "        if byte == QUOTE {\n            out.push(QUOTE);\n        }\n        out.push(byte);",
           "replace": "        out.push(byte);"
+        },
+        "normalization_reverses_quoting": {
+          "function": "rtdb_sql_ident::unquoted::normalize",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "    if quoted {\n",
+          "replace": "    if !quoted {\n"
         },
         "unquoted_lower_past_z": {
           "function": "rtdb_sql_ident::unquoted::lower_byte",

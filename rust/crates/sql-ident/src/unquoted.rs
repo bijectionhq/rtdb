@@ -178,6 +178,34 @@ pub fn fold(raw: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The lexer has already unescaped a delimited identifier.
+/// Preserve it byte for byte, and fold an ordinary name to a fixed point of ASCII lowercasing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out@ == if quoted { raw@ } else { folded(raw@) },
+        !quoted ==> folded(out@) == out@,
+))]
+pub fn normalize(raw: &[u8], quoted: bool) -> Vec<u8> {
+    if quoted {
+        let mut out = Vec::new();
+        out.extend_from_slice(raw);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(out@ =~= raw@); }
+        out
+    } else {
+        let out = fold(raw);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < out@.len() implies #[trigger] folded(out@)[i] == out@[i] by {
+                assert(out@[i] == lower(raw@[i]));
+                assert(!(65 <= out@[i] && out@[i] <= 90));
+            }
+            assert(folded(out@) =~= out@);
+        }
+        out
+    }
+}
+
 /// Unquoted case folding over a byte subrange `raw[start..end]`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires start <= end <= raw@.len(),
