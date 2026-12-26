@@ -157,3 +157,22 @@ pub fn schema_unchanged(ptr_eq: bool, val_eq: bool) -> bool {
 pub fn directory_is_valid(sorted: bool, all_nested: bool) -> bool {
     sorted && all_nested
 }
+
+/// A pruning frontier follows a positional tail, even when the tail has no frontier of its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 <==> !(empty_tail && empty_frontiers),
+        out.1 <==> !empty_frontiers,
+        out.1 ==> out.0,
+))]
+pub fn catalog_tail(empty_tail: bool, empty_frontiers: bool) -> (bool, bool) {
+    (!empty_tail || !empty_frontiers, !empty_frontiers)
+}
+
+/// A drop marker alone keeps the statistics entry alive.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> rows == 0 && !dropped && !sketched,
+))]
+pub fn statistics_present(rows: i64, dropped: bool, sketched: bool) -> bool {
+    rows != 0 || dropped || sketched
+}

@@ -1,12 +1,14 @@
 {
   "summary": "When an owner counter is due and what a decision may do with it. A counter that a page gives as closed is one that a settlement at the same floor accepts, for both take its due time from one function. A settlement that ends a counter of another tenure waits for no retry. The page names the earliest time at which another one closes. A retry is the next attempt at a time that fits. An actor opens no counter above its quota, and an add to one that stands is never refused for it.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/history/owner_counters.rs"
+    "rust/crates/fold-persisted/src/history/owner_counters.rs",
+    "rust/crates/fold-persisted/src/history/owner_counters/wire.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::step::edit": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::due": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::settles_from": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::closed": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -18,6 +20,23 @@
     "proof::step::has_room": "rust/crates/fold-persisted/src/history/owner_counters/step.rs"
   },
   "controls": {
+    "settlement_discards_adds": {
+      "defect": "A settlement silently discards a nonempty batch of adds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "(None, true, Some(s), Some(lo)) => Some(Edit::Settle(s, lo))",
+          "replace": "(None, _, Some(s), Some(lo)) => Some(Edit::Settle(s, lo))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_tried_counter_is_due_at_once": {
       "defect": "A counter whose retry waits is settled again at once after a change of tenure.",
       "mutate": [

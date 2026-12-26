@@ -18671,6 +18671,7 @@
         "rtdb_fold_persisted::catalog::pages::head::page": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
         "rtdb_fold_persisted::catalog::pages::kept_page::kept_or_named": "rust/crates/fold-persisted/src/catalog/pages/kept_page.rs",
         "rtdb_fold_persisted::catalog::pages::page_age::leaves": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+        "rtdb_fold_persisted::catalog::pages::pages_step::catalog_tail": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::cold_target_matches": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::directory_is_valid": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::distinct_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
@@ -18682,6 +18683,7 @@
         "rtdb_fold_persisted::catalog::pages::pages_step::saturating_sub_nonneg_i64": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::schema_unchanged": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::should_skip_absorbed_read": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+        "rtdb_fold_persisted::catalog::pages::pages_step::statistics_present": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::window_micros_i64": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::publication_step::bounds": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
         "rtdb_fold_persisted::catalog::pages::read::read_step::add_weight": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
@@ -19032,6 +19034,7 @@
         "rtdb_fold_persisted::history::owner_counters::step::closed": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::due": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::earliest": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::edit": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::found": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::has_room": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::next_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -20617,6 +20620,20 @@
           "find": "    table_eq && db_eq\n}",
           "replace": "    table_eq || db_eq\n}",
           "defect": "Admits cold target matching table from wrong database."
+        },
+        "w11_pg_catalog_tail": {
+          "function": "rtdb_fold_persisted::catalog::pages::pages_step::catalog_tail",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "find": "    (!empty_tail || !empty_frontiers, !empty_frontiers)",
+          "replace": "    (!empty_tail, !empty_frontiers)",
+          "defect": "Omits the positional tail when only pruning frontiers are present."
+        },
+        "w11_pg_statistics_present": {
+          "function": "rtdb_fold_persisted::catalog::pages::pages_step::statistics_present",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "find": "    rows != 0 || dropped || sketched",
+          "replace": "    rows != 0 || (dropped && sketched)",
+          "defect": "Discards a table whose only statistic is a sketch drop."
         },
         "w11_pg_dir_valid_or": {
           "function": "rtdb_fold_persisted::catalog::pages::pages_step::directory_is_valid",

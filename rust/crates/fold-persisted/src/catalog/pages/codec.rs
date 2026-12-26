@@ -176,7 +176,7 @@ pub(super) struct StatsTable {
 impl StatsTable {
     /// Whether the table counts anything a stats page records: a table that does not is left out of the page.
     pub(super) fn counts_anything(&self) -> bool {
-        self.row_count != 0 || self.dropped.is_some() || self.sketched != SketchGeneration::default()
+        pages_step::statistics_present(self.row_count, self.dropped.is_some(), self.sketched != SketchGeneration::default())
     }
 }
 
@@ -347,10 +347,11 @@ fn canonical<T>(stored: &[u8], page: T, encode: impl FnOnce(&T) -> Result<Bytes>
 pub(super) fn encode_top(page: &TopPage) -> Result<Bytes> {
     let fault = |error: bincode::Error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string());
     let mut bytes = bincode::serialize(page).map_err(fault)?;
-    if !page.tail.is_empty() || !page.pruning_frontiers.is_empty() {
+    let (tail, frontiers) = pages_step::catalog_tail(page.tail.is_empty(), page.pruning_frontiers.is_empty());
+    if tail {
         bincode::serialize_into(&mut bytes, &page.tail).map_err(fault)?;
     }
-    if !page.pruning_frontiers.is_empty() {
+    if frontiers {
         bincode::serialize_into(&mut bytes, &page.pruning_frontiers).map_err(fault)?;
     }
     Ok(Bytes::from(bytes))

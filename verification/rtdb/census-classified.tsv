@@ -9072,6 +9072,7 @@ rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	update_leaf	shell	c
 rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	write	shell	writes the fresh pages of a tree, children first
 rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	write_snapshot	shell	puts each page of a snapshot
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	canonical	shell	refuses the bytes that `is_encoding` refuses
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	counts_anything	shell	projects the count and sketch state into statistics_present
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode	shell	deserializes with bincode and delegates byte acceptance to canonical
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_table	shell	reads the page, refuses what is left behind it, and hands the rest to `require_directory` and `canonical`; open callees: require_directory (catalog/pages.rs)
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_page	shell	gives back what `delta_bytes`, `decode` answer for its own arguments and fields
@@ -9079,6 +9080,7 @@ rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_top	shell	gives back
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	draw	shell	fills the salt from the entropy port and delegates validation to require
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode_table	shell	gives back what `encoded`, `encode` answer for its own arguments and fields
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode_top	shell	writes the positional fields then serializes the sections selected by catalog_tail
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	encoded	shell	unwraps the catalog page serializer result
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	of	shell	2 functions of this name, each: puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	read	shell	invokes the fixed-width bincode decoder bounded by the remaining slice and maps its error
@@ -9894,7 +9896,12 @@ rust/crates/fold-persisted/src/history/owner_counters.rs	require_through	shell	r
 rust/crates/fold-persisted/src/history/owner_counters.rs	rewind	shell	rewinds each line and drops the ones that are empty then
 rust/crates/fold-persisted/src/history/owner_counters.rs	standing	shell	gives the close time and the pending fields of the last image
 rust/crates/fold-persisted/src/history/owner_counters.rs	with_owner_counter_edit	shell	admits the families and folds the edit on a copy
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_actor	shell	checks the fixed digest width before constructing the actor
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_address	shell	requires the address and delegates to key validation and the tenure and actor readers
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_owner_counter_add	shell	rebuilds the key and add from protobuf fields and calls Add::valid
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_address	shell	puts each value in the field that names it; every field is written and none has a default
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_owner_counter_add	shell	copies the window, scope, close time and amount into the protobuf
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_tenure	shell	writes the database bytes, owner and epoch to the protobuf
 rust/crates/fold-persisted/src/history/pins.rs	apply_cursor_pin	shell	expires the register, leaves a closed name out as `rejects` says, and enters what `fold_cursor_pin` answers
 rust/crates/fold-persisted/src/history/pins.rs	apply_pin	shell	refuses a window with `check_window`, expires the register, and has one arm for each answer of `judge`; `fold_pin` judges the rest
 rust/crates/fold-persisted/src/history/pins.rs	expire_pins	shell	drops each pin that `holds` does not name, then prunes the closed names and settles the passed fences
@@ -16457,7 +16464,6 @@ rust/crates/log/src/keeper/read_only.rs	get	shell	passes the call to the inner p
 rust/crates/log/src/keeper/read_only.rs	get_if_changed	shell	passes the call to the inner port
 rust/crates/log/src/keeper/read_only.rs	key	shell	forwards the identity digest from the wrapped port
 rust/crates/log/src/keeper/read_only.rs	node	shell	forwards the node id from the wrapped port
-rust/crates/log/src/keeper/read_only.rs	put_if	shell	returns a denied put future without contacting the store
 rust/crates/log/src/keeper/read_only.rs	refused	shell	boxes the fixed out-of-scope reply
 rust/crates/log/src/keeper/read_only.rs	sign	shell	passes the call to the inner port
 rust/crates/log/src/recovery_history.rs	already_shipped	shell	reads the object and translates the ship_step verdict to the caller's result

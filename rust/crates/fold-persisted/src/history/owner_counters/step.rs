@@ -6,12 +6,43 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub(super) enum Edit<A, S> {
+    Add(A),
+    Settle(S, i64),
+}
+
+/// An edit carries either a nonempty batch with its actor or a settlement with its witness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match (actor, settlement, witnessed) {
+        (Some(a), None, None) => if empty { None } else { Some(Edit::Add(a)) },
+        (None, Some(s), Some(lo)) => if empty { Some(Edit::Settle(s, lo)) } else { None },
+        _ => None,
+    },
+))]
+pub(super) fn edit<A, S>(actor: Option<A>, empty: bool, settlement: Option<S>, witnessed: Option<i64>) -> Option<Edit<A, S>> {
+    match (actor, empty, settlement, witnessed) {
+        (Some(a), false, None, None) => Some(Edit::Add(a)),
+        (None, true, Some(s), Some(lo)) => Some(Edit::Settle(s, lo)),
+        _ => None,
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
     /// When a counter is due: at once under a new tenure if no attempt settled it yet, else at `due_micros`.
     pub(super) open spec fn due_at_spec(other_tenure: bool, due_micros: i64, tries: u32) -> i64 {
         if other_tenure && tries == 0 { i64::MIN } else { due_micros }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn edits_keep_their_payload_and_refuse_mixed_batches() {
+    assert!(matches!(edit(Some(7), false, None::<u8>, None), Some(Edit::Add(7))));
+    assert!(matches!(edit(None::<u8>, true, Some(9), Some(-1)), Some(Edit::Settle(9, -1))));
+    assert!(edit(None::<u8>, false, Some(9), Some(-1)).is_none());
+    assert!(edit(Some(7), false, Some(9), Some(-1)).is_none());
+    assert!(edit(Some(7), true, None::<u8>, None).is_none());
 }
 
 /// When a counter is due. One that no attempt settled yet is due at once under another tenure than the one that it was opened in,

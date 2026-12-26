@@ -52,6 +52,7 @@
     "proof::ordered_step::maps_same_len": "rust/crates/value/src/ordered_step.rs",
     "proof::ordered_step::sorted_needs_sort": "rust/crates/value/src/ordered_step.rs",
     "proof::ordered_step::total_table_bytes": "rust/crates/value/src/ordered_step.rs",
+    "proof::pages_step::catalog_tail": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::cold_target_matches": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::directory_is_valid": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::distinct_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
@@ -63,6 +64,7 @@
     "proof::pages_step::saturating_sub_nonneg_i64": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::schema_unchanged": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::should_skip_absorbed_read": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "proof::pages_step::statistics_present": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::window_micros_i64": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::root_step::delta_base_valid": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
     "proof::root_step::head_child_count_matches": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
@@ -777,6 +779,40 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
           "function": "cold_target_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_pg_catalog_tail": {
+      "defect": "Omits the positional tail when only pruning frontiers are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "find": "    (!empty_tail || !empty_frontiers, !empty_frontiers)",
+          "replace": "    (!empty_tail, !empty_frontiers)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "function": "catalog_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_pg_statistics_present": {
+      "defect": "Discards a table whose only statistic is a sketch drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "find": "    rows != 0 || dropped || sketched",
+          "replace": "    rows != 0 || (dropped && sketched)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "function": "statistics_present",
           "category": "postcondition not satisfied"
         }
       ]

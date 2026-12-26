@@ -166,13 +166,13 @@ impl Schema for OwnerCounterEdit {
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let wire = proto::OwnerCounterEdit::decode(bytes).map_err(malformed)?;
         let tenure = decode_tenure(wire.tenure)?;
-        let decision = match (
+        let decision = match step::edit(
             wire.actor,
             wire.adds.is_empty(),
             wire.settlement,
             wire.witnessed_lo_micros,
         ) {
-            (Some(actor), false, None, None) => CounterDecision::Add {
+            Some(step::Edit::Add(actor)) => CounterDecision::Add {
                 actor: decode_actor(actor)?,
                 adds: wire
                     .adds
@@ -180,11 +180,11 @@ impl Schema for OwnerCounterEdit {
                     .map(decode_owner_counter_add)
                     .collect::<Result<_>>()?,
             },
-            (None, true, Some(settlement), Some(lo)) => CounterDecision::Settle {
+            Some(step::Edit::Settle(settlement, lo)) => CounterDecision::Settle {
                 settlement: decode_owner_counter_settlement(settlement)?,
                 witnessed_lo: Timestamp(lo),
             },
-            _ => return Err(invalid("Invalid owner counter edit")),
+            None => return Err(invalid("Invalid owner counter edit")),
         };
         Ok(Self { tenure, decision })
     }
