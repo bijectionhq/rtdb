@@ -530,13 +530,13 @@ fn through_mark(positions: &[u64], through: u64) -> usize {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (issued@ == standing@)))]
-fn same_digest(issued: &[u8; 32], standing: &[u8; 32]) -> bool {
+fn same_bytes<const N: usize>(issued: &[u8; N], standing: &[u8; N]) -> bool {
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant i <= 32, forall|j: int| 0 <= j < i ==> (#[trigger] issued@[j]) == standing@[j],
-        decreases 32 - i,
+        invariant issued@.len() == N, standing@.len() == N, i <= N, forall|j: int| 0 <= j < i ==> (#[trigger] issued@[j]) == standing@[j],
+        decreases N - i,
     ))]
-    while i < 32 {
+    while i < N {
         if issued[i] != standing[i] { return false; }
         i += 1;
     }
@@ -559,7 +559,30 @@ pub fn closes_the_record(issued: &[[u8; 32]], standing: &[[u8; 32]]) -> bool {
         decreases issued@.len() - i,
     ))]
     while i < issued.len() {
-        if !same_digest(&issued[i], &standing[i]) { return false; }
+        if !same_bytes(&issued[i], &standing[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+/// A resolution binds both the issuer and its log position at every index of the canonical list.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (expected@.len() == sealed@.len() && forall|j: int| 0 <= j < expected@.len() ==>
+        ((#[trigger] expected@[j]).0@ == sealed@[j].0@ && expected@[j].1 == sealed@[j].1)),
+))]
+pub(crate) fn same_resolutions(expected: &[([u8; 16], u64)], sealed: &[([u8; 16], u64)]) -> bool {
+    if expected.len() != sealed.len() { return false; }
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            expected@.len() == sealed@.len(), i <= expected@.len(),
+            forall|j: int| 0 <= j < i ==>
+                ((#[trigger] expected@[j]).0@ == sealed@[j].0@ && expected@[j].1 == sealed@[j].1),
+        decreases expected@.len() - i,
+    ))]
+    while i < expected.len() {
+        if !same_bytes(&expected[i].0, &sealed[i].0) { return false; }
+        if expected[i].1 != sealed[i].1 { return false; }
         i += 1;
     }
     true
@@ -609,6 +632,19 @@ mod tests {
         assert!(may_pass(Some(5), Some(5)));
         assert!(!may_pass(Some(3), Some(5)));
         assert!(!may_pass(None, Some(5)));
+    }
+
+    #[test]
+    fn a_resolution_requires_the_exact_family_and_position_in_order() {
+        let first = ([0; 16], 0);
+        let last = ([255; 16], u64::MAX);
+        let expected = [first, last];
+        assert!(same_resolutions(&[], &[]));
+        assert!(same_resolutions(&expected, &expected));
+        assert!(!same_resolutions(&expected, &[first]));
+        assert!(!same_resolutions(&expected, &[last, first]));
+        assert!(!same_resolutions(&expected, &[first, (first.0, last.1)]));
+        assert!(!same_resolutions(&expected, &[first, (last.0, first.1)]));
     }
 
     #[test]

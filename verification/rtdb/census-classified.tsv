@@ -7676,6 +7676,7 @@ rust/crates/erase-ledger/src/erase_ledger.rs	prefixes	shell	names three director
 rust/crates/erase-ledger/src/erase_ledger.rs	prepare_family_erase_seal	shell	validates group via verified limits::seal_group_valid, reads entry, and delegates to FamilyHeads
 rust/crates/erase-ledger/src/erase_ledger.rs	present	shell	reads empty puncture marker object, mapping MissingObject to false
 rust/crates/erase-ledger/src/erase_ledger.rs	publish_and_mark	shell	publishes entry keys then restores or raises and confirms masking mark
+rust/crates/erase-ledger/src/erase_ledger.rs	publish_entry_keys	shell	reads sealed pages and publishes their keys only after operation, request, held-loss equality, unit, resolution, continuation and row checks pinned by placed-erase-receipt
 rust/crates/erase-ledger/src/erase_ledger.rs	puncture_left	shell	reads puncture markers and delegates outcome to verified finished::{may_have_punctured,puncture_left}
 rust/crates/erase-ledger/src/erase_ledger.rs	punctured_prefix	shell	constructs scoped object path for puncture markers
 rust/crates/erase-ledger/src/erase_ledger.rs	purge_archive	shell	constructs PurgeArchive with registers, domain, and recovery bucket

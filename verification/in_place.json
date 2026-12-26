@@ -16004,6 +16004,7 @@
         "rtdb_erase_ledger::masking_mark::decision::ToldThrough::through": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
         "rtdb_erase_ledger::masking_mark::decision::a_numbered_ledger_lost_nothing_older": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
         "rtdb_erase_ledger::masking_mark::decision::at_or_above": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+        "rtdb_erase_ledger::masking_mark::decision::same_resolutions": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
         "rtdb_erase_ledger::masking_mark::decision::closes_the_record": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
         "rtdb_erase_ledger::masking_mark::decision::counted": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
         "rtdb_erase_ledger::masking_mark::decision::cut_is_exact": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
@@ -16019,7 +16020,7 @@
         "rtdb_erase_ledger::masking_mark::decision::may_tell": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
         "rtdb_erase_ledger::masking_mark::decision::newest_told": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
         "rtdb_erase_ledger::masking_mark::decision::proved_mark": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-        "rtdb_erase_ledger::masking_mark::decision::same_digest": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+        "rtdb_erase_ledger::masking_mark::decision::same_bytes": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
         "rtdb_erase_ledger::masking_mark::decision::silent_erase": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
         "rtdb_erase_ledger::masking_mark::decision::through_mark": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
         "rtdb_erase_ledger::masking_mark::decision::told_before": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
@@ -16092,6 +16093,18 @@
         "rtdb_erase_ledger::closed_units::pages::answer": "rust/crates/erase-ledger/src/closed_units/pages.rs"
       },
       "controls": {
+        "erase_mark_wrong_resolution_position": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::same_resolutions",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if expected[i].1 != sealed[i].1 { return false; }",
+          "replace": "if false { return false; }"
+        },
+        "erase_mark_wrong_resolution_issuer": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::same_resolutions",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if !same_bytes(&expected[i].0, &sealed[i].0) { return false; }",
+          "replace": "if false { return false; }"
+        },
         "erase_limits_wrong_same_continuation": {
           "function": "rtdb_erase_ledger::erase_ledger::limits::same_continuation",
           "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",

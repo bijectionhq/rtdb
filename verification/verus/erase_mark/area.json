@@ -40,7 +40,8 @@
     "proof::decision::ProvedMark::owes": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::ProvedMark::finished": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::ProvedMark::database": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-    "proof::decision::same_digest": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::same_bytes": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::same_resolutions": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::closes_the_record": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::is_held": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::is_later": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
@@ -272,6 +273,40 @@
         }
       ]
     },
+    "erase_mark_wrong_resolution_position": {
+      "defect": "The standing resolution omits the position comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if expected[i].1 != sealed[i].1 { return false; }",
+          "replace": "if false { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "same_resolutions",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "erase_mark_wrong_resolution_issuer": {
+      "defect": "The standing resolution omits the issuer comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if !same_bytes(&expected[i].0, &sealed[i].0) { return false; }",
+          "replace": "if false { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "same_resolutions",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "an_entry_without_a_unit_stands": {
       "defect": "An entry that closes fewer units than the record stands for it.",
       "mutate": [
@@ -294,7 +329,7 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-          "find": "        if !same_digest(&issued[i], &standing[i]) { return false; }\n",
+          "find": "        if !same_bytes(&issued[i], &standing[i]) { return false; }\n",
           "replace": ""
         }
       ],
@@ -544,8 +579,8 @@
         }
       ]
     },
-    "same_digest_omits_issued_i_standing_i": {
-      "defect": "`same_digest` omits the check `issued[i] != standing[i]`.",
+    "same_bytes_omits_issued_i_standing_i": {
+      "defect": "`same_bytes` omits the check `issued[i] != standing[i]`.",
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
@@ -556,7 +591,7 @@
       "expect": [
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-          "function": "same_digest",
+          "function": "same_bytes",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

@@ -22,7 +22,7 @@ use bytes::Bytes;
 use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
-use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter}, missing, skipped, unconfigured};
+use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter, same_resolutions}, missing, skipped, unconfigured};
 use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, failed_read::FailedRead, finished, looked_up::OwnAnswers, mark_age::{self, MarkSource}, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
@@ -1105,7 +1105,7 @@ async fn publish_entry_keys(
     if *issued.held_losses != written.held_losses {
         return Err(corrupt("The sealed erase differs from the held losses of its committed record"));
     }
-    if !closes_the_record(&each_once(issued.units), &written.units) || each_once(issued.resolves) != written.resolves {
+    if !closes_the_record(&each_once(issued.units), &written.units) || !same_resolutions(&each_once(issued.resolves), &written.resolves) {
         return Err(corrupt("The sealed erase differs from the units or the family erases of its committed record"));
     }
     let part = |(db, at)| (u128::from_be_bytes(db), at);
