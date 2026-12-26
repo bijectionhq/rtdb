@@ -9,6 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "alloc::collections::btree::set::BTreeSet::none": "rust/crates/value/src/keyed.rs",
+    "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/value/src/keyed.rs",
     "proof::keyed::alter": "rust/crates/value/src/keyed.rs",
     "proof::laws::standard_group_starts_empty": "verification/verus/keyed_index/laws.rs",
     "proof::keyed_index::renote": "rust/crates/value/src/keyed_index.rs",
