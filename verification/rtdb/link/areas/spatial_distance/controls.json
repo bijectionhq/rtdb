@@ -89,5 +89,19 @@
     "find": "admits_radius_spec(radius) && (latitude",
     "replace": "admits_radius_spec(0) && (latitude",
     "theorem": "link_admits_metric_spec"
+  },
+  {
+    "name": "a_moving_path_ends_away_from_the_shared_pole",
+    "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "find": "a == b && b == c && c == d",
+    "replace": "a == b && b == c",
+    "theorem": "link_stands_on_pole_spec"
+  },
+  {
+    "name": "a_contact_excludes_the_negative_precision_endpoint",
+    "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "find": "delta <= 9223372036854775808 + precision",
+    "replace": "delta < 9223372036854775808 + precision",
+    "theorem": "link_contact_band_spec"
   }
 ]

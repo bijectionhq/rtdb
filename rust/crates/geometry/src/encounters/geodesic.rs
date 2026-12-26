@@ -191,15 +191,6 @@ pub(super) fn validate_radius(within_m: f64) -> Result<(), GeometryRefusal> {
     Ok(())
 }
 
-/// Whether both paths stand on the pole that the left one starts on.
-fn share_pole(left: [Pos; 2], right: [Pos; 2]) -> bool {
-    let latitude = left[0][1];
-    geodesic_step::stands_on_pole(
-        latitude.abs() == 90.0,
-        left.iter().chain(right.iter()).all(|point| point[1] == latitude),
-    )
-}
-
 /// All positions must already pass ground-profile admission.
 pub fn intervals(
     left: [Pos; 2],
@@ -210,7 +201,10 @@ pub fn intervals(
     validate_radius(within_m)?;
     work.charge(128)?;
     work.allocate(2048)?;
-    if share_pole(left, right) {
+    if geodesic_step::stands_on_pole(
+        left[0][1].to_bits(), left[1][1].to_bits(),
+        right[0][1].to_bits(), right[1][1].to_bits(),
+    ) {
         return Ok(vec![throughout(0.0)]);
     }
     let waves = derivative_waves(left, right);
@@ -310,7 +304,8 @@ impl Profile {
     }
 
     fn is_tangent(&self, index: usize) -> bool {
-        let near = (self.distances[index] - self.within_m).abs() <= DISTANCE_PRECISION;
+        let delta = self.distances[index] - self.within_m;
+        let near = geodesic_step::contact_band(delta.to_bits(), DISTANCE_PRECISION.to_bits());
         geodesic_step::is_tangent(self.before(index), self.after(index), near)
     }
 
@@ -387,7 +382,8 @@ impl Profile {
     fn lone_contacts(&self, pieces: &mut Vec<Encounter>) {
         for (index, at) in self.cuts.iter().copied().enumerate() {
             let value = self.distances[index];
-            let just_outside = value >= self.within_m && value - self.within_m <= DISTANCE_PRECISION;
+            let just_outside = value >= self.within_m
+                && geodesic_step::contact_band((value - self.within_m).to_bits(), DISTANCE_PRECISION.to_bits());
             if geodesic_step::is_lone_contact(self.tangent[index], just_outside, self.before(index), self.after(index)) {
                 pieces.push(instant(at, value));
             }
@@ -408,6 +404,23 @@ mod tests {
         }
         for value in [-f64::from_bits(1), f64::from_bits(upper.to_bits() + 1), f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
             assert!(validate_radius(value).is_err());
+        }
+    }
+
+    #[test]
+    fn a_pole_requires_all_four_fixes_and_the_contact_band_is_closed_on_both_sides() {
+        let north = 90.0_f64.to_bits();
+        let south = (-90.0_f64).to_bits();
+        for pole in [north, south] {
+            assert!(geodesic_step::stands_on_pole(pole, pole, pole, pole));
+            assert!(!geodesic_step::stands_on_pole(pole, pole, pole, pole - 1));
+            assert!(!geodesic_step::stands_on_pole(pole - 1, pole - 1, pole - 1, pole - 1));
+        }
+        assert!(!geodesic_step::stands_on_pole(north, north, south, south));
+        let bound = DISTANCE_PRECISION.to_bits();
+        let outside = f64::from_bits(bound + 1);
+        for gap in [0.0, -0.0, DISTANCE_PRECISION, -DISTANCE_PRECISION, outside, -outside, f64::NAN, f64::INFINITY] {
+            assert_eq!(geodesic_step::contact_band(gap.to_bits(), bound), gap.abs() <= DISTANCE_PRECISION);
         }
     }
 

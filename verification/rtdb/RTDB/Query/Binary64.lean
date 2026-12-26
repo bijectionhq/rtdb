@@ -192,6 +192,25 @@ theorem fixedLatitudeMetric_decodes {latitude radius : Nat} (valid : fixedLatitu
   exact ⟨decode_finite (Nat.not_lt_of_ge (Nat.le_of_lt finite)) (Nat.ne_of_lt finite),
     encounterRadius_decodes valid.2⟩
 
+/-- Longitude is irrelevant when the four fixes share one signed polar latitude. -/
+def commonPole (a b c d : Nat) : Prop :=
+  magnitude a = 4636033603912859648 ∧ b = a ∧ c = a ∧ d = a
+
+theorem commonPole_is_symmetric {a b c d radius : Nat}
+    (same : commonPole a b c d) (valid : encounterRadius radius) :
+    commonPole c d a b ∧ fixedLatitudeMetric a radius := by
+  obtain ⟨pole, rfl, rfl, rfl⟩ := same
+  exact ⟨⟨pole, rfl, rfl, rfl⟩, Nat.le_of_eq pole, valid⟩
+
+/-- The supplied precision has a clear sign bit. The rounded difference can have either sign. -/
+def contactBand (delta precision : Nat) : Prop :=
+  precision < 9218868437227405312 ∧ magnitude delta ≤ precision
+
+theorem contactBand_decodes {delta precision : Nat} (near : contactBand delta precision) :
+    decode delta = .finite delta := by
+  have finite := Nat.lt_of_le_of_lt near.2 near.1
+  exact decode_finite (Nat.not_lt_of_ge (Nat.le_of_lt finite)) (Nat.ne_of_lt finite)
+
 theorem minus_zero_is_number : ¬ isNan 9223372036854775808 := by
   unfold isNan magnitude
   decide

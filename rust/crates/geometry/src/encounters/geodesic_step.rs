@@ -44,6 +44,18 @@ pub open spec fn tangent(before: Option<(bool, bool)>, after: Option<(bool, bool
 
 pub open spec fn capped(n: int) -> int { if n > usize::MAX { usize::MAX as int } else { n } }
 
+// lean-link: spatial_distance = RTDB.Query.Binary64.commonPole
+pub open spec fn stands_on_pole_spec(a: u64, b: u64, c: u64, d: u64) -> bool {
+    (a == 4636033603912859648 || a == 13859405640767635456)
+        && a == b && b == c && c == d
+}
+
+// lean-link: spatial_distance = RTDB.Query.Binary64.contactBand
+pub open spec fn contact_band_spec(delta: u64, precision: u64) -> bool {
+    precision < 9218868437227405312 &&
+        (delta <= precision || (delta >= 9223372036854775808 && delta <= 9223372036854775808 + precision))
+}
+
 }
 
 /// A neighbouring cut may tie the current distance but must strictly exceed the radius to be outside.
@@ -75,10 +87,20 @@ pub(super) fn closest_cut(from: f64, to: f64, first: f64, second: f64) -> f64 {
     if at_most(first, second) { from } else { to }
 }
 
-/// Both paths stand on one pole, whatever their longitudes say.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (polar && one_latitude)))]
-pub(super) fn stands_on_pole(polar: bool, one_latitude: bool) -> bool {
+/// All four latitude words must name the same pole. The two poles have opposite signs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stands_on_pole_spec(a, b, c, d)))]
+pub(super) fn stands_on_pole(a: u64, b: u64, c: u64, d: u64) -> bool {
+    let polar = a == 0x4056_8000_0000_0000 || a == 0xc056_8000_0000_0000;
+    let one_latitude = b == a && c == a && d == a;
     polar && one_latitude
+}
+
+/// Compare an already rounded separation minus radius against a sign-clear finite precision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> contact_band_spec(delta, precision)))]
+pub(super) fn contact_band(delta: u64, precision: u64) -> bool {
+    let sign = 0x8000_0000_0000_0000u64;
+    let magnitude = if delta < sign { delta } else { delta - sign };
+    precision < 0x7ff0_0000_0000_0000 && magnitude <= precision
 }
 
 /// The work of one evaluation of the derivative: one step, and four for each wave.

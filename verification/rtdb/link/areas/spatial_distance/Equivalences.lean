@@ -113,6 +113,16 @@ theorem link_admits_metric_spec (latitude radius : Nat) :
   unfold admits_metric_spec Binary64.fixedLatitudeMetric
   rw [link_admits_radius_spec, on_earth, and_comm]
 
+theorem link_stands_on_pole_spec (a b c d : Nat) :
+    stands_on_pole_spec a b c d ↔ Binary64.commonPole a b c d := by
+  unfold stands_on_pole_spec Binary64.commonPole Binary64.magnitude
+  split <;> omega
+
+theorem link_contact_band_spec (delta precision : Nat) :
+    contact_band_spec delta precision ↔ Binary64.contactBand delta precision := by
+  unfold contact_band_spec Binary64.contactBand Binary64.magnitude
+  split <;> omega
+
 theorem an_encounter_radius_is_a_finite_distance {bits : Nat} (accepted : admits_radius_spec bits) :
     valid_distance_spec bits ∧ Binary64.decode bits = .finite bits := by
   have radius := (link_admits_radius_spec bits).mp accepted
@@ -123,6 +133,10 @@ theorem an_encounter_radius_is_a_finite_distance {bits : Nat} (accepted : admits
 #print axioms Binary64.simplification_fits
 #print axioms link_admits_radius_spec
 #print axioms link_admits_metric_spec
+#print axioms link_stands_on_pole_spec
+#print axioms Binary64.commonPole_is_symmetric
+#print axioms link_contact_band_spec
+#print axioms Binary64.contactBand_decodes
 #print axioms an_encounter_radius_is_a_finite_distance
 #print axioms link_valid_distance_spec
 #print axioms link_valid_measure_spec

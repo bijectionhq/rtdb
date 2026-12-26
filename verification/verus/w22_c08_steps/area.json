@@ -44,6 +44,7 @@
     "proof::geodesic_step::closest_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::float::one_is_at_most": "rust/crates/geometry/src/float.rs",
     "proof::geodesic_step::stands_on_pole": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::contact_band": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::evaluation_steps": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::split_depth": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::keeps_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
@@ -563,6 +564,32 @@
         "file": "verification/verus/w22_c08_steps/laws.rs",
         "function": "a_tangent_stays_out_of_the_inside_span",
         "category": "assertion failed"
+      }]
+    },
+    "w22_c08_geodesic_drops_last_latitude": {
+      "defect": "The last fix may leave the pole while the whole encounter is still reported there.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "find": "b == a && c == a && d == a",
+        "replace": "b == a && c == a"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "function": "stands_on_pole",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c08_geodesic_open_contact_band": {
+      "defect": "An exact precision gap misses the contact.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "find": "magnitude <= precision",
+        "replace": "magnitude < precision"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "function": "contact_band",
+        "category": "postcondition not satisfied"
       }]
     },
     "w22_c08_geodesic_stands_on_pole": {

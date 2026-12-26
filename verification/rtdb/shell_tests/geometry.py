@@ -82,6 +82,16 @@ class GeometryShellTests(ShellCase):
 
     def test_geodesic_encounters_keep_the_radius_and_the_distance_at_each_cut(self):
         for law, original, mutant in (
+            ("only all four latitude words can select the constant polar encounter",
+             "right[1][1].to_bits(),", "right[0][1].to_bits(),"),
+            ("only all four latitude words can select the constant polar encounter",
+             "left[0][1].to_bits(),", "left[0][0].to_bits(),"),
+            ("the tangent decision compares the current separation gap and both neighbours",
+             "delta.to_bits(), DISTANCE_PRECISION.to_bits()", "delta.to_bits(), FRACTION_PRECISION.to_bits()"),
+            ("a lone contact keeps the outside comparison and the instant of the measured cut",
+             "value >= self.within_m", "value > self.within_m"),
+            ("a lone contact keeps the outside comparison and the instant of the measured cut",
+             "pieces.push(instant(at, value))", "pieces.push(instant(at, self.within_m))"),
             ("fixed metric pieces transfer the clipped span and the measured minimum together",
              "pieces::append(&mut answer, Encounter { from: start, to: end, closest, distance_m })",
              "pieces::append(&mut answer, Encounter { from: start, to: end, closest: start, distance_m })"),
