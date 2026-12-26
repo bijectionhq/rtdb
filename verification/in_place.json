@@ -16898,6 +16898,8 @@
         "rtdb_columnar::funded_step::sole_owner_kind": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::hash::family::Family::count": "rust/crates/columnar/src/hash/family.rs",
         "rtdb_columnar::hash::family::Family::member": "rust/crates/columnar/src/hash/family.rs",
+        "rtdb_columnar::hash::family::child_count": "rust/crates/columnar/src/hash/family.rs",
+        "rtdb_columnar::hash::family::child_position": "rust/crates/columnar/src/hash/family.rs",
         "rtdb_columnar::hash::family::family": "rust/crates/columnar/src/hash/family.rs",
         "rtdb_columnar::hash::vector_step::avalanche": "rust/crates/columnar/src/hash/vector_step.rs",
         "rtdb_columnar::hash::vector_step::byte_round": "rust/crates/columnar/src/hash/vector_step.rs",
@@ -17548,22 +17550,34 @@
           "find": "field.checked_mul(4)",
           "replace": "field.checked_mul(3)"
         },
+        "vector_family_child_count": {
+          "function": "rtdb_columnar::hash::family::child_count",
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "find": "if first < end { end - first } else { 0 }",
+          "replace": "if first < end { end } else { 0 }"
+        },
+        "vector_family_child_position": {
+          "function": "rtdb_columnar::hash::family::child_position",
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "find": "    first + index\n",
+          "replace": "    index\n"
+        },
         "vector_family_count": {
           "function": "rtdb_columnar::hash::family::Family::count",
           "file": "rust/crates/columnar/src/hash/family.rs",
-          "find": "Self::Parent(_, size) => *size",
-          "replace": "Self::Parent(_, size) => 0"
+          "find": "Self::Parent(_, first, end) => child_count(*first, *end)",
+          "replace": "Self::Parent(_, first, end) => 0"
         },
         "vector_family_family": {
           "function": "rtdb_columnar::hash::family::family",
           "file": "rust/crates/columnar/src/hash/family.rs",
-          "find": "    Family::Parent(source, size)",
-          "replace": "    Family::Parent(source, 0)"
+          "find": "    Family::Parent(source, first, end)",
+          "replace": "    Family::Parent(source, first, first)"
         },
         "vector_family_member": {
           "function": "rtdb_columnar::hash::family::Family::member",
           "file": "rust/crates/columnar/src/hash/family.rs",
-          "find": "Self::Child(*source, at)",
+          "find": "Self::Child(*source, child_position(*first, at))",
           "replace": "Self::Child(*source, 0)"
         },
         "w10_bat_all_null_le": {

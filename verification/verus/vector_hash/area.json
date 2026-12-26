@@ -15,6 +15,9 @@
   "required_functions": {
     "proof::hash_step::combine": "rust/crates/columnar/src/hash_step.rs",
     "proof::laws::the_last_member_counts": "verification/verus/vector_hash/laws.rs",
+    "proof::laws::each_member_names_its_own_row": "verification/verus/vector_hash/laws.rs",
+    "proof::family::child_count": "rust/crates/columnar/src/hash/family.rs",
+    "proof::family::child_position": "rust/crates/columnar/src/hash/family.rs",
     "proof::family::Family::count": "rust/crates/columnar/src/hash/family.rs",
     "proof::family::Family::member": "rust/crates/columnar/src/hash/family.rs",
     "proof::family::family": "rust/crates/columnar/src/hash/family.rs"
@@ -37,13 +40,23 @@
         }
       ]
     },
+    "vector_family_child_count": {
+      "defect": "Counts the skipped prefix of a sliced list.",
+      "mutate": [{"file": "rust/crates/columnar/src/hash/family.rs", "find": "if first < end { end - first } else { 0 }", "replace": "if first < end { end } else { 0 }"}],
+      "expect": [{"file": "rust/crates/columnar/src/hash/family.rs", "function": "child_count", "category": "postcondition not satisfied"}]
+    },
+    "vector_family_child_position": {
+      "defect": "Treats the position inside the list as an absolute row.",
+      "mutate": [{"file": "rust/crates/columnar/src/hash/family.rs", "find": "    first + index\n", "replace": "    index\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/hash/family.rs", "function": "child_position", "category": "postcondition not satisfied"}]
+    },
     "vector_family_count": {
       "defect": "Drop all children of the parent.",
       "mutate": [
         {
           "file": "rust/crates/columnar/src/hash/family.rs",
-          "find": "Self::Parent(_, size) => *size",
-          "replace": "Self::Parent(_, size) => 0"
+          "find": "Self::Parent(_, first, end) => child_count(*first, *end)",
+          "replace": "Self::Parent(_, first, end) => 0"
         }
       ],
       "expect": [
@@ -59,7 +72,7 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/hash/family.rs",
-          "find": "Self::Child(*source, at)",
+          "find": "Self::Child(*source, child_position(*first, at))",
           "replace": "Self::Child(*source, 0)"
         }
       ],
@@ -76,8 +89,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/hash/family.rs",
-          "find": "    Family::Parent(source, size)",
-          "replace": "    Family::Parent(source, 0)"
+          "find": "    Family::Parent(source, first, end)",
+          "replace": "    Family::Parent(source, first, first)"
         }
       ],
       "expect": [

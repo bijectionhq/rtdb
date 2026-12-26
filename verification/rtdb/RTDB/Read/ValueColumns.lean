@@ -171,6 +171,16 @@ theorem union_reads (c : Column V W C) (fits : V → Prop) (norm : V → W) (rea
 /-- Where list `i` starts among the elements of every list. -/
 def start (vs : List (List V)) (i : Nat) : Nat := ((vs.take i).flatten).length
 
+/-- A list contributes one hash request per element of its half-open offset interval. -/
+def childCount (first past : Nat) : Nat := past - first
+
+def childPosition (first index : Nat) : Nat := first + index
+
+theorem child_in_interval (first past index : Nat) :
+    index < childCount first past ↔ first ≤ childPosition first index ∧ childPosition first index < past := by
+  unfold childCount childPosition
+  omega
+
 /-- A list ends where the next one starts, so the two offsets say how many elements it has. -/
 theorem list_length (vs : List (List V)) (i : Nat) (v : List V) (at_i : vs[i]? = some v) :
     start vs (i + 1) = start vs i + v.length := by
@@ -213,6 +223,16 @@ theorem start_finds (vs : List (List V)) (i : Nat) (v : List V) (at_i : vs[i]? =
       rw [List.take_succ_cons, List.flatten_cons, List.flatten_cons, List.length_append, Nat.add_assoc,
         List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
       exact found
+
+/-- The hash walk on the column requests exactly the elements in the decoded list. -/
+theorem requested_child {vs : List (List V)} {i : Nat} {v : List V} (row : vs[i]? = some v)
+    {k : Nat} (requested : k < childCount (start vs i) (start vs (i + 1))) :
+    ∃ e, v[k]? = some e ∧ vs.flatten[childPosition (start vs i) k]? = some e := by
+  have size := list_length vs i v row
+  unfold childCount at requested
+  have inside : k < v.length := by omega
+  have found : v[k]? = some v[k] := List.getElem?_eq_getElem inside
+  exact ⟨v[k], found, start_finds vs i v row k v[k] found⟩
 
 /-- Each element of a list reads as its own value. -/
 theorem list_reads (c : Column V W C) (fits : V → Prop) (norm : V → W) (reads : Reads c fits norm)

@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_singleton_has_no_children",
+    "file": "rust/crates/columnar/src/hash/family.rs",
+    "find": "if first < end { (end - first) as nat } else { 0 }",
+    "replace": "if first + 1 < end { (end - first) as nat } else { 0 }",
+    "theorem": "link_child_count_spec"
+  },
+  {
+    "name": "a_slice_reads_from_the_origin",
+    "file": "rust/crates/columnar/src/hash/family.rs",
+    "find": "    index + first\n",
+    "replace": "    index\n",
+    "theorem": "link_child_position_spec"
+  },
+  {
     "name": "the_high_bit_keeps_its_positive_weight",
     "file": "rust/crates/columnar/src/raw_cell_step.rs",
     "find": "if value < sign { value } else { value - 2 * sign }",

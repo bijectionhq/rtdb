@@ -5,6 +5,26 @@ namespace RTDB.Link.column_cell
 
 open RTDB.Read.ValueColumns
 
+theorem link_child_count_spec (first past : Nat) :
+    child_count_spec first past = childCount first past := by
+  unfold child_count_spec childCount
+  split
+  · rw [asNatural_of_nonneg _ (by omega)]
+    omega
+  · omega
+
+theorem link_child_position_spec (first index : Nat) :
+    child_position_spec first index = childPosition first index := by
+  unfold child_position_spec childPosition
+  omega
+
+theorem member_request_reads_element {V : Type} {vs : List (List V)} {i k : Nat} {v : List V}
+    (row : vs[i]? = some v) (requested : k < child_count_spec (start vs i) (start vs (i + 1))) :
+    ∃ e, v[k]? = some e ∧ vs.flatten[child_position_spec (start vs i) k]? = some e := by
+  rw [link_child_count_spec] at requested
+  rw [link_child_position_spec]
+  exact requested_child row requested
+
 theorem link_decode_signed_spec (bits sign : Int) :
     decode_signed_spec bits sign = signedCell bits sign := by
   by_cases high : sign ≤ bits
@@ -67,6 +87,9 @@ theorem admitted_cell_reads {V W C : Type} (c : Column V W C) (fits : V → Prop
   exact ⟨vs[row], found, reads vs all row vs[row] found⟩
 
 #print axioms link_decode_signed_spec
+#print axioms link_child_count_spec
+#print axioms link_child_position_spec
+#print axioms member_request_reads_element
 #print axioms distinct_words_stay_distinct
 #print axioms link_cell_layout_valid
 #print axioms link_cell_is_null_value

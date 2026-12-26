@@ -73,9 +73,9 @@ struct VectorHash { seed: u32, hash_bytes: fn(&[u8], u32) -> u32 }
 
 impl VectorHash {
     fn of(self, node: &Hashed<'_>) -> Result<i32> {
-        let root = family(node, node.arity());
+        let root = node.members();
         gather(&root, |request| match request {
-            Family::Parent(parent, _) => self.says(parent),
+            Family::Parent(parent, ..) => self.says(parent),
             Family::Child(parent, at) => Ok(Gather::Leaf(self.of(&parent.child(*at))? as u32)),
         }, combine, u32::wrapping_add).map(|hash| hash as i32)
     }
@@ -194,11 +194,11 @@ impl<'a> Hashed<'a> {
         }
     }
 
-    fn arity(&self) -> usize {
-        match self {
+    fn members(&self) -> Family<'_, Self> {
+        let count = match self {
             Self::Entry(..) => 2,
             Self::Fields { fields, .. } => fields.len(),
-            Self::Run { rows, .. } => rows.len(),
+            Self::Run { rows, .. } => return family(self, rows.start, rows.end),
             Self::Null | Self::Single { .. } | Self::Flawed(_) => 0,
             Self::Value(value) => match value.as_ref() {
                 Value::List(values) | Value::FixedSizeList(values) => values.len(),
@@ -207,7 +207,8 @@ impl<'a> Hashed<'a> {
                 Value::Map { entries, .. } => entries.len(),
                 _ => 0,
             },
-        }
+        };
+        family(self, 0, count)
     }
 
     fn child(&self, at: usize) -> Hashed<'_> {
@@ -216,9 +217,9 @@ impl<'a> Hashed<'a> {
             Self::Entry(key, value) => Some(Hashed::Value(Cow::Borrowed(if at == 0 { key.as_ref() } else { value.as_ref() }))),
             Self::Fields { fields, values, row } => fields.get(at).zip(values.columns().get(at))
                 .map(|(field, column)| Hashed::cell(field, column.as_ref(), *row)),
-            Self::Run { field, array, column, rows, .. } => rows.start.checked_add(at).map(|row| match column {
-                Some(column) => Hashed::Single { column: *column, row },
-                None => Hashed::cell(field, *array, row),
+            Self::Run { field, array, column, .. } => Some(match column {
+                Some(column) => Hashed::Single { column: *column, row: at },
+                None => Hashed::cell(field, *array, at),
             }),
             Self::Null | Self::Single { .. } | Self::Flawed(_) => None,
         };
