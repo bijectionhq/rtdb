@@ -439,6 +439,19 @@ def liveMatch {Member : Type} (keyed : Member → Bool) (expiresAt : Member → 
     Bool :=
   keyed member && decide (now < expiresAt member)
 
+/-- On an exact node match the time a lease protects its logs is the time a fresh
+registration cannot replace the corresponding seat. -/
+theorem live_iff_new_registration_refused {Tag : Type} [DecidableEq Tag]
+    (tag : Tag) (now expiresAt : Int) :
+    liveMatch (fun _ : Int => true) id now expiresAt = true ↔
+      controlRegistrationApplies now (some (tag, expiresAt)) none = false := by
+  by_cases live : now < expiresAt
+  · rw [control_registration_refuses_a_live_lease tag now expiresAt live]
+    simp [liveMatch, live]
+  · have expired : expiresAt ≤ now := by omega
+    rw [control_registration_replaces_an_expired_lease tag now expiresAt expired]
+    simp [liveMatch, live]
+
 /-- `PoolView::by_writer_key` and `PoolView::by_node`. -/
 def lookup {Member : Type} (now : Int) (keyed : Member → Bool) (expiresAt : Member → Int)
     (held : Option (Snapshot Member)) : Status Member :=

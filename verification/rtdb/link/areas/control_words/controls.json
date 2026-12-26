@@ -1,0 +1,30 @@
+[
+  {
+    "name": "another_registration_counts_as_own",
+    "file": "rust/crates/cell-records/src/records/roster_step.rs",
+    "find": "if names_one { seat.named } else { seat.expires_at_millis <= now_millis }",
+    "replace": "if names_one { true } else { seat.expires_at_millis <= now_millis }",
+    "theorem": "link_seat_admitted"
+  },
+  {
+    "name": "an_old_registration_claims_an_absent_seat",
+    "file": "rust/crates/cell-records/src/records/roster_step.rs",
+    "find": "        None => !names_one,\n        Some(seat) => if names_one",
+    "replace": "        None => true,\n        Some(seat) => if names_one",
+    "theorem": "link_seat_admitted"
+  },
+  {
+    "name": "expired_seats_stay",
+    "file": "rust/crates/cell-records/src/records/roster_step.rs",
+    "find": "out == (expires_at_millis > now_millis)",
+    "replace": "out == (expires_at_millis >= now_millis)",
+    "theorem": "link_stays"
+  },
+  {
+    "name": "expiry_still_protects_the_logs",
+    "file": "rust/crates/cell-records/src/records/roster_step.rs",
+    "find": "Some(expiry) => now < expiry,",
+    "replace": "Some(expiry) => now <= expiry,",
+    "theorem": "link_lease_held"
+  }
+]

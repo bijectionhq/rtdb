@@ -1,6 +1,6 @@
 // Three records of the control plane that a step rules on.
 use crate::{admission_floor_step::{HeldFloor, settling}, kek_order_step::{ordering, telling}, register::Ruling,
-    roster_step::{HeldSeat, seating, stays}};
+    roster_step::{HeldSeat, lease_held, seating, stays}};
 use vstd::prelude::*;
 
 verus! {
@@ -16,8 +16,10 @@ fn a_running_seat_is_given_only_to_its_holder(expires_at_millis: i64, names_one:
 /// CONTROL-WORDS-2: a write leaves out no lease that still runs, so whoever is left out could be replaced already.
 fn only_an_ended_lease_is_left_out(expires_at_millis: i64, now_millis: i64) {
     let kept = stays(expires_at_millis, now_millis);
+    let protected = lease_held(Some(expires_at_millis), now_millis);
     let ruling: Ruling<(), ()> = seating(Some(HeldSeat { named: false, expires_at_millis }), false, now_millis);
     assert(!kept <==> ruling is Write);
+    assert(protected <==> ruling is Keep);
 }
 
 /// CONTROL-WORDS-3: keepers refuse an older generation only once no keeper can accept an append that was allowed under it.

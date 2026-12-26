@@ -3590,7 +3590,14 @@ rust/crates/cell-records/src/records/authority_cut.rs	require_active_authority_c
 rust/crates/cell-records/src/records/authority_cut.rs	scan_authority_records	shell	lists the keys of each family; cut_rule_step decides which keys of a pool belong
 rust/crates/cell-records/src/records/authority_cut.rs	unavailable	shell	builds a refusal
 rust/crates/cell-records/src/records/authority_cut.rs	validate	shell	gathers evidence and maps cut_rule_step::plan_stands and closure_stands to the typed refusal
+rust/crates/cell-records/src/records/control_members.rs	control_roster	shell	constructs the roster register and the sole roster key for the control pool
 rust/crates/cell-records/src/records/control_members.rs	decode_endpoint	shell	check_member_endpoint decides whether the text is an endpoint; open callees: check_member_endpoint (net/src/lib.rs)
+rust/crates/cell-records/src/records/control_members.rs	decode_registration	shell	wraps the string read by the deserializer in SeatRegistration
+rust/crates/cell-records/src/records/control_members.rs	encode_registration	shell	hands the registration string to the serializer
+rust/crates/cell-records/src/records/control_members.rs	expecting	shell	writes the fixed diagnostic describing the roster map
+rust/crates/cell-records/src/records/control_members.rs	live	shell	stays selects leases before each is projected to a tagged control member
+rust/crates/cell-records/src/records/control_members.rs	member	shell	projects a control lease and its key to a control advertisement without data-plane fields
+rust/crates/cell-records/src/records/control_members.rs	members	shell	maps every node and control lease to its member projection
 rust/crates/cell-records/src/records/control_members.rs	read_control_roster	shell	one read of the roster
 rust/crates/cell-records/src/records/domain_media.rs	bind_media	shell	bind_once decides; its refusal is put into words; open callees: bind_once (cell-records/src/records.rs)
 rust/crates/cell-records/src/records/domain_media.rs	domain_media	shell	one read of the media of the domain
@@ -3929,6 +3936,10 @@ rust/crates/cell-records/src/records/routes.rs	trim_route_journal	shell	thin rou
 rust/crates/cell-records/src/records/routes.rs	unavailable	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	unsettled_attach	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes/appender.rs	submit	shell	the authority's dispatch decides; each answer is carried out
+rust/crates/cell-records/src/records/served_logs.rs	forget_served_log	shell	deletes the served log row at the supplied pool and node key
+rust/crates/cell-records/src/records/served_logs.rs	holds_lease	shell	one member read at the requested key passes the optional expiry to lease_held
+rust/crates/cell-records/src/records/served_logs.rs	record_served_log	shell	creates the node row once and propagates register errors
+rust/crates/cell-records/src/records/served_logs.rs	served_logs	shell	binds the removable served log register family
 rust/crates/cell-records/src/records/store_admission.rs	contended	shell	constructs CONTENDED for the admission edit
 rust/crates/cell-records/src/records/store_admission.rs	read_store_admission	shell	one read of the admission
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	read_principal_revocations	shell	passes the call to terminal_principal_revocations; open callees: terminal_principal_revocations (this file)

@@ -2,6 +2,7 @@
 
 use super::*;
 use super::exit_limit::{Exit, LastExit, exit};
+use super::roster_step::lease_held;
 
 /// Written before the first of a node's own two logs is born: its served log and its probe log
 /// (`ControlFamily::ServedLog`). Both IDs follow from the node's, and no register lists them. The row stays when the node
@@ -50,7 +51,7 @@ impl ControlRecords {
     /// Whether `pool` has a member `node` whose lease is not over at `now`.
     pub async fn holds_lease(&self, pool: &Pool, node: &NodeId, now: i64) -> Result<bool> {
         let member = self.members().read(&self.member_key(pool, node)?).await?;
-        Ok(member.is_some_and(|member| member.value.expires_at_millis > now))
+        Ok(lease_held(member.map(|row| row.value.expires_at_millis), now))
     }
 
     /// Records for good that an operator gives up what the logs of `node` still held. Refused for a node that has a lease or

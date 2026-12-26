@@ -2,6 +2,7 @@
   "summary": "Three small records of the control plane. Who gets a seat in the roster of the control pool and which seats a write leaves out, when keepers may refuse the appends of an older generation of admitted builds, and that the first order to replace a pool key and the first word on it stand.",
   "caller_sources": [
     "rust/crates/cell-records/src/records/control_members.rs",
+    "rust/crates/cell-records/src/records/served_logs.rs",
     "rust/crates/cell-records/src/records/store_admission.rs",
     "rust/crates/cell-records/src/records/pool_kek.rs"
   ],
@@ -19,6 +20,7 @@
   "required_functions": {
     "proof::roster_step::seating": "rust/crates/cell-records/src/records/roster_step.rs",
     "proof::roster_step::stays": "rust/crates/cell-records/src/records/roster_step.rs",
+    "proof::roster_step::lease_held": "rust/crates/cell-records/src/records/roster_step.rs",
     "proof::admission_floor_step::last_acceptance": "rust/crates/cell-records/src/records/admission_floor_step.rs",
     "proof::admission_floor_step::settling": "rust/crates/cell-records/src/records/admission_floor_step.rs",
     "proof::kek_order_step::ordering": "rust/crates/cell-records/src/records/kek_order_step.rs",
@@ -30,6 +32,40 @@
     "proof::laws::the_first_order_and_the_first_word_stay": "verification/verus/control_words/laws.rs"
   },
   "controls": {
+    "an_absent_member_blocks_log_release": {
+      "defect": "A missing member row protects a node's logs indefinitely.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "        None => false,\n        Some(expiry) => stays(expiry, now),",
+          "replace": "        None => true,\n        Some(expiry) => stays(expiry, now),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "function": "lease_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_does_not_free_the_seat": {
+      "defect": "A new registration is refused at the instant a lease expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "Some(seat) => seat.expires_at_millis <= now_millis,",
+          "replace": "Some(seat) => seat.expires_at_millis < now_millis,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "function": "seating",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_newcomer_takes_a_running_seat": {
       "defect": "A new process takes the seat of a replica whose lease runs.",
       "mutate": [

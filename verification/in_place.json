@@ -11436,6 +11436,7 @@
         "rtdb_cell_records::records::restore_step::same_bytes": "rust/crates/cell-records/src/records/restore_step.rs",
         "rtdb_cell_records::records::restore_step::same_time": "rust/crates/cell-records/src/records/restore_step.rs",
         "rtdb_cell_records::records::restore_step::undoes": "rust/crates/cell-records/src/records/restore_step.rs",
+        "rtdb_cell_records::records::roster_step::lease_held": "rust/crates/cell-records/src/records/roster_step.rs",
         "rtdb_cell_records::records::roster_step::seating": "rust/crates/cell-records/src/records/roster_step.rs",
         "rtdb_cell_records::records::roster_step::stays": "rust/crates/cell-records/src/records/roster_step.rs",
         "rtdb_cell_records::records::routes::phase_step::confirms": "rust/crates/cell-records/src/records/routes/phase_step.rs",
@@ -11624,6 +11625,18 @@
           "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
           "find": "(Phase::MoveAdmitted, Act::Finish { settled: false }) =>",
           "replace": "(Phase::MoveAdmitted | Phase::MoveAsked, Act::Finish { settled: false }) =>"
+        },
+        "an_absent_member_blocks_log_release": {
+          "function": "rtdb_cell_records::records::roster_step::lease_held",
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "        None => false,\n        Some(expiry) => stays(expiry, now),",
+          "replace": "        None => true,\n        Some(expiry) => stays(expiry, now),"
+        },
+        "expiry_does_not_free_the_seat": {
+          "function": "rtdb_cell_records::records::roster_step::seating",
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "Some(seat) => seat.expires_at_millis <= now_millis,",
+          "replace": "Some(seat) => seat.expires_at_millis < now_millis,"
         },
         "a_newcomer_takes_a_running_seat": {
           "function": "rtdb_cell_records::records::roster_step::seating",
