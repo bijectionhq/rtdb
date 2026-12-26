@@ -18286,6 +18286,7 @@ rust/crates/keys/src/family_head/recovery/image.rs	write_birth	shell	reads or wr
 rust/crates/keys/src/family_head/recovery/image.rs	write_founder	shell	reads or writes canonical image fields in certificate order
 rust/crates/keys/src/family_head/recovery/image.rs	write_selector	shell	reads or writes canonical image fields in certificate order
 rust/crates/keys/src/family_head/recovery/opened.rs	check	shell	passes the bucket, window and time to check_live_bucket, which decides; open callees: check_live_bucket (keys/src/family_head/recovery.rs)
+rust/crates/keys/src/family_head/recovery/opened.rs	check_cut	shell	checks the bucket first and maps cut_retired on the signed floor and logical version to CutRetired
 rust/crates/keys/src/family_head/recovery/replaced.rs	admits	shell	places_ascend decides over the places of complete statements
 rust/crates/keys/src/family_head/recovery/replaced.rs	check	shell	states_destruction, carried_from_another and names_digest decide
 rust/crates/keys/src/family_head/recovery/replaced.rs	checked	shell	refuses the statement of another Cell, and verifies the signature

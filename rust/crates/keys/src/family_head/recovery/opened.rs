@@ -34,7 +34,7 @@ impl EligibleBucket {
     /// after a restore in place and in a replacement.
     pub(super) fn check_cut(&self, expected: &Bucket, at: Version) -> Result<()> {
         self.check(expected)?;
-        if at < self.live.restorable_floor {
+        if rtdb_value::cut_selection::cut_retired(self.live.restorable_floor.0, at.0) {
             return Err(Anomaly::from_code(
                 Kind::NotFound(NotFoundKind::CutRetired).code(), "Recovery request precedes the signed restorable floor",
             ));

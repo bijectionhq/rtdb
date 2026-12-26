@@ -16,6 +16,16 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_lost_create_reply_preserves_the_read<T, E>(error: E, seal: T) {
+    let result = after_create(Err(error), Ok(seal));
+    assert(result == Ok((seal, Err(error))));
+}
+
+fn a_failed_read_keeps_the_create_error<E>(original: E, later: E) {
+    let result = after_create::<u8, E>(Err(original), Err(later));
+    assert(result == Err(original));
+}
+
 /// Wire recovery certificate validators require positive moments, exact 32-byte digests,
 /// and non-nil 16-byte UUIDs.
 proof fn recovery_certificate_wire_bounds_sound(

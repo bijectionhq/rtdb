@@ -10,6 +10,32 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A lost create reply cannot displace a readable winner. Keep the reply until the caller opens the bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match read {
+        Ok(bytes) => Ok((bytes, put)),
+        Err(reason) => match put { Err(original) => Err(original), Ok(()) => Err(reason) },
+    },
+))]
+pub fn after_create<T, E>(put: Result<(), E>, read: Result<T, E>) -> Result<(T, Result<(), E>), E> {
+    match read {
+        Ok(stored) => Ok((stored, put)),
+        Err(read_error) => match put {
+            Ok(()) => Err(read_error),
+            Err(create_error) => Err(create_error),
+        },
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn readback_keeps_the_stored_seal_or_the_first_failure() {
+    assert_eq!(after_create(Err(2), Ok(7)), Ok((7, Err(2))));
+    assert_eq!(after_create(Err(2), Err::<u8, _>(3)), Err(2));
+    assert_eq!(after_create(Ok(()), Err::<u8, _>(3)), Err(3));
+    assert_eq!(after_create::<_, u8>(Ok(()), Ok(7)), Ok((7, Ok(()))));
+}
+
 /// Whether a `Bucket`'s metadata fields and capture timestamp lie within its computed policy term.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures

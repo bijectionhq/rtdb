@@ -500,10 +500,8 @@ async fn ship_regional(
     live.check_cut(bucket, at)?;
     let sealed = seal_object(active, bucket, locator, live.key(), plain)?;
     let put = custody.create(destination, &sealed).await;
-    let stored = match custody.read_sealed(bucket, &regional.region, locator).await {
-        Ok(stored) => stored,
-        Err(error) => { put?; return Err(error); }
-    };
+    let read = custody.read_sealed(bucket, &regional.region, locator).await;
+    let (stored, put) = recovery_step::after_create(put, read)?;
     if !open_bucket_record(bucket, locator, live.key(), &stored).is_ok_and(|opened| opened.as_slice() == plain) {
         put?;
         return Err(fault("Regional recovery readback does not open to the exact shipped plaintext"));

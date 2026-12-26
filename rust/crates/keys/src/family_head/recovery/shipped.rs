@@ -16,7 +16,8 @@ use crate::{StorageDomain, family_head::{FamilyAddress, FamilyWitnessRead}};
 use super::{
     CertificateBody, CertifiedShipment, HeadIdentity, RecoveryActivation, RecoveryAuthority, RecoveryCustody,
     RegisteredDestination, RegionalKey, Tenure,
-    cell::DatabaseCut, fault, open_certificate, seal_object, ship_regional,
+    cell::DatabaseCut, fault, open_certificate, recovery_step, seal_object, ship_regional,
+    witness::authority_step,
 };
 
 /// A certificate and its dependencies read back from both regions, each opening under its own region's generation.
@@ -97,10 +98,8 @@ impl CertifiedShipment<'_> {
         let sealed = seal_object(active, bucket, &self.locator, live.key(), &self.signed)?;
         drop(live);
         let put = custody.create(RegisteredDestination { bucket, regional: first, locator: &self.locator }, &sealed).await;
-        let stored = match custody.read_sealed(bucket, &first.region, &self.locator).await {
-            Ok(stored) => stored,
-            Err(error) => { put?; return Err(error); }
-        };
+        let read = custody.read_sealed(bucket, &first.region, &self.locator).await;
+        let (stored, _) = recovery_step::after_create(put, read)?;
         let tenure = authority.tenure(bucket, self.body.writer_epoch, through).await?;
         let live = authority.open_regional_bucket(bucket, first).await?;
         live.check_cut(bucket, at)?;
@@ -147,7 +146,11 @@ pub async fn confirm_unchanged_cut(
     }
     let certified = certified_family(active, &cut, custody, authority).await?;
     let family = FamilyAddress { domain: StorageDomain::new(bucket.domain.as_str())?, founder: bucket.founder };
-    let unmoved = families.read_index(&family).await? == Some(certified);
+    let tip = families.read_index(&family).await?;
+    let unmoved = authority_step::still_current(
+        tip.as_ref().map(|head| (head.revision, head.digest.as_slice())),
+        (certified.revision, certified.digest.as_slice()),
+    );
     Ok(unmoved.then_some(ShippedDatabaseCut { cut, certified }))
 }
 

@@ -2,6 +2,7 @@
   "summary": "Witness admission, IID runs, database secrets, typed column reads, partner recovery and storage limits.",
   "caller_sources": [
     "rust/crates/keys/src/family_head/recovery/custody.rs",
+    "rust/crates/keys/src/family_head/recovery/shipped.rs",
     "rust/crates/keys/src/family_head/recovery/witness/authority.rs",
     "rust/crates/columnar/src/iid.rs",
     "rust/crates/keys/src/database_secret.rs",

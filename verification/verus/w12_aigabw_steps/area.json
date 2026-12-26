@@ -9,6 +9,7 @@
     "rust/crates/blob/src/memory.rs",
     "rust/crates/cell-due/src/fired_dues.rs",
     "rust/crates/keys/src/family_head/recovery.rs",
+    "rust/crates/keys/src/family_head/recovery/shipped.rs",
     "rust/crates/writer/src/publication/directory.rs"
   ],
   "flags": [
@@ -19,6 +20,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::recovery_step::after_create": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+    "proof::laws::a_lost_create_reply_preserves_the_read": "verification/verus/w12_aigabw_steps/laws.rs",
+    "proof::laws::a_failed_read_keeps_the_create_error": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::recovery_certificate_step::regional_head_cbor_arity_ok": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
     "proof::recovery_certificate_step::regional_head_scope_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
     "proof::recovery_certificate_step::stale_cause_ordinal": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
@@ -159,6 +163,15 @@
     "proof::laws::directory_naming_slots_and_balance_sound": "verification/verus/w12_aigabw_steps/laws.rs"
   },
   "controls": {
+    "recovery_read_masks_create_error": {
+      "defect": "A later failed read hides the original failed write.",
+      "mutate": [{
+        "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+        "find": "Err(create_error) => Err(create_error),",
+        "replace": "Err(_create_error) => Err(read_error),"
+      }],
+      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs", "function": "after_create", "category": "postcondition not satisfied"}]
+    },
     "w12_recovery_certificate_step_regional_head_cbor_arity_ok_admits_ge": {
       "defect": "regional_head_cbor_arity_ok accepts arrays longer than 2.",
       "mutate": [

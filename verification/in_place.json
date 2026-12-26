@@ -50373,6 +50373,7 @@
         "rtdb_keys::family_head::recovery::image::image_step::suffix_complete": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
         "rtdb_keys::family_head::recovery::image::image_step::suffix_entry": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
         "rtdb_keys::family_head::recovery::image::image_step::suffix_valid": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+        "rtdb_keys::family_head::recovery::recovery_step::after_create": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
         "rtdb_keys::family_head::recovery::recovery_step::bucket_family_matches": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
         "rtdb_keys::family_head::recovery::recovery_step::bucket_fields_valid": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
         "rtdb_keys::family_head::recovery::recovery_step::certificate_base_valid": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
@@ -50789,6 +50790,12 @@
           "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
           "find": "if !same_name(first, region) && !same_name(second, region) {",
           "replace": "if same_name(first, region) && !same_name(second, region) {"
+        },
+        "recovery_read_masks_create_error": {
+          "function": "rtdb_keys::family_head::recovery::recovery_step::after_create",
+          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "find": "Err(create_error) => Err(create_error),",
+          "replace": "Err(_create_error) => Err(read_error),"
         },
         "recovery_witness_fenced": {
           "function": "rtdb_keys::family_head::recovery::witness::authority_step::fenced",
