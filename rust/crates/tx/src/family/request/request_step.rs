@@ -85,9 +85,9 @@ pub(crate) fn take_field(bytes: &[u8], width: usize) -> Option<(&[u8], &[u8])> {
     ensures
         !tagged(bytes@, tag@) ==> out == Ok((None, bytes)),
         (out is Err) <==> (tagged(bytes@, tag@) && bytes@.len() < tag@.len() + width),
-        tagged(bytes@, tag@) && out matches Ok(pair) ==> pair.0 is Some
+        tagged(bytes@, tag@) ==> (out matches Ok(pair) ==> (pair.0 is Some
             && pair.0->Some_0@.len() == width
-            && pair.1@.len() + width + tag@.len() == bytes@.len(),
+            && pair.1@.len() + width + tag@.len() == bytes@.len())),
 ))]
 pub(crate) fn read_stamp<'a>(bytes: &'a [u8], tag: &[u8], width: usize) -> Result<(Option<&'a [u8]>, &'a [u8]), ()> {
     match strip_tag(bytes, tag) {

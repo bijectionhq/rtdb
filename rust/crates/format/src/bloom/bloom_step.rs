@@ -13,7 +13,7 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == exhausted(consumed, length),
+    ensures out == exhausted(consumed as int, length as int),
 ))]
 pub(crate) fn bitmap_complete(consumed: u64, length: u64) -> bool {
     consumed == length

@@ -753,7 +753,7 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/disposal/disposal_step.rs",
-          "find": "    through.saturating_add(1)\n}",
+          "find": "    if through == i64::MAX { through } else { through + 1 }\n}",
           "replace": "    through\n}"
         }
       ],
@@ -1076,8 +1076,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
-          "find": "    let mut bytes = header.to_vec();\n    bytes.extend_from_slice(&payload);\n    bytes\n}",
-          "replace": "    header.to_vec()\n}"
+          "find": "    let mut bytes = Vec::new();\n    bytes.extend_from_slice(header);\n    bytes.extend_from_slice(&payload);\n    bytes\n}",
+          "replace": "    let mut bytes = Vec::new();\n    bytes.extend_from_slice(header);\n    bytes\n}"
         }
       ],
       "expect": [

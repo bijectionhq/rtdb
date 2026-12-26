@@ -60,7 +60,7 @@ pub(crate) fn written_length(used: usize, written: usize) -> usize {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires first <= rows,
-    ensures out as int == if first as int + width as int < rows as int { first as int + width as int } else { rows as int },
+    ensures out as int == if (first as int + width as int) < (rows as int) { first as int + width as int } else { rows as int },
 ))]
 pub(crate) fn range_end(first: usize, width: usize, rows: usize) -> usize {
     if width < rows - first { first + width } else { rows }

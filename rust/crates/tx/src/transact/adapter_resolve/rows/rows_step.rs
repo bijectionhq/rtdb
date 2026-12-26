@@ -88,10 +88,17 @@ pub(crate) fn written_here(written: Option<u64>, position: u64) -> bool {
         out <==> (match address { Some(bytes) => bytes@ == row@, None => false }),
 ))]
 pub(crate) fn index_witness(address: Option<&[u8]>, row: &[u8]) -> bool {
-    match address {
+    let matched = match address {
         Some(bytes) => bytes == row,
         None => false,
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Some(bytes) = address {
+            if matched { assert(bytes@ =~= row@); }
+        }
     }
+    matched
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

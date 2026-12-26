@@ -98,7 +98,8 @@ pub(crate) fn existing_sample<T>(observed: Option<T>) -> Result<T, ()> {
     ensures out@ == header@ + payload@,
 ))]
 pub(crate) fn tagged_record(header: &[u8], payload: Vec<u8>) -> Vec<u8> {
-    let mut bytes = header.to_vec();
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(header);
     bytes.extend_from_slice(&payload);
     bytes
 }

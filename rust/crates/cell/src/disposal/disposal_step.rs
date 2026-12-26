@@ -40,8 +40,8 @@ pub(crate) fn increment_deferrals(count: u32) -> u32 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if deferrals == 0 { 1 } else if deferrals == 1 { 2 } else if deferrals == 2 { 4 }
-        else if deferrals == 3 { 8 } else if deferrals == 4 { 16 } else { 32 },
+    ensures out == if deferrals == 0 { 1i64 } else if deferrals == 1 { 2i64 } else if deferrals == 2 { 4i64 }
+        else if deferrals == 3 { 8i64 } else if deferrals == 4 { 16i64 } else { 32i64 },
 ))]
 pub(crate) fn backoff_factor(deferrals: u32) -> i64 {
     match deferrals {
@@ -93,7 +93,7 @@ pub(crate) fn expiry_wait(now: i64, expires: i64) -> Option<i64> {
     ensures out == if through == i64::MAX { through } else { (through + 1) as i64 },
 ))]
 pub(crate) fn after_retention(through: i64) -> i64 {
-    through.saturating_add(1)
+    if through == i64::MAX { through } else { through + 1 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

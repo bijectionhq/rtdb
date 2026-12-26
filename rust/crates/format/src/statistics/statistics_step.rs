@@ -37,7 +37,7 @@ pub(crate) fn parent_has_nulls(nulls: usize) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires run_end >= offset,
-    ensures out as int == if run_end as int - offset as int < end { run_end as int - offset as int } else { end as int },
+    ensures out as int == if (run_end as int - offset as int) < (end as int) { run_end as int - offset as int } else { end as int },
 ))]
 pub(crate) fn visible_end(run_end: usize, offset: usize, end: usize) -> usize {
     let local = run_end - offset;
