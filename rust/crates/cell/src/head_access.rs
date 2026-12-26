@@ -18,7 +18,7 @@ use rtdb_database::{delivery::cleared::Cleared, read_capture::CapturedHead, read
 use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
-use rtdb_cell_records::standing::continuation::{Continuation, LiveWriter, continuation};
+use rtdb_history::continuation::{Continuation, LiveWriter, continuation};
 use rtdb_cell_records::standing::{Service, Standing};
 use rtdb_head_look::told_end::hears_end;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};

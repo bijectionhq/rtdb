@@ -1249,7 +1249,7 @@ pub async fn writer_continuation(
     backend: &BoundHeads, request: proto::WriterContinuationRequest,
 ) -> Result<UnaryAnswer<proto::WriterContinuationReply>, Status> {
     use proto::writer_continuation_reply::{Broken, Outcome, broken::Cause};
-    use rtdb_cell_records::standing::continuation::{Break, Continuation};
+    use rtdb_history::continuation::{Break, Continuation};
 
     let asked = DecodedWriterContinuation::try_from(request)?;
     let database_id = Bytes::copy_from_slice(asked.scope.database_id.0.as_bytes());

@@ -2018,7 +2018,8 @@ async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
 /// A caller that knew an earlier writer learns from one read of the head whether it may go on under the later one.
 #[tokio::test]
 async fn a_later_writer_continues_an_earlier_one_from_one_read_of_the_head() {
-    use rtdb_cell_records::{records::ScopeRef, standing::continuation::Break};
+    use rtdb_cell_records::records::ScopeRef;
+    use rtdb_history::continuation::Break;
 
     let fixture = Fixture::new();
     let db = fixture.create("parked", 23).await;

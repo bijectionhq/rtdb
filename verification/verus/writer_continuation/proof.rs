@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell-records/src/standing/continuation.rs"]
+#[path = "../../../rust/crates/history/src/continuation.rs"]
 mod continuation;
 
 fn main() {}

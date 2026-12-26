@@ -15,7 +15,7 @@ use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regiona
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, ForkFilterReader, ForkOpening, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell_records::records::Pool;
-use rtdb_cell_records::standing::continuation::Continuation;
+use rtdb_history::continuation::Continuation;
 use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
 use crate::protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedReactionDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;

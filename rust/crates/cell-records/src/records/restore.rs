@@ -210,7 +210,7 @@ mod tests {
     /// nobody gave.
     #[test]
     fn a_restore_of_a_suspended_database_is_named_and_not_its_retired_epoch() {
-        use crate::standing::continuation::{Break, Continuation, LiveWriter, continuation};
+        use rtdb_history::continuation::{Break, Continuation, LiveWriter, continuation};
 
         let restored = suspended(5, b"first", 40).step(StandingEvent::Restore { replaced_epoch: 5 }).unwrap();
         let live = LiveWriter { epoch: 8, retired_through: restored.writer_admission().retired_through(), restored_at: Some(41) };

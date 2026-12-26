@@ -21559,8 +21559,6 @@
         "rtdb_cell_records::settlement::entry_settles": "rust/crates/cell-records/src/settlement.rs",
         "rtdb_cell_records::settlement::install_step": "rust/crates/cell-records/src/settlement.rs",
         "rtdb_cell_records::standing::carried_step::carries": "rust/crates/cell-records/src/standing/carried_step.rs",
-        "rtdb_cell_records::standing::continuation::continuation": "rust/crates/cell-records/src/standing/continuation.rs",
-        "rtdb_cell_records::standing::continuation::same_opening": "rust/crates/cell-records/src/standing/continuation.rs",
         "rtdb_cell_records::standing::lawful_step::annex_keeps": "rust/crates/cell-records/src/standing/lawful_step.rs",
         "rtdb_cell_records::standing::lawful_step::may_follow": "rust/crates/cell-records/src/standing/lawful_step.rs",
         "rtdb_cell_records::standing::lawful_step::retires": "rust/crates/cell-records/src/standing/lawful_step.rs",
@@ -21791,12 +21789,6 @@
           "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
           "find": "    decoded == recorded\n",
           "replace": "    decoded <= recorded\n"
-        },
-        "a_retired_epoch_is_continued": {
-          "function": "rtdb_cell_records::standing::continuation::continuation",
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
-          "find": "} else if asked <= live.retired_through {",
-          "replace": "} else if asked < live.retired_through {"
         },
         "a_roster_keeps_a_seat_at_expiry": {
           "function": "rtdb_cell_records::records::roster_step::stays",
@@ -56520,6 +56512,8 @@
     },
     "rust/crates/history": {
       "required": {
+        "rtdb_history::continuation::continuation": "rust/crates/history/src/continuation.rs",
+        "rtdb_history::continuation::same_opening": "rust/crates/history/src/continuation.rs",
         "rtdb_history::audit::bound_step::anchor_for_database": "rust/crates/history/src/audit/bound_step.rs",
         "rtdb_history::audit::bound_step::anchor_holds": "rust/crates/history/src/audit/bound_step.rs",
         "rtdb_history::audit::bound_step::canonical_f32_bits": "rust/crates/history/src/audit/bound_step.rs",
@@ -57051,6 +57045,12 @@
         "rust/crates/history/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "a_retired_epoch_is_continued": {
+          "function": "rtdb_history::continuation::continuation",
+          "file": "rust/crates/history/src/continuation.rs",
+          "find": "} else if asked <= live.retired_through {",
+          "replace": "} else if asked < live.retired_through {"
+        },
         "a-cut-past-the-range-is-a-malformed-header": {
           "function": "rtdb_history::frame_header::unaligned_cut",
           "file": "rust/crates/history/src/frame_header.rs",

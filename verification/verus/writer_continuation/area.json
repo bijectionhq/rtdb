@@ -1,7 +1,7 @@
 {
   "summary": "A caller goes on under a later writer exactly when no resume retired the epoch it knew and the restore it names still opened the live incarnation. An epoch above the head is no answer.",
   "caller_sources": [
-    "rust/crates/cell-records/src/standing/mod.rs",
+    "rust/crates/history/src/lib.rs",
     "rust/crates/cell/src/head_access.rs",
     "rust/crates/adapter-server/src/cell/heads/route.rs",
     "rust/crates/adapter-server/src/verbs.rs"
@@ -10,22 +10,22 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::continuation::same_opening": "rust/crates/cell-records/src/standing/continuation.rs",
-    "proof::continuation::continuation": "rust/crates/cell-records/src/standing/continuation.rs"
+    "proof::continuation::same_opening": "rust/crates/history/src/continuation.rs",
+    "proof::continuation::continuation": "rust/crates/history/src/continuation.rs"
   },
   "controls": {
     "a_retired_epoch_is_continued": {
       "defect": "A writer is continued over a resume.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "file": "rust/crates/history/src/continuation.rs",
           "find": "} else if asked <= live.retired_through {",
           "replace": "} else if asked < live.retired_through {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "file": "rust/crates/history/src/continuation.rs",
           "function": "continuation",
           "category": "postcondition not satisfied"
         }
@@ -35,14 +35,14 @@
       "defect": "A writer is continued over an in-place restore that undid its commits.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "file": "rust/crates/history/src/continuation.rs",
           "find": "} else if !same_opening(restored_at, live.restored_at) {",
           "replace": "} else if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "file": "rust/crates/history/src/continuation.rs",
           "function": "continuation",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +52,14 @@
       "defect": "An observation older than the asked writer continues it.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "file": "rust/crates/history/src/continuation.rs",
           "find": "    if asked > live.epoch {\n        Continuation::Ahead\n    } else if !same_opening(",
           "replace": "    if !same_opening("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "file": "rust/crates/history/src/continuation.rs",
           "function": "continuation",
           "category": "postcondition not satisfied"
         }
@@ -69,14 +69,14 @@
       "defect": "A restore that also retired the epoch is reported as a resume.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "file": "rust/crates/history/src/continuation.rs",
           "find": "} else if !same_opening(restored_at, live.restored_at) {",
           "replace": "} else if asked > live.retired_through && !same_opening(restored_at, live.restored_at) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "file": "rust/crates/history/src/continuation.rs",
           "function": "continuation",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "`same_opening` compares `a == b` with `!=` in place of `==`.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "file": "rust/crates/history/src/continuation.rs",
           "find": "(Some(a), Some(b)) => a == b,",
           "replace": "(Some(a), Some(b)) => a != b,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "file": "rust/crates/history/src/continuation.rs",
           "function": "same_opening",
           "category": "postcondition not satisfied"
         }
