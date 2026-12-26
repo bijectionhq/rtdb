@@ -9942,6 +9942,8 @@
         "rtdb_cell_records::records::authority_cut::cut_rule_step::next_separator": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::plan_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::stands_at": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+        "rtdb_cell_records::records::bounds_step::effective_limits": "rust/crates/cell-records/src/records/bounds_step.rs",
+        "rtdb_cell_records::records::bounds_step::permitted_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::follows_in_page": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::is_a_split": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::kept_from": "rust/crates/cell-records/src/records/bounds_step.rs",
@@ -10201,6 +10203,18 @@
         "rtdb_cell_records::timing::timing_step::upper_with": "rust/crates/cell-records/src/timing_step.rs"
       },
       "controls": {
+        "reservation_read_revives_disabled_stock": {
+          "function": "rtdb_cell_records::records::bounds_step::effective_limits",
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "None => Some(born),",
+          "replace": "None | Some(None) => Some(born),"
+        },
+        "reservation_edit_skips_birth_ceiling": {
+          "function": "rtdb_cell_records::records::bounds_step::permitted_edit",
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "Some(asked) => within_birth(asked, born),",
+          "replace": "Some(asked) => within_birth(asked, asked),"
+        },
         "history_opens_late": {
           "function": "rtdb_cell_records::seal_history::page_step::opens_at",
           "file": "rust/crates/cell-records/src/seal_history/page_step.rs",

@@ -14,6 +14,9 @@
     "laws"
   ],
   "required_functions": {
+    "proof::bounds_step::permitted_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::effective_limits": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::laws::accepted_limits_survive_readback": "verification/verus/record_bounds/laws.rs",
     "proof::bounds_step::within_birth": "rust/crates/cell-records/src/records/bounds_step.rs",
     "proof::bounds_step::is_a_split": "rust/crates/cell-records/src/records/bounds_step.rs",
     "proof::bounds_step::follows_in_page": "rust/crates/cell-records/src/records/bounds_step.rs",
@@ -25,6 +28,40 @@
     "proof::laws::the_birth_is_the_ceiling": "verification/verus/record_bounds/laws.rs"
   },
   "controls": {
+    "reservation_edit_skips_birth_ceiling": {
+      "defect": "Enabling issuance can exceed the dedicated birth provision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "Some(asked) => within_birth(asked, born),",
+          "replace": "Some(asked) => within_birth(asked, asked),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "permitted_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reservation_read_revives_disabled_stock": {
+      "defect": "An explicit disablement is read as though no limit edit had landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "None => Some(born),",
+          "replace": "None | Some(None) => Some(born),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "effective_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "more_stock_than_at_birth": {
       "defect": "A database gets more in stock than it was born with.",
       "mutate": [

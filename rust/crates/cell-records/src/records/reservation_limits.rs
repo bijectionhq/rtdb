@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 use rtdb_typed::reservation::ChargingLimits;
 use serde::{Deserialize, Serialize};
 
-use super::bounds_step::{Charges, within_birth};
+use super::bounds_step::{Charges, effective_limits, permitted_edit};
 use super::{Anomaly, Cell, ControlFamily, ControlRecords, Db, Register, RegisterKey, Result};
 use rtdb_store::register::NumberedEdit;
 
@@ -35,7 +35,7 @@ impl ControlRecords {
         if self.read_route(cell, db).await?.is_none() {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "Reservation limits require a routed database"));
         }
-        if limits.is_some_and(|limits| !within_birth(charges(limits), charges(ceiling))) {
+        if !permitted_edit(limits.map(charges), charges(ceiling)) {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "Reservation limits exceed the birth provision"));
         }
         let key = key(cell, db)?;
@@ -68,9 +68,7 @@ impl rtdb_writer::ReservationLimitsReader for ControlRecords {
             Anomaly::from_code(crate::errors::CONFIGURATION, "The database has no authoritative ordering provision")
         })?;
         let Some(provision) = named.value.ordering.dedicated() else { return Ok(None); };
-        match self.reservation_limits().read(&key(cell, db)?).await? {
-            None => Ok(Some(provision)),
-            Some(record) => Ok(record.value.limits),
-        }
+        let recorded = self.reservation_limits().read(&key(cell, db)?).await?;
+        Ok(effective_limits(provision, recorded.map(|record| record.value.limits)))
     }
 }

@@ -25,6 +25,33 @@ pub(crate) fn within_birth(asked: Charges, born: Charges) -> bool {
     asked.attempt_micros <= born.attempt_micros && asked.stock_count <= born.stock_count && asked.stock_micros <= born.stock_micros
 }
 
+/// Disabling issuance needs no stock. Every enabled edit must fit the dedicated provision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match edit {
+        None => true,
+        Some(asked) => asked.attempt_micros <= born.attempt_micros && asked.stock_count <= born.stock_count
+            && asked.stock_micros <= born.stock_micros,
+    },
+))]
+pub(crate) fn permitted_edit(edit: Option<Charges>, born: Charges) -> bool {
+    match edit {
+        None => true,
+        Some(asked) => within_birth(asked, born),
+    }
+}
+
+/// Only an absent row inherits the provision. A recorded disablement must survive a fresh read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    recorded is None ==> out == Some(born),
+    recorded matches Some(limits) ==> out == limits,
+))]
+pub(crate) fn effective_limits<T>(born: T, recorded: Option<Option<T>>) -> Option<T> {
+    match recorded {
+        None => Some(born),
+        Some(limits) => limits,
+    }
+}
+
 /// Whether the parts of a split belong together: it ends at a commit whose time is known, and its children are bounded in
 /// number and distinct. Only a split of a named source may have one child.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

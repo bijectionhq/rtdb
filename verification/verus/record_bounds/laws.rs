@@ -4,6 +4,20 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A fresh read after an accepted edit returns exactly the edit, including a disablement.
+fn accepted_limits_survive_readback(edit: Option<Charges>, born: Charges) {
+    let accepted = permitted_edit(edit, born);
+    let read = effective_limits(born, Some(edit));
+    assert(read == edit);
+    match read {
+        None => assert(accepted),
+        Some(asked) => {
+            let bounded = within_birth(asked, born);
+            assert(accepted == bounded);
+        },
+    }
+}
+
 /// RECORD-BOUNDS-1: the positions of a journal page have no gap and no repeat.
 fn positions_have_no_gap(first: u64, index: u64, position: u64, after: u64)
     requires index < u64::MAX,
