@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_publication_transfers_custody_to_a_foreign_reader",
+    "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+    "find": "ensures out == (birth || pinned || (owner == reader && published))",
+    "replace": "ensures out == (birth || pinned || published)",
+    "theorem": "link_reader_takes"
+  },
+  {
+    "name": "a_replacement_uses_a_later_register",
+    "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+    "find": "ensures out == (observed == registered && published)",
+    "replace": "ensures out == (observed >= registered && published)",
+    "theorem": "link_still_published"
+  },
+  {
     "name": "the_current_writer_has_already_ended",
     "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
     "find": "{ epoch < registered || lapsed }",

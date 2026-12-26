@@ -4,6 +4,10 @@
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod custody;
+use custody::Standing;
+
 /// A published root, a birth or a pinned fork root of a current reader names the object. The three readings of this file
 /// form one, each from the roots it read itself or that the pass refreshed after it listed the claims.
 #[derive(Debug)]
@@ -31,10 +35,10 @@ impl Reachability<'_> {
         let disposed = CollectionRecords::new(store).is_disposed(reader).await?;
         let roots = current_roots_unbounded(store, reader, disposed).await?;
         for root in roots.cut.live {
-            if (roots.birth == Some(root) || roots.fork_pins.contains(&root)
-                || (root.0 == reader && roots.cut.published.contains(&(root.1, root.2))))
-                && self.probes.catalog_contains(root, key).await?
-            {
+            if custody::reader_takes(
+                roots.birth == Some(root), roots.fork_pins.contains(&root), root.0.as_u128(), reader.as_u128(),
+                roots.cut.published.contains(&(root.1, root.2)),
+            ) && self.probes.catalog_contains(root, key).await? {
                 return Ok(Some(Rooted(key.clone())));
             }
         }
@@ -69,12 +73,13 @@ impl Reclamation<'_> {
         let protected = root_objects::lineage_protected_roots(store, db).await?;
         let protected_since = protected.since();
         let (fork_edge_roots, birth_roots) = protected.into_value();
-        // The name says which root this is. An object of a root that nothing holds goes even when it cannot be read.
-        if let Some((at, catalog)) = durable_roots::root_key_identity(db, key)
-            && !family.root_set.published.contains(&(at, catalog))
-            && !family.root_set.live.contains(&(db, at, catalog))
-            && !fork_edge_roots.contains(&(at, catalog))
-            && !birth_roots.contains(&(at, catalog))
+        let standing = |(at, catalog): RegisteredRoot| custody::standing(
+            family.root_set.published.contains(&(at, catalog)), family.root_set.live.contains(&(db, at, catalog)),
+            fork_edge_roots.contains(&(at, catalog)), birth_roots.contains(&(at, catalog)),
+        );
+        // A root that nothing holds can go even when its object cannot be read.
+        if let Some(identity) = durable_roots::root_key_identity(db, key)
+            && matches!(standing(identity), Standing::Unheld)
         {
             return Ok(RootCustody::Unheld(Some(protected_since)));
         }
@@ -95,24 +100,21 @@ impl Reclamation<'_> {
         Ok(match decoded {
             rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => {
                 let identity = history_floor::root_identity(&root);
-                if family.root_set.published.contains(&identity) {
-                    let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else {
-                        return Ok(RootCustody::Held);
-                    };
-                    if register.epoch != family.root_set.registered_epoch { return Ok(RootCustody::Held); }
-                    let Some(entry) = registered_image(&register, &root, &image) else { return Ok(RootCustody::Held); };
-                    if entry.object().is_none() {
-                        let inventory = RootInventory::at(store, db, &register, Some(identity)).await?;
-                        if inventory.selected().map(|(_, held)| held) != Some(&root) { return Ok(RootCustody::Held); }
+                match standing(identity) {
+                    Standing::CheckPublication => {
+                        let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else {
+                            return Ok(RootCustody::Held);
+                        };
+                        if register.epoch != family.root_set.registered_epoch { return Ok(RootCustody::Held); }
+                        let Some(entry) = registered_image(&register, &root, &image) else { return Ok(RootCustody::Held); };
+                        if entry.object().is_none() {
+                            let inventory = RootInventory::at(store, db, &register, Some(identity)).await?;
+                            if inventory.selected().map(|(_, held)| held) != Some(&root) { return Ok(RootCustody::Held); }
+                        }
+                        RootCustody::Covered(Rooted(key.clone()))
                     }
-                    RootCustody::Covered(Rooted(key.clone()))
-                } else if family.root_set.live.contains(&(db, identity.0, identity.1))
-                    || fork_edge_roots.contains(&identity)
-                    || birth_roots.contains(&identity)
-                {
-                    RootCustody::Held
-                } else {
-                    RootCustody::Unheld(Some(protected_since))
+                    Standing::Hold => RootCustody::Held,
+                    Standing::Unheld => RootCustody::Unheld(Some(protected_since)),
                 }
             }
             rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }
@@ -132,8 +134,9 @@ impl Reclamation<'_> {
         // The register is read after the object was found missing. A root that is not published can still wait for its upload.
         let published = async || -> Result<Option<RootRegister>> {
             let register = CollectionRecords::new(store).read_root_register(db).await?;
-            Ok(register.filter(|register| register.epoch == family.root_set.registered_epoch
-                && register.root_published().any(|published| published == root)))
+            Ok(register.filter(|register| custody::still_published(
+                register.epoch, family.root_set.registered_epoch, register.root_published().any(|published| published == root),
+            )))
         };
         let Some(register) = published().await? else { return Ok(RootCustody::Held) };
         let inventory = RootInventory::at(store, db, &register, Some(root)).await?;

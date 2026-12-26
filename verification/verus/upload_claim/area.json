@@ -2,12 +2,19 @@
   "summary": "What the claim on an uploaded object proves about an erase, and when the swaps of a job are closed. An object that no root names holds the erase until its claim proves otherwise. The claims themselves, and the version from which the roots reflect the erase, stay with the callers.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/erasure/images.rs",
-    "rust/crates/erasure/src/passes/collection.rs"
+    "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/erasure/src/passes/collection/rooted.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::custody::reader_takes": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+    "proof::custody::standing": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+    "proof::custody::still_published": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+    "proof::laws::a_custodian_blocks_name_release": "verification/verus/upload_claim/laws.rs",
+    "proof::laws::a_provisional_reader_only_holds": "verification/verus/upload_claim/laws.rs",
+    "proof::laws::a_new_epoch_requires_a_new_read": "verification/verus/upload_claim/laws.rs",
     "proof::upload_claim::taken_from": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
     "proof::upload_claim::proves": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
     "proof::upload_claim::swaps_closed": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
@@ -16,6 +23,57 @@
     "proof::laws::a_closed_swap_stays_closed": "verification/verus/upload_claim/laws.rs"
   },
   "controls": {
+    "another_owner_takes_the_claim": {
+      "defect": "A foreign root with the same coordinates can take custody without a pin or birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "find": "    birth || pinned || (owner == reader && published)",
+          "replace": "    birth || pinned || published"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "function": "reader_takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_root_is_discarded": {
+      "defect": "A provisional reader loses protection before publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "find": "else if live || pinned || birth { Standing::Hold }",
+          "replace": "else if pinned || birth { Standing::Hold }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_register_releases_a_missing_name": {
+      "defect": "An intervening writer epoch counts as the pass's own register.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "find": "    observed == registered && published",
+          "replace": "    observed >= registered && published"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "function": "still_published",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_birth_names_a_version": {
       "defect": "The version that a birth claim names is taken for one of the child history.",
       "mutate": [

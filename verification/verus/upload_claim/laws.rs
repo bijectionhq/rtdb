@@ -1,7 +1,31 @@
+use crate::custody::{reader_takes, standing, still_published};
 use crate::upload_claim::{Holder, named, proves, swaps_closed};
 use vstd::prelude::*;
 
 verus! {
+
+/// Taking a claim implies that the same root cannot be discarded on its name alone.
+fn a_custodian_blocks_name_release(owner: u128, reader: u128, birth: bool, pinned: bool, published: bool) {
+    let transfer = reader_takes(birth, pinned, owner, reader, published);
+    let status = standing(published && owner == reader, false, pinned, birth);
+    assert(transfer ==> !(status is Unheld));
+    assert(!birth && !pinned && transfer ==> owner == reader && (status is CheckPublication));
+}
+
+/// A live but provisional root prevents deletion and never releases an upload on its own.
+fn a_provisional_reader_only_holds(owner: u128, reader: u128) {
+    let transfer = reader_takes(false, false, owner, reader, false);
+    let status = standing(false, true, false, false);
+    assert(!transfer && (status is Hold));
+}
+
+/// A later epoch cannot discharge a missing name from the pass's older register.
+fn a_new_epoch_requires_a_new_read(observed: u64, registered: u64, published: bool)
+    requires observed > registered,
+{
+    let current = still_published(observed, registered, published);
+    assert(!current);
+}
 
 /// Where no root is kept the bound is the last version there is. No claim of a writer reaches it, and a claim that names no
 /// version of this history clears nothing at any bound.

@@ -4,9 +4,26 @@ set_option autoImplicit false
 
 namespace RTDB.Erase.Unrooted
 
+/-- Which live roots may take over an upload that their catalog names. -/
+def readerTakes (birth pinned : Bool) (owner reader : Nat) (published : Bool) : Prop :=
+  birth = true ∨ pinned = true ∨ (owner = reader ∧ published = true)
+
+theorem foreign_transfer_needs_a_reference {owner reader : Nat} {birth pinned published : Bool}
+    (different : owner ≠ reader) (takes : readerTakes birth pinned owner reader published) :
+    birth = true ∨ pinned = true := by
+  simpa [readerTakes, different] using takes
+
+def stillPublished (observed registered : Nat) (published : Bool) : Prop :=
+  observed = registered ∧ published = true
+
 /-- Registration of a later epoch or witnessed lease expiry ends a writer's tenure. -/
 def ended (epoch registered : Nat) (lapsed : Bool) : Prop :=
   epoch < registered ∨ lapsed = true
+
+theorem a_superseding_epoch_invalidates_the_publication {observed registered : Nat} (published : Bool)
+    (superseded : ended registered observed false) : ¬ stillPublished observed registered published := by
+  have later : registered < observed := by simpa [ended] using superseded
+  exact fun current => (Nat.ne_of_gt later) current.1
 
 theorem superseded_stays_ended {epoch registered later : Nat}
     (old : ended epoch registered false) (advanced : registered ≤ later) (lapsed : Bool) :

@@ -9730,6 +9730,9 @@ rust/crates/erasure/src/passes/collection/last_word.rs	way_out	shell	Formats the
 rust/crates/erasure/src/passes/collection/late_erase.rs	point_needs	shell	Reads the names for each withdrawable root and stops on withdrawal::may_need, propagating read failures
 rust/crates/erasure/src/passes/collection/late_erase.rs	unkept	shell	Enumerates registered root identities in retirement order after withdrawal::withdrawable filters newest and kept roots
 rust/crates/erasure/src/passes/collection/late_erase.rs	withdraw_points	shell	Withdraws standing recovery claims in unkept order and propagates failure before any collection
+rust/crates/erasure/src/passes/collection/rooted.rs	in_published_roots	shell	Visits only published catalogs, intersects each with the remaining candidates and propagates an incomplete walk under shared-reach
+rust/crates/erasure/src/passes/collection/rooted.rs	missing_root_custody	shell	Re-reads the register through still_published before consulting the selected copy and reporting an absent object under shared-reach and reverse-birth
+rust/crates/erasure/src/passes/collection/rooted.rs	takes_custody	shell	Reopens the current roots and requires a catalog hit under reader_takes for the same reader and root
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	reaches	shell	upload_covered_step decides; the claim or the name of its object says what the upload holds. Text held by shells/lost-roots.json
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	read_cover	shell	warns of a reading that failed and answers none, which covers nothing
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	root_cover	shell	reads one more part of the cover only while an upload still waits by RootCover::waits. Order held by shells/lost-roots.json

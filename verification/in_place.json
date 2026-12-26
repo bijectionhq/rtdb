@@ -25173,6 +25173,9 @@
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::add": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::empty": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::holds": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+        "rtdb_erasure::passes::collection::rooted::custody::reader_takes": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+        "rtdb_erasure::passes::collection::rooted::custody::standing": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+        "rtdb_erasure::passes::collection::rooted::custody::still_published": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
         "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::earliest": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
         "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::known_time": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
         "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::lease_end": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
@@ -25549,6 +25552,24 @@
           "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
           "find": "!matches!(named, Some(false))",
           "replace": "named.is_none()"
+        },
+        "a_reader_releases_an_unpublished_claim": {
+          "function": "rtdb_erasure::passes::collection::rooted::custody::reader_takes",
+          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "find": "    birth || pinned || (owner == reader && published)",
+          "replace": "    birth || pinned || owner == reader"
+        },
+        "a_fork_pin_fails_to_hold_the_root": {
+          "function": "rtdb_erasure::passes::collection::rooted::custody::standing",
+          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "find": "else if live || pinned || birth { Standing::Hold }",
+          "replace": "else if live || birth { Standing::Hold }"
+        },
+        "a_missing_root_matches_on_epoch_alone": {
+          "function": "rtdb_erasure::passes::collection::rooted::custody::still_published",
+          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "find": "    observed == registered && published",
+          "replace": "    observed == registered"
         },
         "a_listing_alone_cannot_keep_a_root": {
           "function": "rtdb_erasure::passes::erasure::searched_step::roots_remain",
