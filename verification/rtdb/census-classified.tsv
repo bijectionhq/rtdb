@@ -1674,7 +1674,7 @@ rust/crates/adapter-server/src/data/service/family_subjects.rs	time_left	shell	r
 rust/crates/adapter-server/src/data/service/family_subjects.rs	wire_position	shell	copies the parts of a position
 rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	encode	shell	writes the phase_tag and dispatches to the roster, derived header and coordinate codecs and optional protobuf position
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	encode	shell	maps the three probe states to protobuf and uses probe_basis and write_probe_point for the shared marks and issue versions
-rust/crates/adapter-server/src/data/service/fences.rs	enrollment_cursor	shell	Converts the two fields split by enrollment_pair into database identifiers.
+rust/crates/adapter-server/src/data/service/fences.rs	enrollment_cursor	shell	Wraps both fixed-width identifiers from read_cursor in database IDs.
 rust/crates/adapter-server/src/data/service/fences.rs	enrollment_page	shell	Encodes the cut page and the enrollment key of its resume item.
 rust/crates/adapter-server/src/data/service/fences.rs	list_fence_enrollments	shell	Checks the page size and spends the directory release with the actor and enrollment page.
 rust/crates/adapter-server/src/data/service/fences.rs	page	shell	Paginates listed entries and renders namespace seals and current confirmations.

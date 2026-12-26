@@ -554,7 +554,7 @@
         "rust/crates/adapter-server/src/data/service/fences.rs"
       ],
       "require": {
-        "the listing spends the release of the authenticated enrollment page": "self\\.released_directory\\(Verb::ListFenceEnrollments,\\s+request,\\s+move\\s+\\|heads,\\s+_\\|\\s+async\\s+move\\s+\\{\\s+let\\s+actor\\s+=\\s+heads\\.fence_actor\\(\\)\\.map_err\\(pre\\)\\?;\\s+let\\s+\\(entries,\\s+release\\)\\s+=\\s+heads\\.fence_enrollments\\(\\s+\\&lineage,\\s+after,\\s+limit\\s+\\+\\s+1,\\s+self\\.0\\.monotonic\\.as_ref\\(\\),\\s+self\\.0\\.wall\\.as_ref\\(\\),\\s+\\)\\.await\\.map_err\\(pre\\)\\?;\\s+Ok\\(UnaryAnswer::cleared\\(Cleared::unerasable\\(enrollment_page\\(entries, limit, actor\\), NoErasable::FenceEnrollments\\), release\\)\\)"
+        "the listing spends the release of the authenticated enrollment page": "self\\.released_directory\\(Verb::ListFenceEnrollments,\\s+request,\\s+move\\s+\\|heads,\\s+_\\|\\s+async\\s+move\\s+\\{\\s+let\\s+actor\\s+=\\s+heads\\.fence_actor\\(\\)\\.map_err\\(pre\\)\\?;\\s+let\\s+\\(entries,\\s+release\\)\\s+=\\s+heads\\.fence_enrollments\\(\\s+\\&lineage,\\s+after,\\s+PageSize\\(limit\\)\\.ask\\(\\),\\s+self\\.0\\.monotonic\\.as_ref\\(\\),\\s+self\\.0\\.wall\\.as_ref\\(\\),\\s+\\)\\.await\\.map_err\\(pre\\)\\?;\\s+Ok\\(UnaryAnswer::cleared\\(Cleared::unerasable\\(enrollment_page\\(entries, limit, actor\\), NoErasable::FenceEnrollments\\), release\\)\\)"
       }
     },
     {

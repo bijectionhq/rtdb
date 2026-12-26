@@ -77,7 +77,7 @@ impl DataService {
         self.released_directory(Verb::ListFenceEnrollments, request, move |heads, _| async move {
             let actor = heads.fence_actor().map_err(pre)?;
             let (entries, release) = heads.fence_enrollments(
-                &lineage, after, limit + 1, self.0.monotonic.as_ref(), self.0.wall.as_ref(),
+                &lineage, after, PageSize(limit).ask(), self.0.monotonic.as_ref(), self.0.wall.as_ref(),
             ).await.map_err(pre)?;
             Ok(UnaryAnswer::cleared(Cleared::unerasable(enrollment_page(entries, limit, actor), NoErasable::FenceEnrollments), release))
         }).await
@@ -121,12 +121,10 @@ impl DataService {
 }
 
 fn enrollment_cursor(wire: &[u8]) -> Result<FenceEnrollment, Status> {
-    let invalid = || invalid_request_status("An enrollment cursor is 32 bytes");
-    let (ledger, database) = fences_step::enrollment_pair(wire).ok_or_else(invalid)?;
-    Ok(FenceEnrollment {
-        ledger: DatabaseId(ledger.try_into().map_err(|_| invalid())?),
-        database: DatabaseId(database.try_into().map_err(|_| invalid())?),
-    })
+    let Some((ledger, database)) = fences_step::read_cursor(wire) else {
+        return Err(invalid_request_status("An enrollment cursor is 32 bytes"));
+    };
+    Ok(FenceEnrollment { ledger: DatabaseId(ledger), database: DatabaseId(database) })
 }
 
 /// `entries` were read one past `limit`.
@@ -215,6 +213,21 @@ mod tests {
         assert!(listed.enrollments[0].disposed);
         assert_eq!(listed.fence_actor.as_ref(), &[6; 32], "the listing names the actor whose lineage it lists");
         assert!(enrollment_cursor(&[0; 31]).is_err());
+        assert!(enrollment_cursor(&[0; 33]).is_err());
+        let last = enrollment_page(vec![
+            FenceEnrollmentStatus { enrollment: second, name: None, disposed: false },
+        ], 1, FenceActor::new([6; 32]));
+        assert!(last.next.is_none());
+    }
+
+    #[test]
+    fn enrollment_cursor_wire_order_is_ledger_then_database() {
+        let wire: Vec<u8> = (0..32).collect();
+        let entry = enrollment_cursor(&wire).unwrap();
+        let (ledger, database) = wire.split_at(16);
+        assert_eq!(entry.ledger.0.as_slice(), ledger);
+        assert_eq!(entry.database.0.as_slice(), database);
+        assert_eq!(fences_step::enrollment_key(&entry.ledger.0, &entry.database.0), wire);
     }
 
     #[test]

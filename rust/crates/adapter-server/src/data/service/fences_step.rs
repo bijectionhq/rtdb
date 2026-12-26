@@ -37,6 +37,21 @@ pub(super) fn enrollment_pair(wire: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> wire@.len() == 32,
+        out matches Some((ledger, database)) ==> ledger@ == wire@.subrange(0, 16)
+            && database@ == wire@.subrange(16, 32),
+))]
+pub(super) fn read_cursor(wire: &[u8]) -> Option<([u8; 16], [u8; 16])> {
+    let (first, last) = enrollment_pair(wire)?;
+    let mut ledger = [0u8; 16];
+    let mut database = [0u8; 16];
+    ledger.copy_from_slice(first);
+    database.copy_from_slice(last);
+    Some((ledger, database))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == cursor(ledger@, database@),
 ))]
 pub(super) fn enrollment_key(ledger: &[u8; 16], database: &[u8; 16]) -> Vec<u8> {

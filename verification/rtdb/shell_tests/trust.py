@@ -1206,6 +1206,8 @@ class TrustShellTests(ShellCase):
             ("the listing spends the release of the authenticated enrollment page",
              "self.released_directory(Verb::ListFenceEnrollments", "self.unary_directory(Verb::ListFenceEnrollments"),
             ("the listing spends the release of the authenticated enrollment page",
+             "&lineage, after, PageSize(limit).ask(),", "&lineage, after, limit,"),
+            ("the listing spends the release of the authenticated enrollment page",
              "UnaryAnswer::cleared(Cleared::unerasable(enrollment_page(entries, limit, actor), NoErasable::FenceEnrollments), release)", "UnaryAnswer::refused(enrollment_page(entries, limit, actor))"),
             ("a directory page admits the requested selection at current roots",
              "authorization::authorize_directory_page(self.observed_roots(now)?, cell, page)", "authorization::authorize_directory_page(old, cell, page)"),

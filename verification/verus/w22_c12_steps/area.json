@@ -50,6 +50,7 @@
     "proof::decide_step::witness": "rust/crates/tx/src/decide_step.rs",
     "proof::fences_step::reply_fits": "rust/crates/adapter-server/src/data/service/fences_step.rs",
     "proof::fences_step::enrollment_pair": "rust/crates/adapter-server/src/data/service/fences_step.rs",
+    "proof::fences_step::read_cursor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
     "proof::fences_step::enrollment_key": "rust/crates/adapter-server/src/data/service/fences_step.rs",
     "proof::fences_step::after_cursor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
     "proof::fences_step::listed": "rust/crates/adapter-server/src/data/service/fences_step.rs",
@@ -74,6 +75,8 @@
     "proof::laws::replay_is_the_only_progress_without_keys": "verification/verus/w22_c12_steps/laws.rs",
     "proof::laws::no_cursor_crosses_a_namespace": "verification/verus/w22_c12_steps/laws.rs",
     "proof::laws::enrollment_cursor_round_trip": "verification/verus/w22_c12_steps/laws.rs",
+    "proof::laws::enrollment_round_trip": "verification/verus/w22_c12_steps/laws.rs",
+    "proof::laws::enrollment_canonical": "verification/verus/w22_c12_steps/laws.rs",
     "proof::laws::the_empty_body_has_exactly_one_row": "verification/verus/w22_c12_steps/laws.rs",
     "proof::laws::a_nonempty_page_advances": "verification/verus/w22_c12_steps/laws.rs"
   },
@@ -502,6 +505,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w22_c12_fences_swapped": {
+      "defect": "The fixed-width cursor exchanges the ledger and database after splitting.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
+        "find": "Some((ledger, database))\n}",
+        "replace": "Some((database, ledger))\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
+        "function": "read_cursor",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w22_c12_fences_enrollment_pair": {
       "defect": "Gives one ledger byte to the database.",

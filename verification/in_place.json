@@ -2732,6 +2732,7 @@
         "rtdb_adapter_server::data::service::fences::fences_step::enrollment_pair": "rust/crates/adapter-server/src/data/service/fences_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::listed": "rust/crates/adapter-server/src/data/service/fences_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::local_ledger": "rust/crates/adapter-server/src/data/service/fences_step.rs",
+        "rtdb_adapter_server::data::service::fences::fences_step::read_cursor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::reply_fits": "rust/crates/adapter-server/src/data/service/fences_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::same_namespace": "rust/crates/adapter-server/src/data/service/fences_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::stamp_floor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
@@ -5791,6 +5792,12 @@
           "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
           "find": "database == issuer",
           "replace": "database != issuer"
+        },
+        "w22_c12_fences_swapped": {
+          "function": "rtdb_adapter_server::data::service::fences::fences_step::read_cursor",
+          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
+          "find": "Some((ledger, database))\n}",
+          "replace": "Some((database, ledger))\n}"
         },
         "w22_c12_fences_reply_fits": {
           "function": "rtdb_adapter_server::data::service::fences::fences_step::reply_fits",
