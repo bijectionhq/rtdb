@@ -16796,7 +16796,13 @@ rust/crates/log/src/scoped_head/annex_records.rs	retire_seal_preparations	shell	
 rust/crates/log/src/scoped_head/annex_records.rs	tagged_json	shell	tagged codec or digest of one record
 rust/crates/log/src/scoped_head/annex_records.rs	told	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/annex_records.rs	update_preparations	shell	one store round whose verdict is draft_step's
+rust/crates/log/src/scoped_head/installed_keepers.rs	installed_keepers	shell	reads the tagged inventory and decodes each segment with keepers
+rust/crates/log/src/scoped_head/installed_keepers.rs	nothing	shell	constructs a receipt without a segment
+rust/crates/log/src/scoped_head/installed_keepers.rs	of	shell	copies pool, issue time and member identities from genesis
 rust/crates/log/src/scoped_head/installed_keepers.rs	provision_installed_keepers	shell	one create of the empty record, if it is absent; open callees: provision_if_absent (log/src/scoped_head/annex_records.rs)
+rust/crates/log/src/scoped_head/installed_keepers.rs	read_installed_keepers	shell	reads one tagged inventory and reports an absent register as unprovisioned
+rust/crates/log/src/scoped_head/installed_keepers.rs	record	shell	applies draft_step::once to the map and inserts only on First
+rust/crates/log/src/scoped_head/installed_keepers.rs	segment	shell	projects the stored head comparison and segment into draft_step::recorded_segment
 rust/crates/log/src/scoped_head/replaced.rs	head_object	shell	one tagged read of the key
 rust/crates/log/src/sealed_frame.rs	authenticates_fork_birth	shell	compares the decoded fork coordinates with the requested child and point
 rust/crates/log/src/sealed_frame.rs	births_range	shell	checks the child and filter with range_birth

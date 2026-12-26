@@ -121,10 +121,10 @@ impl KeepersOnRecord {
 
     /// The segment of the head at `key` whose members are stored.
     pub(super) fn segment(&self, key: &str) -> Option<u128> {
-        match &self.0 {
-            OnRecord::Segment { head, segment } if head == key => Some(segment.0),
-            _ => None,
-        }
+        draft_step::recorded_segment(match &self.0 {
+            OnRecord::Segment { head, segment } => Some((head == key, segment.0)),
+            OnRecord::Nothing => None,
+        })
     }
 }
 
@@ -187,7 +187,7 @@ impl ScopedHeadRegisters {
     {
         let mut owed = HandedOver::default();
         for kept in self.installed_keepers(db).await.map_err(crate::log_error)? {
-            if only.is_some_and(|only| only != kept.segment) { continue; }
+            if !draft_step::hand_over(only.map(|id| id.0), kept.segment.0) { continue; }
             owed.owe(kept, &owe).await?;
         }
         if owed.0.is_empty() { return Ok(()); }
@@ -239,6 +239,14 @@ mod tests {
         assert_eq!(left().await, [7, 8]);
         registers.hand_over_installed(&db, Some(SegmentId(7)), |_| std::future::ready(Ok(()))).await.unwrap();
         assert_eq!(left().await, [8]);
+    }
+
+    #[test]
+    fn only_the_recorded_head_can_present_the_segment() {
+        let receipt = KeepersOnRecord(OnRecord::Segment { head: "one".into(), segment: SegmentId(u128::MAX) });
+        assert_eq!(receipt.segment("one"), Some(u128::MAX));
+        assert_eq!(receipt.segment("two"), None);
+        assert_eq!(KeepersOnRecord::nothing().segment("one"), None);
     }
 
     #[test]

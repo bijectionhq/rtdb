@@ -141,3 +141,26 @@ pub(super) fn birth_cut(hot: bool, same_segment: bool, stamped: bool) -> BirthCu
         BirthCut::Corrupted
     }
 }
+
+/// Only the head whose members were recorded may present the receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(id) ==> record == Some((true, id)),
+    out is Some <==> (record matches Some((same, _)) && same),
+))]
+pub(super) fn recorded_segment(record: Option<(bool, u128)>) -> Option<u128> {
+    match record {
+        Some((true, id)) => Some(id),
+        Some((false, _)) | None => None,
+    }
+}
+
+/// A targeted handover must leave all unrelated entries in the register.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (only is None || only == Some(segment)),
+))]
+pub(super) fn hand_over(only: Option<u128>, segment: u128) -> bool {
+    match only {
+        Some(wanted) => wanted == segment,
+        None => true,
+    }
+}

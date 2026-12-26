@@ -12,6 +12,8 @@
     "rust/crates/log/src/scoped_head/installed_keepers.rs"
   ],
   "required_functions": {
+    "proof::draft_step::recorded_segment": "rust/crates/log/src/scoped_head/draft_step.rs",
+    "proof::draft_step::hand_over": "rust/crates/log/src/scoped_head/draft_step.rs",
     "proof::draft_step::once": "rust/crates/log/src/scoped_head/draft_step.rs",
     "proof::draft_step::retires": "rust/crates/log/src/scoped_head/draft_step.rs",
     "proof::draft_step::may_prepare": "rust/crates/log/src/scoped_head/draft_step.rs",
@@ -23,6 +25,24 @@
     "proof::draft_step::birth_cut": "rust/crates/log/src/scoped_head/draft_step.rs"
   },
   "controls": {
+    "receipt_crosses_heads": {
+      "defect": "A segment recorded for another head authorizes this write.",
+      "mutate": [
+        {"file": "rust/crates/log/src/scoped_head/draft_step.rs", "find": "Some((false, _)) | None => None,", "replace": "Some((false, id)) => Some(id), None => None,"}
+      ],
+      "expect": [
+        {"file": "rust/crates/log/src/scoped_head/draft_step.rs", "function": "recorded_segment", "category": "postcondition not satisfied"}
+      ]
+    },
+    "handover_includes_other_segments": {
+      "defect": "A targeted handover also deletes a lower segment from the installation record.",
+      "mutate": [
+        {"file": "rust/crates/log/src/scoped_head/draft_step.rs", "find": "Some(wanted) => wanted == segment,", "replace": "Some(wanted) => wanted >= segment,"}
+      ],
+      "expect": [
+        {"file": "rust/crates/log/src/scoped_head/draft_step.rs", "function": "hand_over", "category": "postcondition not satisfied"}
+      ]
+    },
     "another_record_counts_as_the_same": {
       "defect": "Other bytes under the key count as the same write.",
       "mutate": [
