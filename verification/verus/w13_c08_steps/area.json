@@ -37,6 +37,7 @@
     "proof::publication_step::reads_arms": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::stage_guards": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::receipts_step::disclose": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::receipts_step::can_spend": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
     "proof::receipts_step::occupied": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
     "proof::receipts_step::consumed": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
     "proof::receipts_step::selected_body": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
@@ -442,6 +443,23 @@
         {
           "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
           "function": "disclose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_can_spend": {
+      "defect": "A lookup spent at a different anchor authorizes an unchecked receipt slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "if !same_anchor { return false; }",
+          "replace": "if !same_anchor { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "can_spend",
           "category": "postcondition not satisfied"
         }
       ]

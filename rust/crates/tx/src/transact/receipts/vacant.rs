@@ -52,9 +52,10 @@ impl<R> Slot<'_, R> {
 impl Vacant<'_> {
     /// Spends the lookup on the decision that `tx` records. `None` when `tx` writes its receipt into another slot.
     pub(in crate::transact) fn spend(self, tx: &ResolvedTransact) -> Option<LookedUp> {
-        (self.anchor == tx.anchor()
-            && same_slot(self.key.as_bytes(), self.namespace, tx.receipt.key.as_bytes(), tx.receipt_namespace))
-            .then_some(LookedUp(()))
+        receipts_step::can_spend(
+            self.anchor == tx.anchor(),
+            same_slot(self.key.as_bytes(), self.namespace, tx.receipt.key.as_bytes(), tx.receipt_namespace),
+        ).then_some(LookedUp(()))
     }
 
     /// The slot of a record that a test builds without a decision.

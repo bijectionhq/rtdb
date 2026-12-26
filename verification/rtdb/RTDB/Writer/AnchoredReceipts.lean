@@ -229,4 +229,45 @@ theorem anchored_origin [DecidableEq K] (ids : Ids B K Iid) (anchor : Place B) (
       simp [adapterOrigin, eq_comm]
     · simp [adapterOrigin, same]
 
+def occupancy {T E : Type} : Except E (Option T) → Except E Bool
+  | .error reason => .error reason
+  | .ok row => .ok row.isSome
+
+def disclosure {T E : Type} : Option (Except E T) → Except E (Option T)
+  | none => .ok none
+  | some (.error reason) => .error reason
+  | some (.ok stored) => .ok (some stored)
+
+def spendable (anchor identity : Bool) : Prop := anchor = true ∧ identity = true
+
+theorem only_a_complete_miss {T E : Type} (read : Except E (Option T)) :
+    occupancy read = .ok false ↔ read = .ok none := by
+  cases read with
+  | error => simp [occupancy]
+  | ok row => cases row <;> simp [occupancy]
+
+/-- Redaction can deny a body while preserving occupancy and the original refusal. -/
+theorem hidden_still_occupies {T E : Type} (reason : E) :
+    occupancy (E := E) (.ok (some (.error reason : Except E T))) = .ok true ∧
+    disclosure (T := T) (some (.error reason)) = .error reason := ⟨rfl, rfl⟩
+
+/-- The selected key includes the authenticated namespace.
+The checked anchor and key determine the iid of the row staged after this lookup. -/
+theorem vacancy_spent_at_the_read_iid {T E : Type} (ids : Ids B K Iid)
+    {read : Except E (Option T)} {asked written : Place B} {key recorded : K}
+    {sameAnchor sameIdentity : Bool} (formed : asked.WellFormed)
+    (miss : occupancy read = .ok false)
+    (anchor : sameAnchor = true ↔ asked = written)
+    (identity : sameIdentity = true ↔ key = recorded)
+    (spent : spendable sameAnchor sameIdentity) :
+    read = .ok none ∧
+      stagedIid ids (anchoredId ids written recorded) recorded = some (readIid ids asked key) := by
+  refine ⟨(only_a_complete_miss read).mp miss, ?_⟩
+  rw [← anchor.mp spent.1, ← identity.mp spent.2]
+  exact a_receipt_is_read_where_it_is_written ids asked key formed
+
+#print axioms only_a_complete_miss
+#print axioms hidden_still_occupies
+#print axioms vacancy_spent_at_the_read_iid
+
 end RTDB.Writer.AnchoredReceipts

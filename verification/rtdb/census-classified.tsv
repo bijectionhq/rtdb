@@ -30429,6 +30429,9 @@ rust/crates/tx/src/transact/receipts.rs	row	shell	adapts stored fields and reten
 rust/crates/tx/src/transact/receipts.rs	same_recorded_decision	shell	compares durable decision fields without request-local reservations
 rust/crates/tx/src/transact/receipts.rs	tx_status	shell	routes a retry to the selected lookup and projects its receipt or typed error
 rust/crates/tx/src/transact/receipts.rs	unknown_receipt	shell	constructs the typed ledger anomaly
+rust/crates/tx/src/transact/receipts/vacant.rs	read	shell	Propagates a failed lookup and wraps its exact row or a vacancy scoped to the view. The decision-lookup check pins both constructors.
+rust/crates/tx/src/transact/receipts/vacant.rs	spend	shell	Projects the anchor and same_slot comparisons into can_spend and issues the single-use token on success.
+rust/crates/tx/src/transact/receipts/vacant.rs	taken	shell	Projects the stored row from Taken or None from Vacant. The decision-lookup check pins both arms.
 rust/crates/tx/src/transact/state.rs	adapter_binding_plain	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	adapter_fences_plain	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	adapter_frame_outcome_writes	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step

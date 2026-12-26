@@ -83,6 +83,29 @@ theorem link_split (tag bytes : List UInt8) :
     · rw [ite_eq_right tagged]
       rfl
 
+theorem link_occupied_spec {T E : Type} [Nonempty T] [Nonempty E]
+    (selected : Except E (Option T)) :
+    occupied_spec selected = AnchoredReceipts.occupancy selected := by
+  cases selected with
+  | error => rfl
+  | ok row => cases row <;> rfl
+
+theorem link_selected_body_spec {T E : Type} [Nonempty T] [Nonempty E]
+    (row : Option (Except E T)) :
+    selected_body_spec row = AnchoredReceipts.disclosure row := by
+  cases row with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+theorem link_can_spend (anchor identity : Bool) :
+    can_spend anchor identity ↔ AnchoredReceipts.spendable anchor identity := by
+  cases anchor <;> cases identity <;> simp [can_spend, AnchoredReceipts.spendable]
+
+#print axioms link_occupied_spec
+#print axioms link_selected_body_spec
+#print axioms link_can_spend
+#print axioms AnchoredReceipts.vacancy_spent_at_the_read_iid
+#print axioms AnchoredReceipts.hidden_still_occupies
 #print axioms link_layout
 #print axioms link_split
 

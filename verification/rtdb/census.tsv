@@ -4333,10 +4333,10 @@ rust/crates/tx/src/transact/publication.rs	rust/crates/tx	kernel	2	1	1	0	0	0	0	0
 rust/crates/tx/src/transact/receipts.rs	rust/crates/tx	kernel	42	0	0	5	0	2	0	33	0	2	0	0	-
 rust/crates/tx/src/transact/receipts/body.rs	rust/crates/tx	kernel	5	1	4	0	0	0	0	0	0	0	5	0	receipt_lifetime;receipt_visibility
 rust/crates/tx/src/transact/receipts/query.rs	rust/crates/tx	kernel	3	2	0	0	0	0	0	0	0	1	2	0	receipt_lifetime;receipt_visibility
-rust/crates/tx/src/transact/receipts/receipts_step.rs	rust/crates/tx	kernel	15	10	0	0	0	0	0	0	0	5	10	0	w13_c08_steps
+rust/crates/tx/src/transact/receipts/receipts_step.rs	rust/crates/tx	kernel+test	17	8	3	0	0	0	0	0	1	5	11	0	w13_c08_steps
 rust/crates/tx/src/transact/receipts/retained.rs	rust/crates/tx	kernel	10	9	0	0	0	0	0	0	0	1	9	0	decided_once;receipt_lifetime;receipt_visibility
 rust/crates/tx/src/transact/receipts/status.rs	rust/crates/tx	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_boundary
-rust/crates/tx/src/transact/receipts/vacant.rs	rust/crates/tx	kernel+test	5	0	0	0	0	3	0	0	1	1	0	0	-
+rust/crates/tx/src/transact/receipts/vacant.rs	rust/crates/tx	kernel+test	5	0	0	0	0	0	0	3	1	1	0	0	-
 rust/crates/tx/src/transact/record_floor.rs	rust/crates/tx	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
 rust/crates/tx/src/transact/record_shape.rs	rust/crates/tx	kernel+test	12	2	6	0	0	0	0	0	4	0	8	0	record_shape
 rust/crates/tx/src/transact/recorded.rs	rust/crates/tx	kernel	9	1	8	0	0	0	0	0	0	0	9	0	codec;receipt_lifetime;receipt_visibility

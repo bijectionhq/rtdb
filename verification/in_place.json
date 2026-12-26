@@ -88276,6 +88276,7 @@
         "rtdb_tx::transact::receipts::receipts_step::consumed": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
         "rtdb_tx::transact::receipts::receipts_step::consumed_body": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
         "rtdb_tx::transact::receipts::receipts_step::disclose": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+        "rtdb_tx::transact::receipts::receipts_step::can_spend": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
         "rtdb_tx::transact::receipts::receipts_step::occupied": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
         "rtdb_tx::transact::receipts::receipts_step::original_replay": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
         "rtdb_tx::transact::receipts::receipts_step::selected_body": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
@@ -89836,6 +89837,12 @@
           "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
           "find": "    match row {\n        Row::Body(body) => Ok(body),\n        Row::Redacted(at) => Err(Denial::Unverifiable(at)),\n        Row::Expired(time) => Err(Denial::Expired(time)),\n    }\n}",
           "replace": "    match row {\n        Row::Body(body) => Ok(body),\n        Row::Redacted(at) => Err(Denial::Unverifiable(0)),\n        Row::Expired(time) => Err(Denial::Expired(time)),\n    }\n}"
+        },
+        "w13_c08_receipts_step_can_spend": {
+          "function": "rtdb_tx::transact::receipts::receipts_step::can_spend",
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "if !same_anchor { return false; }",
+          "replace": "if !same_anchor { return true; }"
         },
         "w13_c08_receipts_step_occupied": {
           "function": "rtdb_tx::transact::receipts::receipts_step::occupied",

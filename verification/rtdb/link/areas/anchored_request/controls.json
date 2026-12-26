@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_failed_read_leaves_a_vacancy",
+    "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "find": "Err(reason) => Err(reason),",
+    "replace": "Err(_) => Ok(false),",
+    "theorem": "link_occupied_spec"
+  },
+  {
+    "name": "redaction_becomes_absence",
+    "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "find": "Err(denial) => Err(denial),",
+    "replace": "Err(_) => Ok(None),",
+    "theorem": "link_selected_body_spec"
+  },
+  {
+    "name": "a_different_scoped_identity_may_spend",
+    "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "find": "out == (same_anchor && same_identity)",
+    "replace": "out == (same_anchor)",
+    "theorem": "link_can_spend"
+  },
+  {
     "name": "the_place_leads_the_tag",
     "file": "rust/crates/tx/src/family/request/placed.rs",
     "find": "    (tag + place) + payload",

@@ -5,9 +5,10 @@
         "rust/crates/tx/src/transact/receipts/vacant.rs"
       ],
       "require": {
+        "taking a slot preserves every retained row and yields none only for a vacancy": "match self \\{\\s*Self::Taken\\(stored\\) => Some\\(stored\\),\\s*Self::Vacant\\(_\\) => None,",
         "a slot is vacant only where a lookup of the view found nothing in it": "pub\\(in\\s+crate::transact\\)\\s+fn\\s+read\\(view:\\s+\\&View<'v>,\\s+anchor:\\s+Place,\\s+namespace:\\s+Option<\\[u8;\\s+32\\]>,\\s+key:\\s+\\&RetryIdentity\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+Ok\\(match\\s+find_receipt_at\\(view\\.reads,\\s+anchor,\\s+key,\\s+namespace\\)\\?\\s+\\{\\s+Some\\(stored\\)\\s+=>\\s+Self::Taken\\(stored\\),\\s+None\\s+=>\\s+Self::Vacant\\(Vacant\\s+\\{\\s+anchor,\\s+namespace,\\s+key:\\s+key\\.clone\\(\\),\\s+view:\\s+PhantomData\\s+\\}\\),\\s+\\}\\)\\s+\\}",
         "a vacant slot belongs to one view": "view:\\s+PhantomData<fn\\(\\&'v\\s+\\(\\)\\)\\s+\\->\\s+\\&'v\\s+\\(\\)>,",
-        "a vacant slot is compared with the slot that the record writes": "\\(self\\.anchor\\s+==\\s+tx\\.anchor\\(\\)\\s+\\&\\&\\s+same_slot\\(self\\.key\\.as_bytes\\(\\),\\s+self\\.namespace,\\s+tx\\.receipt\\.key\\.as_bytes\\(\\),\\s+tx\\.receipt_namespace\\)\\)\\s+\\.then_some\\(LookedUp\\(\\(\\)\\)\\)",
+        "a vacant slot is compared with the slot that the record writes": "receipts_step::can_spend\\(\\s*self\\.anchor == tx\\.anchor\\(\\),\\s*same_slot\\(self\\.key\\.as_bytes\\(\\), self\\.namespace, tx\\.receipt\\.key\\.as_bytes\\(\\), tx\\.receipt_namespace\\),\\s*\\)\\.then_some\\(LookedUp\\(\\(\\)\\)\\)",
         "only a test assumes a vacant slot": "\\#\\[cfg\\(test\\)\\]\\s+pub\\(in\\s+crate::transact\\)\\s+fn\\s+assumed\\("
       },
       "forbid": {
