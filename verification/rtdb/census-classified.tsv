@@ -26091,6 +26091,7 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	key	shell	gives the 
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	malformed_release	shell	gives the refusal
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	names_the_same	shell	SegmentKeepers::names_the_same decides over the row that is stored
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owe_keeper_release	shell	held_of of the verified owed_step decides; creates the row, and asks again when another one did
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owe_listed	shell	Looks up the exact segment in installed_keepers and forwards its genesis membership to owe_keeper_release. The retained-trust-predecessor controls require both failures to propagate
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owed	shell	a segment without a member is refused; each member owes
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owes_keeper_releases	shell	asks whether the listing of the database has a row
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owes_outside_journal	shell	is_outside of the verified owed_step decides for each row
@@ -26194,6 +26195,7 @@ rust/crates/reclaim-ledger/src/recovery.rs	read	shell	forwards the key to Recove
 rust/crates/reclaim-ledger/src/recovery.rs	retire	shell	passes the call to the inner retirement port
 rust/crates/reclaim-ledger/src/recovery.rs	ship	shell	passes the call to the inner port
 rust/crates/reclaim-ledger/src/root_history.rs	cover	shell	coverage::cover decides; names its refusal
+rust/crates/reclaim-ledger/src/root_history.rs	malformed	shell	Constructs the typed ROOT_REGISTRY anomaly used when publication, checkpoint or coverage validation fails
 rust/crates/reclaim-ledger/src/root_history.rs	observe_seal	shell	sealed_root decides; then resume_seal records it; open callees: sealed_root (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/root_history.rs	publish	shell	publication::record decides; names its refusal
 rust/crates/reclaim-ledger/src/root_history.rs	resume	shell	open decides; names its refusal
