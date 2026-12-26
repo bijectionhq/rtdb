@@ -13,6 +13,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::listed_endpoints": "verification/verus/series_axis/laws.rs",
     "proof::series_axis::steps_rise": "rust/crates/typed/src/series_axis.rs",
     "proof::series_axis::offsets_rise": "rust/crates/typed/src/series_axis.rs",
     "proof::series_axis::ascending": "rust/crates/typed/src/series_axis.rs",
@@ -31,7 +32,8 @@
     "proof::laws::a_range_of_a_frame": "verification/verus/series_axis/laws.rs",
     "proof::laws::the_support_is_enough": "verification/verus/series_axis/laws.rs",
     "proof::series_axis::frame_bounds": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::reading_due": "rust/crates/typed/src/series_axis.rs"
+    "proof::series_axis::reading_due": "rust/crates/typed/src/series_axis.rs",
+    "proof::series_axis::listed_grid": "rust/crates/typed/src/series_axis.rs"
   },
   "controls": {
     "equal_instants_count_as_ascending": {
@@ -336,6 +338,57 @@
         {
           "file": "rust/crates/typed/src/series_axis.rs",
           "function": "reading_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_grid_refuses": {
+      "defect": "An exactly full grid is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "if times.len() > MAX_RESAMPLE_INSTANTS",
+          "replace": "if times.len() >= MAX_RESAMPLE_INSTANTS"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "listed_grid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "final_sentinel_read": {
+      "defect": "The exclusive end of the axis becomes a reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "return Listed::OffAxis;",
+          "replace": "return Listed::Ready;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "listed_grid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reversed_list_read": {
+      "defect": "Unordered instants pass the grid check.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "times.is_empty() || !ascending(times)",
+          "replace": "times.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "listed_grid",
           "category": "postcondition not satisfied"
         }
       ]

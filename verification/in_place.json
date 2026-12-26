@@ -53767,6 +53767,7 @@
         "rtdb_typed::series_axis::before": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::frame_bounds": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::reading_due": "rust/crates/typed/src/series_axis.rs",
+        "rtdb_typed::series_axis::listed_grid": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::instant": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::offsets_rise": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::place": "rust/crates/typed/src/series_axis.rs",

@@ -27791,6 +27791,7 @@ rust/crates/typed/src/series_frames.rs	finish	shell	flushes the held frame using
 rust/crates/typed/src/series_frames.rs	release	shell	returns the held frame charge to Admission if present
 rust/crates/typed/src/series_resample.rs	finish	shell	passes each remaining instant to reading with no next sample and propagates callback failure
 rust/crates/typed/src/series_resample.rs	incorrect	shell	wraps the detail as the fixed invalid predicate anomaly
+rust/crates/typed/src/series_resample.rs	listed	shell	maps each listed_grid verdict to the corresponding refusal or wraps the unchanged grid
 rust/crates/typed/src/series_resample.rs	too_many	shell	constructs the fixed row count limit anomaly
 rust/crates/typed/src/submit.rs	absorb	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/submit.rs	acknowledges_only	shell	thin variant projection or dispatch shell over typed enum variants

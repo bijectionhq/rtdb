@@ -23,10 +23,8 @@ use crate::series_axis;
 use crate::series_buckets::Number;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 
-pub use crate::series_axis::{Basis, Method};
-
-/// The most instants one resampling answers.
-pub const MAX_RESAMPLE_INSTANTS: usize = 8192;
+use crate::series_axis::Listed;
+pub use crate::series_axis::{Basis, MAX_RESAMPLE_INSTANTS, Method};
 
 fn incorrect(detail: &str) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), detail)
@@ -44,16 +42,12 @@ pub struct Instants(Vec<i64>);
 
 impl Instants {
     pub fn listed(instants: Vec<i64>) -> Result<Self> {
-        if instants.len() > MAX_RESAMPLE_INSTANTS {
-            return Err(too_many());
+        match series_axis::listed_grid(&instants) {
+            Listed::TooMany => Err(too_many()),
+            Listed::Unordered => Err(incorrect("A resampling names at least one instant, strictly ascending")),
+            Listed::OffAxis => Err(incorrect("A resampling's instants are below the end of the axis")),
+            Listed::Ready => Ok(Self(instants)),
         }
-        if instants.is_empty() || !series_axis::ascending(&instants) {
-            return Err(incorrect("A resampling names at least one instant, strictly ascending"));
-        }
-        if instants.last() == Some(&i64::MAX) {
-            return Err(incorrect("A resampling's instants are below the end of the axis"));
-        }
-        Ok(Self(instants))
     }
 
     /// Every `origin + k * every` in `[from, to)`, for any integer `k`: the grid is aligned to its origin and never to
@@ -236,6 +230,11 @@ mod tests {
         assert!(Instants::every(0, 8193, 1, 0).is_err());
         assert!(Instants::every(i64::MIN, i64::MAX, 1, 0).is_err());
         assert_eq!(Instants::every(i64::MAX - 1, i64::MAX, 1, i64::MIN).unwrap().as_slice(), [i64::MAX - 1]);
+        assert_eq!(series_axis::listed_grid(&vec![i64::MAX; MAX_RESAMPLE_INSTANTS + 1]), Listed::TooMany);
+        assert_eq!(series_axis::listed_grid(&[i64::MAX, i64::MAX]), Listed::Unordered);
+        assert_eq!(series_axis::listed_grid(&[i64::MAX]), Listed::OffAxis);
+        assert_eq!(series_axis::listed_grid(&[i64::MIN]), Listed::Ready);
+        assert!(Instants::listed((0..MAX_RESAMPLE_INSTANTS as i64).collect()).is_ok());
         assert!(Instants::listed(vec![]).is_err());
         assert!(Instants::listed(vec![2, 2]).is_err());
         assert!(Instants::listed(vec![2, i64::MAX]).is_err());

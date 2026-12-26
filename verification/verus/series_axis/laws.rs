@@ -32,6 +32,22 @@ fn a_range_of_a_frame(at: i64, samples: usize, spacing: &Spacing, from: i64, to:
     (before(at, samples, spacing, from), before(at, samples, spacing, to))
 }
 
+/// Each accepted grid supplies the endpoint premise of support, including a singleton.
+fn listed_endpoints(times: &[i64], gap: i64, method: Method)
+    requires gap > 0,
+{
+    if let Listed::Ready = listed_grid(times) {
+        let first = times[0];
+        let last = times[times.len() - 1];
+        proof {
+            if times.len() > 1 {
+                assert(times@[0] < times@[times@.len() - 1]);
+            }
+        }
+        let _range = support(method, gap, first, last);
+    }
+}
+
 /// SERIES-AXIS-3: a caller that selects the samples of the support alone gets every reading as from all samples.
 fn the_support_is_enough(method: Method, gap: i64, first: i64, last: i64, at: i64, below: Option<i64>, next: Option<i64>)
     requires

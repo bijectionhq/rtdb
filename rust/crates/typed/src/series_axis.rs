@@ -175,6 +175,35 @@ pub(crate) proof fn offsets_rise(at: i64, samples: usize, spacing: Spacing, low:
 
 }
 
+/// The most instants one resampling answers.
+pub const MAX_RESAMPLE_INSTANTS: usize = 8192;
+
+/// A listed grid is checked before any sample is read.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Listed {
+    TooMany,
+    Unordered,
+    OffAxis,
+    Ready,
+}
+
+/// The size limit takes precedence even for a malformed grid.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if times@.len() > MAX_RESAMPLE_INSTANTS { Listed::TooMany }
+        else if times@.len() == 0 || !ascends(times@) { Listed::Unordered }
+        else if times@[times@.len() - 1] == i64::MAX { Listed::OffAxis }
+        else { Listed::Ready }),
+))]
+#[allow(clippy::arithmetic_side_effects, reason = "The empty grid returns before subtraction.")]
+pub(crate) fn listed_grid(times: &[i64]) -> Listed {
+    if times.len() > MAX_RESAMPLE_INSTANTS { return Listed::TooMany; }
+    if times.is_empty() || !ascending(times) { return Listed::Unordered; }
+    if times[times.len() - 1] == i64::MAX { return Listed::OffAxis; }
+    Listed::Ready
+}
+
 /// Whether each instant is after the one before it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ascends(at@)))]
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the sums in range.")]

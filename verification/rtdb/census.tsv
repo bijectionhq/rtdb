@@ -4294,11 +4294,11 @@ rust/crates/typed/src/seek/seek_step.rs	rust/crates/typed	kernel	18	16	0	0	0	0	0
 rust/crates/typed/src/seek/term.rs	rust/crates/typed	kernel	6	6	0	0	0	0	0	0	0	0	6	0	change_reach;compare_relation
 rust/crates/typed/src/seek/window.rs	rust/crates/typed	kernel+test	8	2	3	0	0	0	0	0	3	0	5	0	seek_window
 rust/crates/typed/src/seen.rs	rust/crates/typed	kernel+test	4	0	0	1	0	2	0	0	1	0	0	0	-
-rust/crates/typed/src/series_axis.rs	rust/crates/typed	kernel	19	12	1	0	0	0	0	0	0	6	13	0	series_axis
+rust/crates/typed/src/series_axis.rs	rust/crates/typed	kernel	21	13	1	0	0	0	0	0	0	7	14	0	series_axis
 rust/crates/typed/src/series_buckets.rs	rust/crates/typed	kernel+test	85	0	0	6	0	0	0	43	32	4	0	0	-
 rust/crates/typed/src/series_buckets/bucket_step.rs	rust/crates/typed	kernel	14	13	1	0	0	0	0	0	0	0	14	0	w14_c06_steps
 rust/crates/typed/src/series_frames.rs	rust/crates/typed	kernel+test	21	0	0	4	0	6	0	3	8	0	0	0	-
-rust/crates/typed/src/series_resample.rs	rust/crates/typed	kernel+test	28	0	0	2	0	8	0	3	15	0	0	0	-
+rust/crates/typed/src/series_resample.rs	rust/crates/typed	kernel+test	28	0	0	2	0	7	0	4	15	0	0	0	-
 rust/crates/typed/src/shown_sum.rs	rust/crates/typed	kernel	5	0	3	0	0	0	0	0	0	2	3	0	-
 rust/crates/typed/src/submit.rs	rust/crates/typed	kernel+test	185	0	0	21	0	6	0	124	12	22	0	0	-
 rust/crates/typed/src/submit/branch.rs	rust/crates/typed	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
