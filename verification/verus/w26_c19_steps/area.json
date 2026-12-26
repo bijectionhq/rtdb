@@ -24,17 +24,8 @@
     "proof::seat_step::shutdown": "rust/crates/cell/src/seat_step.rs",
     "proof::seat_step::end": "rust/crates/cell/src/seat_step.rs",
     "proof::seat_step::before_park": "rust/crates/cell/src/seat_step.rs",
-    "proof::float_vectors_step::fixed_width": "rust/crates/columnar/src/float_vectors_step.rs",
-    "proof::float_vectors_step::float_leg": "rust/crates/columnar/src/float_vectors_step.rs",
-    "proof::float_vectors_step::accepted": "rust/crates/columnar/src/float_vectors_step.rs",
-    "proof::float_vectors_step::padding": "rust/crates/columnar/src/float_vectors_step.rs",
-    "proof::float_vectors_step::row_length": "rust/crates/columnar/src/float_vectors_step.rs",
-    "proof::float_vectors_step::add_children": "rust/crates/columnar/src/float_vectors_step.rs",
-    "proof::float_vectors_step::valid_cell": "rust/crates/columnar/src/float_vectors_step.rs",
-    "proof::float_vectors_step::leg_id": "rust/crates/columnar/src/float_vectors_step.rs",
-    "proof::float_vectors_step::pad_single": "rust/crates/columnar/src/float_vectors_step.rs",
-    "proof::float_vectors_step::null_count": "rust/crates/columnar/src/float_vectors_step.rs",
-    "proof::float_vectors_step::narrow_width": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::values_funded_step::list_slots": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::summed": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::cloudwatch_step::publisher_bytes": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
     "proof::cloudwatch_step::namespace_bytes": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
     "proof::cloudwatch_step::metric_bytes": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
@@ -80,6 +71,16 @@
     "proof::laws::either_refusal_reports_the_requested_ceiling": "verification/verus/w26_c19_steps/laws.rs"
   },
   "controls": {
+    "a_variable_null_advances": {
+      "defect": "A null variable row takes a child.",
+      "mutate": [{"file":"verification/verus/w26_c19_steps/laws.rs","find":"let padding = floats::list_slots(None, None);","replace":"let padding = floats::list_slots(None, Some(1));"}],
+      "expect": [{"file":"verification/verus/w26_c19_steps/laws.rs","function":"a_variable_null_leaves_the_offset_unchanged","category":"assertion failed"}]
+    },
+    "a_fixed_null_omits_padding": {
+      "defect": "A hidden fixed row admits the empty width even if the declared width would overflow.",
+      "mutate": [{"file":"verification/verus/w26_c19_steps/laws.rs","find":"let hidden = floats::list_slots(None, Some(width));","replace":"let hidden = floats::list_slots(Some(0), Some(width));"}],
+      "expect": [{"file":"verification/verus/w26_c19_steps/laws.rs","function":"fixed_null_padding_matches_an_explicit_row","category":"assertion failed"}]
+    },
     "w26_c19_seat_after_fence": {
       "defect": "Stops jobs even when the fence was never sent.",
       "mutate": [

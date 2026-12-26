@@ -1,6 +1,9 @@
 //! Composition across withdrawal, packing, export, read and refusal decisions.
 
-    key_home_step as home, reads_step as reads, seat_step as seat};
+use crate::{
+    cloudwatch_step as cloud, errors_step as errors, key_home_step as home,
+    reads_step as reads, seat_step as seat, values_funded_step as floats,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -10,15 +13,19 @@ proof fn only_an_unsent_fence_keeps_jobs(reply: Option<seat::Fence>)
 {
 }
 
-proof fn a_variable_null_leaves_the_offset_unchanged(count: usize)
-    ensures floats::accumulated(count, floats::extent(None, 0)) == Some(count),
-{
+fn a_variable_null_leaves_the_offset_unchanged(count: usize) {
+    let padding = floats::list_slots(None, None);
+    let end = floats::summed(count, padding);
+    assert(end == Some(count));
 }
 
-proof fn fixed_null_padding_matches_an_explicit_row(count: usize, width: usize)
-    ensures floats::accumulated(count, floats::extent(None, width))
-        == floats::accumulated(count, floats::extent(Some(width), 0)),
-{
+fn fixed_null_padding_matches_an_explicit_row(count: usize, width: usize) {
+    let hidden = floats::list_slots(None, Some(width));
+    let present = floats::list_slots(Some(width), None);
+    let padded_end = floats::summed(count, hidden);
+    let explicit_end = floats::summed(count, present);
+    assert(padded_end == explicit_end);
+    assert(padded_end is Some <==> count + width <= usize::MAX);
 }
 
 proof fn an_admitted_batch_has_a_representable_size(used: usize, point: usize)
