@@ -154,6 +154,36 @@ impl LedgerMark {
         Self(Vec::new())
     }
 
+    /// An issuer in the plan can justify a patch only if its ledger actually has an entry.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (exists|k: int| 0 <= k < self.0@.len() && (#[trigger] self.0@[k]).1 is Some),
+        !out ==> (forall|issuer: [u8; 16]| #[trigger] self.at(issuer) is None),
+    ))]
+    pub fn has_erase(&self) -> bool {
+        let mut pos = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                pos <= self.0@.len(),
+                forall|k: int| 0 <= k < pos ==> (#[trigger] self.0@[k]).1 is None,
+            decreases self.0@.len() - pos,
+        ))]
+        while pos < self.0.len() {
+            if self.0[pos].1.is_some() { return true; }
+            pos += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|issuer: [u8; 16]| #[trigger] self.at(issuer) is None by {
+                a_line_stands(self.0@, issuer);
+                if let Some(newest) = line(self.0@, issuer) {
+                    let k = choose|k: int| 0 <= k < self.0@.len() && #[trigger] self.0@[k] == (issuer, newest);
+                    assert(self.0@[k].1 is None);
+                }
+            }
+        }
+        false
+    }
+
     /// The recorded state of `issuer` in this mark: `None` when `issuer` is absent from the mark,
     /// `Some(newest)` when `issuer` is present (with `None` meaning no entry at that point).
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == line(self.0@, issuer)))]
@@ -299,6 +329,15 @@ pub fn admit_publication(planned: &LedgerMark, current: &LedgerMark) -> Publicat
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_named_ledger_needs_an_entry_and_zero_counts() {
+        let (a, b) = ([1u8; 16], [2u8; 16]);
+        assert!(!LedgerMark::empty().has_erase());
+        assert!(!LedgerMark(vec![(a, None), (b, None)]).has_erase());
+        assert!(LedgerMark(vec![(a, None), (b, Some(0))]).has_erase());
+        assert!(LedgerMark(vec![(a, Some(u64::MAX)), (b, None)]).has_erase());
+    }
 
     #[test]
     fn a_mark_covers_another_only_when_it_reaches_every_ledger_of_it() {

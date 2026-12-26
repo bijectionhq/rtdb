@@ -6,6 +6,22 @@ use vstd::prelude::*;
 
 verus! {
 
+/// An admitted plan that grants no ledger mask cannot have missed an erase in the current chain.
+fn no_current_erase_without_a_planned_entry(planned: &LedgerMark, current: &LedgerMark)
+{
+    let grants_mask = planned.has_erase();
+    if let PublicationAdmission::Admit = admit_publication(planned, current) {
+        if !grants_mask {
+            assert forall|k: int| 0 <= k < current.0@.len() implies (#[trigger] current.0@[k]).1 is None by {
+                assert(planned.at(current.0@[k].0) is None);
+                assert(planned.at(current.0@[k].0) == current.0@[k].1);
+            }
+            let present = current.has_erase();
+            assert(!present);
+        }
+    }
+}
+
 /// LEDGER-MARK-1: a root with versions masked under either of two marks claims no erase that one of the two lacked.
 fn the_older_mark_claims_only_what_both_applied(one: &LedgerMark, other: &LedgerMark, erases: &LedgerMark)
 {

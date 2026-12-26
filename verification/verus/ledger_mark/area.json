@@ -8,11 +8,14 @@
     "silent"
   ],
   "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/pages/publication_view.rs",
     "rust/crates/erase-ledger/src/erase_ledger.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "required_functions": {
+    "proof::ledger_mark::LedgerMark::has_erase": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+    "proof::laws::no_current_erase_without_a_planned_entry": "verification/verus/ledger_mark/laws.rs",
     "proof::ledger_mark::older_of": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
     "proof::ledger_mark::name_once": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
     "proof::ledger_mark::name_all": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
@@ -26,6 +29,11 @@
     "proof::laws::an_admitted_rewrite_applied_what_counts": "verification/verus/ledger_mark/laws.rs"
   },
   "controls": {
+    "an_erase_is_treated_as_an_empty_ledger": {
+      "defect": "A planned erase fails to grant a mask when the ledger has an entry.",
+      "mutate": [{"file":"rust/crates/fold-core/src/erasure/ledger_mark.rs","find":"if self.0[pos].1.is_some() { return true; }","replace":"if self.0[pos].1.is_some() { return false; }"}],
+      "expect": [{"file":"rust/crates/fold-core/src/erasure/ledger_mark.rs","function":"has_erase","category":"postcondition not satisfied"}]
+    },
     "the_newer_of_two_marks_is_kept": {
       "defect": "A root claims the newer mark, so an erase that some of its versions lack counts as applied.",
       "mutate": [

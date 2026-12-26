@@ -1520,7 +1520,7 @@ rust/crates/fold-core/src/erasure/dependency.rs	rust/crates/fold-core	kernel+tes
 rust/crates/fold-core/src/erasure/dependency_step.rs	rust/crates/fold-core	kernel	7	5	0	0	0	0	0	0	0	2	5	0	closed_bounds;receipt_dependency;w19_c17_steps
 rust/crates/fold-core/src/erasure/held_step.rs	rust/crates/fold-core	kernel	1	1	0	0	0	0	0	0	0	0	1	0	ledger_held
 rust/crates/fold-core/src/erasure/join_step.rs	rust/crates/fold-core	kernel+test	12	10	0	0	0	0	0	0	2	0	10	0	bound_erases;closed_bounds;left_entries;mask_join;missed_erases
-rust/crates/fold-core/src/erasure/ledger_mark.rs	rust/crates/fold-core	kernel+test	12	8	1	0	0	0	0	0	3	0	9	0	ledger_mark
+rust/crates/fold-core/src/erasure/ledger_mark.rs	rust/crates/fold-core	kernel+test	14	9	1	0	0	0	0	0	4	0	10	0	ledger_mark
 rust/crates/fold-core/src/erasure/left_step.rs	rust/crates/fold-core	kernel	1	1	0	0	0	0	0	0	0	0	1	0	left_entries;settled_erases
 rust/crates/fold-core/src/erasure/left_walk.rs	rust/crates/fold-core	kernel+test	10	9	0	0	0	0	0	0	1	0	9	0	left_entries
 rust/crates/fold-core/src/erasure/mark_compare.rs	rust/crates/fold-core	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	bound_erases;closed_bounds;left_entries;missed_erases

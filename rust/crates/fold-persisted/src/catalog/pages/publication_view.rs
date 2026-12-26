@@ -39,7 +39,7 @@ impl PublicationView<'_> {
 /// ordered. So where the planned ledgers hold no entry, no page was patched, and the inputs' own records decide.
 fn granted(table: &TableRef, capped: bool, recorded: bool, planned: &LedgerMark) -> Grants {
     let receipts = is_receipts_table(table);
-    let erased = planned.0.iter().any(|(_, newest)| newest.is_some());
+    let erased = planned.has_erase();
     let grants = Grants { cap: capped, retry_floor: receipts, mask: erased, marker: recorded || erased, ..Grants::every() };
     if receipts { grants.of_receipts() } else { grants }
 }
@@ -137,6 +137,9 @@ mod tests {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let (clean, erased) = (LedgerMark(vec![([1; 16], None)]), LedgerMark(vec![([1; 16], Some(3))]));
         let every = Grants::every();
+        let later = LedgerMark(vec![([1; 16], None), ([2; 16], Some(0))]);
+        assert_eq!(granted(&docs, true, false, &later), Grants { retry_floor: false, ..every });
+        assert_eq!(granted(&receipts, true, false, &later), every.of_receipts());
         assert_eq!(granted(&docs, true, false, &erased), Grants { retry_floor: false, ..every }, "a patched page holds an erase no file records");
         assert_eq!(granted(&docs, false, true, &clean), Grants { cap: false, mask: false, retry_floor: false, ..every });
         assert_eq!(granted(&docs, false, false, &clean), Grants { cap: false, mask: false, marker: false, retry_floor: false, ..every });

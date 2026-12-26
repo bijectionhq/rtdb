@@ -2132,6 +2132,8 @@ class HistoryShellTests(ShellCase):
             ("fold-subfolds", "a rewrite leaves out the rows a drop hides only below what the head and the horizon give",
              "permits_drop((below.0).0, dead.map(|at| at.0))", "dead.is_some()"),
             ("fold-subfolds", "a rewrite reclaims receipts only below the writer's witnessed floor and leaves out rows only for reasons its head and planned ledgers give",
+             "let erased = planned.has_erase();", "let erased = !planned.0.is_empty();"),
+            ("fold-subfolds", "a rewrite reclaims receipts only below the writer's witnessed floor and leaves out rows only for reasons its head and planned ledgers give",
              "permits_reclaim(record.retry_floor().map(|floor| (floor.0).0), retry_floor.map(|time| time.0))",
              "permits_reclaim(None, retry_floor.map(|time| time.0))"),
             ("fold-subfolds", "a job leaves out the rows of a dropped table only below what the head hides at the planning horizon",

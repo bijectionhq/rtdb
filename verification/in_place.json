@@ -30420,6 +30420,7 @@
         "rtdb_fold_core::erasure::ledger_mark::LedgerMark::earliest": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::ledger_mark::LedgerMark::empty": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::ledger_mark::LedgerMark::entry": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+        "rtdb_fold_core::erasure::ledger_mark::LedgerMark::has_erase": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::ledger_mark::LedgerMark::newest": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::ledger_mark::admit_publication": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::ledger_mark::name_all": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
@@ -30841,6 +30842,12 @@
           "file": "rust/crates/fold-core/src/ancestry.rs",
           "find": "on_history(own, inherited, position)",
           "replace": "on_history(true, inherited, position)"
+        },
+        "an_erase_is_treated_as_an_empty_ledger": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::LedgerMark::has_erase",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "if self.0[pos].1.is_some() { return true; }",
+          "replace": "if self.0[pos].1.is_some() { return false; }"
         },
         "an_empty_ledger_mark_names_an_issuer": {
           "function": "rtdb_fold_core::erasure::ledger_mark::LedgerMark::empty",
