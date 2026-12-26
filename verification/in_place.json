@@ -55916,6 +55916,12 @@
           "find": "    result_is_zero && all_args_finite && !zero_base\n}",
           "replace": "    result_is_zero && all_args_finite\n}"
         },
+        "binary_like_refuses_empty_pattern": {
+          "function": "rtdb_lang::regex_step::exhausted",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "        at == input.len()\n    } else if percent_spec(pattern[next])",
+          "replace": "        at == input.len() && next != 0\n    } else if percent_spec(pattern[next])"
+        },
         "binary_like_discards_checkpoint": {
           "function": "rtdb_lang::regex_step::bytes_like",
           "file": "rust/crates/lang/src/regex_step.rs",

@@ -53,14 +53,33 @@ theorem indexed_iff (input pattern : List UInt8) (pos : Nat) (within : pos ≤ i
     · rw [← byte_offset input pos (fun byte tail => consumesByte token byte ∧ matchesBytes rest tail)]
       constructor
       · rintro ⟨bound, single, accepted⟩
-        exact ⟨bound, (link_consumes_spec _ _).mp single, (ih _ bound).mp accepted⟩
+        exact ⟨bound, (link_consumes_spec _ _).mp single, (ih (pos + 1) bound).mp accepted⟩
       · rintro ⟨bound, single, accepted⟩
-        exact ⟨bound, (link_consumes_spec _ _).mpr single, (ih _ bound).mpr accepted⟩
+        exact ⟨bound, (link_consumes_spec _ _).mpr single, (ih (pos + 1) bound).mpr accepted⟩
 
 theorem whole_pattern (pattern input : List UInt8) :
     indexed input pattern 0 ↔ RTDB.Query.BinaryLike.matchesBytes pattern input := by
   simpa using indexed_iff input pattern 0 (Nat.zero_le _)
 
+/-- The checkpoint search can stop at the input end and inspect just the remaining tokens. -/
+theorem indexed_exhausted (pattern input : List UInt8) :
+    indexed input pattern input.length ↔ ∀ token ∈ pattern, percent_spec token := by
+  have empty : input.drop input.length = [] := List.drop_eq_nil_iff.mpr (Nat.le_refl _)
+  rw [indexed_iff input pattern input.length (Nat.le_refl _), empty]
+  exact empty_pattern_tail pattern
+
+/-- Opening a new percent subsumes every later start offered by an older checkpoint. -/
+theorem percent_absorbs_later (pattern input : List UInt8) (pos later : Nat)
+    (ordered : pos ≤ later) (accepted : indexed input (37 :: pattern) later) :
+    indexed input (37 :: pattern) pos := by
+  rw [indexed] at accepted ⊢
+  rcases accepted with ⟨wild, stop, lower, upper, rest⟩ | ⟨bound, single, _⟩
+  · exact .inl ⟨wild, stop, Nat.le_trans ordered lower, upper, rest⟩
+  · have impossible := (link_consumes_spec 37 input[later]).mp single
+    exact (impossible.1 rfl).elim
+
+#print axioms percent_absorbs_later
+#print axioms indexed_exhausted
 #print axioms indexed_iff
 #print axioms whole_pattern
 #print axioms link_percent_spec

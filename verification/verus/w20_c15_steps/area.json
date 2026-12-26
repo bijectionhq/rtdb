@@ -123,6 +123,11 @@
       "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "start.checked_add(4)", "replace": "start.checked_add(3)"}],
       "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "end", "category": "postcondition not satisfied"}]
     },
+    "binary_like_refuses_empty_pattern": {
+      "defect": "The offset definition rejects an empty pattern when there are no bytes left.",
+      "mutate": [{"file": "rust/crates/lang/src/regex_step.rs", "find": "        at == input.len()\n    } else if percent_spec(pattern[next])", "replace": "        at == input.len() && next != 0\n    } else if percent_spec(pattern[next])"}],
+      "expect": [{"file": "rust/crates/lang/src/regex_step.rs", "function": "exhausted", "category": "postcondition not satisfied"}]
+    },
     "binary_like_discards_checkpoint": {
       "defect": "The first failed suffix ends the search even when the last percent can take another byte.",
       "mutate": [{

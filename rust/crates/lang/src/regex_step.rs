@@ -301,6 +301,7 @@ mod tests {
         assert!(!bytes_like(b"xaab\xffab", b"%a%b_"));
         assert!(!bytes_like(b"ab", b"%ab_"));
         assert!(!bytes_like(b"x", b""));
+        assert!(bytes_like(b"", b""));
         assert!(bytes_like(b"", b"%%%"));
         assert!(!bytes_like(b"", b"%_%"));
     }
