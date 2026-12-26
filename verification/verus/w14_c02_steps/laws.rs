@@ -102,6 +102,7 @@ fn an_unread_object_keeps_the_erase_open(holds: bool) {
 }
 
 fn only_a_bounded_search_stops_early(attached: bool, unnamed: Option<u64>) {
+    let role = content_step::read_role(attached, unnamed);
     let units = content_step::searches_units(attached, unnamed);
     let bound = content_step::unit_bound(attached, unnamed);
     let whole = content_step::searched_whole(unnamed);
@@ -109,6 +110,17 @@ fn only_a_bounded_search_stops_early(attached: bool, unnamed: Option<u64>) {
     assert(bound is Some ==> units && !whole && !attached);
     assert(units && bound is None ==> attached || whole);
     assert(skipped ==> bound is None && !whole);
+    assert((role is Whole) <==> whole);
+    assert((role is Below) <==> bound is Some);
+    assert((role is Subjects) <==> skipped);
+    assert(role matches content_step::ReadRole::Below(limit) ==> bound == Some(limit));
+}
+
+fn a_clean_attachment_cannot_cover_a_whole_history() {
+    let local = content_step::read_role(true, None);
+    let history = content_step::read_role(true, Some(u64::MAX));
+    let owed = content_step::owes_reading(matches!(history, content_step::ReadRole::Whole), false, false);
+    assert(local != history && owed);
 }
 
 fn own_write_is_read(basis: u64, same_write: bool, id: i64) {

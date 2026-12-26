@@ -1692,6 +1692,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- It requires issuer coverage, matching mask audit evidence and settled recovery copies.
 -- The audited family mask digest binds the issuer, exact erase cut, closed-unit digests and version selectors under the hold-and-generation attachment rule.
 -- Clean audit reuse is scoped by source line, shared prefix, receipt ordering boundary, table, object and read role.
+-- A whole-history search cannot reuse a clean attachment search, because it also owes unread rows beyond the local erase order.
+-- A bounded search reuses a clean reading only at the same exclusive version bound.
 -- Image retirement commits to retained catalog owner, position and digest, claim names, superseded objects and listed census pages for the reviewed member.
 -- The receipt includes verified image, frame, disposal, claim and router records under their originating erase positions, including later attributed jobs.
 -- The applied branch supplies the exact set of typed erase operation ordinals, independent of subject event ordinals.

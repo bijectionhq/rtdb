@@ -40,6 +40,7 @@ mod unnamed_step;
 mod verdict;
 
 pub(super) use content_step::{Read, require_lost_route};
+use content_step::ReadRole;
 pub use verdict::EraseAudit;
 use verdict::Budget;
 
@@ -167,16 +168,17 @@ impl<'a> ContentAudit<'a> {
     ) -> Result<Read> {
         let erased = source.subjects(self.subjects);
         let attached = self.dependencies.may_hold(table, file, self.closed_units)?;
-        let held = content_step::searches_units(attached, unnamed);
-        // A bound can rise between two passes, so the record of a clean search names it.
-        let bound = content_step::unit_bound(attached, unnamed);
+        let role = content_step::read_role(attached, unnamed);
+        let held = !matches!(role, ReadRole::Subjects);
         if content_step::out_of_reach(held, erased.reach(table).is_some()) { return Ok(Read::Clean) }
         let Some(key) = data_key(file)? else { return Ok(Read::Clean) };
+        // A later pass may owe unread rows beyond the local erase order even for the same object and cut.
         let name = source.audit_name(table, &key);
-        let name = match bound {
-            Some(below) => format!("held-below-{below}:{name}"),
-            None if held => format!("held-attachment:{name}"),
-            None => name,
+        let name = match role {
+            ReadRole::Below(below) => format!("held-below-{below}:{name}"),
+            ReadRole::Attachment => format!("held-attachment:{name}"),
+            ReadRole::Whole => format!("held-whole:{name}"),
+            ReadRole::Subjects => name,
         };
         if let Some(known) = self.known(&name) { return Ok(known) }
         if !self.budget.admit() { return Ok(Read::Unread) }
@@ -185,12 +187,12 @@ impl<'a> ContentAudit<'a> {
         let mut unread = BTreeSet::new();
         let held_pages = if held {
             let mut found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
-            if let Some(below) = bound { super::plan::keep_below(&mut found, below); }
+            if let ReadRole::Below(below) = role { super::plan::keep_below(&mut found, below); }
             if !found.versions.is_empty() {
                 return Ok(self.settle(name, true, found.pages));
             }
             // The rows of a file that is searched whole can be of a history that a restore undid, which has an order of its own.
-            let whole = content_step::searched_whole(unnamed);
+            let whole = matches!(role, ReadRole::Whole);
             unread = found.unread;
             unread.retain(|row| content_step::owes_reading(whole, source.precedes_erase(&row.version),
                 erased.slot(table, row.iid, row.version.time, row.version.version, row.version.ordinal).is_some()));

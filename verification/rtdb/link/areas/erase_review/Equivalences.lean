@@ -120,6 +120,24 @@ def contentOf : Read → Review.Reading
   | .Unread => .unread
   | .Holds => .holds
 
+def roleOf : ReadRole → Review.ReadRole
+  | .Subjects => .subjects
+  | .Attachment => .attachment
+  | .Below limit => .below limit
+  | .Whole => .whole
+
+theorem link_read_role_spec (attached : Bool) (unnamed : Option Nat) :
+    roleOf (read_role_spec attached unnamed) = Review.readRole attached unnamed := by
+  cases unnamed with
+  | none => cases attached <;> simp [roleOf, read_role_spec, Review.readRole]
+  | some limit =>
+    by_cases h : limit = 18446744073709551615 <;>
+      cases attached <;> simp [roleOf, read_role_spec, Review.readRole, h]
+
+#print axioms link_read_role_spec
+#print axioms Review.a_local_read_cannot_settle_undone_history
+#print axioms Review.a_bounded_read_remembers_its_limit
+
 theorem link_joined_spec (left right : Read) :
     contentOf (joined_spec left right) = Review.combine (contentOf left) (contentOf right) := by
   cases left <;> cases right <;> rfl

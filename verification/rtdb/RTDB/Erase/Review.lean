@@ -94,6 +94,30 @@ theorem footer_requires_key_loss {E : Type} (lost : Bool) (reason : E) :
 def NeedsReading (whole before named : Bool) : Prop :=
   (whole = true ∨ before = true) ∧ named = false
 
+/-- A clean reading is reusable for this role on the same object and source cut. -/
+inductive ReadRole where
+  | subjects
+  | attachment
+  | below (limit : Nat)
+  | whole
+
+def readRole (attached : Bool) (unnamed : Option Nat) : ReadRole :=
+  if unnamed = some 18446744073709551615 then .whole
+  else if attached then .attachment
+  else match unnamed with
+    | none => .subjects
+    | some limit => .below limit
+
+theorem a_local_read_cannot_settle_undone_history (attached : Bool) :
+    readRole attached (some 18446744073709551615) ≠ readRole true none ∧
+      NeedsReading true false false ∧ ¬ NeedsReading false false false := by
+  simp [readRole, NeedsReading]
+
+theorem a_bounded_read_remembers_its_limit {left right : Nat}
+    (first : left < 18446744073709551615) (second : right < 18446744073709551615)
+    (same : readRole false (some left) = readRole false (some right)) : left = right := by
+  simpa [readRole, Nat.ne_of_lt first, Nat.ne_of_lt second] using same
+
 /-- A positive finding fails immediately. Otherwise the search waits for all relevant rows. -/
 def LeftOpen (found judged : Bool) : Prop := found = false ∧ judged = false
 

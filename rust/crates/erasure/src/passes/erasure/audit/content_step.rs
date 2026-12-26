@@ -20,8 +20,29 @@ pub(crate) enum Read {
     Unread,
 }
 
+/// What a clean read of one data object discharges.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: erase_review
+pub(crate) enum ReadRole {
+    Subjects,
+    Attachment,
+    Below(u64),
+    Whole,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: erase_review = RTDB.Erase.Review.readRole
+pub(crate) open spec fn read_role_spec(attached: bool, unnamed: Option<u64>) -> ReadRole {
+    match unnamed {
+        Some(limit) => if limit == u64::MAX { ReadRole::Whole }
+            else if attached { ReadRole::Attachment } else { ReadRole::Below(limit) },
+        None => if attached { ReadRole::Attachment } else { ReadRole::Subjects },
+    }
+}
 
 // lean-link: erase_review = RTDB.Erase.Review.combine
 pub(crate) open spec fn joined_spec(left: Read, right: Read) -> Read {
@@ -170,6 +191,22 @@ pub(crate) fn searched_whole(unnamed: Option<u64>) -> bool {
     }
 }
 
+/// An attachment search and a whole-history search both read all pages, but only the latter
+/// owes unread rows beyond the local erase order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == read_role_spec(attached, unnamed),
+    out is Whole <==> unnamed == Some(u64::MAX),
+    out is Subjects <==> !by_unit(attached, unnamed),
+    out is Below <==> bounded(attached, unnamed),
+    out matches ReadRole::Below(limit) ==> unnamed == Some(limit),
+))]
+pub(crate) fn read_role(attached: bool, unnamed: Option<u64>) -> ReadRole {
+    if searched_whole(unnamed) { ReadRole::Whole }
+    else if let Some(limit) = unit_bound(attached, unnamed) { ReadRole::Below(limit) }
+    else if searches_units(attached, unnamed) { ReadRole::Attachment }
+    else { ReadRole::Subjects }
+}
+
 /// Whether nothing in the file can be a row of the erase: no unit is searched and no subject reaches its table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!(units || reached)),
@@ -225,6 +262,20 @@ pub(crate) fn bears_value(coarsened: Option<bool>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_history_search_cannot_reuse_clean_attachment_evidence() {
+        assert_eq!(read_role(false, None), ReadRole::Subjects);
+        assert_eq!(read_role(false, Some(0)), ReadRole::Below(0));
+        assert_eq!(read_role(false, Some(u64::MAX - 1)), ReadRole::Below(u64::MAX - 1));
+        assert_eq!(read_role(true, Some(12)), ReadRole::Attachment);
+        assert_eq!(read_role(true, None), ReadRole::Attachment);
+        for attached in [false, true] {
+            assert_eq!(read_role(attached, Some(u64::MAX)), ReadRole::Whole);
+        }
+        assert!(!owes_reading(false, false, false));
+        assert!(owes_reading(true, false, false));
+    }
 
     #[test]
     fn a_routing_error_is_preserved_unless_the_metadata_key_was_lost() {

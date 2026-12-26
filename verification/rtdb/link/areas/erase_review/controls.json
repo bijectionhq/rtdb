@@ -1,5 +1,12 @@
 [
   {
+    "name": "the_whole_file_has_only_local_obligations",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "if limit == u64::MAX { ReadRole::Whole }",
+    "replace": "if limit == u64::MAX { ReadRole::Attachment }",
+    "theorem": "link_read_role_spec"
+  },
+  {
     "name": "a_clean_first_read_hides_an_unread_second",
     "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "find": "Read::Clean => right,",

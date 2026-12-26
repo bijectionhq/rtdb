@@ -46,6 +46,7 @@
     "proof::content_step::searches_units": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::unit_bound": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::searched_whole": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::read_role": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::out_of_reach": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::owes_reading": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::shown_through": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -80,6 +81,7 @@
     "proof::laws::whole_search_cannot_clear_an_unread_unnamed_row": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::an_unread_object_keeps_the_erase_open": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::only_a_bounded_search_stops_early": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::a_clean_attachment_cannot_cover_a_whole_history": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::own_write_is_read": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::a_kept_kind_is_known": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::a_closed_placement_holds_no_pool": "verification/verus/w14_c02_steps/laws.rs",
@@ -87,6 +89,32 @@
     "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
   },
   "controls": {
+    "w14_c02_whole_history_reuses_attachment": {
+      "defect": "A whole-history search accepts attachment evidence that exempts some unread rows.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "find": "if searched_whole(unnamed) { ReadRole::Whole }",
+        "replace": "if searched_whole(unnamed) { ReadRole::Attachment }"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "function": "read_role",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w14_c02_law_repeats_a_local_search": {
+      "defect": "The second reading asks only about attachments.",
+      "mutate": [{
+        "file": "verification/verus/w14_c02_steps/laws.rs",
+        "find": "let history = content_step::read_role(true, Some(u64::MAX));",
+        "replace": "let history = content_step::read_role(true, None);"
+      }],
+      "expect": [{
+        "file": "verification/verus/w14_c02_steps/laws.rs",
+        "function": "a_clean_attachment_cannot_cover_a_whole_history",
+        "category": "assertion failed"
+      }]
+    },
     "w14_c02_unread_candidates_skip_the_ledger": {
       "defect": "The issuer ledger is skipped when only unread versions remain.",
       "mutate": [{

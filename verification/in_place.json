@@ -29619,6 +29619,7 @@
         "rtdb_erasure::passes::erasure::audit::content_step::needs_ledger": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::out_of_reach": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::owes_reading": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "rtdb_erasure::passes::erasure::audit::content_step::read_role": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::remembered": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::require_lost_route": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::searched_whole": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -30834,6 +30835,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/images_step.rs",
           "find": "} else if destroyed || (pressing && covered) {",
           "replace": "} else if destroyed {"
+        },
+        "w14_c02_whole_history_reuses_attachment": {
+          "function": "rtdb_erasure::passes::erasure::audit::content_step::read_role",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "if searched_whole(unnamed) { ReadRole::Whole }",
+          "replace": "if searched_whole(unnamed) { ReadRole::Attachment }"
         },
         "w14_c02_content_step_bears_value": {
           "function": "rtdb_erasure::passes::erasure::audit::content_step::bears_value",
