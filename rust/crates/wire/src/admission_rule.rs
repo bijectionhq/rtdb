@@ -164,3 +164,43 @@ pub fn has_record(answer: usize, recipe: usize, contributors: bool) -> bool {
 pub fn permits_record(unwitnessed: bool, recorded: bool) -> bool {
     !(unwitnessed && recorded)
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RowDelivery {
+    InvalidCommit,
+    InvalidEvent,
+    Event { time_micros: i64, key: [u8; 32], interest: u64 },
+}
+
+/// Genesis has no event. For later positions, report a missing event before a missing time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is InvalidCommit <==> position == 0 || (event is Some && time is None),
+        out is InvalidEvent <==> position > 0 && match event {
+            None => true,
+            Some((bytes, _)) => time is Some && bytes@.len() != 32,
+        },
+        out matches RowDelivery::Event { time_micros, key, interest } ==>
+            position > 0 && time == Some(time_micros) && match event {
+                None => false,
+                Some((bytes, id)) => key@ == bytes@ && interest == id,
+            },
+))]
+pub fn row_delivery(position: u64, time: Option<i64>, event: Option<(&[u8], u64)>) -> RowDelivery {
+    if position == 0 {
+        return RowDelivery::InvalidCommit;
+    }
+    let (bytes, interest) = match event {
+        Some(pair) => pair,
+        None => return RowDelivery::InvalidEvent,
+    };
+    let time_micros = match time {
+        Some(t) => t,
+        None => return RowDelivery::InvalidCommit,
+    };
+    match exact_bytes::<32>(bytes) {
+        Some(key) => RowDelivery::Event { time_micros, key, interest },
+        None => RowDelivery::InvalidEvent,
+    }
+}

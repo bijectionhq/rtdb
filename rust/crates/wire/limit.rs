@@ -1,5 +1,5 @@
 //! A delivery coordinate can only accompany a positive page byte ceiling.
-use rtdb_wire::admission_rule::{DeliveryLimit, delivery_limit, exact_bytes};
+use rtdb_wire::admission_rule::{DeliveryLimit, RowDelivery, delivery_limit, exact_bytes, row_delivery};
 use crate::data::v1::refusal::{LimitExceeded, LimitKind, feed_item_position::Position};
 
 #[derive(Debug, PartialEq)]
@@ -38,13 +38,13 @@ impl LimitExceeded {
         let item = match item.position.as_ref().ok_or(Malformed::MissingPosition)? {
             Position::Row(row) => {
                 let commit = row.commit.as_ref().ok_or(Malformed::InvalidCommit)?.told().map_err(|_| Malformed::InvalidCommit)?;
-                if commit.position == 0 { return Err(Malformed::InvalidCommit); }
-                let event = row.event.as_ref().ok_or(Malformed::InvalidEvent)?;
-                Delivery::Row {
-                    database: commit.database, position: commit.position,
-                    time_micros: commit.time_micros.ok_or(Malformed::InvalidCommit)?,
-                    event_key: exact_bytes(&event.event_key).ok_or(Malformed::InvalidEvent)?,
-                    interest: event.interest,
+                let event = row.event.as_ref().map(|event| (event.event_key.as_ref(), event.interest));
+                match row_delivery(commit.position, commit.time_micros, event) {
+                    RowDelivery::InvalidCommit => return Err(Malformed::InvalidCommit),
+                    RowDelivery::InvalidEvent => return Err(Malformed::InvalidEvent),
+                    RowDelivery::Event { time_micros, key, interest } => Delivery::Row {
+                        database: commit.database, position: commit.position, time_micros, event_key: key, interest,
+                    },
                 }
             }
             Position::Cell(cell) => Delivery::Cell {
@@ -60,6 +60,17 @@ impl LimitExceeded {
 mod tests {
     use super::*;
     use crate::data::v1::refusal::{FeedItemPosition, feed_item_position::Cell};
+
+    #[test]
+    fn row_delivery_preserves_refusal_order_and_event_identity() {
+        let event = Some((&[2u8; 32][..], 7));
+        assert!(matches!(row_delivery(0, None, None), RowDelivery::InvalidCommit));
+        assert!(matches!(row_delivery(1, None, None), RowDelivery::InvalidEvent));
+        assert!(matches!(row_delivery(1, None, event), RowDelivery::InvalidCommit));
+        assert!(matches!(row_delivery(1, Some(0), Some((&[2; 31], 7))), RowDelivery::InvalidEvent));
+        assert!(matches!(row_delivery(1, Some(-1), event),
+            RowDelivery::Event { time_micros: -1, key, interest: 7 } if key == [2; 32]));
+    }
 
     #[test]
     fn coordinates_require_a_real_delivery_and_byte_limit() {

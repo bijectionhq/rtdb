@@ -47,7 +47,8 @@
     "proof::laws::evidence_requires_a_witness": "verification/verus/wire_rules/laws.rs",
     "proof::admission_rule::delivery_limit": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
-    "proof::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs"
+    "proof::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
     "field_kind_conflates_map_with_message": {
@@ -523,6 +524,57 @@
           "file": "verification/verus/wire_rules/laws.rs",
           "function": "nested_frame_round_trip",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "genesis_delivery": {
+      "defect": "Genesis is accepted as an event position.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "if position == 0 {",
+          "replace": "if position == 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "row_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_interest": {
+      "defect": "The delivery loses the event interest.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Some(key) => RowDelivery::Event { time_micros, key, interest },",
+          "replace": "Some(key) => RowDelivery::Event { time_micros, key, interest: 0 },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "row_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_event_precedence": {
+      "defect": "A missing event blames a valid commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "None => return RowDelivery::InvalidEvent,",
+          "replace": "None => return RowDelivery::InvalidCommit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "row_delivery",
+          "category": "postcondition not satisfied"
         }
       ]
     }

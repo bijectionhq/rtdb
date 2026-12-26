@@ -64082,6 +64082,7 @@
     },
     "rust/crates/wire": {
       "required": {
+        "rtdb_wire::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::authority_admits": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::exact_bytes": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::is_proved_wire": "rust/crates/wire/src/admission_rule.rs",
@@ -64148,6 +64149,24 @@
         "rtdb_wire::told::unit::unit_of": "rust/crates/wire/src/told/unit.rs"
       },
       "controls": {
+        "genesis_delivery": {
+          "function": "rtdb_wire::admission_rule::row_delivery",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "if position == 0 {",
+          "replace": "if position == 1 {"
+        },
+        "lost_interest": {
+          "function": "rtdb_wire::admission_rule::row_delivery",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Some(key) => RowDelivery::Event { time_micros, key, interest },",
+          "replace": "Some(key) => RowDelivery::Event { time_micros, key, interest: 0 },"
+        },
+        "missing_event_precedence": {
+          "function": "rtdb_wire::admission_rule::row_delivery",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "None => return RowDelivery::InvalidEvent,",
+          "replace": "None => return RowDelivery::InvalidCommit,"
+        },
         "error_table_effect_default_not_applied": {
           "function": "rtdb_wire::error_codec::table::effect_told",
           "file": "rust/crates/wire/src/error_codec/table.rs",
