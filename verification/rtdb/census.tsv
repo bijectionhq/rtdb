@@ -1994,7 +1994,7 @@ rust/crates/fold-persisted/src/sections/catalog/encoder.rs	rust/crates/fold-pers
 rust/crates/fold-persisted/src/sections/catalog/head_wire.rs	rust/crates/fold-persisted	kernel	3	0	3	0	0	0	0	0	0	0	3	0	-
 rust/crates/fold-persisted/src/sections/catalog/root_fields.rs	rust/crates/fold-persisted	kernel	3	3	0	0	0	0	0	0	0	0	3	0	told
 rust/crates/fold-persisted/src/sections/fields.rs	rust/crates/fold-persisted	kernel+test	32	27	0	0	0	0	0	0	5	0	27	0	section_fields
-rust/crates/fold-persisted/src/sections/ordered_codec.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	2	0	1	0	0	0	0	-
+rust/crates/fold-persisted/src/sections/ordered_codec.rs	rust/crates/fold-persisted	kernel+test	4	0	0	0	0	0	0	3	1	0	0	0	-
 rust/crates/fold-persisted/src/sections/plain.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	section_fields
 rust/crates/fold-persisted/src/sections/rows.rs	rust/crates/fold-persisted	kernel+test	11	0	0	1	0	3	0	4	3	0	0	0	-
 rust/crates/fold-persisted/src/sections/sections_step.rs	rust/crates/fold-persisted	kernel	15	9	0	0	0	0	0	0	0	6	9	0	w17_c07_steps

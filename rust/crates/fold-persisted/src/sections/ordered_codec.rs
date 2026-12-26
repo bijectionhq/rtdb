@@ -23,3 +23,26 @@ pub(super) fn decode<T: serde::de::DeserializeOwned + serde::Serialize>(bytes: &
     if !rtdb_value::canonical::is_encoding(bytes, &encode(&value, invalid)?) { return Err(invalid()); }
     Ok(value)
 }
+
+#[cfg(test)]
+#[test]
+fn text_maps_have_one_fixed_width_encoding() {
+    use std::collections::BTreeMap;
+
+    let invalid = || super::invalid("Invalid ordered text statistics");
+    let map = BTreeMap::from([(1u16, 0x0102u16), (3, 0x0304)]);
+    let encoded = encode(&map, invalid).unwrap();
+    assert_eq!(encoded, [2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 1, 3, 0, 4, 3]);
+    assert_eq!(decode::<BTreeMap<u16, u16>>(&encoded, invalid).unwrap(), map);
+
+    let mut reversed = encoded.clone();
+    reversed[8..].rotate_left(4);
+    let mut duplicate = encoded.clone();
+    duplicate[12] = 1;
+    let mut trailing = encoded;
+    trailing.push(0);
+    for bytes in [reversed, duplicate, trailing] {
+        let error = decode::<BTreeMap<u16, u16>>(&bytes, invalid).unwrap_err();
+        assert_eq!(error.code, crate::errors::FOLD_INVALID_SECTION);
+    }
+}

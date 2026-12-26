@@ -239,7 +239,17 @@
         "rust/crates/fold-persisted/src/sections/ordered_codec.rs"
       ],
       "require": {
+        "text statistics use fixed width integers and reject trailing bytes": "fn codec\\(\\) -> impl Options \\{\\s*bincode::DefaultOptions::new\\(\\)\\.with_fixint_encoding\\(\\)\\.reject_trailing_bytes\\(\\)\\s*\\}",
+        "the text statistics writer uses the reader codec and returns the section refusal": "fn encode<T: serde::Serialize>\\(value: &T, invalid: fn\\(\\) -> Anomaly\\) -> Result<Vec<u8>> \\{\\s*codec\\(\\)\\.serialize\\(value\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\s*\\}",
         "a text statistics section is accepted only as the encoding of the value it decodes to": "(?s)fn decode<.*?let value = codec\\(\\)\\.with_limit\\(bytes\\.len\\(\\) as u64\\)\\.deserialize\\(bytes\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*if !rtdb_value::canonical::is_encoding\\(bytes, &encode\\(&value, invalid\\)\\?\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Ok\\(value\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/sections/text_writes.rs"
+      ],
+      "require": {
+        "text writes admit only the canonical projection and SQL encodings": "(?s)let projections = ordered_codec::decode\\(&frame\\.projections, invalid\\)\\?;\\s*let sql = decode_sql\\(&frame\\.sql_projections\\.ok_or_else\\(invalid\\)\\?\\)\\?;\\s*Self::new\\(cut, projections, sql\\).*?projections: ordered_codec::encode\\(&self\\.projections, invalid\\)\\?,\\s*sql_projections: Some\\(if step::has_entries\\(self\\.sql\\.len\\(\\)\\) \\{ ordered_codec::encode\\(&self\\.sql, invalid\\)\\? \\} else \\{ Vec::new\\(\\) \\}\\).*?let sql = if stated\\.is_empty\\(\\) \\{ SqlTextWriteProjections::new\\(\\) \\} else \\{ ordered_codec::decode\\(stated, invalid\\)\\? \\};\\s*if !step::accepts_sql\\(stated\\.len\\(\\), sql\\.len\\(\\)\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Ok\\(sql\\)"
       }
     },
     {
@@ -247,6 +257,7 @@
         "rust/crates/fold-persisted/src/sections/text_erase.rs"
       ],
       "require": {
+        "text erase writes canonical partitions and reserves empty bytes for absent transitions": "partitions: ordered_codec::encode\\(&self\\.places, invalid\\)\\?,\\s*source_transitions: Some\\(if !self\\.has_sources\\(\\) \\{ Vec::new\\(\\) \\}\\s*else \\{ ordered_codec::encode\\(&self\\.sources, invalid\\)\\? \\}\\)",
         "ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes": "(?s)sample\\.count <= 0 \\|\\| sample\\.from > sample\\.through \\|\\| sample\\.through >= version.*?let places = ordered_codec::decode\\(&frame\\.partitions, invalid\\)\\?;.*?let sources: TextEraseSources = ordered_codec::decode\\(&transitions, invalid\\)\\?;"
       }
     },

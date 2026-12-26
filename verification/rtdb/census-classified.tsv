@@ -14394,7 +14394,9 @@ rust/crates/fold-persisted/src/sections/catalog.rs	to_proto	shell	copies the fie
 rust/crates/fold-persisted/src/sections/catalog.rs	try_decode	shell	reads a section; the conversion of its message and catalog_step::drops_some decide
 rust/crates/fold-persisted/src/sections/catalog.rs	try_from	shell	refuses an absent field; check_planned, representable, root_fields::covered_version and catalog_step::covers_floor decide
 rust/crates/fold-persisted/src/sections/catalog.rs	unread	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/sections/ordered_codec.rs	codec	shell	configures bincode with fixed-width integers and trailing-byte rejection under text-statistics-epoch
 rust/crates/fold-persisted/src/sections/ordered_codec.rs	decode	shell	refuses the bytes that `is_encoding` refuses
+rust/crates/fold-persisted/src/sections/ordered_codec.rs	encode	shell	forwards serialize with the same options as decode and maps errors to the supplied section refusal under text-statistics-epoch
 rust/crates/fold-persisted/src/sections/rows.rs	clear	shell	gives back what `clear` answers for its own arguments and fields
 rust/crates/fold-persisted/src/sections/rows.rs	encode	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/sections/rows.rs	encode_raw	shell	gives back what `put_slice` answers for its own arguments and fields
