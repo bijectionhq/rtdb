@@ -34281,11 +34281,9 @@ rust/crates/adapter-server/src/admin/operator.rs	store_admission	shell	projects 
 rust/crates/adapter-server/src/admin/operator.rs	swap	shell	converts the request and forwards the proposal to the control plane
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	attached	shell	names the one access that no Attach recorded
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	decided_end	shell	reads the loss record of a lost database only, and told_end words the end
-rust/crates/adapter-server/src/cell/lifecycle/reads.rs	list_forks	shell	walks the pages of the desk; fork_page_step::page_end and withheld decide where the answer ends and what it counts
-rust/crates/adapter-server/src/cell/lifecycle/reads.rs	name_forks	shell	reads each binding; reaches_born decides who is named, and fork_page_step::passed_over counts the others
+rust/crates/adapter-server/src/cell/lifecycle/reads.rs	list_forks	shell	admits the verb and parent, gathers visible names from the desk and forwards the count and last disclosed cursor from finish_page
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	reaches_born	shell	gathers what the birth says of the caller; reach_step::reaches decides
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	read_suspension	shell	takes the right first, then one read of the desk; an ended or absent head goes to decided_end or unserved
-rust/crates/adapter-server/src/cell/lifecycle/reads.rs	require_reach	shell	lets an operator pass, reads the binding and asks reaches_born
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	tell_parent	shell	fork_page_step::takes_more decides whether the newer answer stands; a lost parent names its successor
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	unserved	shell	reads the binding, and gone_answer decides
 rust/crates/adapter-server/src/protocol/change_feed.rs	admit_keyed	shell	returns the unindexed refusal for a port without a keyed implementation

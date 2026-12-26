@@ -2965,6 +2965,7 @@
         "rtdb_adapter_server::admin::operator::operator_step::refusal": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::reply_revision": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::retirement": "rust/crates/adapter-server/src/admin/operator_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::finish_page": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::page_end": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::passed_over": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::takes_more": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
@@ -5546,6 +5547,12 @@
           "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
           "find": "    1_048_576\n",
           "replace": "    1_000_000\n"
+        },
+        "fork_cursor_after_the_end": {
+          "function": "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::finish_page",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "find": "Some((count, if follows { last } else { None }))",
+          "replace": "Some((count, last))"
         },
         "w21_c04_fork_page_page_end": {
           "function": "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::page_end",

@@ -28,6 +28,8 @@
     "proof::fork_page_step::passed_over": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::fork_page_step::page_end": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::fork_page_step::withheld": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::finish_page": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::laws::finishing_two_fork_pages": "verification/verus/w21_c04_steps/laws.rs",
     "proof::section_step::section_page": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
     "proof::section_step::lies_on": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
     "proof::section_step::register_section": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
@@ -80,6 +82,16 @@
       "defect": "A full field name budget hides the overflow of a nonempty payload.",
       "mutate": [{"file":"verification/verus/w21_c04_steps/laws.rs","find":"Some(named) => size_step::grown(named, value)","replace":"Some(named) => Some(named)"}],
       "expect": [{"file":"verification/verus/w21_c04_steps/laws.rs","function":"a_field_charges_one_tag_then_its_name_and_value","category":"postcondition not satisfied"}]
+    },
+    "fork_cursor_after_the_end": {
+      "defect": "The last visible name becomes a cursor even after the final batch.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","find":"Some((count, if follows { last } else { None }))","replace":"Some((count, last))"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","function":"finish_page","category":"postcondition not satisfied"}]
+    },
+    "fork_page_charges_a_hidden_suffix_twice": {
+      "defect": "The cursor includes the hidden suffix in its count and the next page sees that suffix again.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","find":"match withheld(end, named_over, trailing)","replace":"match withheld(PageEnd::Last, named_over, trailing)"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","function":"finish_page","category":"postcondition not satisfied"}]
     },
     "w21_c04_fork_page_takes_more": {
       "defect": "Keeps a closed answer once the list is open again.",

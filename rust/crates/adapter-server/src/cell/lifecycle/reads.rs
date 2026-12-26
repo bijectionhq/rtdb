@@ -25,8 +25,6 @@ use crate::protocol::{Outcome as Reply, SuspensionRead, gone, lifecycle::{refusa
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_page_step;
 
-use fork_page_step::PageEnd;
-
 /// The reads of a caller bound to its admitted grant and the serving pool.
 pub struct BoundLifecycleReads {
     pub(super) reads: Arc<LifecycleReads>,
@@ -141,13 +139,14 @@ impl LifecycleReads {
             };
             self.tell_parent(scope, &view, &mut page)?;
             passed = self.name_forks(capability, actor, &view.forks, &mut page, passed).await?;
-            let end = fork_page_step::page_end(view.next.is_some(), !page.forks.is_empty());
-            let Some(withheld) = fork_page_step::withheld(end, passed.named_over, passed.trailing) else {
+            let Some((withheld, cursor)) = fork_page_step::finish_page(
+                view.next.is_some(), page.forks.last(), passed.named_over, passed.trailing,
+            ) else {
                 after = view.next;
                 continue;
             };
             page.withheld = Some(withheld);
-            if let (PageEnd::Cursor, Some(last)) = (end, page.forks.last()) { page.next = last.database_id.clone(); }
+            if let Some(last) = cursor { page.next = last.database_id.clone(); }
             return Ok(page);
         }
     }
@@ -193,5 +192,19 @@ impl LifecycleReads {
                     .unwrap_or_else(|error| Err(refusal(&error))),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fork_page_step::finish_page;
+
+    #[test]
+    fn a_fork_cursor_counts_only_the_hidden_prefix_before_its_last_visible_name() {
+        assert_eq!(finish_page(true, None::<u8>, 0, 3), None);
+        assert_eq!(finish_page(true, Some(7), 2, 3), Some((2, Some(7))));
+        assert_eq!(finish_page(false, Some(7), 2, 3), Some((5, None)));
+        assert_eq!(finish_page(false, None::<u8>, 0, 3), Some((3, None)));
+        assert_eq!(finish_page(false, None::<u8>, u64::MAX, 1), Some((u64::MAX, None)));
     }
 }

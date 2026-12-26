@@ -72,3 +72,20 @@ pub(crate) fn withheld(end: PageEnd, named_over: u64, trailing: u64) -> Option<u
         PageEnd::Unnamed => None,
     }
 }
+
+/// Only a name already disclosed to this caller can be returned as the continuation.
+/// A page without such a name keeps walking if the desk has another batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> follows && last is None,
+    !follows ==> out == Some((total(named_over, trailing) as u64, None)),
+    follows && last is Some ==> out == Some((named_over, last)),
+))]
+pub(super) fn finish_page<T>(
+    follows: bool, last: Option<T>, named_over: u64, trailing: u64,
+) -> Option<(u64, Option<T>)> {
+    let end = page_end(follows, last.is_some());
+    match withheld(end, named_over, trailing) {
+        None => None,
+        Some(count) => Some((count, if follows { last } else { None })),
+    }
+}

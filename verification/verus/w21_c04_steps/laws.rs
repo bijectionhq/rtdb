@@ -29,6 +29,16 @@ fn a_digest_names_no_database(bytes: &[u8]) {
     }
 }
 
+/// The continuation and the last page together count every withheld name exactly once.
+fn finishing_two_fork_pages<T>(last: T, prefix: u64, trailing: u64) {
+    let first = fork_page_step::finish_page(true, Some(last), prefix, trailing);
+    let second = fork_page_step::finish_page(false, None::<T>, 0, trailing);
+    assert(first == Some((prefix, Some(last))));
+    assert(second == Some((trailing, None::<T>)));
+    let never_disclosed = fork_page_step::finish_page(true, None::<T>, prefix, trailing);
+    assert(never_disclosed is None);
+}
+
 /// The page that ends at a cursor and the count that the next page takes up lose no fork between them.
 proof fn a_cursor_hands_its_trailing_forks_on(named_over: u64, trailing: u64)
     requires named_over + trailing <= u64::MAX,
