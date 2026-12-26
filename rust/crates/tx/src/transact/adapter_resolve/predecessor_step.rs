@@ -262,6 +262,7 @@ pub fn seek_of(governed: bool, unit: Option<Vec<u8>>, ends: Option<(Option<i64>,
 /// What a hold does with one version that carries its unit.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: predecessor_step
 pub enum Copied {
     /// Two readings of the version differ, so the hold can keep neither.
     Contradicted,
@@ -271,19 +272,39 @@ pub enum Copied {
     Taken { local: bool },
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.copyAction
+pub open spec fn copied_spec(own: Option<bool>, prior: Option<bool>, absent: bool) -> Copied {
+    if own == Some(false) || prior == Some(false) {
+        Copied::Contradicted
+    } else if prior == Some(true) || (own == Some(true) && absent) {
+        Copied::Held
+    } else if own == Some(true) {
+        Copied::Taken { local: true }
+    } else {
+        Copied::Taken { local: false }
+    }
+}
+
+}
+
 /// What a hold does with a version that the family names. `own` says whether this database has the version, and if so whether it
 /// reads the same there. `prior` says the same of an earlier naming in this erase. `absent` says that no copy of it is committed
 /// yet, so that this database copies it as its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Contradicted <==> (own == Some(false) || (own is None && prior == Some(false))),
+        out == copied_spec(own, prior, absent),
+        out is Contradicted <==> (own == Some(false) || prior == Some(false)),
         out is Held ==> (prior is Some || (own is Some && absent)),
         out matches Copied::Taken { local } ==> (prior is None && local == (own is Some) && !(local && absent)),
 ))]
 pub fn copied(own: Option<bool>, prior: Option<bool>, absent: bool) -> Copied {
     match (own, prior) {
         (Some(false), _) => Copied::Contradicted,
-        (Some(true), Some(_)) => Copied::Held,
+        (Some(true), Some(false)) => Copied::Contradicted,
+        (Some(true), Some(true)) => Copied::Held,
         (Some(true), None) => if absent { Copied::Held } else { Copied::Taken { local: true } },
         (None, Some(true)) => Copied::Held,
         (None, Some(false)) => Copied::Contradicted,
@@ -312,6 +333,11 @@ mod tests {
         assert_eq!(copied(None, None, true), Copied::Taken { local: false });
         assert_eq!((copied(None, Some(true), true), copied(None, Some(false), true)), (Copied::Held, Copied::Contradicted));
         assert_eq!(copied(Some(false), None, true), Copied::Contradicted);
+        for absent in [false, true] {
+            assert_eq!(copied(Some(true), Some(false), absent), Copied::Contradicted);
+            assert_eq!(copied(Some(false), Some(true), absent), Copied::Contradicted);
+            assert_eq!(copied(Some(true), Some(true), absent), Copied::Held);
+        }
     }
 
     #[test]

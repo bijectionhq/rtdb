@@ -61545,6 +61545,12 @@
           "find": "(_, Some(_)) => Err(Untyped),",
           "replace": "(_, Some(_)) => Ok(None),"
         },
+        "predecessor_copy_prior_mismatch_passes": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::copied",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "(Some(true), Some(false)) => Copied::Contradicted,",
+          "replace": "(Some(true), Some(false)) => Copied::Held,"
+        },
         "predecessor_expiry_misses_commit": {
           "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::ends_in",
           "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",

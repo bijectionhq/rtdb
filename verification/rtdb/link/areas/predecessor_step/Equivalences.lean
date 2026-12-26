@@ -48,6 +48,17 @@ theorem link_closed_unit_spec (ledgers : Except E Bool) (read : Except E (Option
       | none => simp [closed_unit_spec, Predecessor.unitAnswer, link_is_closed_spec]
       | some marked => cases marked <;> simp [closed_unit_spec, Predecessor.unitAnswer, link_is_closed_spec]
 
+def copiedOf : Predecessor.CopyAction → Copied
+  | .conflict => .Contradicted
+  | .held => .Held
+  | .take here => .Taken here
+
+theorem link_copied_spec (own prior : Option Bool) (absent : Bool) :
+    copied_spec own prior absent = copiedOf (Predecessor.copyAction own prior absent) := by
+  rcases own with _ | (_ | _) <;> rcases prior with _ | (_ | _) <;>
+    cases absent <;> simp [copied_spec, copiedOf, Predecessor.copyAction]
+
+#print axioms link_copied_spec
 #print axioms link_is_closed_spec
 #print axioms link_closed_unit_spec
 #print axioms link_edit_at_spec

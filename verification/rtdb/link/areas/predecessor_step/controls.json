@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_local_match_hides_a_family_conflict",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "if own == Some(false) || prior == Some(false) {",
+    "replace": "if own == Some(false) || (own == None && prior == Some(false)) {",
+    "theorem": "link_copied_spec"
+  },
+  {
+    "name": "a_copy_is_charged_to_both_paths",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "prior == Some(true) || (own == Some(true) && absent)",
+    "replace": "prior == Some(true) || (own == Some(true) && !absent)",
+    "theorem": "link_copied_spec"
+  },
+  {
     "name": "count_the_basis_twice",
     "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "find": "after < expires && (through matches",

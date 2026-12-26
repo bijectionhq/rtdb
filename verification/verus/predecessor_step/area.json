@@ -28,6 +28,23 @@
     "proof::laws::a_governed_guard_seeks_every_row_of_its_places": "verification/verus/predecessor_step/laws.rs"
   },
   "controls": {
+    "an_issuer_match_masks_conflicting_family_evidence": {
+      "defect": "A local match overrides a different image selected earlier for the same version.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "(Some(true), Some(false)) => Copied::Contradicted,",
+          "replace": "(Some(true), Some(false)) => Copied::Held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_seek_stops_before_the_commit": {
       "defect": "The seek stops at the start of the slot that holds the commit.",
       "mutate": [

@@ -78,4 +78,31 @@ theorem only_two_negative_answers_open_a_unit (ledgers : Except E Bool) (read : 
       | none => simp [unitAnswer, withMarker]
       | some marked => cases marked <;> simp [unitAnswer, withMarker]
 
+inductive CopyAction where
+  | conflict
+  | held
+  | take (isLocal : Bool)
+
+/-- Local and previously selected images each have a veto.
+An absent local copy is already charged to the issuer's own path. -/
+def copyAction (own prior : Option Bool) (absent : Bool) : CopyAction :=
+  match own, prior with
+  | some false, _ => .conflict
+  | _, some false => .conflict
+  | _, some true => .held
+  | some true, none => if absent then .held else .take true
+  | none, none => .take false
+
+theorem either_mismatch_refuses_the_copy (own prior : Option Bool) (absent : Bool) :
+    copyAction own prior absent = .conflict ↔ own = some false ∨ prior = some false := by
+  rcases own with _ | (_ | _) <;> rcases prior with _ | (_ | _) <;>
+    cases absent <;> simp [copyAction]
+
+theorem a_family_selection_is_unique (own prior : Option Bool) (absent here : Bool)
+    (selected : copyAction own prior absent = .take here) :
+    prior = none ∧ (here = true ↔ own = some true) ∧
+      (here = true → absent = false) ∧ copyAction own (some true) absent = .held := by
+  rcases own with _ | (_ | _) <;> rcases prior with _ | (_ | _) <;>
+    cases absent <;> cases here <;> simp [copyAction] at selected ⊢
+
 end RTDB.Transaction.Predecessor

@@ -1059,6 +1059,8 @@ invariant ReplacedRegionIsOutstanding {
 -- A hold makes the copies of the selected non-held versions in sys.held final in the same decision as their source mask. They ride in its record, or in records before it (HeldCopiesGoAhead).
 -- It also captures each non-held version newly hidden at an admitted retained cut of the issuer or a descendant.
 -- The judge requires complete family-cut evidence protected through the mask decision.
+-- A family version that disagrees with either its local image or a prior capture of that same version is refused as EvidenceUnavailable.
+-- Agreement with one image cannot override a disagreement with the other.
 -- The embedded decision holds the family lock from reading its cuts through copy publication and closure.
 
 -- The family fence slot is a persistent CAS record keyed by lineage.
