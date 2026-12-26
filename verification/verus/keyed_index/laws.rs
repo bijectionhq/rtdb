@@ -5,7 +5,7 @@ use crate::{
     keyed_index::{Noted, _VERUS_VERIFIED_relist, listed, no_empty_list, notes, relist, renote},
 };
 use std::collections::BTreeSet;
-use vstd::prelude::*;
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
 verus! {
 
@@ -46,6 +46,46 @@ pub proof fn standard_membership_frame<S: Ord, T: Stored<S>>(
             <T as Stored<S>>::same_name(item, other);
         }
     }
+}
+
+/// The library's result for a stored key answers the caller's membership question.
+pub proof fn standard_holds<S: Ord, T: Stored<S>>(set: BTreeSet<S>, item: T, found: bool)
+    requires
+        obeys_cmp::<S>(), obeys_cmp_concrete_eq::<S>(), btree_set_inv(&set),
+        btree_set_contains_ensures(&set, &<T as Stored<S>>::stored(item), found),
+    ensures found == set.has(item),
+{
+    lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq(&set, &<T as Stored<S>>::stored(item), found);
+}
+
+/// Inserting the stored key answers whether the name was new and leaves a valid set for the next edit.
+pub proof fn standard_enter<S: Ord, T: Stored<S>>(before: BTreeSet<S>, after: BTreeSet<S>, item: T, fresh: bool)
+    requires
+        obeys_cmp::<S>(), obeys_cmp_concrete_eq::<S>(), btree_set_inv(&before),
+        btree_set_insert_ensures(&before, &after, <T as Stored<S>>::stored(item), fresh),
+    ensures
+        btree_set_inv(&after),
+        fresh == !before.has(item),
+        forall|other: T| #[trigger] after.has(other) == (before.has(other) || other == item),
+{
+    lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq(&before, &after, <T as Stored<S>>::stored(item), fresh);
+    standard_membership_frame(before, after, item, true);
+}
+
+/// Removal preserves the other names even when the requested key was already missing.
+pub proof fn standard_leave<S: Ord, T: Stored<S>>(before: BTreeSet<S>, after: BTreeSet<S>, item: T, removed: bool)
+    requires
+        obeys_cmp::<S>(), obeys_cmp_concrete_eq::<S>(), btree_set_inv(&before),
+        btree_set_remove_ensures(&before, &after, &<T as Stored<S>>::stored(item), removed),
+    ensures
+        btree_set_inv(&after),
+        removed == before.has(item),
+        forall|other: T| #[trigger] after.has(other) == (before.has(other) && other != item),
+{
+    broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+    assert(obeys_cmp::<&S>());
+    lemma_btree_set_remove_ensures_if_obeys_cmp_concrete_eq(&before, &after, &<T as Stored<S>>::stored(item), removed);
+    standard_membership_frame(before, after, item, false);
 }
 
 /// The calendar and the marks say of every key what its entry says.

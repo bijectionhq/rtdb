@@ -1,8 +1,8 @@
 // What a reader of another table concludes from a definition.
 
-use crate::keyed::{Shown, Tables, change_one, only};
+use crate::keyed::{Shown, Tables, change_one, only, owned};
 use std::collections::BTreeMap;
-use vstd::prelude::*;
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
 verus! {
 
@@ -25,6 +25,31 @@ pub proof fn standard_map_frame<K: Ord, V>(before: BTreeMap<K, V>, after: BTreeM
         assert(after.held(key) == Some(made));
         assert forall|k: K| #[trigger] after.held(k) == if k == key { Some(made) } else { before.held(k) } by {}
     }
+}
+
+/// Convert the library's borrowed result into the entry used by a change.
+pub proof fn standard_get<K: Ord, V>(map: BTreeMap<K, V>, key: K, found: Option<&V>)
+    requires
+        obeys_cmp::<K>(), obeys_cmp_concrete_eq::<K>(), btree_map_inv(&map),
+        btree_map_get_ensures(&map, &key, found),
+    ensures owned(found) == map.held(key),
+{
+    lemma_btree_map_get_ensures_if_obeys_cmp_concrete_eq(&map, &key, found);
+}
+
+/// Replacing an entry gives back its exact old value and leaves a valid map for the next lookup.
+pub proof fn standard_set<K: Ord, V>(before: BTreeMap<K, V>, after: BTreeMap<K, V>, key: K, made: V, previous: Option<V>)
+    requires
+        obeys_cmp::<K>(), obeys_cmp_concrete_eq::<K>(), btree_map_inv(&before),
+        btree_map_insert_ensures(&before, &after, key, made, previous),
+    ensures
+        btree_map_inv(&after),
+        previous == before.held(key),
+        only(before, after, key, made),
+{
+    lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq(&before, &after, key, made, previous);
+    assert(previous == before.held(key));
+    standard_map_frame(before, after, key, made);
 }
 
 /// Whether it is taken or refused, a change of the entry of `table` leaves the entry of `other`.

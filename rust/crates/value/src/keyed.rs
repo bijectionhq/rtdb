@@ -2,14 +2,13 @@
 //!
 //! [`Tables`], [`Rows`], [`Ascending`] and [`Members`] say what is asked of the map or set behind them: it gives back what was put
 //! into it, a change of one entry leaves the others, and a search between two bounds finds the lowest entry that passes a test.
-//! [`change_one`] and [`alter`] change one entry. The Verus area `one_table` proves these two, and other areas prove functions of
-//! their own over the same traits.
+//! The Verus areas `one_table` and `keyed_index` prove [`change_one`] and [`alter`], respectively.
 //!
-//! The standard map's logical entries come from its vstd view.
-//! That the concrete map operations meet these traits is still a premise, and
-//! the tests of this file compare each operation with a plain list. In a proof two keys are one key or they are two. A map takes
-//! them for one when their order ties, so a key type needs an order under which a name ties with itself alone (`lawful_keys`,
-//! `byte_order_keys`).
+//! Their standard collection laws derive lookup, insertion and set removal from the vstd operation contracts.
+//! They require a valid tree and a lawful order in which only identical keys tie.
+//! Applying these laws to an adapter still requires those premises and faithful conversion of the caller's key.
+//! Ordered range search and the persistent collections remain premises as well.
+//! The tests compare the adapters with a plain list.
 
 #![allow(unexpected_cfgs)]
 

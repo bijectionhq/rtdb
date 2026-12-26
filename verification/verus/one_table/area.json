@@ -9,10 +9,46 @@
   "required_functions": {
     "proof::keyed::change_one": "rust/crates/value/src/keyed.rs",
     "proof::laws::standard_map_frame": "verification/verus/one_table/laws.rs",
+    "proof::laws::standard_get": "verification/verus/one_table/laws.rs",
+    "proof::laws::standard_set": "verification/verus/one_table/laws.rs",
     "proof::laws::absent_is_not_duplicate": "verification/verus/one_table/laws.rs",
     "proof::laws::a_change_leaves_every_other_table": "verification/verus/one_table/laws.rs"
   },
   "controls": {
+    "a_lookup_always_reports_absence": {
+      "defect": "A lookup loses an existing value.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "find": "owned(found) == map.held(key)",
+          "replace": "owned(found) == None::<V>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "standard_get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replacement_returns_the_new_value": {
+      "defect": "The caller reads the entry just installed instead of the one that was replaced.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "find": "previous == before.held(key),",
+          "replace": "previous == after.held(key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "standard_set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_occupied_key_appears_absent": {
       "defect": "The logical view drops a key even after an insertion.",
       "mutate": [
@@ -26,6 +62,16 @@
         {
           "file": "verification/verus/one_table/laws.rs",
           "function": "standard_map_frame",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "standard_get",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "standard_set",
           "category": "assertion failed"
         }
       ]
