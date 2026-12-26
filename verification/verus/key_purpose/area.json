@@ -2,6 +2,7 @@
   "summary": "How two keys compare where one is absent, by why the rows are keyed: a join or a membership test never pairs such a row, and a grouping puts all of them in one group. The operators take the equality of their table from its purpose. That equal values share a hash is the area member_hash and Lean RTDB.Query.KeyHash.",
   "caller_sources": [
     "rust/crates/query-operators/src/keys/equality.rs",
+    "rust/crates/query-operators/src/keys/mod.rs",
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/mark.rs",
     "rust/crates/query-operators/src/keys/batch.rs"
@@ -11,10 +12,29 @@
   ],
   "required_functions": {
     "proof::purpose::KeyPurpose::nulls": "rust/crates/query-operators/src/keys/purpose.rs",
+    "proof::purpose::groups_absent": "rust/crates/query-operators/src/keys/purpose.rs",
+    "proof::laws::decoded_comparison": "verification/verus/key_purpose/laws.rs",
     "proof::laws::rows_meet_as_their_purpose_says": "verification/verus/key_purpose/laws.rs",
     "proof::laws::an_absent_key_pairs_with_nothing_and_has_one_group": "verification/verus/key_purpose/laws.rs"
   },
   "controls": {
+    "decoded_group_loses_absent_keys": {
+      "defect": "Use ordinary equality to decode a grouped key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/purpose.rs",
+          "find": "NullEquality::Grouped => true,",
+          "replace": "NullEquality::Grouped => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/purpose.rs",
+          "function": "groups_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "equal_keys_do_not_meet": {
       "defect": "Two equal keys are told not to meet.",
       "mutate": [

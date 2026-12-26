@@ -21474,6 +21474,9 @@ rust/crates/query-operators/src/keys/equality.rs	placed	shell	hashes the key tha
 rust/crates/query-operators/src/keys/equality.rs	says	shell	one way to gather for each kind of node
 rust/crates/query-operators/src/keys/equality.rs	scalar	shell	hashes the key that its cell gives
 rust/crates/query-operators/src/keys/equality.rs	value	shell	Borrows the decoded value for the first level of the hash walk.
+rust/crates/query-operators/src/keys/mod.rs	compare_key_values	shell	Forwards through Arc or calls the timezone-aware comparator selected by groups_absent, retaining SQL unknown.
+rust/crates/query-operators/src/keys/mod.rs	hash_values	shell	Folds columnar cell hashes through combine_cell_hash in input order and propagates the first cell error.
+rust/crates/query-operators/src/keys/mod.rs	timezone	shell	Forwards the KeyWork session zone through Arc.
 rust/crates/query-operators/src/lib.rs	admit_matches	shell	words the refusal that verified `join_sides::refuses_match` gives
 rust/crates/query-operators/src/lib.rs	broken	shell	Supplies QUERY_EXECUTION_FAILED for a caller-reported internal error
 rust/crates/query-operators/src/lib.rs	cardinality_violation	shell	Constructs the fixed CARDINALITY_VIOLATION reported by admit_matches

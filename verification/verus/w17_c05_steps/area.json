@@ -7,7 +7,8 @@
     "rust/crates/adapter-api/src/lib.rs",
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
     "rust/crates/fold-persisted/src/census.rs",
-    "rust/crates/query-operators/src/keys/equality.rs"
+    "rust/crates/query-operators/src/keys/equality.rs",
+    "rust/crates/query-operators/src/keys/mod.rs"
   ],
   "flags": [
     "--edition",
@@ -71,6 +72,7 @@
     "proof::equality_step::scramble": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::stir": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::with_cell": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+    "proof::equality_step::combine_cell_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::with_byte": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::with_bytes": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::truth_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
@@ -953,6 +955,23 @@
         {
           "file": "rust/crates/fold-persisted/src/census/census_step.rs",
           "function": "agrees_or_excused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_hash_loses_sign_bit": {
+      "defect": "Discard the sign bit of every negative cell hash before mixing it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "find": "(wide + 0x1_0000_0000) as u32",
+          "replace": "(wide + 0x8000_0000) as u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "function": "combine_cell_hash",
           "category": "postcondition not satisfied"
         }
       ]

@@ -33,10 +33,16 @@ pub(crate) open spec fn members(holds: Holds) -> usize {
 }
 
 /// A cell before it goes into the hash of its key.
-pub(crate) open spec fn scrambled(cell: u32) -> u32 { cell.wrapping_mul(0xcc9e_2d51u32).rotate_left(15) }
+pub open spec fn scrambled(cell: u32) -> u32 { cell.wrapping_mul(0xcc9e_2d51u32).rotate_left(15) }
 
-pub(crate) open spec fn round(hash: u32) -> u32 {
+pub open spec fn round(hash: u32) -> u32 {
     hash.rotate_left(13).wrapping_mul(5u32).wrapping_add(0xe654_6b64u32)
+}
+
+/// A row mixes the full signed cell word, including its high bit.
+pub open spec fn row_cell(hash: u32, cell: i32) -> u32 {
+    let word = if cell >= 0 { cell as u32 } else { (cell as int + 0x1_0000_0000) as u32 };
+    round(hash ^ scrambled(word).wrapping_mul(0x1b87_3593u32))
 }
 
 /// One byte of FNV-1a.
@@ -66,6 +72,14 @@ pub(crate) fn stir(hash: u32) -> u32 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == round(hash ^ scrambled(cell))))]
 pub(crate) fn with_cell(hash: u32, cell: u32) -> u32 {
     stir(hash ^ scramble(cell))
+}
+
+/// Fold a cell into a row. The second multiplier distinguishes this step from the unordered member mixer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == row_cell(hash, cell)))]
+pub fn combine_cell_hash(hash: u32, cell: i32) -> u32 {
+    let wide = cell as i64;
+    let word = if wide < 0 { (wide + 0x1_0000_0000) as u32 } else { wide as u32 };
+    stir(hash ^ scramble(word).wrapping_mul(0x1b87_3593))
 }
 
 /// The state of FNV-1a after one more byte.
@@ -123,4 +137,17 @@ pub(crate) fn member_count(holds: Holds) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> at == 0))]
 pub(crate) fn is_first(at: usize) -> bool {
     at == 0
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_cells_keep_the_sign_bit_and_the_running_hash() {
+        assert_eq!(combine_cell_hash(0, 0), 0xe654_6b64);
+        assert_eq!(combine_cell_hash(0, -1), 0x145e_e0d5);
+        assert_eq!(combine_cell_hash(0xdead_beef, i32::MIN), 0xd5a9_d7c1);
+        assert_eq!(combine_cell_hash(u32::MAX, i32::MAX), 0xc04a_158d);
+    }
 }

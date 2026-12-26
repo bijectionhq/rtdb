@@ -56890,6 +56890,7 @@
         "rtdb_query_operators::keys::batch::list_node::ListNode::count": "rust/crates/query-operators/src/keys/batch/list_node.rs",
         "rtdb_query_operators::keys::batch::list_node::ListNode::member": "rust/crates/query-operators/src/keys/batch/list_node.rs",
         "rtdb_query_operators::keys::batch::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+        "rtdb_query_operators::keys::equality::equality_step::combine_cell_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::is_first": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::member_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::scramble": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
@@ -56906,6 +56907,7 @@
         "rtdb_query_operators::keys::number_word::NumberWord::integer": "rust/crates/query-operators/src/keys/number_word.rs",
         "rtdb_query_operators::keys::number_word::NumberWord::read": "rust/crates/query-operators/src/keys/number_word.rs",
         "rtdb_query_operators::keys::purpose::KeyPurpose::nulls": "rust/crates/query-operators/src/keys/purpose.rs",
+        "rtdb_query_operators::keys::purpose::groups_absent": "rust/crates/query-operators/src/keys/purpose.rs",
         "rtdb_query_operators::mark_pairs::leaves_out": "rust/crates/query-operators/src/mark_pairs.rs",
         "rtdb_query_operators::mark_pairs::the_hashed_mark_is_the_mark": "rust/crates/query-operators/src/mark_pairs.rs",
         "rtdb_query_operators::mark_step::batch_membership_key_valid": "rust/crates/query-operators/src/mark_step.rs",
@@ -57263,6 +57265,12 @@
           "file": "rust/crates/query-operators/src/row_slice.rs",
           "find": "        self.offset = self.offset - start as u64;",
           "replace": "        self.offset = if start < len { self.offset - start as u64 } else { self.offset };"
+        },
+        "decoded_group_loses_absent_keys": {
+          "function": "rtdb_query_operators::keys::purpose::groups_absent",
+          "file": "rust/crates/query-operators/src/keys/purpose.rs",
+          "find": "NullEquality::Grouped => true,",
+          "replace": "NullEquality::Grouped => false,"
         },
         "a_join_pairs_two_missing_keys": {
           "function": "rtdb_query_operators::keys::purpose::KeyPurpose::nulls",
@@ -59123,6 +59131,12 @@
           "file": "rust/crates/query-operators/src/apply/apply_step.rs",
           "find": "pub(super) fn reads_key(bound: bool, predicates: usize, keyed: bool) -> bool {\n    if bound { predicates == 1 && keyed",
           "replace": "pub(super) fn reads_key(bound: bool, predicates: usize, keyed: bool) -> bool {\n    if bound { keyed"
+        },
+        "row_hash_loses_sign_bit": {
+          "function": "rtdb_query_operators::keys::equality::equality_step::combine_cell_hash",
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "find": "(wide + 0x1_0000_0000) as u32",
+          "replace": "(wide + 0x8000_0000) as u32"
         },
         "w17_c05_equality_is_first": {
           "function": "rtdb_query_operators::keys::equality::equality_step::is_first",

@@ -7,7 +7,7 @@ use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member
 use std::sync::Arc;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod equality_step;
+pub(super) mod equality_step;
 
 use super::batch::list_node::{ListNode, list};
 use equality_step::Holds;

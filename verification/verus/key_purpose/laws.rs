@@ -5,6 +5,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The decoded comparison selected by the index accepts two missing keys exactly when the index pairs them.
+fn decoded_comparison(purpose: KeyPurpose) -> (grouped: bool)
+    ensures grouped == purpose.together(true, true, false),
+{
+    let nulls = purpose.nulls();
+    proof { assert(crate::purpose::ties(nulls, true, true, false) == purpose.together(true, true, false)); }
+    crate::purpose::groups_absent(nulls)
+}
+
 /// The comparison of two rows by one key, as every operator makes it: the absent key first, and then the values.
 fn rows_meet_as_their_purpose_says(purpose: KeyPurpose, left_absent: bool, right_absent: bool, equal: bool) -> (met: bool)
     ensures met == purpose.together(left_absent, right_absent, equal),

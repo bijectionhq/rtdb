@@ -55,3 +55,25 @@ impl KeyPurpose {
         }
     }
 }
+
+/// Decoded keys must select the comparison that agrees with the index on two absent values.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ties(nulls, true, true, false), out == (nulls is Grouped),
+))]
+pub(super) fn groups_absent(nulls: NullEquality) -> bool {
+    match nulls {
+        NullEquality::Unknown => false,
+        NullEquality::Grouped => true,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_group_decodes_missing_cells_as_equal() {
+        assert!(groups_absent(KeyPurpose::Group.nulls()));
+        assert!(!groups_absent(KeyPurpose::Pair.nulls()));
+    }
+}
