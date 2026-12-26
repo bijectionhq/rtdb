@@ -3,6 +3,7 @@
 use crate::error_step::{self, WriteEnd};
 use crate::mutation_plans_step;
 use crate::node_assembly_step::{self, BuiltIn};
+use crate::opened_step::{append_entry, bottom_up, earlier, root};
 use crate::prepared_step::{added, grown};
 use crate::selection::{Predicate, rankable, within_radius};
 use crate::spatial_read_step::{ArgumentFault, DistanceKind, distance_request, is_readable, reference_bytes, reference_growth};
@@ -10,6 +11,20 @@ use crate::utm_step;
 use vstd::prelude::*;
 
 verus! {
+
+/// Selecting the last entry after an append recovers the parent and all of its edges.
+/// A self-reference or forward edge invalidates an otherwise ordered table.
+fn the_new_parent_is_the_root<E>(entries: &mut Vec<(E, Vec<usize>)>, parent: E, edges: Vec<usize>)
+    requires bottom_up(old(entries)@),
+    ensures
+        bottom_up(final(entries)@) <==> earlier(edges@, old(entries)@.len() as int),
+        final(entries)@.len() == old(entries)@.len() + 1,
+{
+    let at = append_entry(entries, parent, edges);
+    let top = root(entries.len());
+    assert(top == at);
+    assert(entries@[top as int] == (parent, edges));
+}
 
 /// A bounded nearest read keeps the exact radius and reserves both indexes.
 fn nearest_takes_every_sound_radius(radius: f64, reported_center: bool, point: bool) {

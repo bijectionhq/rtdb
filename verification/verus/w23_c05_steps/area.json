@@ -34,6 +34,8 @@
     "proof::utm_step::northing_sign": "rust/crates/geometry/src/utm/utm_step.rs",
     "proof::utm_step::is_north": "rust/crates/geometry/src/utm/utm_step.rs",
     "proof::utm_step::is_pole": "rust/crates/geometry/src/utm/utm_step.rs",
+    "proof::opened_step::append_entry": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::laws::the_new_parent_is_the_root": "verification/verus/w23_c05_steps/laws.rs",
     "proof::opened_step::root": "rust/crates/value/src/value/opened/opened_step.rs",
     "proof::opened_step::signed_8": "rust/crates/value/src/value/opened/opened_step.rs",
     "proof::opened_step::signed_16": "rust/crates/value/src/value/opened/opened_step.rs",
@@ -266,6 +268,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w23_c05_parent_index": {
+      "defect": "Refers to the entry after the appended parent.",
+      "mutate": [{"file":"rust/crates/value/src/value/opened/opened_step.rs","find":"    index\n}","replace":"    entries.len()\n}"}],
+      "expect": [{"file":"rust/crates/value/src/value/opened/opened_step.rs","function":"append_entry","category":"postcondition not satisfied"}]
+    },
+    "w23_c05_root_before_append": {
+      "defect": "Computes the root using the length before appending the parent.",
+      "mutate": [{"file":"verification/verus/w23_c05_steps/laws.rs","find":"let top = root(entries.len());","replace":"let top = root(at);"}],
+      "expect": [{"file":"verification/verus/w23_c05_steps/laws.rs","function":"the_new_parent_is_the_root","category":"assertion failed"}]
     },
     "w23_c05_opened_root": {
       "defect": "Takes the first node for the root.",

@@ -1,6 +1,17 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/value/src/value/opened.rs"],
+      "require": {
+        "field names lend their UTF8 bytes and values expose their own head": "fn head\\(&self\\) -> Held<'_> \\{\\s*match self \\{\\s*Self::Value\\(value\\) => value\\.held\\(\\),\\s*Self::Name\\(name\\) => Held::Utf8\\(name\\.as_bytes\\(\\)\\),\\s*\\}\\s*\\}",
+        "owning an Arrow member keeps its kind and its contents": "fn into_owned\\(self\\) -> Entry<'static> \\{\\s*match self \\{\\s*Self::Value\\(value\\) => Entry::Value\\(Cow::Owned\\(value\\.into_owned\\(\\)\\)\\),\\s*Self::Name\\(name\\) => Entry::Name\\(Cow::Owned\\(name\\.into_owned\\(\\)\\)\\),\\s*\\}\\s*\\}",
+        "lists and sets count single members while maps and records count pairs": "fn count\\(value: &Value\\) -> usize \\{\\s*match value \\{\\s*Value::List\\(values\\) \\| Value::FixedSizeList\\(values\\) => values\\.len\\(\\),\\s*Value::Set\\(values\\) => values\\.len\\(\\),\\s*Value::Map \\{ entries, \\.\\. \\} => pairs::members\\(entries\\.len\\(\\)\\),\\s*Value::Struct\\(fields\\) => pairs::members\\(fields\\.len\\(\\)\\),\\s*_ => 0,\\s*\\}\\s*\\}",
+        "a member uses the requested position and each field name precedes its child": "fn member\\(value: &Value, at: usize\\) -> Option<Entry<'_>> \\{\\s*match value \\{\\s*Value::List\\(values\\) \\| Value::FixedSizeList\\(values\\) => values\\.get\\(at\\)\\.map\\(Entry::Value\\),\\s*Value::Set\\(values\\) => values\\.get\\(at\\)\\.map\\(\\|child\\| Entry::Value\\(Cow::Borrowed\\(child\\)\\)\\),\\s*Value::Map \\{ entries, \\.\\. \\} => pairs::member\\(entries, at\\)\\.map\\(\\|child\\| Entry::Value\\(Cow::Borrowed\\(child\\)\\)\\),\\s*Value::Struct\\(fields\\) => \\{\\s*let \\(field, half\\) = pairs::half\\(at\\);\\s*fields\\.get_index\\(field\\)\\.map\\(\\|\\(name, child\\)\\| match half \\{\\s*Half::First => Entry::Name\\(Cow::Borrowed\\(name\\.as_str\\(\\)\\)\\),\\s*Half::Second => Entry::Value\\(Cow::Borrowed\\(child\\)\\),\\s*\\}\\)\\s*\\}\\s*_ => None,\\s*\\}\\s*\\}",
+        "the traversal starts once on the borrowed value in a fresh table": "fn of\\(value: &'a Value\\) -> Self \\{\\s*let mut flat = Self \\{ entries: Vec::with_capacity\\(1\\) \\};\\s*flat\\.push\\(Entry::Value\\(Cow::Borrowed\\(value\\)\\)\\);\\s*flat\\s*\\}",
+        "each parent receives all its children and the root selects the last projected node": "opened_step::append_entry\\(&mut self\\.entries, entry, children\\)\\s*\\}[\\s\\S]+?fn nodes\\(&self\\) -> \\(Vec<ValueNode<'_>>, usize\\) \\{\\s*let nodes: Vec<ValueNode<'_>> = self\\.entries\\.iter\\(\\)\\s*\\.map\\(\\|\\(entry, children\\)\\| ValueNode \\{ head: entry\\.head\\(\\), members: children\\.clone\\(\\) \\}\\)\\s*\\.collect\\(\\);\\s*let root = opened_step::root\\(nodes\\.len\\(\\)\\);\\s*\\(nodes, root\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/value/src/calendar_value.rs"],
       "require": {
         "physical date admission preserves the day and the unit of both representations": "pub\\(crate\\) fn physical_value\\(date: CalendarDate\\) -> Option<Value> \\{\\s*match physical::encode\\(date\\.date\\(\\)\\.epoch_day\\(\\), date\\.unit\\(\\)\\)\\? \\{\\s*PhysicalDate::Day\\(days\\) => Some\\(Value::DateDay\\(days\\)\\),\\s*PhysicalDate::Millisecond\\(millis\\) => Some\\(Value::DateMilli\\(millis\\)\\),\\s*\\}\\s*\\}",

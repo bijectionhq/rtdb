@@ -108907,6 +108907,7 @@
         "rtdb_value::valid_coverage::ValidCoverage::uncovered": "rust/crates/value/src/valid_coverage.rs",
         "rtdb_value::valid_coverage::join_connected": "rust/crates/value/src/valid_coverage.rs",
         "rtdb_value::valid_coverage::take_out": "rust/crates/value/src/valid_coverage.rs",
+        "rtdb_value::value::opened::opened_step::append_entry": "rust/crates/value/src/value/opened/opened_step.rs",
         "rtdb_value::value::opened::opened_step::float_16": "rust/crates/value/src/value/opened/opened_step.rs",
         "rtdb_value::value::opened::opened_step::float_32": "rust/crates/value/src/value/opened/opened_step.rs",
         "rtdb_value::value::opened::opened_step::float_64": "rust/crates/value/src/value/opened/opened_step.rs",
@@ -112960,6 +112961,12 @@
           "file": "rust/crates/value/src/value/opened/opened_step.rs",
           "find": "Held::Float { bits: 64, word",
           "replace": "Held::Float { bits: 32, word"
+        },
+        "w23_c05_parent_loses_members": {
+          "function": "rtdb_value::value::opened::opened_step::append_entry",
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "entries.push((entry, children));",
+          "replace": "entries.push((entry, Vec::new()));"
         },
         "w23_c05_opened_root": {
           "function": "rtdb_value::value::opened::opened_step::root",

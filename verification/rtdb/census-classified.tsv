@@ -35957,8 +35957,6 @@ rust/crates/value/src/value/opened.rs	into_owned	shell	owns what the entry borro
 rust/crates/value/src/value/opened.rs	member	shell	reads one place of each kind that has members; pairs::member and half find it among pairs
 rust/crates/value/src/value/opened.rs	nodes	shell	copies each entry as a node; opened_step::root names the last
 rust/crates/value/src/value/opened.rs	of	shell	pushes the value onto an empty table
-rust/crates/value/src/value/opened.rs	push	shell	pushes the members of an entry and then the entry, borrowed or owned as it is
-rust/crates/value/src/value/opened.rs	push_members	shell	pushes the member of each place in order
 rust/crates/value/src/zone.rs	beyond	shell	builds one refusal
 rust/crates/value/src/zone.rs	database	shell	decodes the bundled database once
 rust/crates/value/src/zone.rs	eq	shell	compares the names

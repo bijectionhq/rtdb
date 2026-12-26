@@ -5265,7 +5265,8 @@ rust/crates/value/src/uri/uri_step.rs	rust/crates/value	kernel	20	16	0	0	0	0	0	0
 rust/crates/value/src/utf8.rs	rust/crates/value	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
 rust/crates/value/src/valid_coverage.rs	rust/crates/value	kernel+test	15	10	3	0	0	0	0	0	2	0	13	0	change_images;ended_slices;entry_changes;shown_fragments;slice_instant;temporal;visible_slices
 rust/crates/value/src/value.rs	rust/crates/value	kernel+test	45	0	0	1	0	1	0	37	5	1	0	0	-
-rust/crates/value/src/value/opened.rs	rust/crates/value	kernel	9	0	0	1	0	7	0	0	0	1	0	0	-
+rust/crates/value/src/value/opened.rs	rust/crates/value	kernel+test	11	0	0	0	0	3	0	6	1	1	0	0	-
+rust/crates/value/src/value/opened/opened_step.rs	rust/crates/value	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w23_c05_steps
 rust/crates/value/src/value/pairs.rs	rust/crates/value	kernel	4	3	0	0	0	0	0	0	0	1	3	0	value_identity
 rust/crates/value/src/value/value_step.rs	rust/crates/value	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w14_c09_steps
 rust/crates/value/src/varint.rs	rust/crates/value	kernel+test	22	7	9	0	0	0	0	0	5	1	16	0	birth_image;codec;column_values;entry;fork_wire;header_image;int_step;own_cut;page_codes;physical_admission;receipt_lifetime;receipt_visibility;record_operation;section_fields;segment_chunks;staged_payload;stamp_page;unit_retirement;varint

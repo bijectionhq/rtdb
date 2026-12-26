@@ -81,9 +81,7 @@ impl<'a> Flattened<'a> {
             Entry::Value(Cow::Owned(value)) => self.push_members(count(value), |at| member(value, at).map(Entry::into_owned)),
             Entry::Name(_) => Vec::new(),
         };
-        let index = self.entries.len();
-        self.entries.push((entry, children));
-        index
+        opened_step::append_entry(&mut self.entries, entry, children)
     }
 
     fn push_members(&mut self, count: usize, member: impl Fn(usize) -> Option<Entry<'a>>) -> Vec<usize> {
@@ -154,5 +152,31 @@ impl Value {
             Self::TimestampTzRange(period) => Held::TimestampTzRange { lower: period.lower(), upper: period.upper() },
             Self::Struct(fields) => Held::Struct(fields.len() as u64),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordered::StructFields;
+
+    #[test]
+    fn a_record_keeps_its_name_and_nested_map_members_before_their_parents() {
+        let map = Value::Map {
+            entries: vec![(Value::I16(-3), Value::Set(vec![Value::U8(7)]))],
+            sorted: false,
+        };
+        let value = Value::Struct(StructFields::from([("items".to_owned(), map)]));
+        let flat = Flattened::of(&value);
+        let (nodes, root) = flat.nodes();
+        let [name, key, item, set, map, record] = nodes.as_slice() else { panic!("expected six nodes") };
+        assert_eq!(root, 5);
+        assert!(matches!(name.head, Held::Utf8(bytes) if bytes == b"items"));
+        assert!(matches!(key.head, Held::Signed { bits: 16, value: -3 }));
+        assert!(matches!(item.head, Held::Unsigned { bits: 8, value: 7 }));
+        assert!(name.members.is_empty() && key.members.is_empty() && item.members.is_empty());
+        assert_eq!(set.members, [2]);
+        assert_eq!(map.members, [1, 3]);
+        assert_eq!(record.members, [0, 4]);
     }
 }

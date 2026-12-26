@@ -9,6 +9,47 @@ use crate::held::{Shown, shown};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Every index in a member list points into the prefix before its parent.
+pub open spec fn earlier(children: Seq<usize>, parent: int) -> bool {
+    forall|i: int| 0 <= i < children.len() ==> (#[trigger] children[i]) < parent
+}
+
+pub open spec fn bottom_up<E>(entries: Seq<(E, Vec<usize>)>) -> bool {
+    forall|i: int| 0 <= i < entries.len() ==> earlier((#[trigger] entries[i]).1@, i)
+}
+
+}
+
+/// Appending a parent preserves every existing node and the order and multiplicity of its own edges.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == old(entries)@.len(),
+        final(entries)@ == old(entries)@.push((entry, children)),
+        bottom_up(final(entries)@) <==> bottom_up(old(entries)@) && earlier(children@, out as int),
+))]
+pub(crate) fn append_entry<E>(entries: &mut Vec<(E, Vec<usize>)>, entry: E, children: Vec<usize>) -> usize {
+    let index = entries.len();
+    entries.push((entry, children));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if bottom_up(entries@) {
+            assert(earlier(entries@[index as int].1@, index as int));
+            assert forall|i: int| 0 <= i < index implies earlier((#[trigger] old(entries)@[i]).1@, i) by {
+                assert(entries@[i] == old(entries)@[i]);
+            }
+        }
+        if bottom_up(old(entries)@) && earlier(children@, index as int) {
+            assert forall|i: int| 0 <= i < entries@.len() implies earlier((#[trigger] entries@[i]).1@, i) by {
+                if i < index { assert(entries@[i] == old(entries)@[i]); }
+            }
+        }
+    }
+    index
+}
+
 /// The last of `nodes` nodes, since every member comes before its parent.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
