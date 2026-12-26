@@ -28162,8 +28162,10 @@ rust/crates/typed/src/place_census.rs	invalid	shell	constructs the fixed invalid
 rust/crates/typed/src/place_census.rs	judge	shell	checks admission before calling the occupancy port and maps conflict to a Version
 rust/crates/typed/src/place_census.rs	judge_range	shell	checks range admission before forwarding the range probe to judge
 rust/crates/typed/src/place_census.rs	named_hold	shell	projects the pin into live_hold and maps absence or rejection to CutRetired
+rust/crates/typed/src/place_census.rs	retained_context	shell	hashes the selection, floor, scope, erasure and inventory into the continuation context
 rust/crates/typed/src/place_census.rs	seal	shell	applies the supplied sealers to each evidence variant and propagates errors
 rust/crates/typed/src/place_census.rs	stamp_selection	shell	streams length-prefixed table names, incarnation and occupancy identity into the digest
+rust/crates/typed/src/place_census.rs	window	shell	checks the cursor with retained_resume and passes the suffix to occupancy::after
 rust/crates/typed/src/planning.rs	any_candidate_stale	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	as_str	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	as_str_cost_stats	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
