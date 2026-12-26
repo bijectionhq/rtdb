@@ -251,7 +251,8 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a residual sweep stops at the end of its trim basis": "(?s)let\\s+decided\\s+=\\s+self\\.database\\.write_view\\(\\)\\.trim_decision\\(&seat\\.log,\\s+trimmed\\)\\.await\\?;\\s+let\\s+basis\\s+=\\s+&match\\s+decided\\s+\\{.*?\\};\\s+let\\s+drop_limit\\s+=\\s+basis\\.limit\\(drop_limit\\);"
+        "the sweep reuses the trim source for queued drops, predecessors and covered keys": "(?s)let unheld = descriptions\\.source\\(&seat\\.log\\);.*?descriptions, unheld: &unheld,.*?JournalledDrop::Checkpoint =>\\s+self\\.descriptions\\.checkpoint\\(log, self\\.coverage, self\\.unheld\\)\\.await,\\s+JournalledDrop::Recorded => self\\.descriptions\\.recorded\\(log, id, Lsn\\(span\\.base\\), Lsn\\(span\\.end\\), self\\.unheld\\)\\.await,.*?let unheld = self\\.unheld;.*?self\\.descriptions\\.probe_parked\\(\\s+self\\.log, parked, self\\.database\\.options\\.parent_roots\\.as_ref\\(\\), self\\.unheld,\\s+\\)\\.await,\\s+_ => self\\.descriptions\\.probe_predecessor\\(self\\.log, &self\\.walk\\.oldest, self\\.unheld\\)\\.await,.*?log\\.authorize_pre_barrier_retirement\\([^;]*held_segments, self\\.unheld,\\s+\\)\\.await\\?;.*?\\.trim_basis\\(log, TrimEvidence::Parked\\(seal\\.clone\\(\\)\\), self\\.unheld\\).*?self\\.records\\.drop_journalled_segment\\(log, &described, end, basis, database\\.options\\.parent_roots\\.as_ref\\(\\), self\\.unheld, \\|\\| async \\{.*?writes\\.puncture_segment_records\\(log, &described, end, basis, self\\.unheld\\)\\.await",
+        "a residual sweep stops at the end of its trim basis": "(?s)let\\s+unheld\\s+=\\s+descriptions\\.source\\(&seat\\.log\\);\\s+let\\s+decided\\s+=\\s+self\\.database\\.write_view\\(\\)\\.trim_decision\\(&seat\\.log,\\s+trimmed,\\s+&unheld\\)\\.await\\?;\\s+let\\s+basis\\s+=\\s+&match\\s+decided\\s+\\{.*?\\};\\s+let\\s+drop_limit\\s+=\\s+basis\\.limit\\(drop_limit\\);"
       }
     },
     {

@@ -1146,6 +1146,50 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
 }
 
 #[test]
+fn keeper_votes_and_the_links_to_them_share_one_proof_limit() {
+    use logkeeper_contract::{HeldVotes, PositionState, Stamps};
+    use rtdb_history::{certificate::Invalid, commit_proof::{CommitProof, MAX_LINKS, link_budget}};
+
+    let signer = Signer::generate().unwrap();
+    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let trust = TestIdentities::new();
+    let mut previous = chain_base(segment.id());
+    let batches: Vec<_> = (1..=u64::try_from(MAX_LINKS + 2).unwrap()).map(|at| {
+        let chain = leaves(previous, &[1]);
+        let batch = seal(&signer, &segment, at - 1, at, previous, chain, 0);
+        previous = chain;
+        batch
+    }).collect();
+    let tip = batches.last().unwrap();
+    let proof = |start: usize, split: usize| {
+        let voted = &batches[split];
+        let stamps = segment.members.iter().zip([voted, tip]).map(|(member, batch)| SignedPosition::sign(
+            &trust.issue(member.keeper, member.zone.clone()), member.store, segment.id(), PositionState::Open,
+            batch.last, batch.chain, 0, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
+        ).unwrap()).collect();
+        let round = Stamps { segment: segment.id(), nonce: None, stamps };
+        let held = HeldVotes::for_end(&round, &batches[split + 1..], voted.last, 2).unwrap();
+        CommitProof { links: batches[start + 1..split + 1].to_vec(), successor: None, held: Some(held) }
+    };
+    let decode = |proof: &CommitProof| {
+        let (links, successor, seal, held) = proof.encode();
+        CommitProof::decode(&links, &successor, &seal, &held)
+    };
+    for split in [1, MAX_LINKS] {
+        let exact = proof(1, split);
+        assert_eq!(link_budget(exact.held.as_ref()), Some(split - 1));
+        assert_eq!(decode(&exact).unwrap().verify(&segment, &batches[1], batches[1].last, &trust), Ok(CommitEvidence::KeeperQuorum));
+    }
+    for split in [0, MAX_LINKS] {
+        let over = proof(0, split);
+        let origin = logkeeper_contract::SegmentRef::new(segment.clone());
+        assert!(over.held.as_ref().unwrap().check(&origin, &batches[0], &over.links, &trust).is_some());
+        assert_eq!(decode(&over), Err(Invalid::Malformed));
+        assert_eq!(over.verify(&segment, &batches[0], batches[0].last, &trust), Err(Invalid::Malformed));
+    }
+}
+
+#[test]
 fn a_batch_counts_as_committed_under_the_votes_of_a_quorum_that_held_it() {
     use logkeeper_contract::{HeldVotes, PositionState, Stamps};
     use rtdb_history::{certificate::Invalid, commit_proof::CommitProof};

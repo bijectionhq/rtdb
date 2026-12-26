@@ -854,6 +854,8 @@ class LogkeeperShellTests(ShellCase):
              "self.request(verifier)?.resolve(roots).await", "self.request(verifier).map(|_| FetchedRoot::default())"),
             ("a lookup answers a root only when it found one, and keeps a miss apart from an outage",
              "RootLookup::Unavailable => Err(unavailable),", "RootLookup::Unavailable => Ok(FetchedRoot::default()),"),
+            ("a resumed walk authenticates even an archived genesis under the named checkpoint",
+             "description(fetched, unheld, header.id(), header.base, basis.through)", "description(fetched, unheld, header.id(), header.base, header.base)"),
             ("a named checkpoint had its root fetched before the head was asked", "        checkpoint.verify(verifier, fetch).await?;\n", ""),
             ("a seal's own checkpoint is fetched with the inputs, and so is the basis of a parked head",
              "Check::Root(cp) => Some(cp.verify(verifier, roots).await?.bytes),", "Check::Root(_) => None,"),
@@ -902,12 +904,36 @@ class LogkeeperShellTests(ShellCase):
             ("Heads", "    fn retire_unborn(&self, order: RetireUnborn)"),
             ("Writer", "    fn needs_reseal(&self) -> bool;"),
             ("Maintenance", "    fn release<'a>("),
+            ("UnheldSource", "    fn lookup(&self, id: SegmentId, base: Lsn, end: Lsn)"),
             ("SegmentKeys", "    fn retirement_database<'a>("),
             ("KeeperPort", "    fn key(&self) -> KeyDigest;"),
         ):
             self.check_rejected_replacements(
                 "logkeeper-log-calls", f"{trait} has these calls and no other", original, ("    fn rewrite(&self);\n" + original,),
                 source=self.logkeeper, manifest=LOGKEEPER_LOG_CALLS,
+            )
+
+    def test_the_chain_decides_which_unheld_segment_to_use(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        for law, original, changed in (
+            ("a missing keeper description permits only a proven segment of the requested identity",
+             "if !matches!(&fetched, Err(Refusal::Unreachable | Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed)) {",
+             "if fetched.is_ok() {"),
+            ("a missing keeper description permits only a proven segment of the requested identity",
+             ".filter(|segment| segment.id == id)", ""),
+            ("the installed chain supplies the predecessor extent and authenticates the returned segment",
+             "description(fetched, unheld, id, base, end)", "description(fetched, unheld, id, base, base)"),
+            ("every live key above the cut is inspected even when a predecessor is unheld",
+             "chain.previous_past(segments, unheld, verifier).await?;", "chain.previous_past(segments, &[], verifier).await?;"),
+            ("the keeper scopes and readmits the drop with the same proof source before retiring its key",
+             "Log::drop_segment_past(self, segment, coverage, unheld)", "Log::drop_segment_past(self, segment, coverage, &[])"),
+            ("drop admission carries the same proof source into coverage",
+             "CoveredSegment::read(heads, segments, segment, coverage, unheld, verifier, fetch).await.map(|_| ())",
+             "CoveredSegment::read(heads, segments, segment, coverage, &[], verifier, fetch).await.map(|_| ())"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-log-calls", law, original, (changed,), source=self.logkeeper, manifest=LOGKEEPER_LOG_CALLS,
             )
 
     def test_votes_seals_and_stored_events_keep_their_conditions(self):

@@ -426,6 +426,8 @@
 -- The verified reply preserves KeeperQuorum, CertifiedWriter or SignedOnly so a caller can require keeper votes.
 -- A required quorum is sought in the current segment's latest acknowledgement and then in its retained vote entry.
 -- Only verified votes for the batch or a later batch within the same segment and the 64-link proof limit can satisfy it.
+-- The links within the votes consume the same budget as the links leading to the voted batch.
+-- A final signed absence remains available for Logkeeper to check with the other stores' evidence for that genesis.
 -- A writer commit inside that path does not stop the search.
 -- Supplied invalid votes invalidate the proof even if the writer signed a commit.
 -- Every seal advances exactly one version from the selected open head. An ended head cannot reopen.

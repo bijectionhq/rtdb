@@ -59,11 +59,11 @@ impl ScopedHeadRegisters {
             code: crate::errors::REFUSED_UNAVAILABLE.name.to_owned(),
             detail: "No handle can ask the keepers of the segment that this End gives up".into(),
         })?;
-        let owing = log.members_not_empty(&given_up.db, given_up.id(), given_up.members.as_slice(), given_up.issued_ms())
+        let owing = log.inspect_members(&given_up.db, given_up.id(), given_up.members.as_slice(), given_up.issued_ms())
             .await.map_err(|refusal| RegisterError::Refused {
                 code: crate::errors::LOG_SCOPE.name.to_owned(),
                 detail: format!("The keepers of the segment that this End gives up cannot be asked: {refusal:?}"),
-            })?;
+            })?.owing;
         let answering: Vec<_> = owing.iter().filter(|owing| owing.answered)
             .map(|owing| format!("{:032x}", owing.member.keeper.0)).collect();
         if answering.is_empty() { return Ok(()); }

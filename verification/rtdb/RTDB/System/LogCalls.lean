@@ -26,7 +26,7 @@ places where RTDB writes the head object itself.
 | Logkeeper's `Heads` | `HeadActs` (`log/src/database_scope/head_acts.rs`) | `replace`, with a Rust `Route` for each case of `SuccessorCut.Route` but `reseal`; `birth`; `retire_unborn`; `set_annex` |
 | Logkeeper's `Writer` | the seat (`log/src/seat.rs`, `writer/src/recovery.rs`) | `append` and `reseal`. The writer keeps its key private, so RTDB has no copy of it |
 | `SegmentKeys::delete` | `DatabaseLog::delete_segment_key` (`dead_keys.rs`) | the delete of a `DeadKey`, which only Logkeeper makes |
-| `Maintenance` | `DatabaseLog` | `fence`, `drop_segment`, `release` |
+| `Maintenance` | `DatabaseLog` | `fence`, `drop_segment_past`, `release` |
 | `HeadReads`, `SegmentReads` | `DatabaseLog` | reads |
 | Logkeeper's own `Log`, kept as `native` | `PoolLog` and `DatabaseLog` (`log/src/database_scope.rs`) | `probe_keys` and `wake_retirements` |
 | The store of the head objects | `ScopedHeadRegisters` (`log/src/scoped_head.rs`) | what Logkeeper's operations carry, and three writes of its own: `commit_exact_control`, `write_head` for evidence, and `write_head` for the claim, the cancel and the publication of a private restore |

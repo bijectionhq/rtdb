@@ -570,6 +570,10 @@ A stale collector cannot acknowledge a changed revision because completion uses 
 
 A parked segment, or an older segment that a later one replaced, can lose every keeper. The archive then describes it (`SegmentDescriptions`), because the pack at its base holds the whole genesis.
 This needs the proof that no keeper stores the segment (`DatabaseLog::probe_stored_nowhere`): each keeper signs that it stores nothing of it, or an operator recorded its store with `rtdb destroyed-keeper-store`. A keeper that is only silent keeps the segment, its key and every later segment.
+During a pass, RTDB shares complete `UnheldSegment` proofs across checkpoint confirmation, drop admission, key deletion and pre-barrier retirement.
+Logkeeper asks for the missing segment by id and range, checks its place in the chain, and rechecks admission at deletion.
+For example, retiring S1 under S3 can require the archived genesis of S2 even when S1 itself is readable.
+The pass keeps neither failed lookups nor key observations in the proof cache.
 The drop destroys the segment's own key. The keys of its records stay in their keyrings, because a puncture needs the ciphertext that only the keepers held.
 No erase relies on those keys, because each stored copy of a record's ciphertext is either sealed under the segment's key too or loses its record key here:
 

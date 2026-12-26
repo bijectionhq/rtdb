@@ -28,7 +28,7 @@ The first column is Logkeeper's CONTRACT 9.5, read at the pinned revision.
 | `read` | `Log::fresh`, `SegmentReads::read`, a settlement | `ask`, `look`, `answer`, `count` | `FenceCalls`, `FreshCalls.Answer`, `AppendCalls.Raised` |
 | `append` | `Writer::append` | `ask`, `look`, `batch`, `packet`, `note`, `count` | `AppendCalls.Sent` and `Raised`, `LogCalls.PacketTaken`, `Event.act` for a note |
 | `deleteKey` | `SegmentKeys::delete` with a `DeadKey` of `admit_covered_keys` or `admit_ended_keys` | `covered`, `ended` | `covered_act` over `DropCalls.Delete` and `Admitted`, `Event.act` for `ended` |
-| `dropSegment` | `Maintenance::drop_segment` | `ask`, `look`, `fence`, `covered`, `bytes` | as `fence`, `deleteKey` and `release` |
+| `dropSegment` | `Maintenance::drop_segment_past` | `ask`, `look`, `fence`, `covered`, `bytes` | as `fence`, `deleteKey` and `release` |
 | `probe` | `Log::probe_keys` | `key`, `sweep` | `Event.act` |
 | `maintain` | the worker of each node (`log/maintenance/idle.rs`), which `Log::wake_retirements` only hurries | `sweep`, `fence`, `bytes` | `Event.act`, and as `release` |
 | `seal` | `Log::seal`, `Writer::reseal` | those of `fence`; `declare`, `create`, `key`; then one of `close`, `wake`, `endParked`, `movePool`, `lose`; `sweep` | `SealCalls.Put` for `close`, `SealCalls.woke` for `wake`, `Event.act` for the rest |

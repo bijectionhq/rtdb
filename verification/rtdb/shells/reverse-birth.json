@@ -94,7 +94,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "the rolled segment archives evidence before its per-record punctures": "let\\s+writes\\s+=\\s+database\\.write_view\\(\\);\\s+writes\\.keep_segment_evidence\\(writer_epoch,\\s+log,\\s+\\&segment,\\s+end\\)\\.await\\?;\\s+writes\\.puncture_segment_records\\(log,\\s+\\&segment,\\s+end,\\s+basis\\)\\.await\\s+\\}\\)\\.await"
+        "the rolled segment archives evidence before its per-record punctures": "let\\s+writes\\s+=\\s+database\\.write_view\\(\\);\\s+writes\\.keep_segment_evidence\\(writer_epoch,\\s+log,\\s+\\&segment,\\s+end\\)\\.await\\?;\\s+writes\\.puncture_segment_records\\(log,\\s+\\&segment,\\s+end,\\s+basis,\\s+unheld\\)\\.await\\s+\\}\\)\\.await"
       }
     },
     {

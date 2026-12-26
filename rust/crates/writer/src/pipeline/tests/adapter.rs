@@ -5030,6 +5030,51 @@ async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_d
 }
 
 #[tokio::test]
+async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_successor_pack() {
+    use logkeeper_contract::{Lsn, Refusal};
+    use logkeeper_testkit::{FaultLog, LogCall};
+    use rtdb_history::{commit_proof::MAX_LINKS, writer_evidence::CommitEvidence};
+    use rtdb_reclaim_ledger::seal_archive::Archive;
+
+    let cell = Cell::new();
+    let (inner, registers) = cell.logs.scoped_handle(1);
+    let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
+    let log = cell.logs.pool_log(Arc::clone(&faults)).with_scoped_heads(registers).database(DATABASE);
+    let (_, mut writer, _) = super::seated::restorable_on(&cell, log).await;
+    let epoch = define_rows(&cell, &mut writer).await;
+    let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"first")]);
+    let receipt = submit(&mut writer, epoch, request).await;
+    let frame = writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::Standard).await.unwrap().unwrap();
+    let seal = frame.witness.seal.unwrap();
+    let later = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"last")]);
+    submit(&mut writer, epoch, later).await;
+    let crate::Roll::InPlace(voted) = writer.seat_lifecycle().roll_past_cut().await.unwrap() else { panic!("first roll") };
+    let authority = writer.authority().unwrap();
+    writer.writes().append_control(authority, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
+    let crate::Roll::InPlace(head) = writer.seat_lifecycle().roll_past_cut().await.unwrap() else { panic!("second roll") };
+    assert!(seal.last < voted && voted < head);
+
+    let units = cell.units();
+    let archive = Archive::new(units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard);
+    let successor = archive.retired(Lsn(u64::MAX)).await.unwrap().pop().unwrap();
+    cell.plant(&successor, Bytes::from_static(b"damaged")).await;
+    assert!(archive.seals_after(seal.last, head, MAX_LINKS).await.is_err());
+
+    let requirement = CommitRequirement::KeeperQuorum;
+    faults.inject(LogCall::Read, Refusal::Unreachable.into());
+    let proved = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
+    assert_eq!(faults.pending(LogCall::Read), 0);
+    assert_eq!(proved.commit.links.last().unwrap().last, voted);
+    assert_eq!(proved.commit.verify(
+        &frame.witness.genesis, &seal, frame.position().unwrap(), cell.logs.verifier().as_ref(),
+    ).unwrap(), CommitEvidence::KeeperQuorum);
+
+    faults.inject(LogCall::Read, Refusal::NotInScope.into());
+    let error = writer.write_view().commit_shown(frame, requirement).await.unwrap_err();
+    assert_eq!(error.code, rtdb_log::errors::LOG_SCOPE);
+}
+
+#[tokio::test]
 async fn a_short_page_does_not_restart_the_quorum_link_budget() {
     use logkeeper_testkit::FaultLog;
     use rtdb_history::commit_proof::MAX_LINKS;

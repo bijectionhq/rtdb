@@ -32,8 +32,14 @@ impl CommitRequirement {
     }
 }
 
-/// The most later seals one proof carries. A writer's unacknowledged batches are far fewer.
+/// The most later seals one proof carries, including the path inside its votes.
 pub const MAX_LINKS: usize = 64;
+
+/// How many seals may precede the votes in a proof. A vote set that
+/// already exceeds the limit cannot prove even its own batch here.
+pub fn link_budget(held: Option<&HeldVotes>) -> Option<usize> {
+    MAX_LINKS.checked_sub(held.map_or(0, HeldVotes::link_count))
+}
 
 /// The most bytes of keeper votes one proof carries. A quorum's votes with their certificate chains take a few kilobytes.
 pub const MAX_HELD_BYTES: usize = 64 << 10;
@@ -69,6 +75,7 @@ impl CommitProof {
             [] => None,
             bytes => Some(HeldVotes::decode(bytes).ok_or(Invalid::Malformed)?),
         };
+        if links.len() > link_budget(held.as_ref()).ok_or(Invalid::Malformed)? { return Err(Invalid::Malformed); }
         Ok(Self { links: links.iter().map(|link| seal(link.as_ref())).collect::<Result<_, _>>()?, successor, held })
     }
 
@@ -90,7 +97,7 @@ impl CommitProof {
     pub fn verify(
         &self, segment: &SegmentGenesis, seal: &BatchSeal, at: Lsn, trust: &dyn EvidenceVerifier,
     ) -> Result<CommitEvidence, Invalid> {
-        if self.links.len() > MAX_LINKS { return Err(Invalid::Malformed); }
+        if self.links.len() > link_budget(self.held.as_ref()).ok_or(Invalid::Malformed)? { return Err(Invalid::Malformed); }
         let links = self.links.iter().map(|link| VerifiedSeal::verify(segment, link)).collect::<Result<Vec<_>, _>>()
             .map_err(|_| Invalid::Seal)?;
         let next = match self.successor.as_deref() {

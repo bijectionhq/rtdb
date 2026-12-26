@@ -1,7 +1,10 @@
 //! What an ended log still answers for generations that no stored root or sealed pack certifies.
 
-use logkeeper_contract::{BoxFuture, Checkpoint, DbRef, EndCause, Head, Lsn, Member, Predecessor, Refusal, SegmentGenesis, SegmentId, SegmentRef};
-use rtdb_effects::plan::{MayStop, drive};
+use logkeeper_contract::{
+    BoxFuture, Checkpoint, DbRef, EndCause, Head, Lsn, Member, Predecessor, ReadResult, Refusal, SegmentGenesis, SegmentId,
+    SegmentRef, SignedDrop, StoreGone, UnheldSegment,
+};
+use rtdb_effects::plan::{MayStop, drive, lent};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
@@ -52,6 +55,23 @@ pub enum UnreadableEvidence {
 pub struct DestroyedStore {
     pub member: Member,
     pub statement: String,
+}
+
+/// One completed inspection, kept until the caller selects either the
+/// disposal evidence or Logkeeper's checked proof for a predecessor walk.
+struct StoreEvidence {
+    signed: Vec<SignedDrop>,
+    destroyed: Vec<DestroyedStore>,
+}
+
+impl StoreEvidence {
+    fn prove(self, genesis: SegmentGenesis, verifier: &dyn logkeeper_contract::IdentityVerifier) -> Option<UnheldSegment> {
+        let stores: Vec<_> = self.signed.into_iter().map(StoreGone::Signed)
+            .chain(self.destroyed.into_iter().map(|gone| StoreGone::Destroyed {
+                keeper: gone.member.keeper, store: gone.member.store,
+            })).collect();
+        UnheldSegment::prove(genesis, &stores, verifier)
+    }
 }
 
 /// A range that can never be read again.
@@ -125,7 +145,7 @@ enum Stop {
 // These requests read only.
 impl MayStop<Stop> for walk::Ask<SegmentRef> {}
 impl MayStop<Stop> for segment_read::Ask {}
-impl MayStop<Stop> for nowhere::Ask<'_, Member> {}
+impl MayStop<Stop> for (nowhere::Ask<'_, Member>, Vec<SignedDrop>) {}
 impl MayStop<Stop> for extent_read::Ask<SegmentRef, SegmentKeepers> {}
 
 impl From<walk::Refusal> for Stop {
@@ -437,28 +457,30 @@ impl DatabaseLog {
         }
     }
 
-    /// Where the segment `id`, which ends at `end`, stands, described by `genesis`, a copy that did not come from a keeper.
-    /// `None` unless every keeper of the segment is proven to store nothing of it: until then a keeper can still describe it,
-    /// and its records can still be read. The id is the digest of the header, so a copy with another header is refused.
+    /// Certify a stored genesis for a predecessor walk. Each final signed reply and
+    /// each operator statement comes from the same inspection of the named stores.
     pub async fn probe_stored_nowhere(
         &self, id: SegmentId, end: Lsn, genesis: SegmentGenesis, destroyed: &dyn DestroyedStores,
-    ) -> Result<Option<SegmentRetirementProbe>> {
+    ) -> Result<Option<UnheldSegment>> {
         let segment = SegmentRef::new(genesis);
         if segment.id != id || !segment.db().same_database(&self.db) { return Err(log_error(Refusal::InvalidBasis)); }
-        if !self.segment_stored_nowhere(&segment, end, destroyed).await? { return Ok(None); }
-        let db = segment.db().clone();
-        self.retirement_after_description(&db, id, Ok(Some(segment))).await.map(Some).map_err(log_error)
-    }
-
-    /// Whether every keeper of `segment`, which ends at `end`, is proven to store nothing of it, so no record of it can be read
-    /// again. An outage proves nothing.
-    pub async fn segment_stored_nowhere(&self, segment: &SegmentRef, end: Lsn, destroyed: &dyn DestroyedStores) -> Result<bool> {
-        if !segment.consistent() { return Err(log_error(Refusal::InvalidBasis)); }
+        if !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) { return Err(log_error(Refusal::Corrupted)); }
         let named = Named {
-            db: segment.db(), id: segment.id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
+            db: segment.db(), id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
             base: segment.genesis.base, end,
         };
-        decided(self.stored_nowhere(&named, segment.genesis.base.0, destroyed).await)
+        match self.store_evidence(&named, named.base.0, destroyed).await {
+            Ok(evidence) => Ok(evidence.prove(segment.genesis, self.verifier.now())),
+            Err(Stop::Undecided(_)) => Ok(None),
+            Err(Stop::Failed(error)) => Err(error),
+        }
+    }
+
+    /// A proof can be shared across the walk, but the live key observation cannot.
+    pub async fn probe_unheld_retirement(&self, unheld: &UnheldSegment) -> ReadResult<SegmentRetirementProbe> {
+        let segment = unheld.segment();
+        if !segment.db().same_database(&self.db) { return Err(Refusal::InvalidBasis); }
+        self.retirement_after_description(segment.db(), segment.id, Ok(Some(segment.clone()))).await
     }
 
     /// Whether nothing of the segments that `head`, a declared loss, gave up is stored anywhere any more: every member says so
@@ -486,14 +508,23 @@ impl DatabaseLog {
     async fn stored_nowhere(
         &self, named: &Named<'_>, from: u64, destroyed: &dyn DestroyedStores,
     ) -> std::result::Result<UnreadableEvidence, Stop> {
-        // The request borrows the members, so the closure takes its type from `drive`.
-        let judged = drive(nowhere::begin(named.members), |ask| async move {
-            Ok::<_, Stop>(match ask {
+        let evidence = self.store_evidence(named, from, destroyed).await?;
+        Ok(UnreadableEvidence::StoredNowhere { segment: named.id, destroyed: evidence.destroyed })
+    }
+
+    async fn store_evidence(
+        &self, named: &Named<'_>, from: u64, destroyed: &dyn DestroyedStores,
+    ) -> std::result::Result<StoreEvidence, Stop> {
+        let first = lent(nowhere::begin(named.members), Vec::new());
+        let (judged, signed) = drive(first, |(ask, mut signed)| async move {
+            let told = match ask {
                 nowhere::Ask::Members(members) => {
-                    match self.members_not_empty(named.db, named.id, members, named.issued_by_ms).await {
-                        Ok(owing) => nowhere::Told::Owing(
-                            owing.into_iter().map(|Owing { member, answered }| nowhere::Owes { member, answered }).collect(),
-                        ),
+                    match self.inspect_members(named.db, named.id, members, named.issued_by_ms).await {
+                        Ok(inspected) => {
+                            signed = inspected.signed;
+                            nowhere::Told::Owing(inspected.owing.into_iter()
+                                .map(|Owing { member, answered }| nowhere::Owes { member, answered }).collect())
+                        }
                         Err(Refusal::NotInScope) => nowhere::Told::OtherPool,
                         Err(refusal) => return Err(log_error(refusal).into()),
                     }
@@ -509,22 +540,21 @@ impl DatabaseLog {
                     }
                     nowhere::Told::Reported { member }
                 }
-            })
+            };
+            Ok::<_, Stop>((told, signed))
         }).await?;
-        judge(named, from, judged)
+        let destroyed = judge(named, from, judged)?;
+        Ok(StoreEvidence { signed, destroyed })
     }
 }
 
 /// What the answers of all members say of the segment that `named` names.
 fn judge(
     named: &Named<'_>, from: u64, judged: std::result::Result<Vec<(Member, String)>, nowhere::Refusal<Member>>,
-) -> std::result::Result<UnreadableEvidence, Stop> {
+) -> std::result::Result<Vec<DestroyedStore>, Stop> {
     let undecided = |waits| Stop::Undecided(UndecidedSegment { segment: named.id, from, waits });
     match judged {
-        Ok(stated) => Ok(UnreadableEvidence::StoredNowhere {
-            segment: named.id,
-            destroyed: stated.into_iter().map(|(member, statement)| DestroyedStore { member, statement }).collect(),
-        }),
+        Ok(stated) => Ok(stated.into_iter().map(|(member, statement)| DestroyedStore { member, statement }).collect()),
         Err(nowhere::Refusal::OtherPool) =>
             Err(undecided(UndecidedOn::OtherPool { pool: named.db.pool.name.as_str().to_owned() })),
         Err(nowhere::Refusal::Members { silent, answering }) => Err(undecided(UndecidedOn::Members { silent, answering })),
@@ -545,6 +575,28 @@ mod tests {
             zone: logkeeper_contract::Zone::new("z1").unwrap(),
             store: logkeeper_contract::StoreIncarnation(id + 100),
         }
+    }
+
+    #[test]
+    fn archived_genesis_needs_exact_evidence_for_each_store() {
+        use logkeeper_contract::{ClockBounds, DropState, Signer};
+        use logkeeper_testkit::TestIdentities;
+
+        let genesis = crate::sealed_frame::tests::test_genesis(&Signer::from_seed(&[1; 32]), Lsn(1));
+        let identities = TestIdentities::new();
+        let signed = |member: &Member, state| {
+            let signer = identities.issue(member.keeper, member.zone.clone());
+            SignedDrop::sign(&signer, member.store, genesis.id(), state, 1_000, ClockBounds::DEFAULT).unwrap()
+        };
+        let [one, two, three] = genesis.members.as_slice() else { panic!("three-member genesis") };
+        let prove = |state, member| StoreEvidence {
+            signed: vec![signed(one, DropState::Dropped), signed(two, state)],
+            destroyed: vec![DestroyedStore { member, statement: "destroyed".to_owned() }],
+        }.prove(genesis.clone(), &identities);
+        assert!(prove(DropState::Absent, three.clone()).is_none());
+        assert!(prove(DropState::Dropped, Member { store: two.store, ..three.clone() }).is_none());
+        let proof = prove(DropState::Dropped, three.clone()).unwrap();
+        assert_eq!(proof.segment().genesis, genesis);
     }
 
     #[test]

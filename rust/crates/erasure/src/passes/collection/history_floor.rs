@@ -61,7 +61,7 @@ impl ByReachability {
             let descriptions = rtdb_reclaim_ledger::segment_description::SegmentDescriptions {
                 store, domain: storage.domain_name(), destroyed,
             };
-            match descriptions.probe_parked(log, checkpoint, &roots).await.map_err(rtdb_log::log_error)? {
+            match descriptions.probe_parked(log, checkpoint, &roots, &descriptions.source(log)).await.map_err(rtdb_log::log_error)? {
                 None => None,
                 Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => Some(checkpoint),
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(HistoryWriter::Prune),

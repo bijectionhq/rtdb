@@ -40,8 +40,10 @@ impl DatabaseLog {
     /// Completes the ledger's decision: Logkeeper verifies the evidence and the stored root of `cut`'s checkpoint and finds
     /// it on the chain that the public head names. Only the ledger can make a [`TrimCut`], and `TrimBasis` never gives its
     /// own back, so no other caller has one to pass.
-    pub async fn confirm_trim(&self, cut: TrimCut, roots: &dyn RootFetch) -> ReadResult<TrimBasis> {
-        let named = self.name_checkpoint(cut.checkpoint(), roots).await?;
+    pub async fn confirm_trim(
+        &self, cut: TrimCut, roots: &dyn RootFetch, unheld: &dyn logkeeper_contract::UnheldSource,
+    ) -> ReadResult<TrimBasis> {
+        let named = self.name_checkpoint_past(cut.checkpoint(), roots, unheld).await?;
         Ok(TrimBasis { cut, named })
     }
 }

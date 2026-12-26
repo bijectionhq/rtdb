@@ -2376,7 +2376,9 @@ impl FlushWriter<'_> {
             Some(published) => published.trim_evidence(),
             None => TrimEvidence::Parked(coverage.clone()),
         };
-        let decided = self.database.write_view().trim_decision(&seat.log, trimmed).await?;
+        let descriptions = super::cut_evidence::segment_descriptions(self.database.store.as_ref(), &self.database.options);
+        let unheld = descriptions.source(&seat.log);
+        let decided = self.database.write_view().trim_decision(&seat.log, trimmed, &unheld).await?;
         let basis = &match decided {
             Ok(basis) => basis,
             // The records stay under this root for good. A root cut now lies in the head's own segment, which names it.
@@ -2394,7 +2396,7 @@ impl FlushWriter<'_> {
                 database, writer_epoch, records: &records, stand: &stand, basis, coverage, drop_limit, through,
                 published_reference: published_reference.as_ref(), register: root_register.as_ref(), parked: parked_fallback_checkpoint,
                 log: &database.db_log.seat().ok_or_else(no_writer)?.log,
-                descriptions: super::cut_evidence::segment_descriptions(database.store.as_ref(), &database.options),
+                descriptions, unheld: &unheld,
                 walk: DownwardWalk::below(&stand), extents: BTreeMap::new(), described: None, clearing: None,
             };
             let Ok((end, port)) = drive(
@@ -2412,6 +2414,7 @@ impl FlushWriter<'_> {
                     "A step of the segment drops answered another one")),
             })
         };
+        drop(unheld);
         match result {
             Ok((Pass::Clearing, clearing)) => {
                 self.database.residual_sweep = clearing;
@@ -2690,6 +2693,7 @@ struct SweepPort<'a> {
     log: &'a rtdb_log::DatabaseLog,
     records: &'a CollectionRecords<'a>,
     descriptions: rtdb_reclaim_ledger::segment_description::SegmentDescriptions<'a>,
+    unheld: &'a dyn logkeeper_contract::UnheldSource,
     stand: &'a rtdb_log::seat::Stand,
     basis: &'a rtdb_log::TrimBasis,
     coverage: &'a logkeeper_contract::Checkpoint,
@@ -2756,8 +2760,8 @@ impl SweepPort<'_> {
                 let id = logkeeper_contract::SegmentId(span.segment);
                 let described = match how {
                     JournalledDrop::Checkpoint =>
-                        log.segments.genesis(&log.db, id, &self.coverage.genesis().members).await.map(Some),
-                    JournalledDrop::Recorded => self.descriptions.recorded(log, id, Lsn(span.base), Lsn(span.end)).await,
+                        self.descriptions.checkpoint(log, self.coverage, self.unheld).await,
+                    JournalledDrop::Recorded => self.descriptions.recorded(log, id, Lsn(span.base), Lsn(span.end), self.unheld).await,
                     JournalledDrop::Walked | JournalledDrop::Follow | JournalledDrop::Stop => Ok(self.described.take()),
                 };
                 // Only an answer says that nobody describes the segment. Its key may be destroyed since, and the run follows it.
@@ -2784,13 +2788,14 @@ impl SweepPort<'_> {
             }
             Ask::Tail => {
                 let (coverage, basis, writer_epoch, ledger) = (self.coverage, self.basis, self.writer_epoch, records);
+                let unheld = self.unheld;
                 let roots: &dyn logkeeper_contract::RootFetch = database.options.parent_roots.as_ref();
                 let dropped = match self.through {
                     Some(through) => database.db_log.drop_covered(coverage, through, |segment, end| async move {
-                        ledger.drop_journalled_segment(log, &segment, end, basis, roots, || async {
+                        ledger.drop_journalled_segment(log, &segment, end, basis, roots, unheld, || async {
                             let writes = database.write_view();
                             writes.keep_segment_evidence(writer_epoch, log, &segment, end).await?;
-                            writes.puncture_segment_records(log, &segment, end, basis).await
+                            writes.puncture_segment_records(log, &segment, end, basis, unheld).await
                         }).await
                     }).await,
                     None => Ok(()),
@@ -2806,10 +2811,10 @@ impl SweepPort<'_> {
         use rtdb_reclaim_ledger::collection::SegmentExtent;
         let Some((id, base, end)) = immediate_local_predecessor(&self.walk.oldest, &self.log.db) else { return Ok(Below::Nothing) };
         let probed = match &self.walk.oldest.genesis.predecessor {
-            logkeeper_contract::Predecessor::Checkpoint(parked) => super::cut_evidence::probe_parked_segment(
-                self.log, self.database.store.as_ref(), &self.database.options, parked,
+            logkeeper_contract::Predecessor::Checkpoint(parked) => self.descriptions.probe_parked(
+                self.log, parked, self.database.options.parent_roots.as_ref(), self.unheld,
             ).await,
-            _ => self.descriptions.probe_predecessor(self.log, &self.walk.oldest).await,
+            _ => self.descriptions.probe_predecessor(self.log, &self.walk.oldest, self.unheld).await,
         }.map_err(rtdb_log::log_error)?;
         let Some(probe) = probed else { return Ok(Below::Nothing) };
         let (segment, extent) = match &probe {
@@ -2857,7 +2862,7 @@ impl SweepPort<'_> {
         };
         let authorized = log.authorize_pre_barrier_retirement(
             observed, self.basis, &accounted, self.published_reference, self.drop_limit,
-            &self.walk.live, &self.walk.tombstoned, &self.walk.oldest, held_segments,
+            &self.walk.live, &self.walk.tombstoned, &self.walk.oldest, held_segments, self.unheld,
         ).await?;
         let Some(auth) = authorized else { return Ok(false) };
         let mut sweep = ResidualSweep {
@@ -2900,15 +2905,15 @@ impl SweepPort<'_> {
         let parked = self.parked_at(span);
         // The register may have moved past the park's own seal. The segment then goes under the current root.
         let seal = match parked.filter(|seal| self.register.is_some_and(|register| register.selects_seal(seal))) {
-            Some(seal) => Some(database.write_view().trim_basis(log, TrimEvidence::Parked(seal.clone()))
+            Some(seal) => Some(database.write_view().trim_basis(log, TrimEvidence::Parked(seal.clone()), self.unheld)
                 .await.map_err(DropCoveredError::Evidence)?),
             None => None,
         };
         let basis = seal.as_ref().unwrap_or(self.basis);
-        self.records.drop_journalled_segment(log, &described, end, basis, database.options.parent_roots.as_ref(), || async {
+        self.records.drop_journalled_segment(log, &described, end, basis, database.options.parent_roots.as_ref(), self.unheld, || async {
             let writes = database.write_view();
             if parked.is_none() { writes.keep_segment_evidence(writer_epoch, log, &described, end).await?; }
-            writes.puncture_segment_records(log, &described, end, basis).await
+            writes.puncture_segment_records(log, &described, end, basis, self.unheld).await
         }).await
     }
 }

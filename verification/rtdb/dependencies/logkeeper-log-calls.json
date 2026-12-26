@@ -7,7 +7,27 @@
       "require": {
         "Heads has these calls and no other": "pub trait Heads\\b[^{]*\\{(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn birth\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn retire_unborn\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn seal\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn set_annex\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n\\}\\n",
         "Writer has these calls and no other": "pub trait Writer\\b[^{]*\\{(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn segment\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn installed_head\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn send\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn append_with_ceiling\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn crowded\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn ready\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn checkpoint\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn committed_seal\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn committed_seal_holding\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn stamps\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn tenure_signer\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn settle_live\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn needs_reseal\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn reseal\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n\\}\\n",
+        "UnheldSource has these calls and no other": "pub trait UnheldSource: Send \\+ Sync \\{\\s+fn lookup\\(&self, id: SegmentId, base: Lsn, end: Lsn\\) -> BoxFuture<'_, ReadResult<Option<UnheldSegment>>>;\\s+\\}",
+        "a missing keeper description permits only a proven segment of the requested identity": "async fn description\\([^{]*\\{\\s+if !matches!\\(&fetched, Err\\(Refusal::Unreachable \\| Refusal::NotFound \\| Refusal::Punctured \\| Refusal::Lapsed\\)\\) \\{\\s+return fetched;\\s+\\}\\s+let proof = source\\.lookup\\(id, base, end\\)\\.await\\?;\\s+let stored = proof\\.as_ref\\(\\)\\.map\\(UnheldSegment::segment\\)\\.filter\\(\\|segment\\| segment\\.id == id\\);\\s+described\\(fetched, stored, SegmentRef::clone\\)\\s+\\}",
+        "the installed chain supplies the predecessor extent and authenticates the returned segment": "async fn previous_past\\([^{]*\\{\\s+let \\(id, base, end, _, _\\) = demand\\(self\\.current\\(\\)\\.genesis\\.predecessor\\.closed_segment\\(\\), Refusal::InvalidBasis\\)\\?;\\s+let fetched = must_exist\\(segments\\.predecessor\\(self\\.current\\(\\)\\)\\.await, Refusal::InvalidBasis\\);\\s+let older = description\\(fetched, unheld, id, base, end\\)\\.await\\?;\\s+self\\.step\\(\\s+older, \\|s\\| Self::authentic\\(s, verifier\\), verifier\\.now\\(\\)\\.replication\\(\\),\\s+&check_kept\\(verifier\\), crate::chain_base, crate::sign::verify_signature,",
+        "drop admission carries the same proof source into coverage": "pub async fn admit_drop\\([^{]*?unheld: &dyn UnheldSource,[^{]*\\{\\s+CoveredSegment::read\\(heads, segments, segment, coverage, unheld, verifier, fetch\\)\\.await\\.map\\(\\|_\\| \\(\\)\\)",
         "Maintenance has these calls and no other": "pub trait Maintenance\\b[^{]*\\{(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn fence\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn drop_segment\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn drop_segment_past\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn release\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n\\}\\n"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/dead_keys.rs"
+      ],
+      "require": {
+        "every live key above the cut is inspected even when a predecessor is unheld": "let mut chain = HeadWalk::open\\(head, db, verifier\\)\\?;\\s+loop \\{\\s+let current = chain\\.current\\(\\);\\s+let before = current\\.genesis\\.predecessor_end\\(\\);\\s+let key = demand\\(keys\\.inspect_live\\(current\\.db\\(\\)\\.db, current\\.id\\)\\.await\\?, Refusal::Needed \\{ through \\}\\)\\?;\\s+match demand\\(ceiling\\.meet\\(current\\.id, current\\.db\\(\\), before, &key\\), Refusal::Corrupted\\)\\? \\{\\s+Depth::Reached\\(dead\\) => return Ok\\(dead\\),\\s+Depth::Above\\(next\\) => ceiling = next,\\s+\\}\\s+demand\\(current\\.genesis\\.predecessor\\.segment\\(\\), Refusal::Needed \\{ through: before \\}\\)\\?;\\s+chain\\.previous_past\\(segments, unheld, verifier\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "src/log/maintenance.rs"
+      ],
+      "require": {
+        "the keeper scopes and readmits the drop with the same proof source before retiring its key": "(?s)pub async fn drop_segment_past\\([^{]*unheld: &dyn UnheldSource,[^{]*\\{\\s+self\\.scoped_segment\\(segment\\)\\?;\\s+let roots = self\\.roots\\(\\);\\s+(?://[^\\n]*\\n\\s*)*let dead = admit_retirement\\(\\s+self,\\s+self,\\s+self\\.segments\\.segment_keys\\.as_ref\\(\\),\\s+segment,\\s+coverage,\\s+unheld,\\s+self\\.evidence_verifier\\(\\),\\s+roots\\.as_ref\\(\\),\\s+\\)\\s+\\.await\\?;\\s+(?://[^\\n]*\\n\\s*)*self\\.retire_key\\(&dead\\)\\.await\\?;.*?Box::pin\\(Log::drop_segment_past\\(self, segment, coverage, unheld\\)\\)"
       }
     },
     {

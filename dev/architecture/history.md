@@ -4,6 +4,12 @@ The [base persisted-family carrier freeze](history-codec-baseline.md) records th
 
 Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
+## Commit proof limits
+
+[CommitProof](../../rust/crates/history/src/commit_proof.rs) counts the seals from the original batch to the voted batch and those from the voted batch to the highest selected vote.
+Logkeeper supplies the second count through `HeldVotes::link_count`.
+Both the decoder and the verifier enforce the same total of at most 64 seals, independently of the 64 KiB limit on encoded votes.
+
 ## Comparing an occupied receipt across recovery modes
 
 `RTDB.System.Multi.RecoveredImage.SnapshotComparison.retry_iff` compares the standalone receipt decoder with the installed directory at a ready turn.

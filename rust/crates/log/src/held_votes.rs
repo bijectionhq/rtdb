@@ -15,7 +15,7 @@ use std::{future::Future, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{DbRef, Head, HeldVotes, Lsn, ReadResult, SegmentId, SegmentRef, VerifiedAppend};
-use rtdb_history::commit_proof::{MAX_HELD_BYTES, MAX_LINKS};
+use rtdb_history::commit_proof::{MAX_HELD_BYTES, MAX_LINKS, link_budget};
 
 use crate::DatabaseLog;
 use ledger::MAX_SEGMENTS;
@@ -41,7 +41,9 @@ pub(crate) type VoteLedger = ledger::Ledger<HeldVotes>;
 
 impl KeptVotes {
     pub(crate) fn of(append: &VerifiedAppend) -> Option<Self> {
-        Some(Self { last: append.end(), votes: HeldVotes::of(append)? })
+        let votes = HeldVotes::of(append)?;
+        link_budget(Some(&votes))?;
+        Some(Self { last: append.end(), votes })
     }
 }
 
@@ -64,7 +66,10 @@ impl VoteLedger {
         while !rest.is_empty() {
             if sets.len() == MAX_SEGMENTS { return None; }
             let (segment, last, votes, tail) = entry::read(rest)?;
-            let kept = KeptVotes { last: Lsn(last), votes: HeldVotes::decode(votes)? };
+            if votes.len() > MAX_HELD_BYTES { return None; }
+            let votes = HeldVotes::decode(votes)?;
+            link_budget(Some(&votes))?;
+            let kept = KeptVotes { last: Lsn(last), votes };
             sets.push((SegmentId(u128::from_be_bytes(segment)), kept));
             rest = tail;
         }
@@ -98,6 +103,7 @@ impl DatabaseLog {
 
     async fn store_votes(&self, segment: &SegmentRef, kept: &KeptVotes) -> ReadResult<()> {
         let Some(registers) = &self.scoped_heads else { return Ok(()) };
+        if link_budget(Some(&kept.votes)).is_none() { return Ok(()); }
         let mut votes = Vec::new();
         kept.votes.put(&mut votes);
         if votes.len() > MAX_HELD_BYTES { return Ok(()); }

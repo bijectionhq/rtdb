@@ -570,7 +570,7 @@ impl Maintenance for Hooked {
     }
     fn drop_segment_past<'a>(
         &'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint,
-        unheld: &'a [logkeeper_contract::UnheldSegment],
+        unheld: &'a dyn logkeeper_contract::UnheldSource,
     ) -> BoxFuture<'a, WriteResult<()>> {
         Maintenance::drop_segment_past(&*self.inner, segment, coverage, unheld)
     }

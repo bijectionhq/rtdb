@@ -21,6 +21,7 @@
         "contract/src/named_checkpoint.rs"
       ],
       "require": {
+        "a resumed walk authenticates even an archived genesis under the named checkpoint": "async fn resume\\([^{]*\\{\\s+let header = basis\\.genesis\\(\\);\\s+let fetched = segments\\.genesis\\(&header\\.db, header\\.id\\(\\), &header\\.members\\)\\.await;\\s+let older = description\\(fetched, unheld, header\\.id\\(\\), header\\.base, basis\\.through\\)\\.await\\?;\\s+HeadWalk::resumed\\(\\s+version, header\\.id\\(\\), header, db, older,\\s+\\|segment, header\\| logkeeper_law::same\\(&segment\\.genesis\\.header\\(\\), header\\),\\s+\\|segment\\| HeadWalk::authentic\\(segment, verifier\\),",
         "a named checkpoint had its root fetched before the head was asked": "Self::confirm_past\\(checkpoint,\\s+&\\[\\],\\s+heads,\\s+segments,\\s+verifier,\\s+fetch\\)\\.await\\s+\\}[\\s\\S]*?checkpoint\\.verify\\(verifier,\\s+fetch\\)\\.await\\?;\\s+let\\s+head\\s+=\\s+demand\\(heads\\.public_head\\(&checkpoint\\.db\\)\\.await\\?,\\s+Refusal::NotFound\\)\\?;\\s+checkpoint\\.named_past\\(head,\\s+segments,\\s+unheld,\\s+verifier\\)\\.await\\?;\\s+Ok\\(Self\\(checkpoint\\)\\)"
       }
     },

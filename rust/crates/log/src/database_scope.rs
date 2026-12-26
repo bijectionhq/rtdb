@@ -1233,21 +1233,27 @@ impl DatabaseLog {
     /// The permission to reclaim below `checkpoint`: its evidence verifies, its root is stored, and the public head of its
     /// database names its cut. A restore's private view names nothing, since its turn can be cancelled.
     pub async fn name_checkpoint(&self, checkpoint: &Checkpoint, roots: &dyn RootFetch) -> ReadResult<NamedCheckpoint> {
+        self.name_checkpoint_past(checkpoint, roots, &[]).await
+    }
+
+    pub(crate) async fn name_checkpoint_past(
+        &self, checkpoint: &Checkpoint, roots: &dyn RootFetch, unheld: &dyn logkeeper_contract::UnheldSource,
+    ) -> ReadResult<NamedCheckpoint> {
         self.require_public_head()?;
-        NamedCheckpoint::confirm(
-            checkpoint.clone(), self.head_reads.as_ref(), self.segments.as_ref(), self.verifier.as_ref(), roots,
+        NamedCheckpoint::confirm_past(
+            checkpoint.clone(), unheld, self.head_reads.as_ref(), self.segments.as_ref(), self.verifier.as_ref(), roots,
         ).await
     }
 
     /// Destroys the key of `segment`, whose records end at `end`, all below `basis`. Logkeeper finds the segment's end itself
     /// before it sends the delete, and refuses one past the same checkpoint, so a wrong `end` lets nothing more go.
     pub async fn drop_covered_segment(
-        &self, segment: &SegmentRef, end: Lsn, basis: &crate::TrimBasis,
+        &self, segment: &SegmentRef, end: Lsn, basis: &crate::TrimBasis, unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> WriteResult<RegionalSegmentDrop> {
         if !segment.consistent() || !segment.db().same_database(&self.db) || !basis.covers(segment.db(), end) {
             return Err(Refusal::InvalidBasis.into());
         }
-        self.maintenance.drop_segment(segment, basis.named()).await?;
+        self.maintenance.drop_segment_past(segment, basis.named(), unheld).await?;
         Ok(self.regional_segment_drop(segment.id))
     }
 
@@ -1427,6 +1433,7 @@ impl DatabaseLog {
         walked_tombstoned: &[SegmentRef],
         barrier_parent: &SegmentRef,
         held_segments: impl IntoIterator<Item = SegmentId>,
+        unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> Result<Option<PreBarrierAuthorization>> {
         let checkpoint = basis.checkpoint();
         let Head::Hot { genesis, .. } = &observed.head.value else {
@@ -1491,7 +1498,7 @@ impl DatabaseLog {
         };
         let covered = match logkeeper_contract::admit_covered_keys(
             self.head_reads.as_ref(), self.segments.as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, basis.named(),
-            &[], self.verifier.as_ref(),
+            unheld, self.verifier.as_ref(),
         ).await {
             Ok(covered) => covered,
             Err(refused @ (Refusal::Corrupted | Refusal::DamagedHead { .. } | Refusal::OtherReplication { .. })) =>
@@ -2598,10 +2605,11 @@ impl DatabaseLog {
     /// quorum reached, and only the installed chain says which end the segment has.
     pub async fn named_read_basis(
         &self, segment: &SegmentRef, named: &NamedCheckpoint, roots: &dyn RootFetch,
+        unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> ReadResult<NamedCheckpoint> {
         match self.sealed_read_basis(segment, named.checkpoint()).await? {
             std::borrow::Cow::Borrowed(_) => Ok(named.clone()),
-            std::borrow::Cow::Owned(sealed) => self.name_checkpoint(&sealed, roots).await,
+            std::borrow::Cow::Owned(sealed) => self.name_checkpoint_past(&sealed, roots, unheld).await,
         }
     }
 
@@ -2689,6 +2697,13 @@ impl DatabaseLog {
     pub async fn probe_parked_retirement(
         &self, checkpoint: &Checkpoint, roots: &dyn RootFetch,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
+        self.probe_parked_retirement_past(checkpoint, roots, &[]).await
+    }
+
+    /// Probe a park below missing intermediate segments with the same evidence as the drop.
+    pub async fn probe_parked_retirement_past(
+        &self, checkpoint: &Checkpoint, roots: &dyn RootFetch, unheld: &dyn logkeeper_contract::UnheldSource,
+    ) -> ReadResult<Option<SegmentRetirementProbe>> {
         let genesis = checkpoint.genesis();
         if !genesis.db.same_database(&self.db) {
             return Ok(None);
@@ -2708,7 +2723,7 @@ impl DatabaseLog {
             return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
         }
         let sealed = self.sealed_read_basis(&segment, checkpoint).await?;
-        let sealed = match self.name_checkpoint(&sealed, roots).await {
+        let sealed = match self.name_checkpoint_past(&sealed, roots, unheld).await {
             Ok(sealed) => sealed,
             // A newer root replaced this one, or a segment above it is gone. The parked segment goes under the newer root.
             Err(Refusal::RootAbsent | Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {

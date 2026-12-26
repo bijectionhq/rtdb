@@ -1600,7 +1600,7 @@ impl<'a> CollectionRecords<'a> {
     /// answers a recovery, and the archive answers whoever still asks for a frame.
     pub async fn drop_journalled_segment<Prepare>(
         &self, log: &DatabaseLog, segment: &SegmentRef, end: Lsn, basis: &TrimBasis, roots: &dyn RootFetch,
-        prepare: impl FnOnce() -> Prepare + Send,
+        unheld: &dyn logkeeper_contract::UnheldSource, prepare: impl FnOnce() -> Prepare + Send,
     ) -> std::result::Result<DropDisposition, DropCoveredError>
     where
         Prepare: std::future::Future<Output = Result<KeptRecords>> + Send,
@@ -1621,11 +1621,11 @@ impl<'a> CollectionRecords<'a> {
         match drop_gate::gate(prepared, basis.covers(&log.db, end), oldest) {
             Gate::StillNeeded => return Ok(DropDisposition::StillNeeded),
             Gate::Follow => return self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence),
-            Gate::Retry => return self.send_segment_drop(log, segment, extent, basis, LiveDrop::Retry).await,
+            Gate::Retry => return self.send_segment_drop(log, segment, extent, basis, unheld, LiveDrop::Retry).await,
             Gate::Admit => {}
         }
         let admission = logkeeper_contract::admit_drop(
-            log.head_reads.as_ref(), log.segments.as_ref(), segment, basis.named(), log.verifier.as_ref(), roots,
+            log.head_reads.as_ref(), log.segments.as_ref(), segment, basis.named(), unheld, log.verifier.as_ref(), roots,
         ).await;
         match admission {
             Ok(()) => {}
@@ -1636,7 +1636,7 @@ impl<'a> CollectionRecords<'a> {
         if !kept.covers(SegmentRange { first: segment.genesis.base, last: end, segment: segment.id.0 }) {
             return Err(DropCoveredError::Evidence(malformed_retirement()));
         }
-        self.send_segment_drop(log, segment, extent, basis, LiveDrop::Prepared).await
+        self.send_segment_drop(log, segment, extent, basis, unheld, LiveDrop::Prepared).await
     }
 
     /// The permanent lease seal precedes reclamation of the segment
@@ -1656,11 +1656,12 @@ impl<'a> CollectionRecords<'a> {
 
     /// [`send_drop_run`] decides each step.
     async fn send_segment_drop(
-        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis, request: LiveDrop,
+        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis,
+        unheld: &dyn logkeeper_contract::UnheldSource, request: LiveDrop,
     ) -> std::result::Result<DropDisposition, DropCoveredError> {
         let port = |act| async move {
             Ok::<_, Infallible>(
-                self.send_drop_act(log, segment, extent, basis, request, act).await.unwrap_or_else(send_drop_run::Told::Failed),
+                self.send_drop_act(log, segment, extent, basis, unheld, request, act).await.unwrap_or_else(send_drop_run::Told::Failed),
             )
         };
         let Ok(end) = drive(send_drop_run::begin(), port).await;
@@ -1675,7 +1676,8 @@ impl<'a> CollectionRecords<'a> {
 
     /// Carries out one act of [`send_drop_run`]. An error says nothing of whether a write or the drop landed.
     async fn send_drop_act(
-        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis, request: LiveDrop,
+        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis,
+        unheld: &dyn logkeeper_contract::UnheldSource, request: LiveDrop,
         act: send_drop_run::Act<RegionalSegmentDrop>,
     ) -> std::result::Result<send_drop_run::Told<RegionalSegmentDrop, DropCoveredError>, DropCoveredError> {
         use send_drop_run::{Act, Refused, Told};
@@ -1697,7 +1699,7 @@ impl<'a> CollectionRecords<'a> {
                 self.take_over_segment(log, segment.into()).await.map_err(DropCoveredError::Evidence)?;
                 Told::Owed
             }
-            Act::Drop => match log.drop_covered_segment(segment, Lsn(extent.end), basis).await {
+            Act::Drop => match log.drop_covered_segment(segment, Lsn(extent.end), basis, unheld).await {
                 Ok(acknowledgement) => Told::Gone(acknowledgement),
                 Err(WriteError::Definite(Refusal::Needed { .. })) => Told::Refused(Refused::Needed),
                 Err(WriteError::Definite(Refusal::NotFound)) => Told::Refused(Refused::NotFound),
@@ -4850,7 +4852,7 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::FenceCertificate>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn drop_segment_past<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::NamedCheckpoint, _: &'a [logkeeper_contract::UnheldSegment])
+        fn drop_segment_past<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::NamedCheckpoint, _: &'a dyn logkeeper_contract::UnheldSource)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
             unimplemented!("clock-only witness test harness")
         }

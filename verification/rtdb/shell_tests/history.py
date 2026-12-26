@@ -127,6 +127,7 @@ class HistoryShellTests(ShellCase):
             ("a key is destroyed or punctured by the listed modules", "keys.destroy_generation(name)"),
             ("a record is deleted by the listed modules", "self.store.delete(key)"),
             ("a log segment is dropped by the listed modules", "log.drop_segment(id)"),
+            ("a log segment is dropped by the listed modules", "log.drop_segment_past(id, basis, unheld)"),
             ("the deadline index is trimmed and swept by the listed modules", "index.delete_all(ended)"),
             ("a store tag is made of plain text only where a peer told it", "Tag::told_by_peer(key, text)"),
         ):
@@ -1530,6 +1531,10 @@ class HistoryShellTests(ShellCase):
              "fn schedule(edited: &Edited,", "fn schedule(edited: &RootRegister,"),
             ("park registration derives the catalog from the installed head",
              "checkpoint, admission, stored).await", "checkpoint, admission, stored);"),
+            ("the sweep reuses the trim source for queued drops, predecessors and covered keys",
+             "self.descriptions.checkpoint(log, self.coverage, self.unheld)", "self.descriptions.checkpoint(log, self.coverage, &[])"),
+            ("the sweep reuses the trim source for queued drops, predecessors and covered keys",
+             "held_segments, self.unheld,", "held_segments, &[],"),
             ("a residual sweep stops at the end of its trim basis", "let drop_limit = basis.limit(drop_limit);", ""),
             ("a resumed residual sweep stops at the end of its trim basis",
              "self.basis.limit(database.drop_limit()?)", "self.basis.checkpoint().through.min(database.drop_limit()?)"),

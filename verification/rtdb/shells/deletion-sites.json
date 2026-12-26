@@ -153,7 +153,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "forbid": {
-        "a log segment is dropped by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:drop_segment|drop_covered(?:_segments?)?|drop_journalled_segment|drop_parked_\\w+|drop_rolled_\\w+|drop_terminal_segment|drop_prepared_segments|retire_remaining_keys\\w*|retire_pre_barrier_keys|release_members)\\("
+        "a log segment is dropped by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:drop_segment(?:_past)?|drop_covered(?:_segments?)?|drop_journalled_segment|drop_parked_\\w+|drop_rolled_\\w+|drop_terminal_segment|drop_prepared_segments|retire_remaining_keys\\w*|retire_pre_barrier_keys|release_members)\\("
       }
     },
     {

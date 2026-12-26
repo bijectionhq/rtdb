@@ -9,12 +9,12 @@ The extent is omitted: `decide` checks it independently and it never changes the
 A refused edit (`none`) leaves the stored row unchanged, as `edit_segment_drop` writes nothing.
 
 The row licenses journal accounting only.
-Logkeeper's `drop_segment` admits the exact segment again in the call that deletes its key,
+Logkeeper's `drop_segment_past` admits the exact segment again in the call that deletes its key,
 so these laws bound what a delayed sender can do to the row, not when a key may be deleted.
 No phase before `settled` implies the key is destroyed: a row is `first g` while the key is live
-before `drop_segment` runs, and stays `first g` after the key is retired when the reply is lost.
+before `drop_segment_past` runs, and stays `first g` after the key is retired when the reply is lost.
 `settled` is written only after the regional tombstone acknowledgement (`acknowledge_segment_drop`),
-so it certifies key retirement and never removal of keeper member bytes, which `drop_segment` drops best effort.
+so it certifies key retirement and never removal of keeper member bytes, which `drop_segment_past` drops best effort.
 -/
 
 namespace RTDB.Reclaim.SegmentDropJournal

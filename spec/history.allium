@@ -1,4 +1,6 @@
 -- allium: 3
+-- A commit proof may carry at most 64 later seals across the path to the votes and the links within the votes.
+-- Decoding and verification reject a longer combined path even if each part fits on its own.
 -- A standalone embedded checkpoint freezes the materialized head and the suffix from the oldest feed or reaction hold, as if collecting through the head.
 -- Live collection caps the requested position at every stored after, linked child and reaction position, then takes the maximum with the existing floor.
 -- A standalone export uses the head as the request and has no linked children.

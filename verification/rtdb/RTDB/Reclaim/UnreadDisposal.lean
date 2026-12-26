@@ -805,7 +805,7 @@ def Keeper.reply (k : Keeper) : Reply :=
   | none => .silent
   | some store => if k.holds store then .holds store else .empty store
 
-/-- `owing` on Logkeeper’s `MemberAbsence::Empty`: only the store that the genesis named settles its member. -/
+/-- `signed_answer` retains Logkeeper’s `MemberAbsence::Empty` proof. Only the store named in the genesis settles its member. -/
 def Settled (k : Keeper) : Prop := k.reply = .empty k.named
 
 /-- `stored_nowhere`. A silent member whose exact store an operator recorded as destroyed enters as one that holds

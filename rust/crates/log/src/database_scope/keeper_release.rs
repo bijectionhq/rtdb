@@ -17,7 +17,7 @@ use bijection_effects::Monotonic;
 use logkeeper::{KeeperInspection, KeeperPort};
 use logkeeper_contract::{
     DbRef, EndCause, Head, EvidenceVerifier, IdentityVerifier, Member, MemberAbsence, Predecessor, ReadResult, Refusal,
-    ReleaseAnswer, ReleaseReply, RootBasis, SegmentHeader, SegmentId, SegmentRef,
+    ReleaseAnswer, ReleaseReply, RootBasis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
 };
 
 use super::{DatabaseLog, PoolLog, RegionalSegmentDrop, keeper_release_step as step, release_step};
@@ -82,6 +82,13 @@ pub(crate) struct Owing {
     pub(crate) answered: bool,
 }
 
+/// One inspection partitions the membership. The final replies and the
+/// operator's decisions for the remaining stores belong to the same round.
+pub(crate) struct Inspected {
+    pub(crate) signed: Vec<SignedDrop>,
+    pub(crate) owing: Vec<Owing>,
+}
+
 /// One segment of a walk down from the head.
 enum Link {
     Opened(SegmentRef),
@@ -124,7 +131,7 @@ fn released_members(
     }
     Ok(replies.into_iter().filter_map(|(member, reply)| {
         let answer = reply.absence(&member, segment, issued_by_ms, verifier);
-        let outstanding = owing(&member, answer).map(|duty| duty.answered);
+        let outstanding = signed_answer(&member, answer).err().map(|duty| duty.answered);
         if outstanding.is_some() && !recorded.contains(&member) { return None; }
         step::recorded_release(outstanding).map(|stated| MemberReleased { member, stated })
     }).collect())
@@ -132,14 +139,14 @@ fn released_members(
 
 /// An authenticated replacement cannot speak for the original store.
 /// Its reply leaves an operator's record of destruction applicable.
-fn owing(member: &Member, answer: MemberAbsence) -> Option<Owing> {
+fn signed_answer(member: &Member, answer: MemberAbsence) -> Result<SignedDrop, Owing> {
     let reply = match answer {
-        MemberAbsence::Empty => return None,
+        MemberAbsence::Empty(signed) => return Ok(signed),
         MemberAbsence::Silent => release_step::Reply::Silent,
         MemberAbsence::Reported(store) => release_step::Reply::Signed { same_store: store == member.store },
         MemberAbsence::Answered => release_step::Reply::Other,
     };
-    Some(Owing { member: member.clone(), answered: release_step::answered(reply) })
+    Err(Owing { member: member.clone(), answered: release_step::answered(reply) })
 }
 
 impl PoolLog {
@@ -151,22 +158,28 @@ impl PoolLog {
 }
 
 impl DatabaseLog {
-    /// The members that did not say themselves that they store nothing of `segment`, whose genesis named `members`. Silence,
-    /// a timeout and every other answer leave a member in the list. `NotInScope` when the segment belongs to another pool.
-    pub(crate) async fn members_not_empty(
+    /// Ask every member once, preserving the exact signed answers for the archived genesis.
+    /// Silence, a timeout and any non-final answer leave the member owing.
+    pub(crate) async fn inspect_members(
         &self, db: &DbRef, segment: SegmentId, members: &[Member], issued_by_ms: u64,
-    ) -> ReadResult<Vec<Owing>> {
+    ) -> ReadResult<Inspected> {
         let Some(keepers) = release_step::inspection(
             self.own_keepers.as_ref(), db.same_database(&self.db), db.pool == self.db.pool,
         ) else {
             return Err(Refusal::NotInScope);
         };
         let (monotonic, verifier) = (self.monotonic.as_ref(), self.verifier.as_ref());
-        let answers = join_all(members.iter().map(|member| async move {
-            let reply = keepers.ask_empty(monotonic, member, segment, issued_by_ms, verifier).await;
-            owing(member, reply)
+        let answers = join_all(members.iter().map(|member| {
+            keepers.ask_empty(monotonic, member, segment, issued_by_ms, verifier)
         })).await;
-        Ok(answers.into_iter().flatten().collect())
+        let mut inspected = Inspected { signed: Vec::new(), owing: Vec::new() };
+        for (member, answer) in members.iter().zip(answers) {
+            match signed_answer(member, answer) {
+                Ok(signed) => inspected.signed.push(signed),
+                Err(duty) => inspected.owing.push(duty),
+            }
+        }
+        Ok(inspected)
     }
 
     /// Whether this node's pool is the one that must ask the keepers of `kept`.
@@ -295,7 +308,7 @@ impl DatabaseLog {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{ClockBounds, DropState, KeeperId, SignedDrop, StoreIncarnation, Zone};
+    use logkeeper_contract::{ClockBounds, DropState, KeeperId, StoreIncarnation, Zone};
     use logkeeper_testkit::TestIdentities;
 
     use super::*;
@@ -347,14 +360,16 @@ mod tests {
     #[test]
     fn only_a_final_absence_releases_the_member_without_a_destruction_record() {
         let member = Member { keeper: KeeperId(1), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(1) };
-        assert_eq!(owing(&member, MemberAbsence::Empty), None);
+        let signer = TestIdentities::new().issue(member.keeper, member.zone.clone());
+        let signed = SignedDrop::sign(&signer, member.store, SegmentId(1), DropState::Dropped, 1_000, ClockBounds::DEFAULT).unwrap();
+        assert_eq!(signed_answer(&member, MemberAbsence::Empty(signed.clone())), Ok(signed));
         for (reply, answered) in [
             (MemberAbsence::Silent, false),
             (MemberAbsence::Reported(StoreIncarnation(2)), false),
             (MemberAbsence::Reported(member.store), true),
             (MemberAbsence::Answered, true),
         ] {
-            assert_eq!(owing(&member, reply), Some(Owing { member: member.clone(), answered }));
+            assert_eq!(signed_answer(&member, reply), Err(Owing { member: member.clone(), answered }));
         }
     }
 }
