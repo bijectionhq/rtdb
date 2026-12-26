@@ -8953,6 +8953,8 @@ rust/crates/erasure/src/passes/erasure.rs	tell_unread	shell	thin erasure pass wr
 rust/crates/erasure/src/passes/erasure.rs	unsealed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	wake_instant	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	within_margin	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure/answers.rs	close_scope	shell	dispatches retirement decisions to disposal and held custody, then records joins before testing completion
+rust/crates/erasure/src/passes/erasure/answers.rs	readable_evidence	shell	decodes the recorded answer and logs failures, with retirement::addressed checking the cut
 rust/crates/erasure/src/passes/erasure/audit.rs	after_swap	shell	opens fresh buffers and forgets the held names
 rust/crates/erasure/src/passes/erasure/audit.rs	audit_erasures	shell	audits each owed position of an issuer; open callees: audit_erased_content (this file)
 rust/crates/erasure/src/passes/erasure/audit.rs	checkpoint	shell	writes the pending names as one batch and moves them to the clean ones

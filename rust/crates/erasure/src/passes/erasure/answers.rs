@@ -15,6 +15,10 @@ use uuid::Uuid;
 use super::{plan::{Erased, Member, SourceCuts}, walks::Joins};
 use crate::{passes::collector::Collector, progress::{EraseProgress, EraseProgressRecords, Walk}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retirement;
+use retirement::Home;
+
 /// The finished walk of every held-answer home in an erase's scope, with every database that joined the scope since the
 /// pass read it proved clean.
 /// Only [`Collector::close_scope`] forms one, and only it can form the record that settles the erase's store surfaces.
@@ -33,7 +37,7 @@ impl ScopeClosed {
 /// a read lease, while refusing the walk would keep every erase of the family open for ever.
 fn readable_evidence(database: Uuid, position: u64, body: &[u8]) -> Option<(TimedCut, AnswerErasure)> {
     match RecordedAnswer::recorded_erasure_for_purge(body) {
-        Ok(Some((cut, erasure))) if cut.basis.position() == position => Some((cut, erasure)),
+        Ok(Some((cut, erasure))) if retirement::addressed(cut.basis.position(), position) => Some((cut, erasure)),
         Ok(None) => None,
         Ok(Some(_)) | Err(_) => {
             tracing::warn!(%database, position, "Retiring a recorded answer that does not decode, or that names another cut than its address");
@@ -63,30 +67,33 @@ impl Collector {
         let store = self.storage.store();
         let imaged: BTreeSet<Uuid> = members.iter().map(|member| member.database).collect();
         for database in scope.iter().copied().collect::<BTreeSet<_>>() {
-            let imaged = imaged.contains(&database);
-            // The disposal of an issuer without an image empties its home, and a hold on a lost one can still keep it.
-            if !imaged && database == erased.issuer { continue; }
-            // A settled disposal listed this home empty, below a floor no later answer passes.
-            if !imaged && CollectionRecords::new(store.as_ref()).disposal_settled(database).await?.is_some() { continue; }
+            let imaged = match retirement::home(imaged.contains(&database), database == erased.issuer) {
+                Home::IssuerDisposal => continue,
+                Home::CheckDisposal => {
+                    if CollectionRecords::new(store.as_ref()).disposal_settled(database).await?.is_some() { continue; }
+                    false
+                }
+                Home::Imaged => true,
+            };
             HeldAnswers::new(self.storage.store().ephemeral_custody(), database, self.storage.object_names(database).await?)
                 .purge_matching(self.storage.store(), self.storage.object_retirement(), |address, body| {
-                    // Retire unrecognised bytes, including orphan parts and manifests.
-                    if !RecordedAnswer::is_recorded_body(body) { return Ok(true); }
-                    if !imaged { return Ok(true); }
-                    let Some((cut, erasure)) = readable_evidence(database, address.position, body) else { return Ok(true); };
-                    let source = source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database))?;
-                    let subjects = source.subjects(erased.subjects);
-                    Ok(erasure.intersects(
-                        |unit| erased.closed_units.contains(&unit.0),
-                        |table, version| subjects.slot(
-                            table, rtdb_value::id::Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal,
-                        ).is_some(),
-                    ))
+                    retirement::retire(imaged, RecordedAnswer::is_recorded_body(body), || {
+                        let (cut, erasure) = readable_evidence(database, address.position, body)?;
+                        Some(source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database)).map(|source| {
+                            let subjects = source.subjects(erased.subjects);
+                            erasure.intersects(
+                                |unit| erased.closed_units.contains(&unit.0),
+                                |table, version| subjects.slot(
+                                    table, rtdb_value::id::Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal,
+                                ).is_some(),
+                            )
+                        }))
+                    })
                 }).await?;
         }
         let joins = Joins::since(&self.storage, erased.issuer, erased.position, scope).await?;
         self.record_joins(progress, erased, &joins, walks).await?;
-        Ok(joins.unproven.is_empty().then_some(ScopeClosed(())))
+        Ok(retirement::complete(joins.unproven.len()).then_some(ScopeClosed(())))
     }
 }
 

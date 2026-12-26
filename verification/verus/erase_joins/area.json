@@ -4,9 +4,15 @@
     "--no-external-by-default"
   ],
   "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/answers.rs",
     "rust/crates/erasure/src/passes/erasure/audit.rs", "rust/crates/erasure/src/passes/erasure/walks.rs"
   ],
   "required_functions": {
+    "proof::retirement::home": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+    "proof::retirement::addressed": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+    "proof::retirement::retire": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+    "proof::retirement::complete": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+    "proof::only_a_checked_miss_survives": "verification/verus/erase_joins/proof.rs",
     "proof::production::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "proof::production::all_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "proof::production::pass_due": "rust/crates/erasure/src/passes/erasure/joins.rs",
@@ -22,6 +28,54 @@
     "proof::an_unwalked_owner_proves_nothing": "verification/verus/erase_joins/proof.rs"
   },
   "controls": {
+    "skip_a_predecessor_without_disposal": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+        "find": "else if issuer { Home::IssuerDisposal }",
+        "replace": "else if !issuer { Home::IssuerDisposal }"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs", "function": "home", "category": "postcondition not satisfied"}]
+    },
+    "accept_an_earlier_cut": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+        "find": "{ cut == address }",
+        "replace": "{ cut <= address }"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs", "function": "addressed", "category": "postcondition not satisfied"}]
+    },
+    "keep_answers_without_images": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+        "find": "if !imaged || !recorded { return Ok(true); }",
+        "replace": "if !imaged || !recorded { return Ok(false); }"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs", "function": "retire", "category": "postcondition not satisfied"}]
+    },
+    "keep_answers_without_evidence": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+        "find": "None => Ok(true),",
+        "replace": "None => Ok(false),"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs", "function": "retire", "category": "postcondition not satisfied"}]
+    },
+    "ignore_a_failed_source_binding": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+        "find": "Some(checked) => checked,",
+        "replace": "Some(checked) => match checked { Ok(hit) => Ok(hit), Err(_) => Ok(false) },"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs", "function": "retire", "category": "postcondition not satisfied"}]
+    },
+    "close_over_one_unproven_join": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+        "find": "{ unproven == 0 }",
+        "replace": "{ unproven <= 1 }"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs", "function": "complete", "category": "postcondition not satisfied"}]
+    },
     "judge_a_root_above_the_newest": {
       "mutate": [
         {

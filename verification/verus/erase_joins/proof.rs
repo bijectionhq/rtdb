@@ -9,9 +9,21 @@ pub mod algebra { pub use crate::members; }
 #[path = "../../../rust/crates/erasure/src/passes/erasure/joins.rs"]
 mod production;
 
+#[path = "../../../rust/crates/erasure/src/passes/erasure/answers/retirement.rs"]
+mod retirement;
+
 use vstd::prelude::*;
 
 verus! {
+
+/// A wrong address retires the answer. A failed binding at the right address blocks the pass.
+fn only_a_checked_miss_survives(imaged: bool, issuer: bool, recorded: bool, cut: u64, address: u64, checked: Result<bool, u8>) {
+    let has_image = matches!(retirement::home(imaged, issuer), retirement::Home::Imaged);
+    let evidence = if retirement::addressed(cut, address) { Some(checked) } else { None };
+    let judge = || -> (v: Option<Result<bool, u8>>) ensures v == evidence { evidence };
+    let result = retirement::retire(has_image, recorded, judge);
+    assert(result == if imaged && recorded && cut == address { checked } else { Ok::<bool, u8>(true) });
+}
 
 /// One root of a database: its position and whether it holds a row the erase covers.
 struct Root {

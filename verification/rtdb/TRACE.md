@@ -1121,7 +1121,7 @@ The table says what is registered. A run record says what passed.
 | [`erase_evidence`](../verus/erase_evidence/area.json) | 6 | 4 | `rust/crates/adapter-api/src/evidence/edep/observation.rs` |
 | [`erase_fences`](../verus/erase_fences/area.json) | 4 | 2 | `rust/crates/erase-ledger/src/mark_step.rs`, `rust/crates/row-deadlines/src/head_fence.rs` |
 | [`erase_hold`](../verus/erase_hold/area.json) | 4 | 4 | `rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs` |
-| [`erase_joins`](../verus/erase_joins/area.json) | 13 | 11 | `rust/crates/erasure/src/passes/erasure/joins.rs` |
+| [`erase_joins`](../verus/erase_joins/area.json) | 18 | 17 | `rust/crates/erasure/src/passes/erasure/answers/retirement.rs`, `rust/crates/erasure/src/passes/erasure/joins.rs` |
 | [`erase_last_word`](../verus/erase_last_word/area.json) | 18 | 14 | `rust/crates/erase-ledger/src/purge_archive/receipt_step.rs`, `rust/crates/erasure/src/passes/collection/last_word/word.rs` |
 | [`erase_limits`](../verus/erase_limits/area.json) | 4 | 3 | `rust/crates/erase-ledger/src/erase_ledger/limits.rs` |
 | [`erase_mark`](../verus/erase_mark/area.json) | 28 | 30 | `rust/crates/erase-ledger/src/masking_mark/decision.rs` |

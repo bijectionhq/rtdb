@@ -1257,7 +1257,8 @@ rust/crates/erasure/src/passes/collection/withdrawal.rs	rust/crates/erasure	kern
 rust/crates/erasure/src/passes/collector.rs	rust/crates/erasure	kernel	18	0	0	2	0	15	0	1	0	0	0	0	-
 rust/crates/erasure/src/passes/collector/collector_step.rs	rust/crates/erasure	kernel	7	5	0	0	0	0	0	0	0	2	5	0	w19_c05_steps
 rust/crates/erasure/src/passes/erasure.rs	rust/crates/erasure	kernel+test	82	0	0	4	0	11	0	59	4	4	0	0	-
-rust/crates/erasure/src/passes/erasure/answers.rs	rust/crates/erasure	kernel+test	4	0	0	1	0	2	0	0	1	0	0	0	-
+rust/crates/erasure/src/passes/erasure/answers.rs	rust/crates/erasure	kernel+test	4	0	0	1	0	0	0	2	1	0	0	0	-
+rust/crates/erasure/src/passes/erasure/answers/retirement.rs	rust/crates/erasure	kernel+test	6	4	0	0	0	0	0	0	1	1	4	0	erase_joins
 rust/crates/erasure/src/passes/erasure/asked_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	cold_line
 rust/crates/erasure/src/passes/erasure/audit.rs	rust/crates/erasure	kernel	34	0	0	2	0	4	0	28	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/audit/content_step.rs	rust/crates/erasure	kernel+test	14	10	2	0	0	0	0	0	1	1	12	0	w14_c02_steps

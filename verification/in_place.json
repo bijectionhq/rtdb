@@ -19686,6 +19686,10 @@
         "rtdb_erasure::passes::collector::collector_step::needs_custodian": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::same_database": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::wait_told": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+        "rtdb_erasure::passes::erasure::answers::retirement::addressed": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+        "rtdb_erasure::passes::erasure::answers::retirement::complete": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+        "rtdb_erasure::passes::erasure::answers::retirement::home": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+        "rtdb_erasure::passes::erasure::answers::retirement::retire": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
         "rtdb_erasure::passes::erasure::asked_step::asked_at": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::bears_value": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::joined": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -20429,6 +20433,30 @@
           "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
           "find": "    if next <= end {\n        let gap = (next, end);",
           "replace": "    if next < end {\n        let gap = (next, end);"
+        },
+        "purge_skips_unsettled_predecessor": {
+          "function": "rtdb_erasure::passes::erasure::answers::retirement::home",
+          "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+          "find": "else if issuer { Home::IssuerDisposal }",
+          "replace": "else if !issuer { Home::IssuerDisposal }"
+        },
+        "purge_trusts_an_earlier_cut": {
+          "function": "rtdb_erasure::passes::erasure::answers::retirement::addressed",
+          "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+          "find": "{ cut == address }",
+          "replace": "{ cut <= address }"
+        },
+        "purge_ignores_a_failed_binding": {
+          "function": "rtdb_erasure::passes::erasure::answers::retirement::retire",
+          "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+          "find": "Some(checked) => checked,",
+          "replace": "Some(checked) => match checked { Ok(hit) => Ok(hit), Err(_) => Ok(false) },"
+        },
+        "purge_closes_over_one_unproven_join": {
+          "function": "rtdb_erasure::passes::erasure::answers::retirement::complete",
+          "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+          "find": "{ unproven == 0 }",
+          "replace": "{ unproven <= 1 }"
         },
         "unreadable_units_only_count_at_exhaustion": {
           "function": "rtdb_erasure::passes::erasure::audit::verdict::Budget::leave_unread",
