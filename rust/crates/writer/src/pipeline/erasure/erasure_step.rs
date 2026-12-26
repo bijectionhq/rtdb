@@ -309,3 +309,41 @@ pub fn unreflected_erase(newest: Option<u64>, reflected: Option<u64>) -> Option<
         _ => None,
     }
 }
+
+/// Copies may precede the decision only when it has one arm and cannot observe its own preparation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!validation && !reads_copies && !alternative),
+))]
+pub fn may_prepare_copies(validation: bool, reads_copies: bool, alternative: bool) -> bool {
+    !(validation || reads_copies || alternative)
+}
+
+/// A batch that fits exactly stays in the erase record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (limit < bytes)))]
+pub fn copies_need_parts(bytes: u64, limit: u64) -> bool {
+    bytes > limit
+}
+
+/// Once preparation has begun, write every full part and drain even a short final part.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (waiting && (last || limit <= bytes)),
+))]
+pub fn write_copy_part(waiting: bool, last: bool, bytes: u64, limit: u64) -> bool {
+    waiting && (last || bytes >= limit)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn held_copies_drain_only_a_prepared_batch_and_resume_at_the_folded_part() {
+    assert!(!may_prepare_copies(false, true, false));
+    assert!(!may_prepare_copies(false, false, true));
+    assert!(!may_prepare_copies(true, false, false));
+    assert!(may_prepare_copies(false, false, false));
+    assert!(!copies_need_parts(7, 7) && copies_need_parts(8, 7));
+    assert!(write_copy_part(true, false, 7, 7));
+    assert!(write_copy_part(true, true, 1, 7));
+    assert!(!write_copy_part(true, false, 1, 7));
+    assert!(!write_copy_part(false, true, 0, 7));
+    assert!(resolution_part_matches(None, 4) && resolution_part_matches(Some(5), 5));
+    assert!(!resolution_part_matches(Some(5), 4) && !resolution_part_matches(Some(5), 6));
+}

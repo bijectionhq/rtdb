@@ -5,6 +5,7 @@
     "rust/crates/catalog/src/registry.rs",
     "rust/crates/cell-membership/src/membership.rs",
     "rust/crates/writer/src/pipeline/erasure.rs",
+    "rust/crates/writer/src/pipeline/erasure/held_copies.rs",
     "rust/crates/writer/src/pipeline/lineage_masks.rs",
     "rust/crates/row-deadlines/src/lib.rs"
   ],
@@ -16,6 +17,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::erasure_step::may_prepare_copies": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::copies_need_parts": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::write_copy_part": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::laws::held_copies_respect_the_decision": "verification/verus/coord_engine_steps/laws.rs",
     "proof::erasure_step::unreflected_erase": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::publish_record_step::cold_compartment_valid": "rust/crates/catalog/src/publish_record_step.rs",
     "proof::publish_record_step::unit_set_cardinality_valid": "rust/crates/catalog/src/publish_record_step.rs",
@@ -113,6 +118,57 @@
     "proof::laws::fired_transition_partitions_outcomes": "verification/verus/coord_engine_steps/laws.rs"
   },
   "controls": {
+    "held_preparation_ignores_guard": {
+      "defect": "Preparation changes the rows read by a guard before the decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "!(validation || reads_copies || alternative)",
+          "replace": "!(validation || alternative)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "may_prepare_copies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_preparation_splits_exact_fit": {
+      "defect": "Copies that fit the deciding record exactly are written ahead of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    bytes > limit\n}",
+          "replace": "    bytes >= limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "copies_need_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_preparation_drops_tail": {
+      "defect": "A final short part is lost before the erase decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "waiting && (last || bytes >= limit)",
+          "replace": "waiting && bytes >= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "write_copy_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "later_position": {
       "defect": "An erase newer than the recorded position is silently accepted.",
       "mutate": [

@@ -15,7 +15,7 @@ use rtdb_typed::{
 use rtdb_value::{error::{Anomaly, Result}, unit_digest::{UnitDigest, held_preparation, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
-use super::ErasureWork;
+use super::{ErasureWork, erasure_step};
 
 /// About how many bytes of copies one record takes. An image compresses little, so this leaves the other half of a record to what
 /// it carries beside them. An erase with more copies than this writes them ahead of it.
@@ -35,7 +35,9 @@ impl<'a> Copies<'a> {
     /// guard. So these batches carry their copies themselves.
     fn of(request: &'a GuardedWrite, mark: Vec<u8>) -> Option<Self> {
         let (_, submit) = request.adapter_submit()?;
-        if request.validates_only() || request.guards_held_copies() || submit.selected_ops(Branch::Alternative).is_some() { return None; }
+        if !erasure_step::may_prepare_copies(
+            request.validates_only(), request.guards_held_copies(), submit.selected_ops(Branch::Alternative).is_some(),
+        ) { return None; }
         let erases: Vec<_> = submit.selected_ops(Branch::Primary)?.iter()
             .filter_map(|op| match op { Mutation::Erase(erase) => Some(erase), _ => None }).collect();
         let closing = erases.iter().flat_map(|erase| erase.units.iter().cloned()).collect();
@@ -106,7 +108,7 @@ impl ErasureWork<'_> {
                 if seen.insert(copy.key()) { removal_subjects = removal_subjects.saturating_add(copy_removal_subjects(&copy)); }
             }
         }
-        Ok((bytes > COPIES_BYTES).then_some(HeldCopiesPlan { mark, copied, removal_subjects }))
+        Ok(erasure_step::copies_need_parts(bytes, COPIES_BYTES).then_some(HeldCopiesPlan { mark, copied, removal_subjects }))
     }
 
     /// Writes the copies of `plan` ahead of `request` and answers the request that closes them.
@@ -132,7 +134,7 @@ impl ErasureWork<'_> {
                 waiting_bytes += copy_bytes(&copy);
                 waiting.push(copy);
             }
-            while !waiting.is_empty() && (last || waiting_bytes >= COPIES_BYTES) {
+            while erasure_step::write_copy_part(!waiting.is_empty(), last, waiting_bytes, COPIES_BYTES) {
                 let work = HeldCopiesWork::Write { copies: std::mem::take(&mut waiting), custody_edep };
                 let written = Box::pin(self.database.writes().apply_held_copies(HeldCopies { member, unit, part, work })).await;
                 waiting = match written {
@@ -177,7 +179,7 @@ impl ErasureWork<'_> {
         let mut next = None;
         while let Some(open) = self.database.durable_transactions()?.head().meta.open_held_copies() {
             let part = open.state.next_removal();
-            if next.is_some_and(|next| next != part) {
+            if !erasure_step::resolution_part_matches(next, part) {
                 return Err(Anomaly::from_code(rtdb_tx::errors::HELD_COPIES_UNFINISHED, "The head does not show the last record that removed held copies"));
             }
             let work = HeldCopiesWork::Remove { budget: ERASE_PART_BYTES };
