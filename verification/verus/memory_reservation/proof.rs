@@ -9,6 +9,10 @@ pub mod budget;
 pub mod container_bytes;
 #[path = "../../../rust/crates/budget/src/memory/held.rs"]
 mod held;
+#[path = "../../../rust/crates/budget/src/memory/memory_step.rs"]
+mod memory_step;
+#[path = "../../../rust/crates/budget/src/memory/transfer.rs"]
+mod transfer;
 #[path = "../../../rust/crates/budget/src/memory/room.rs"]
 mod room;
 

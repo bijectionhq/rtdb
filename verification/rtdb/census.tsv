@@ -417,10 +417,11 @@ rust/crates/budget/src/memory.rs	rust/crates/budget	kernel+test	73	0	0	17	0	8	0	
 rust/crates/budget/src/memory/held.rs	rust/crates/budget	kernel	9	9	0	0	0	0	0	0	0	0	9	0	budget_level;memory_reservation
 rust/crates/budget/src/memory/kinds.rs	rust/crates/budget	kernel	3	0	0	1	0	0	0	1	0	1	0	0	-
 rust/crates/budget/src/memory/levels.rs	rust/crates/budget	kernel+test	22	15	0	3	0	0	0	0	1	3	15	0	budget_level
-rust/crates/budget/src/memory/memory_step.rs	rust/crates/budget	kernel	27	20	0	0	0	0	0	0	0	7	20	0	w11_cchb_steps
+rust/crates/budget/src/memory/memory_step.rs	rust/crates/budget	kernel	27	20	0	0	0	0	0	0	0	7	20	0	memory_reservation;w11_cchb_steps
 rust/crates/budget/src/memory/need.rs	rust/crates/budget	kernel+test	11	0	0	0	0	0	0	6	5	0	0	0	-
 rust/crates/budget/src/memory/overdraft.rs	rust/crates/budget	kernel+test	10	7	0	0	0	0	0	0	2	1	7	0	byte_budget
 rust/crates/budget/src/memory/room.rs	rust/crates/budget	kernel	8	6	0	0	0	0	0	0	0	2	6	0	memory_reservation
+rust/crates/budget/src/memory/transfer.rs	rust/crates/budget	kernel	2	1	0	0	0	0	0	0	0	1	1	0	memory_reservation
 rust/crates/budget/src/paid.rs	rust/crates/budget	kernel+test	33	0	0	8	0	0	0	20	5	0	0	0	-
 rust/crates/budget/src/paid/paid_step.rs	rust/crates/budget	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w17_c10_steps
 rust/crates/budget/src/qos.rs	rust/crates/budget	kernel+test	15	0	0	6	0	0	0	2	7	0	0	0	-
@@ -429,7 +430,7 @@ rust/crates/budget/src/shares.rs	rust/crates/budget	kernel+test	8	0	0	4	0	0	0	2	
 rust/crates/budget/src/traffic_lane.rs	rust/crates/budget	kernel+test	15	0	0	5	0	0	0	4	6	0	0	0	-
 rust/crates/budget/src/traffic_lane/lanes.rs	rust/crates/budget	kernel	15	12	1	0	0	0	0	0	0	2	13	0	traffic_lanes;w25_c10_steps
 rust/crates/budget/tests/allocation_scope.rs	rust/crates/budget	test	6	0	0	0	0	0	0	0	6	0	0	0	-
-rust/crates/budget/tests/memory.rs	rust/crates/budget	test	17	0	0	0	0	0	0	0	17	0	0	0	-
+rust/crates/budget/tests/memory.rs	rust/crates/budget	test	19	0	0	0	0	0	0	0	19	0	0	0	-
 rust/crates/catalog/build.rs	rust/crates/catalog	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/catalog/src/account.rs	rust/crates/catalog	kernel+test	27	13	6	0	0	0	0	0	7	1	19	0	compaction_step
 rust/crates/catalog/src/cold_manifest.rs	rust/crates/catalog	kernel+test	77	0	0	13	0	0	0	51	13	0	0	0	-

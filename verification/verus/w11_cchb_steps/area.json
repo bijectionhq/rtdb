@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/budget/src/memory.rs",
     "rust/crates/budget/src/memory/need.rs",
+    "rust/crates/budget/src/memory/transfer.rs",
     "rust/crates/cell/src/residency.rs",
     "rust/crates/cell/src/lifecycle/seats.rs",
     "rust/crates/cell-records/src/fences.rs",

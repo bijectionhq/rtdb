@@ -2,6 +2,7 @@
 
 use crate::held::{Account, Held};
 use crate::room::{pays, Kind, Room};
+use crate::transfer::move_charge;
 use vstd::prelude::*;
 
 verus! {
@@ -66,6 +67,23 @@ fn a_part_comes_back_whole(held: Held, bytes: usize) -> (out: Held)
         let _ = held.join(&mut part);
     }
     held
+}
+
+/// Splitting off an independent part and moving it to a second holder needs no headroom.
+/// An unrelated budget cannot take the part first, even if it has enough room.
+fn a_split_charge_reaches_only_its_own_budget(from: Held, to: Held, foreign: Held, bytes: usize) -> (out: (Held, Held))
+    requires bytes <= from.spec_bytes(), from.spec_bytes() + to.spec_bytes() <= usize::MAX,
+    ensures out.0.spec_bytes() + bytes == from.spec_bytes(), out.1.spec_bytes() == to.spec_bytes() + bytes,
+{
+    let mut left = from;
+    let mut right = to;
+    let mut part = left.split(bytes).unwrap();
+    let mut unrelated = foreign;
+    let refused = move_charge(&mut unrelated, &mut part, false, true);
+    assert(refused is Err && part.spec_bytes() == bytes && unrelated.spec_bytes() == foreign.spec_bytes());
+    let moved = move_charge(&mut right, &mut part, true, true);
+    assert(moved is Ok && part.spec_bytes() == 0);
+    (left, right)
 }
 
 /// MEMORY-3: a container that makes room for each entry before it comes is paid for at every length, by the stated bound of

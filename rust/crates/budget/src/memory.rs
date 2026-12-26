@@ -30,6 +30,8 @@ mod need;
 mod overdraft;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod room;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transfer;
 
 use held::{Account, Held};
 use kinds::{Beyond, Counts, Lease, Paid};
@@ -475,19 +477,16 @@ impl MemoryReservation {
 
     /// Moves an independent charge between reservations on the same budget without acquiring it again.
     pub fn absorb(&mut self, other: &mut Self) -> Result<()> {
-        match memory_step::absorb_precheck(Arc::ptr_eq(&self.budget, &other.budget), other.backing.is_empty()) {
-            memory_step::AbsorbCheck::DifferentBudget => {
-                return Err(Anomaly::from_code(crate::errors::RESERVATION_BUDGET, "Reservations belong to different budgets"));
-            }
-            memory_step::AbsorbCheck::HasBacking => {
-                return Err(Anomaly::from_code(crate::errors::RESERVATION_BACKING, "Reservation depends on other allocations"));
-            }
-            memory_step::AbsorbCheck::Admitted => {}
-        }
-        if !self.held.join(&mut other.held) {
-            return Err(Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"));
-        }
-        Ok(())
+        let same_budget = Arc::ptr_eq(&self.budget, &other.budget);
+        transfer::move_charge(&mut self.held, &mut other.held, same_budget, other.backing.is_empty())
+            .map_err(|why| match why {
+                transfer::Refused::DifferentBudget =>
+                    Anomaly::from_code(crate::errors::RESERVATION_BUDGET, "Reservations belong to different budgets"),
+                transfer::Refused::HasBacking =>
+                    Anomaly::from_code(crate::errors::RESERVATION_BACKING, "Reservation depends on other allocations"),
+                transfer::Refused::TooLarge =>
+                    Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"),
+            })
     }
 
     fn keep(&mut self, bytes: usize) { self.held.keep(bytes, &mut self.budget.account(self.held.bytes())); }

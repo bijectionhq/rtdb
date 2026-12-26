@@ -219,6 +219,48 @@ fn a_caller_control_allowance_is_admitted_with_payload_before_reservation_constr
 
 
 #[test]
+fn a_split_charge_moves_only_to_its_own_budget_even_when_the_parent_is_full() {
+    let root = MemoryBudget::new(100);
+    let child = root.scope();
+    let mut destination = child.reserve(23).unwrap();
+    let mut source = child.reserve(77).unwrap();
+    let mut foreign = root.reserve(0).unwrap();
+    let owner = Arc::get_mut(&mut source).unwrap();
+    assert_eq!(owner.split_off(78).unwrap_err().code.name, "rtdb/undersized-reservation");
+    let mut part = owner.split_off(47).unwrap();
+    let piece = Arc::get_mut(&mut part).unwrap();
+    assert_eq!(Arc::get_mut(&mut foreign).unwrap().absorb(piece).unwrap_err().code.name, "rtdb/reservation-budget");
+    assert_eq!((owner.bytes(), piece.bytes(), foreign.bytes()), (30, 47, 0));
+    Arc::get_mut(&mut destination).unwrap().absorb(piece).unwrap();
+    assert_eq!((owner.bytes(), piece.bytes(), destination.bytes()), (30, 0, 70));
+    drop(part);
+    assert_eq!((child.used_bytes(), root.used_bytes()), (100, 100));
+    drop(source);
+    assert_eq!((child.used_bytes(), root.used_bytes()), (70, 70));
+    drop(destination);
+    assert_eq!((child.used_bytes(), root.used_bytes()), (0, 0));
+}
+
+#[test]
+fn dependent_storage_can_receive_a_charge_but_cannot_be_absorbed() {
+    let root = MemoryBudget::new(256);
+    let backing = root.reserve(19).unwrap();
+    let mut dependent = root.reserve_with_backing(41, std::iter::once(backing)).unwrap();
+    let mut independent = root.reserve(7).unwrap();
+    let cost = 41 + std::mem::size_of::<Arc<rtdb_budget::memory::MemoryReservation>>();
+    let source = Arc::get_mut(&mut dependent).unwrap();
+    let other = Arc::get_mut(&mut independent).unwrap();
+    assert_eq!(other.absorb(source).unwrap_err().code.name, "rtdb/reservation-backing");
+    assert_eq!((source.bytes(), other.bytes(), source.backing().len()), (cost, 7, 1));
+    source.absorb(other).unwrap();
+    assert_eq!((source.bytes(), other.bytes(), source.backing().len()), (cost + 7, 0, 1));
+    drop(independent);
+    assert_eq!(root.used_bytes(), cost + 7 + 19);
+    drop(dependent);
+    assert_eq!(root.used_bytes(), 0);
+}
+
+#[test]
 fn moving_a_charge_does_not_require_headroom() {
     let memory = rtdb_budget::memory::MemoryBudget::new(128);
     let mut destination = memory.reserve(80).unwrap();

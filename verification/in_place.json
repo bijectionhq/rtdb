@@ -9419,6 +9419,7 @@
         "rtdb_budget::memory::room::Room::none": "rust/crates/budget/src/memory/room.rs",
         "rtdb_budget::memory::room::Room::trim": "rust/crates/budget/src/memory/room.rs",
         "rtdb_budget::memory::room::grown": "rust/crates/budget/src/memory/room.rs",
+        "rtdb_budget::memory::transfer::move_charge": "rust/crates/budget/src/memory/transfer.rs",
         "rtdb_budget::paid::paid_step::beyond": "rust/crates/budget/src/paid/paid_step.rs",
         "rtdb_budget::paid::paid_step::exceeds": "rust/crates/budget/src/paid/paid_step.rs",
         "rtdb_budget::paid::paid_step::first_claim": "rust/crates/budget/src/paid/paid_step.rs",
@@ -9660,6 +9661,12 @@
           "file": "rust/crates/budget/src/memory/memory_step.rs",
           "find": "if sees_every_row { ReadRefusal::Detailed(needed, allowed) }",
           "replace": "if true { ReadRefusal::Detailed(needed, allowed) }"
+        },
+        "move_charge_ignores_the_backing_of_the_source": {
+          "function": "rtdb_budget::memory::transfer::move_charge",
+          "file": "rust/crates/budget/src/memory/transfer.rs",
+          "find": "absorb_precheck(same_budget, independent)",
+          "replace": "absorb_precheck(same_budget, true)"
         },
         "w11_mem_absorb_allows_backing": {
           "function": "rtdb_budget::memory::memory_step::absorb_precheck",

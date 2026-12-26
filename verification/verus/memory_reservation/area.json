@@ -21,6 +21,8 @@
     "proof::held::Held::settle": "rust/crates/budget/src/memory/held.rs",
     "proof::held::Held::split": "rust/crates/budget/src/memory/held.rs",
     "proof::held::Held::join": "rust/crates/budget/src/memory/held.rs",
+    "proof::memory_step::absorb_precheck": "rust/crates/budget/src/memory/memory_step.rs",
+    "proof::transfer::move_charge": "rust/crates/budget/src/memory/transfer.rs",
     "proof::room::Kind::claim": "rust/crates/budget/src/memory/room.rs",
     "proof::room::Room::none": "rust/crates/budget/src/memory/room.rs",
     "proof::room::Room::entries": "rust/crates/budget/src/memory/room.rs",
@@ -36,10 +38,31 @@
     "proof::container_bytes::ordered_tree": "rust/crates/value/src/container_bytes.rs",
     "proof::laws::every_use_keeps_the_account": "verification/verus/memory_reservation/laws.rs",
     "proof::laws::a_part_comes_back_whole": "verification/verus/memory_reservation/laws.rs",
+    "proof::laws::a_split_charge_reaches_only_its_own_budget": "verification/verus/memory_reservation/laws.rs",
     "proof::laws::what_is_held_is_paid_for": "verification/verus/memory_reservation/laws.rs",
     "proof::laws::a_claim_goes_back_once": "verification/verus/memory_reservation/laws.rs"
   },
   "controls": {
+    "an_independent_charge_can_cross_budgets": {
+      "defect": "The destination ignores whether it is charged to the same budget.",
+      "mutate": [{"file":"rust/crates/budget/src/memory/transfer.rs","find":"absorb_precheck(same_budget, independent)","replace":"absorb_precheck(true, independent)"}],
+      "expect": [{"file":"rust/crates/budget/src/memory/transfer.rs","function":"move_charge","category":"postcondition not satisfied"}]
+    },
+    "the_recipient_is_emptied_instead_of_the_donor": {
+      "defect": "The total is conserved but the wrong holder must return it.",
+      "mutate": [{"file":"rust/crates/budget/src/memory/transfer.rs","find":"destination.join(source)","replace":"source.join(destination)"}],
+      "expect": [{"file":"rust/crates/budget/src/memory/transfer.rs","function":"move_charge","category":"postcondition not satisfied"}]
+    },
+    "charge_overflow_is_reported_as_success": {
+      "defect": "An unrepresentable transfer is accepted without emptying its source.",
+      "mutate": [{"file":"rust/crates/budget/src/memory/transfer.rs","find":"else { Err(Refused::TooLarge) }","replace":"else { Ok(()) }"}],
+      "expect": [{"file":"rust/crates/budget/src/memory/transfer.rs","function":"move_charge","category":"postcondition not satisfied"}]
+    },
+    "the_split_piece_goes_to_another_budget": {
+      "defect": "The unrelated holder is allowed to take the split before its destination.",
+      "mutate": [{"file":"verification/verus/memory_reservation/laws.rs","find":"move_charge(&mut unrelated, &mut part, false, true)","replace":"move_charge(&mut unrelated, &mut part, true, true)"}],
+      "expect": [{"file":"verification/verus/memory_reservation/laws.rs","function":"a_split_charge_reaches_only_its_own_budget","category":"assertion failed"}]
+    },
     "covered_bytes_can_be_refused": {
       "defect": "Cover asks the account for a zero-byte extension that can fail despite the holder already having enough.",
       "mutate": [
