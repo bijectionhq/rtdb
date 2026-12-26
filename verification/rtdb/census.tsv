@@ -2008,11 +2008,11 @@ rust/crates/format/src/label_slots.rs	rust/crates/format	kernel+test	22	18	0	0	0
 rust/crates/format/src/list_ends.rs	rust/crates/format	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	list_ends
 rust/crates/format/src/log_record.rs	rust/crates/format	kernel	18	0	0	3	0	0	0	12	0	3	0	0	-
 rust/crates/format/src/log_record/operation.rs	rust/crates/format	kernel	4	1	1	1	0	0	0	0	0	1	2	0	record_operation
-rust/crates/format/src/log_record/record_step.rs	rust/crates/format	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w21_c02_steps
-rust/crates/format/src/log_record/reservation.rs	rust/crates/format	kernel	3	0	0	0	0	1	0	1	0	1	0	0	-
+rust/crates/format/src/log_record/record_step.rs	rust/crates/format	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w21_c02_steps
+rust/crates/format/src/log_record/reservation.rs	rust/crates/format	kernel	3	0	0	0	0	0	0	2	0	1	0	0	-
 rust/crates/format/src/log_record/scope.rs	rust/crates/format	kernel+test	10	0	0	0	0	4	0	0	5	1	0	0	-
 rust/crates/format/src/log_record/tests.rs	rust/crates/format	test	10	0	0	0	0	0	0	0	10	0	0	0	-
-rust/crates/format/src/log_record/wire/reservation.rs	rust/crates/format	kernel	4	0	0	0	0	3	0	0	0	1	0	0	-
+rust/crates/format/src/log_record/wire/reservation.rs	rust/crates/format	kernel+test	5	0	0	0	0	0	0	3	1	1	0	0	-
 rust/crates/format/src/magic.rs	rust/crates/format	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/format/src/metadata.rs	rust/crates/format	kernel+test	187	0	0	6	0	0	0	159	15	7	0	0	-
 rust/crates/format/src/metadata/element_place.rs	rust/crates/format	kernel+test	7	5	0	0	0	0	0	0	2	0	5	0	element_place

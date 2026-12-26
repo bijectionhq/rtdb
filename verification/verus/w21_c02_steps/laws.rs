@@ -100,6 +100,18 @@ proof fn a_longer_commit_still_holds_its_local_one(local: Option<usize>, held: n
 {
 }
 
+/// Writing the accepted fields and reading them again preserves both coordinates independently.
+fn redeemed_turn_fields_round_trip(sequence: u64, lease: u64) {
+    let number = record_step::positive_turn_field(Some(sequence));
+    let duration = record_step::positive_turn_field(Some(lease));
+    assert((number is Some && duration is Some) <==> (sequence > 0 && lease > 0));
+    let read_number = record_step::positive_turn_field(number);
+    let read_duration = record_step::positive_turn_field(duration);
+    assert(read_number == number && read_duration == duration);
+    assert(read_number matches Some(n) ==> n == sequence);
+    assert(read_duration matches Some(n) ==> n == lease);
+}
+
 /// Two producers never share a space.
 proof fn two_allocations_have_two_names(one: Seq<u8>, other: Seq<u8>)
     requires

@@ -1,7 +1,8 @@
 use prost::{Message, Oneof};
-use rtdb_value::error::Result;
+use rtdb_value::{error::Result, record_field::fixed};
 
 use crate::log_record::invalid;
+use crate::log_record::record_step::positive_turn_field;
 use crate::log_record::reservation::{ReservationEvent, ReservationRecord};
 
 #[derive(Message)]
@@ -54,20 +55,20 @@ struct WireRedeemed {
 /// Refuses what [`decode`] refuses: a turn without a sequence, and a redemption without a lease.
 pub(in crate::log_record) fn encode(record: &ReservationRecord) -> Result<Reservation> {
     let ReservationRecord { sequence, event } = record;
-    if *sequence == 0 { return Err(invalid("A dedicated turn requires a sequence above zero")); }
-    if matches!(event, ReservationEvent::Redeemed { lease_micros: 0, .. }) {
-        return Err(invalid("A redemption grants a positive lease"));
-    }
+    let sequence = positive_turn_field(Some(*sequence))
+        .ok_or_else(|| invalid("A dedicated turn requires a sequence above zero"))?;
     Ok(Reservation {
-        sequence: Some(*sequence),
+        sequence: Some(sequence),
         event: Some(match event {
             ReservationEvent::Reserved { principal, lapse, footprint } => WireReservation::Reserved(WireReserved {
                 principal: Some(principal.to_vec()), lapse: Some(*lapse), footprint: Some(footprint.clone()),
             }),
             ReservationEvent::Redeemed { principal, lapse, footprint, predecessor, attempt, lease_micros } => {
+                let lease = positive_turn_field(Some(*lease_micros))
+                    .ok_or_else(|| invalid("A redemption grants a positive lease"))?;
                 WireReservation::Redeemed(WireRedeemed {
                     turn: Some(WireReserved { principal: Some(principal.to_vec()), lapse: Some(*lapse), footprint: Some(footprint.clone()) }),
-                    predecessor: Some(*predecessor), attempt: Some(attempt.to_vec()), lease_micros: Some(*lease_micros),
+                    predecessor: Some(*predecessor), attempt: Some(attempt.to_vec()), lease_micros: Some(lease),
                 })
             }
             ReservationEvent::Ended => WireReservation::Ended(Empty {}),
@@ -77,7 +78,7 @@ pub(in crate::log_record) fn encode(record: &ReservationRecord) -> Result<Reserv
 }
 
 pub(in crate::log_record) fn decode(reservation: Reservation) -> Result<ReservationRecord> {
-    let sequence = reservation.sequence.filter(|sequence| *sequence > 0)
+    let sequence = positive_turn_field(reservation.sequence)
         .ok_or_else(|| invalid("A dedicated turn requires a sequence above zero"))?;
     let event = match reservation.event.ok_or_else(|| invalid("A dedicated turn edit requires an event"))? {
         WireReservation::Reserved(reserved) => {
@@ -92,9 +93,9 @@ pub(in crate::log_record) fn decode(reservation: Reservation) -> Result<Reservat
             ReservationEvent::Redeemed {
                 principal, lapse, footprint,
                 predecessor: redeemed.predecessor.ok_or_else(|| invalid("A redemption requires its ordered predecessor"))?,
-                attempt: redeemed.attempt.and_then(|attempt| attempt.try_into().ok())
+                attempt: redeemed.attempt.as_deref().and_then(fixed::<32>)
                     .ok_or_else(|| invalid("A redemption requires a 32-byte attempt digest"))?,
-                lease_micros: redeemed.lease_micros.filter(|lease| *lease > 0)
+                lease_micros: positive_turn_field(redeemed.lease_micros)
                     .ok_or_else(|| invalid("A redemption grants a positive lease"))?,
             }
         }
@@ -103,9 +104,40 @@ pub(in crate::log_record) fn decode(reservation: Reservation) -> Result<Reservat
 }
 
 fn stock(turn: WireReserved) -> Result<([u8; 32], i64, Vec<u8>)> {
-    let principal = turn.principal.and_then(|id| id.try_into().ok())
+    let principal = turn.principal.as_deref().and_then(fixed::<32>)
         .ok_or_else(|| invalid("A dedicated turn requires a 32-byte principal"))?;
     let lapse = turn.lapse.ok_or_else(|| invalid("A dedicated turn requires a lapse"))?;
     let footprint = turn.footprint.ok_or_else(|| invalid("A dedicated turn requires a footprint"))?;
     Ok((principal, lapse, footprint))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::schema::Schema;
+
+    #[test]
+    fn replay_requires_a_positive_sequence_and_lease_but_allows_predecessor_zero() {
+        let encoded = |sequence, lease_micros, width| Reservation {
+            sequence,
+            event: Some(WireReservation::Redeemed(WireRedeemed {
+                turn: Some(WireReserved {
+                    principal: Some(vec![1; 32]), lapse: Some(0), footprint: Some(vec![]),
+                }),
+                predecessor: Some(0), attempt: Some(vec![2; width]), lease_micros,
+            })),
+        }.encode_to_vec();
+        let read = |sequence, lease, width| ReservationRecord::try_decode(&encoded(sequence, lease, width));
+        for invalid in [None, Some(0)] {
+            assert!(read(invalid, Some(1), 32).is_err());
+            assert!(read(Some(1), invalid, 32).is_err());
+        }
+        for width in [31, 33] {
+            assert!(read(Some(1), Some(1), width).is_err());
+        }
+        for (sequence, lease) in [(Some(1), Some(u64::MAX)), (Some(u64::MAX), Some(1))] {
+            let record = read(sequence, lease, 32).unwrap();
+            assert_eq!(Schema::encode(&record).unwrap(), encoded(sequence, lease, 32));
+        }
+    }
 }

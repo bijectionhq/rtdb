@@ -5,6 +5,7 @@
     "rust/crates/value/src/cell.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs",
     "rust/crates/format/src/log_record.rs",
+    "rust/crates/format/src/log_record/wire/reservation.rs",
     "rust/crates/value/src/coord.rs",
     "rust/crates/adapter-api/src/evidence/clock_bounds.rs",
     "rust/crates/tx/src/follower.rs"
@@ -40,6 +41,7 @@
     "proof::carriers_step::shares_end": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
     "proof::carriers_step::seeks_ends": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
     "proof::record_step::operation": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::record_step::positive_turn_field": "rust/crates/format/src/log_record/record_step.rs",
     "proof::record_step::same_tag": "rust/crates/format/src/log_record/record_step.rs",
     "proof::record_step::agrees": "rust/crates/format/src/log_record/record_step.rs",
     "proof::record_step::is_held": "rust/crates/format/src/log_record/record_step.rs",
@@ -68,6 +70,7 @@
     "proof::laws::a_version_let_go_gives_its_bytes_back": "verification/verus/w21_c02_steps/laws.rs",
     "proof::laws::a_longer_commit_still_holds_its_local_one": "verification/verus/w21_c02_steps/laws.rs",
     "proof::laws::two_allocations_have_two_names": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::redeemed_turn_fields_round_trip": "verification/verus/w21_c02_steps/laws.rs",
     "proof::laws::a_latched_fault_stays": "verification/verus/w21_c02_steps/laws.rs",
     "proof::laws::the_order_of_two_faults_does_not_matter": "verification/verus/w21_c02_steps/laws.rs",
     "proof::laws::a_plain_failure_is_not_latched": "verification/verus/w21_c02_steps/laws.rs",
@@ -373,6 +376,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w21_c02_turn_drops_one": {
+      "defect": "The smallest valid sequence or lease is rejected on replay.",
+      "mutate": [{"file":"rust/crates/format/src/log_record/record_step.rs","find":"if value > 0 { Some(value) }","replace":"if value > 1 { Some(value) }"}],
+      "expect": [{"file":"rust/crates/format/src/log_record/record_step.rs","function":"positive_turn_field","category":"postcondition not satisfied"}]
     },
     "w21_c02_record_same_tag": {
       "defect": "Takes a smaller tag for the stated one.",

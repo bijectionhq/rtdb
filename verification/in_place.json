@@ -34554,6 +34554,7 @@
         "rtdb_format::log_record::record_step::local_of": "rust/crates/format/src/log_record/record_step.rs",
         "rtdb_format::log_record::record_step::local_place": "rust/crates/format/src/log_record/record_step.rs",
         "rtdb_format::log_record::record_step::operation": "rust/crates/format/src/log_record/record_step.rs",
+        "rtdb_format::log_record::record_step::positive_turn_field": "rust/crates/format/src/log_record/record_step.rs",
         "rtdb_format::log_record::record_step::same_tag": "rust/crates/format/src/log_record/record_step.rs",
         "rtdb_format::magic::detect_format": "rust/crates/format/src/magic.rs",
         "rtdb_format::metadata::element_place::element_place": "rust/crates/format/src/metadata/element_place.rs",
@@ -37978,6 +37979,12 @@
           "file": "rust/crates/format/src/log_record/record_step.rs",
           "find": "        None => Err(Refusal::Beacon),\n",
           "replace": "        None => Err(Refusal::Tag),\n"
+        },
+        "w21_c02_turn_drops_one": {
+          "function": "rtdb_format::log_record::record_step::positive_turn_field",
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "if value > 0 { Some(value) }",
+          "replace": "if value > 1 { Some(value) }"
         },
         "w21_c02_record_same_tag": {
           "function": "rtdb_format::log_record::record_step::same_tag",

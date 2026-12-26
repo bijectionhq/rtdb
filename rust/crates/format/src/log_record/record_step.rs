@@ -1,4 +1,4 @@
-//! Which operation a record carries, and which transaction of a commit is the local one.
+//! Record operations, local transactions and the numeric fields of a dedicated turn.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -43,6 +43,19 @@ pub(super) fn operation<T>(carried: Option<T>) -> Result<T, Refusal> {
     match carried {
         Some(operation) => Ok(operation),
         None => Err(Refusal::Beacon),
+    }
+}
+
+/// A turn sequence and a redemption lease must both be present and strictly positive.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (field is Some && field->Some_0 > 0),
+        out is Some ==> out == field,
+))]
+pub(super) fn positive_turn_field(field: Option<u64>) -> Option<u64> {
+    match field {
+        Some(value) => if value > 0 { Some(value) } else { None },
+        None => None,
     }
 }
 
