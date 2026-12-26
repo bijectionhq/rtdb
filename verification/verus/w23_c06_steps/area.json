@@ -15,7 +15,7 @@
     "--triggers-mode",
     "silent",
     "--verify-module",
-    "stability_step",
+    "counts",
     "--verify-module",
     "object_step",
     "--verify-module",
@@ -32,15 +32,15 @@
     "laws"
   ],
   "required_functions": {
-    "proof::stability_step::centering": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::every_count": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::holds_at_center": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::holds_in_box": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::average_corners": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::lowest_idf_counts": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::highest_idf_counts": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::stays_below": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::climb": "rust/crates/text/src/score/stability_step.rs",
+    "proof::counts::can_center": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::valid_counts": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::inside_box": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::average_corners": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::lowest_idf_counts": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::highest_idf_counts": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::keeps_order": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::climb": "rust/crates/text/src/score/counts.rs",
     "proof::object_step::is_default_space": "rust/crates/value/src/object_step.rs",
     "proof::object_step::allocation_half": "rust/crates/value/src/object_step.rs",
     "proof::object_step::names_allocation": "rust/crates/value/src/object_step.rs",
@@ -102,6 +102,26 @@
     "proof::laws::a_published_coordinate_ignores_the_listing": "verification/verus/w23_c06_steps/laws.rs"
   },
   "controls": {
+    "a_short_corpus_uses_too_few_documents": {
+      "defect": "The lower average is computed with the shortest denominator.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"(self.length.min, self.documents.max)","replace":"(self.length.min, self.documents.min)"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"average_corners","category":"postcondition not satisfied"}]
+    },
+    "a_weight_cannot_fall_to_zero": {
+      "defect": "The lower weight uses the highest frequency even when the term can vanish.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if band.zero_lower_weight() { None }","replace":"if band.max == 0 { None }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"lowest_idf_counts","category":"postcondition not satisfied"}]
+    },
+    "a_rare_term_uses_its_largest_frequency": {
+      "defect": "The upper weight omits the smallest term frequency.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"(self.documents.max, band.min)","replace":"(self.documents.max, band.max)"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"highest_idf_counts","category":"postcondition not satisfied"}]
+    },
+    "a_missing_score_preserves_the_order": {
+      "defect": "A distinct retained row with no score is treated as a tie.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"Some((false, _)) | None => Climb::Unproved","replace":"Some((false, _)) => Climb::Unproved, None => Climb::Tied"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"climb","category":"postcondition not satisfied"}]
+    },
     "w23_c06_object_is_default_space": {
       "defect": "Takes a foreign space for the default one.",
       "mutate": [

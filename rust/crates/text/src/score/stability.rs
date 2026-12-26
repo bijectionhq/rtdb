@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 pub use super::counts::TextStatistics;
-use super::counts::{CountBand, TextBounds, can_center, divisors, keeps_order, retained};
+use super::counts::{Climb, CountBand, TextBounds, can_center, climb, divisors, keeps_order, retained};
 #[cfg(test)]
 use super::counts::{valid_counts, within_bands};
 use super::weights::{contribution, idf};
@@ -88,8 +88,8 @@ impl TextStability {
 
 impl TextBounds {
     fn average(&self) -> std::ops::RangeInclusive<f64> {
-        self.length.min as f64 / self.documents.max as f64
-            ..=self.length.max as f64 / self.least_documents() as f64
+        let ((short, many), (long, few)) = self.average_corners();
+        short as f64 / many as f64..=long as f64 / few as f64
     }
 
     /// Bounds of the score that the scorer computes for `candidate` at any corpus in the box.
@@ -100,9 +100,13 @@ impl TextBounds {
         let mut upper = 0.0;
         for &(term, frequency) in &candidate.frequencies {
             let band = self.frequencies.get(term)?;
-            let lowest_idf = if band.zero_lower_weight() { 0.0 } else { idf(self.documents.min, band.max) };
+            let lowest_idf = match self.lowest_idf_counts(*band) {
+                None => 0.0,
+                Some((documents, held)) => idf(documents, held),
+            };
             lower += contribution(lowest_idf * (1.0 - LOG_SLACK), Some(*average.start()), frequency, candidate.length);
-            let highest_idf = idf(self.documents.max, band.min) * (1.0 + LOG_SLACK);
+            let (documents, held) = self.highest_idf_counts(*band);
+            let highest_idf = idf(documents, held) * (1.0 + LOG_SLACK);
             upper += contribution(highest_idf, Some(*average.end()), frequency, candidate.length);
         }
         Some((lower, upper))
@@ -119,12 +123,16 @@ impl TextBounds {
         }
         let mut next = last;
         for candidate in retained.iter().rev() {
-            if candidate == next { continue; }
-            let Some((new_lower, new_upper)) = self.score(candidate) else { return false; };
-            let above = new_lower > upper;
-            if !above { return false; }
-            upper = new_upper;
-            next = candidate;
+            let tied = candidate == next;
+            let score = if tied { None } else { self.score(candidate).map(|(low, high)| (low > upper, high)) };
+            match climb(tied, score) {
+                Climb::Tied => continue,
+                Climb::Unproved => return false,
+                Climb::Above(high) => {
+                    upper = high;
+                    next = candidate;
+                }
+            }
         }
         true
     }
@@ -200,6 +208,23 @@ mod tests {
     }
 
     #[test]
+    fn opposite_corners_and_retained_ties_preserve_the_score_bounds() {
+        let bounds = TextBounds {
+            documents: CountBand { min: 0, max: 17 },
+            length: CountBand { min: 20, max: 70 },
+            frequencies: Vec::new(),
+        };
+        assert_eq!(bounds.average_corners(), ((20, 17), (70, 1)));
+        assert_eq!(bounds.lowest_idf_counts(CountBand { min: 0, max: 7 }), None);
+        assert_eq!(bounds.lowest_idf_counts(CountBand { min: 2, max: 7 }), Some((0, 7)));
+        assert_eq!(bounds.highest_idf_counts(CountBand { min: 2, max: 7 }), (17, 2));
+        assert_eq!(climb::<u32>(true, None), Climb::Tied);
+        assert_eq!(climb::<u32>(false, None), Climb::Unproved);
+        assert_eq!(climb(false, Some((false, 13))), Climb::Unproved);
+        assert_eq!(climb(false, Some((true, 13))), Climb::Above(13));
+    }
+
+    #[test]
     fn an_unscoreable_outsider_cannot_certify_a_strict_order() {
         let invalid = TextStatistics { documents: 1, length: 10, frequencies: vec![2] };
         assert!(!invalid.exact_center(&invalid));
@@ -208,6 +233,8 @@ mod tests {
         let last = TextCandidate { length: 1, frequencies: vec![(0, 1)] };
         let outsider = TextCandidate { length: 1, frequencies: vec![(1, 1)] };
         assert!(bounds.proves_order(&[last.clone(), last.clone()], 1));
+        assert!(bounds.proves_order(&[last.clone(), last.clone()], 2));
+        assert!(!bounds.proves_order(&[outsider.clone(), last.clone()], 2));
         assert!(!bounds.proves_order(&[last, outsider], 1));
         assert!(!keeps_order(false, Some(false)));
         assert!(keeps_order(false, Some(true)));

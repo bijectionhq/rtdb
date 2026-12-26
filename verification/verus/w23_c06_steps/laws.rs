@@ -2,7 +2,7 @@
 
 use crate::{
     erasure_behind_step as behind, erasure_stage_step::ErasureStage, evidence_step as evidence, object_step as object,
-    read_demand_step as demand, segment_distance_step as distance, stability_step as stability,
+    counts as stability, read_demand_step as demand, segment_distance_step as distance,
 };
 use vstd::prelude::*;
 
@@ -30,8 +30,10 @@ proof fn an_average_is_bounded_from_opposite_corners(length: (i128, i128), docum
 /// A climb goes on exactly where the same comparison certifies the pair.
 proof fn a_climb_needs_what_an_outsider_needs(tied: bool, above: bool, bound: int)
     ensures
-        !(stability::climbed(tied, Some((above, bound))) is Unproved) <==> stability::separated(tied, Some(above)),
-        !(stability::climbed::<int>(tied, None) is Unproved) <==> stability::separated(tied, None),
+        !(stability::climbed(tied, Some((above, bound))) is Unproved) <==> stability::certifies(tied, Some(above)),
+        !(stability::climbed::<int>(tied, None) is Unproved) <==> stability::certifies(tied, None),
+        stability::climbed(tied, Some((above, bound))) matches stability::Climb::Above(next) ==>
+            !tied && above && next == bound,
 {
 }
 

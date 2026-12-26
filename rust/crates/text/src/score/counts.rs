@@ -30,6 +30,15 @@ pub(super) struct CountBand {
     pub(super) max: i128,
 }
 
+/// Moving from the last retained row towards the front of the ranking.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Climb<B> {
+    Tied,
+    Above(B),
+    Unproved,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn radius(value: int, divisor: int) -> int {
@@ -53,6 +62,27 @@ pub(super) open spec fn retained_count(prefix: usize, candidates: usize) -> usiz
 
 pub(super) open spec fn certifies(tied: bool, separated: Option<bool>) -> bool {
     tied || separated == Some(true)
+}
+
+pub(super) open spec fn climbed<B>(tied: bool, score: Option<(bool, B)>) -> Climb<B> {
+    if tied { Climb::Tied } else {
+        match score {
+            Some((true, upper)) => Climb::Above(upper),
+            _ => Climb::Unproved,
+        }
+    }
+}
+
+pub(super) open spec fn corners(length: (i128, i128), documents: (i128, i128)) -> ((i128, i128), (i128, i128)) {
+    ((length.0, documents.1), (length.1, documents.0))
+}
+
+pub(super) open spec fn lowest(least: i128, held: (i128, i128)) -> Option<(i128, i128)> {
+    if held.0 == 0 { None } else { Some((least, held.1)) }
+}
+
+pub(super) open spec fn highest(most: i128, held: (i128, i128)) -> (i128, i128) {
+    (most, held.0)
 }
 
 pub(super) open spec fn in_bands(bounds: &TextBounds, now: &TextStatistics, terms: usize) -> bool {
@@ -183,6 +213,16 @@ pub(super) fn keeps_order(tied: bool, separated: Option<bool>) -> bool {
     tied || matches!(separated, Some(true))
 }
 
+/// A tie keeps the next bound. A strict win installs the winner's upper bound for the next comparison.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == climbed(tied, score)))]
+pub(super) fn climb<B>(tied: bool, score: Option<(bool, B)>) -> Climb<B> {
+    if tied { return Climb::Tied; }
+    match score {
+        Some((true, upper)) => Climb::Above(upper),
+        Some((false, _)) | None => Climb::Unproved,
+    }
+}
+
 /// Try the widest box first and halve the relative tolerance at each step.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out@[0] == 64, out@[6] == 4096,
@@ -240,6 +280,29 @@ impl TextBounds {
     ))]
     pub(super) fn least_documents(&self) -> i128 {
         if self.documents.min < 1 { 1 } else { self.documents.min }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == corners((self.length.min, self.length.max),
+            (if self.documents.min < 1 { 1i128 } else { self.documents.min }, self.documents.max)),
+        out.1.1 >= 1,
+    ))]
+    pub(super) fn average_corners(&self) -> ((i128, i128), (i128, i128)) {
+        ((self.length.min, self.documents.max), (self.length.max, self.least_documents()))
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == lowest(self.documents.min, (band.min, band.max)),
+    ))]
+    pub(super) fn lowest_idf_counts(&self, band: CountBand) -> Option<(i128, i128)> {
+        if band.zero_lower_weight() { None } else { Some((self.documents.min, band.max)) }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == highest(self.documents.max, (band.min, band.max)),
+    ))]
+    pub(super) fn highest_idf_counts(&self, band: CountBand) -> (i128, i128) {
+        (self.documents.max, band.min)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

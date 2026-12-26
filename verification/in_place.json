@@ -76012,15 +76012,19 @@
         "rtdb_text::score::counts::CountBand::contains": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::CountBand::zero_lower_weight": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::admits_counts": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextBounds::average_corners": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::centered_on": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextBounds::highest_idf_counts": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::inside_box": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::least_documents": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextBounds::lowest_idf_counts": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::scoreable": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::empty": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::inhabited": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::valid": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::can_center": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::climb": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::divisors": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::keeps_order": "rust/crates/text/src/score/counts.rs",
@@ -76043,6 +76047,30 @@
         "rtdb_text::text_step::write_header": "rust/crates/text/src/text_step.rs"
       },
       "controls": {
+        "a_short_corpus_uses_too_few_documents": {
+          "function": "rtdb_text::score::counts::TextBounds::average_corners",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "(self.length.min, self.documents.max)",
+          "replace": "(self.length.min, self.documents.min)"
+        },
+        "a_weight_cannot_fall_to_zero": {
+          "function": "rtdb_text::score::counts::TextBounds::lowest_idf_counts",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if band.zero_lower_weight() { None }",
+          "replace": "if band.max == 0 { None }"
+        },
+        "a_rare_term_uses_its_largest_frequency": {
+          "function": "rtdb_text::score::counts::TextBounds::highest_idf_counts",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "(self.documents.max, band.min)",
+          "replace": "(self.documents.max, band.max)"
+        },
+        "a_missing_score_preserves_the_order": {
+          "function": "rtdb_text::score::counts::climb",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "Some((false, _)) | None => Climb::Unproved",
+          "replace": "Some((false, _)) => Climb::Unproved, None => Climb::Tied"
+        },
         "a_box_widens_again": {
           "function": "rtdb_text::score::counts::divisors",
           "file": "rust/crates/text/src/score/counts.rs",
