@@ -2017,49 +2017,33 @@ fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold(
         // The second restore goes back to the same cap, and its marker is the one that the reader gets.
         for (time, marker) in [(4, 4), (5, 5)] {
             db.restore(2, Timestamp(time)).unwrap();
-            // A quiet reader can see the marker first. Neither input order may hide a lost row.
-            for places in [[b"two", b"one"], [b"one", b"two"]] {
-                use change_window::{Holding, Source, Window};
-                let sources = places.map(|place| ((), Some(Source::Rows(Selection {
-                    table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(),
-                    filter: None, projection: ChangeProjection::Full,
-                }))));
-                let window = Window {
-                    database: [1; 16], after: Version(2), ceiling: Version(marker), limits: ChangeLimits::default(),
-                    holding: Holding::PreviousRows, work: Default::default(),
-                };
-                let result = db.whole_changes(window, &ReaderScope::Unrestricted, sources,
-                    |_| Ok::<_, ()>(()), |_, _| Ok(()), |_, _, _| Ok(Some(()))).unwrap();
-                if erases {
-                    assert!(matches!(result, change_window::Outcome::Expired(_)));
-                } else {
-                    assert!(matches!(result, change_window::Outcome::Restored(last) if last.at == Version(marker)));
-                }
-            }
             for holder in [ReaderScope::Unrestricted, scoped(b"one")] {
                 let page = follow(&db, 2, b"one", &holder);
                 let witness_only = db.feed_span(Version(2), None, None, &holder).unwrap();
-                let mut sources = Vec::new();
-                for place in [b"two", b"one"] {
-                    sources.push(feeds::Source::Rows(Selection {
+                let read = |places: [&[u8]; 2]| {
+                    let sources = places.into_iter().map(|place| feeds::Source::Rows(Selection {
                         table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(),
                         filter: None, projection: ChangeProjection::Full,
-                    }));
-                }
-                let merged = db.merged_changes(feeds::Window {
-                    after: Version(2), through: Version(marker), limits: ChangeLimits::default(), sources,
-                    scope: &holder, now: Timestamp(time), holds_nothing: false, work: Default::default(),
-                }, |_, _, _| Ok::<_, ()>(Some(()))).unwrap();
+                    })).collect();
+                    db.merged_changes(feeds::Window {
+                        after: Version(2), through: Version(marker), limits: ChangeLimits::default(), sources,
+                        scope: &holder, now: Timestamp(time), holds_nothing: false, work: Default::default(),
+                    }, |_, _, _| Ok::<_, ()>(Some(()))).unwrap()
+                };
+                let merged = read([b"two", b"one"]);
+                let reversed = read([b"one", b"two"]);
                 if erases {
                     let Changes::Expired(ended) = page.unwrap() else { panic!("the reader may hold the erased row") };
                     assert!(matches!(witness_only, FeedSpan::Expired(reason) if reason == ended));
                     assert!(matches!(merged, FeedSpan::Expired(reason) if reason == ended));
+                    assert!(matches!(reversed, FeedSpan::Expired(reason) if reason == ended));
                     let told = if holder == ReaderScope::Unrestricted { FeedEnd::Cut { head: marker } } else { FeedEnd::Anew { at: marker } };
                     assert_eq!((ended.end, ended.last_restore.map(|restore| (restore.cap, restore.at))),
                         (told, Some((Version(2), Version(marker)))));
                 } else {
                     assert!(matches!(witness_only, FeedSpan::Restored(last) if last.at == Version(marker)));
                     assert!(matches!(merged, FeedSpan::Restored(last) if last.at == Version(marker)));
+                    assert!(matches!(reversed, FeedSpan::Restored(last) if last.at == Version(marker)));
                     restored(page.unwrap(), marker);
                 }
             }
@@ -15447,24 +15431,21 @@ fn family_admission_binds_the_body_before_lending_the_issuer() {
 }
 
 #[test]
-fn a_whole_window_admits_all_pieces_before_projecting_a_single_commit() {
-    use change_window::{Holding, Source, Window};
+fn native_change_admission_binds_stamp_database_and_restore_window() {
+    use rtdb_typed::changes::page::InvalidPage;
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![put(1, "a", b"unit/one"), put(2, "b", b"unit/two")]);
-    let sources = [b"two", b"one"].map(|place| ((), Some(Source::Rows(Selection {
-        table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(),
-        filter: None, projection: ChangeProjection::Full,
-    }))));
-    let window = Window {
-        database: [1; 16], after: Version(1), ceiling: Version(2), limits: ChangeLimits { events: 1, ..Default::default() },
-        holding: Holding::PreviousRows, work: Default::default(),
+    let admit = |id, reply: &Changes| db.admit_change_page(
+        id, ChangeCursor::Commit(Version(0)), 1, ChangeLimits::default(), reply,
+    );
+    let mut page = Changes::Page {
+        through: db.cut(), cursor: ChangeCursor::Commit(Version(1)),
+        groups: Vec::new(), range_completeness: Vec::new(),
     };
-    let mut stamps = Vec::new();
-    let result = db.whole_changes(window, &ReaderScope::Unrestricted, sources,
-        |cut| { stamps.push(cut.basis.position()); Ok::<_, ()>(()) },
-        |_, _| Ok(()), |_, _, event| Ok(Some(event.change.id))).unwrap();
-    let change_window::Outcome::Prefix { groups, .. } = result else { panic!("expected prefix") };
-    assert_eq!(groups.finish(|_| ()), (2, vec![(2, vec![vec![1], vec![2]])]));
-    assert!(stamps.len() >= 3);
+    assert_eq!(admit([1; 16], &page), Ok(Some(db.cut())));
+    assert_eq!(admit([2; 16], &page), Err(InvalidPage::Window));
+    if let Changes::Page { through, .. } = &mut page { through.system_time = Timestamp(17); }
+    assert_eq!(admit([1; 16], &page), Err(InvalidPage::Window));
+    let future = Changes::Restored { cap: Version(0), at: Version(2), cap_time: None };
+    assert_eq!(admit([1; 16], &future), Err(InvalidPage::Window));
 }

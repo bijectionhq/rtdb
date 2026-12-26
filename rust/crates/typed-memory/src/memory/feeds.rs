@@ -48,6 +48,30 @@ pub enum ReadError<E> {
 }
 
 impl MemoryDatabase {
+    /// Judge the complete native response, including events beyond a caller's projection.
+    /// The caller can additionally bind a returned cut to its own writer envelope.
+    pub fn admit_change_page(
+        &self, database: [u8; 16], after: ChangeCursor, ceiling: u64, limits: ChangeLimits, reply: &Changes,
+    ) -> Result<Option<TimedCut>, InvalidPage> {
+        if database != self.id { return Err(InvalidPage::Window); }
+        match reply {
+            Changes::Expired(_) => Ok(None),
+            Changes::Restored { cap, at, .. } => {
+                if cap.0 > after.version().0 || after.version().0 >= at.0 || at.0 > self.head {
+                    return Err(InvalidPage::Window);
+                }
+                Ok(None)
+            }
+            Changes::Page { through, cursor, groups, range_completeness } => {
+                page::native(database, after, ceiling.min(self.head), limits, through.basis, *cursor, groups, range_completeness)?;
+                let position = through.basis.position();
+                let stored = self.history.get(&position).ok_or(InvalidPage::Window)?;
+                if self.timed_cut(position, &stored.state) != *through { return Err(InvalidPage::Window); }
+                Ok(Some(*through))
+            }
+        }
+    }
+
     /// Drain incomplete groups before intersecting the registrations' coverage.
     /// A marker remains provisional until every other registration has also
     /// passed the erase check. A projection must be side-effect free: only
@@ -97,6 +121,7 @@ impl MemoryDatabase {
                         (page, upper)
                     }
                 };
+                self.admit_change_page(self.id, cursor, limit, limits, &answer).map_err(ReadError::Admission)?;
                 match answer {
                     Changes::Expired(feed) => return Ok(FeedSpan::Expired(feed)),
                     Changes::Restored { cap, at, cap_time } => {
@@ -108,8 +133,6 @@ impl MemoryDatabase {
                         break;
                     }
                     Changes::Page { through: cut, cursor: next, groups, range_completeness } => {
-                        page::native(self.id, cursor, limit, limits, cut.basis, next, &groups, &range_completeness)
-                            .map_err(ReadError::Admission)?;
                         work.native_page(&groups, &range_completeness, std::mem::size_of::<(NonZeroU64, T)>())
                             .map_err(ReadError::Work)?;
                         for range in range_completeness {

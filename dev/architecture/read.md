@@ -955,9 +955,10 @@ The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per c
 The passive `rtdb_typed::changes::whole::WholeWindow` merges admitted per-interest walks for consumers that acknowledge only complete commits.
 It clips at the shortest covered prefix, limits the union by group count and retained native bytes, and keeps quiet coverage after a full page unless a later covered group was omitted.
 Projected equality and receipt identity govern overlap coalescing.
-The memory database drives that fold with `whole_changes` under one opening and one work allowance.
+The memory database drives that fold with `merged_changes` under one opening and one work allowance.
 It admits even a witness page beyond the requested ceiling before clipping, drains partial commits, and withholds a restore until every selection has passed retention and erasure.
-The caller binds its own writer stamps, projects rows and adds control events before publishing the resulting prefix.
+The database binds each native page to its retained writer stamp.
+The caller projects rows and checks its own envelope before publishing the resulting prefix.
 The ledger preserves each erase's issuer and source version.
 The feed reads its own history prefix directly and emits other ledger erases at the receiving version that first reflected them.
 A page reads each row that it names from the newest version down to those that stood before its first commit (`Reader::page_histories`), so its cost does not grow with the history behind it.
