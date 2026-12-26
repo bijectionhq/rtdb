@@ -60,13 +60,6 @@ proof fn a_cut_has_one_origin(digest: usize, position: Option<u64>)
 {
 }
 
-/// A page that puts each commit after the one before it puts it after all of them.
-proof fn commits_advance_together(previous: Option<u64>, at: u64, next: u64, through: u64)
-    requires fields_step::advances(previous, at, through), fields_step::advances(Some(at), next, through),
-    ensures fields_step::advances(previous, next, through), next > at,
-{
-}
-
 /// A name in the path of a feed never leaves its place in the path.
 proof fn a_feed_name_is_one_component(name: Seq<u8>, i: int)
     requires fields_step::feed_named(name), 0 <= i < name.len(),

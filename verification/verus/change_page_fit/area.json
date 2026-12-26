@@ -10,6 +10,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::commits_advance_together": "verification/verus/change_page_fit/laws.rs",
+    "proof::laws::following_group_is_strict": "verification/verus/change_page_fit/laws.rs",
     "proof::change_step::live_proof": "rust/crates/adapter-server/src/verbs/change_step.rs",
     "proof::laws::owner_resume": "verification/verus/change_page_fit/laws.rs",
     "proof::laws::oversized_page": "verification/verus/change_page_fit/laws.rs",

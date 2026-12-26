@@ -13741,7 +13741,7 @@ verification/verus/change_images/statement.rs	change_images	verus	keep	r-w4-quer
 verification/verus/change_page_fit/area.json	-	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
 verification/verus/change_page_fit/area.json	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
 verification/verus/change_page_fit/laws.rs	-	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
-verification/verus/change_page_fit/laws.rs	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
+verification/verus/change_page_fit/laws.rs	change_page_fit	verus	keep	r-w1-core	Admitted groups advance transitively within the opened feed. Only the first may resume at its lower bound [rtdb-adapter-server]	design	active
 verification/verus/change_page_fit/proof.rs	-	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
 verification/verus/change_page_fit/proof.rs	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
 verification/verus/change_posting/area.json	-	verus	keep	r-w11-adapter	RTDB.Core.ChangePosting typed row publication [rtdb-typed, rtdb-value]	design	active

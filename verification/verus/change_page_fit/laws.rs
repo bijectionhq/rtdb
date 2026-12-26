@@ -1,9 +1,36 @@
 use vstd::prelude::*;
 
 use crate::change_step::{live_proof, owner_proves, page_fits, FeedTerms, OwnerClaim, PageClaim};
-use crate::delivery::{moves_on, within_limits};
+use crate::delivery::{group_advances, moves_on, within, within_limits};
 
 verus! {
+
+/// A page that puts each commit after the one before it puts it after all of them.
+proof fn commits_advance_together(previous: Option<u64>, at: u64, next: u64, through: u64)
+    requires
+        crate::delivery::advances(previous, at, through),
+        crate::delivery::advances(Some(at), next, through),
+    ensures crate::delivery::advances(previous, next, through), next > at,
+{
+}
+
+/// Only the first group can consume a partial cursor's equality with the lower bound.
+fn following_group_is_strict(
+    previous: Option<u64>, after: u64, resumes: bool, at: u64, next: u64, through: u64,
+    first_events: usize, next_events: usize,
+) {
+    let inside = within(at, after, through, resumes);
+    let first = group_advances(previous, at, through, first_events);
+    let second = group_advances(Some(at), next, through, next_events);
+    if inside && first && second {
+        proof { commits_advance_together(previous, at, next, through); }
+        let strict = within(next, after, through, false);
+        let from_start = group_advances(previous, next, through, next_events);
+        assert(strict && from_start && after < next && at < next && next <= through);
+        assert(first_events > 0 && next_events > 0);
+        assert(at == after ==> resumes);
+    }
+}
 
 /// Only bare genesis and an exclusive certificate of this position can skip the other validators.
 fn direct_evidence(through: u64, owner: bool, certificate: Option<u64>, inherited: bool, sealed: bool, framed: bool) {
