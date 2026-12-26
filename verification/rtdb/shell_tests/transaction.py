@@ -4339,6 +4339,15 @@ class TransactionShellTests(ShellCase):
         law = "a typed submit places the admitted principal scope on the writer decision"
         self.check_rejected_replacements(
             "decisions-refuse", law,
+            "authority_step::submission_epochs(self.writer_epoch, writer.epoch.0, basis_generation.is_some())",
+            ("authority_step::submission_epochs(None, writer.epoch.0, basis_generation.is_some())",),
+        )
+        self.check_rejected_replacements(
+            "decisions-refuse", law, "serving_scope: serving.map(|current| rtdb_tx::adapter::SubmitScope {",
+            ("serving_scope: Some(epoch).map(|current| rtdb_tx::adapter::SubmitScope {",),
+        )
+        self.check_rejected_replacements(
+            "decisions-refuse", law,
             "if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())) {",
             ("if false {",),
         )

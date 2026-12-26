@@ -46,7 +46,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\s+=>\\s+\\{.*?observe_read_edep\\(\\&report,\\s+page\\)\\?;.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\s+=>\\s+\\{.*?observe_wire_edep\\(\\&report,\\s+refusal\\.admitted_edep\\(\\)\\)\\?;.*?yield\\s+reply;"
+        "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\s+=>\\s+\\{\\s*crate::protocol::status::observe_read_edep\\(&report, page\\)\\?;.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\s+=>\\s+\\{\\s*observe_refusal_edep_and_owners\\(&report, refusal\\)\\?;\\s*\\}.*?yield\\s+reply;.*?fn observe_refusal_edep_and_owners\\(report: &ReadReport, refusal: &proto::Refusal\\) -> Result<\\(\\), Status> \\{\\s*observe_wire_edep\\(report, refusal\\.admitted_edep\\(\\)\\)\\?;\\s*for owner in &refusal\\.registry_owners \\{\\s*let version = owner\\.admitted_edep\\(\\)\\.map_err\\(pre\\)\\?\\.map\\(\\|\\(_, version\\)\\| version\\);\\s*report\\.observe_registry_cover\\(owner\\.told_owner\\(\\)\\.map_err\\(pre\\)\\?, version\\)\\.map_err\\(pre\\)\\?;"
       }
     },
     {
