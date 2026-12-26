@@ -4,6 +4,7 @@
     "rust/crates/fold-core/src/erasure/mask.rs",
     "rust/crates/erasure/src/passes/erasure/posting_wait.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/shown.rs"
   ],

@@ -34876,12 +34876,15 @@
         "rtdb_fold_persisted::persisted::read_set::aside::aside_step::set_aside": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
         "rtdb_fold_persisted::persisted::read_set::aside::aside_step::settled": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
         "rtdb_fold_persisted::persisted::read_set::aside::aside_step::version_name": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::after_check": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::archive_floor": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::checks_prefix": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::earlier_settled": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::first_check": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::grown_by": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::is_open": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::leaves_older": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::location_growth": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::next_check": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::open_mode": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::page_rank": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
@@ -36225,11 +36228,29 @@
           "replace": "held",
           "defect": "No location is reserved for the first header."
         },
+        "believed_feed_early_stop": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::first_check",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "LiveRun::Feed => Prefix::SortAll,",
+          "replace": "LiveRun::Feed => Prefix::At(8),"
+        },
+        "believed_full_prefix_settles": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::after_check",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "if leaves_older(wanted, checked)",
+          "replace": "if wanted <= checked"
+        },
+        "believed_growth_undercounts_scratch": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::location_growth",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "scratch_bytes(more, scratch_bytes(8, stride))",
+          "replace": "scratch_bytes(more, stride)"
+        },
         "believed_unordered_settles": {
           "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::checks_prefix",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
-          "find": "    ordered && located == next",
-          "replace": "    located == next",
+          "find": "Prefix::SortAll => false,",
+          "replace": "Prefix::SortAll => located == 8,",
           "defect": "The walker stops on an unordered prefix."
         },
         "count_at_valid_end": {

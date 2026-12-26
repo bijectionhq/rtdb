@@ -16,6 +16,14 @@ pub(super) enum PageRoute { Prefetch, Direct, NewestFirst }
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum OpenMode { SetAside, Whole, Feed }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum LiveRun { Feed, Row { newest_first: bool } }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Prefix { SortAll, At(usize) }
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn position(settled: Option<u64>) -> u64 {
@@ -26,6 +34,10 @@ pub open spec fn earliest(a: u64, b: u64) -> u64 { if a <= b { a } else { b } }
 
 pub open spec fn floor(inherits: bool, settled: Option<u64>) -> u64 {
     if inherits { 0 } else { position(settled) }
+}
+
+pub open spec fn capped(n: usize, stride: usize) -> usize {
+    if n * stride > usize::MAX { usize::MAX } else { (n * stride) as usize }
 }
 }
 
@@ -61,6 +73,7 @@ pub(super) fn archive_floor(inherits: bool, settled: Option<u64>) -> u64 {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if count * stride > usize::MAX { usize::MAX as int } else { count * stride },
+        out == capped(count, stride),
 ))]
 pub(super) fn scratch_bytes(count: usize, stride: usize) -> usize {
     count.saturating_mul(stride)
@@ -74,10 +87,39 @@ pub(super) fn grown_by(held: usize) -> usize {
     if held == 0 { 1 } else { held }
 }
 
-/// Only a newest-first run may settle a prefix before all its headers have been read.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ordered && located == next))]
-pub(super) fn checks_prefix(ordered: bool, located: usize, next: usize) -> bool {
-    ordered && located == next
+/// Reserve locations, their sort and the transient vectors used to select wanted headers together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) <==> held == capacity,
+    out matches Some((more, bytes)) ==> (
+        more == (if held == 0 { 1usize } else { held }) && bytes == capped(more, capped(8, stride))
+    ),
+))]
+pub(super) fn location_growth(held: usize, capacity: usize, stride: usize) -> Option<(usize, usize)> {
+    if held != capacity { return None; }
+    let more = grown_by(held);
+    Some((more, scratch_bytes(more, scratch_bytes(8, stride))))
+}
+
+/// A feed needs even the puts above its window, regardless of the run's order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match run {
+        LiveRun::Row { newest_first: true } => Prefix::At(8),
+        LiveRun::Feed | LiveRun::Row { newest_first: false } => Prefix::SortAll,
+    },
+))]
+pub(super) fn first_check(run: LiveRun) -> Prefix {
+    match run {
+        LiveRun::Feed => Prefix::SortAll,
+        LiveRun::Row { newest_first } => if newest_first { Prefix::At(8) } else { Prefix::SortAll },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> plan == Prefix::At(located)))]
+pub(super) fn checks_prefix(plan: Prefix, located: usize) -> bool {
+    match plan {
+        Prefix::SortAll => false,
+        Prefix::At(next) => located == next,
+    }
 }
 
 /// Double the gap between prefix checks without wrapping the last check back to zero.
@@ -87,6 +129,15 @@ pub(super) fn checks_prefix(ordered: bool, located: usize, next: usize) -> bool 
 ))]
 pub(super) fn next_check(checked: usize) -> usize {
     checked.saturating_mul(2)
+}
+
+/// Stop only with a witness of the older tail for the history reader.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) <==> wanted < checked,
+    out matches Some(plan) ==> plan == Prefix::At(capped(2, checked)),
+))]
+pub(super) fn after_check(checked: usize, wanted: usize) -> Option<Prefix> {
+    if leaves_older(wanted, checked) { None } else { Some(Prefix::At(next_check(checked))) }
 }
 
 /// Histories split across pages need the newest page first, even for a feed.
@@ -138,8 +189,16 @@ mod tests {
     #[test]
     fn only_ordered_prefixes_stop_at_the_next_check() {
         assert_eq!((grown_by(0), grown_by(8)), (1, 8));
-        assert!(checks_prefix(true, 8, 8));
-        assert!(!checks_prefix(false, 8, 8) && !checks_prefix(true, 7, 8));
+        assert_eq!(location_growth(0, 0, 16), Some((1, 128)));
+        assert_eq!(location_growth(8, 8, 16), Some((8, 1024)));
+        assert_eq!(location_growth(7, 8, 16), None);
+        assert_eq!(location_growth(8, 8, usize::MAX), Some((8, usize::MAX)));
+        let plan = first_check(LiveRun::Row { newest_first: true });
+        assert!(checks_prefix(plan, 8) && !checks_prefix(plan, 7));
+        assert!(!checks_prefix(first_check(LiveRun::Row { newest_first: false }), 8));
+        assert_eq!(first_check(LiveRun::Feed), Prefix::SortAll);
+        assert_eq!(after_check(8, 8), Some(Prefix::At(16)));
+        assert_eq!(after_check(8, 7), None);
         assert_eq!(next_check(8), 16);
         assert_eq!(next_check(usize::MAX / 2 + 1), usize::MAX);
         assert_eq!(next_check(usize::MAX), usize::MAX);

@@ -18,6 +18,9 @@
   "required_functions": {
     "proof::believed_step::scratch_bytes": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::believed_step::grown_by": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::location_growth": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::first_check": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::after_check": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::believed_step::checks_prefix": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::believed_step::next_check": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::believed_step::leaves_older": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
@@ -72,6 +75,7 @@
     "proof::execution_step::packed_bytes": "rust/crates/query/src/execution/execution_step.rs",
     "proof::laws::a_size_is_capped_only_where_it_has_no_address": "verification/verus/w21_c06_steps/laws.rs",
     "proof::laws::an_open_row_has_the_least_position": "verification/verus/w21_c06_steps/laws.rs",
+    "proof::laws::feeds_and_unordered_rows_never_stop_early": "verification/verus/w21_c06_steps/laws.rs",
     "proof::laws::each_check_looks_further": "verification/verus/w21_c06_steps/laws.rs",
     "proof::laws::a_null_decides_before_the_right_operand": "verification/verus/w21_c06_steps/laws.rs",
     "proof::laws::a_negated_like_is_the_other_answer": "verification/verus/w21_c06_steps/laws.rs",
@@ -87,9 +91,24 @@
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "if held == 0 { 1 } else { held }", "replace": "held"}],
       "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "function": "grown_by", "category": "postcondition not satisfied"}]
     },
+    "believed_growth_undercounts_scratch": {
+      "defect": "The caller reserves only the locations and omits the scratch for sorting and selection.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "scratch_bytes(more, scratch_bytes(8, stride))", "replace": "scratch_bytes(more, stride)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "function": "location_growth", "category": "postcondition not satisfied"}]
+    },
+    "believed_feed_early_stop": {
+      "defect": "The first eight versions settle the feed before it sees the whole run.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "LiveRun::Feed => Prefix::SortAll,", "replace": "LiveRun::Feed => Prefix::At(8),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "function": "first_check", "category": "postcondition not satisfied"}]
+    },
+    "believed_full_prefix_settles": {
+      "defect": "The walker stops without a header witnessing the older tail.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "if leaves_older(wanted, checked)", "replace": "if wanted <= checked"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "function": "after_check", "category": "postcondition not satisfied"}]
+    },
     "believed_unordered_settles": {
       "defect": "The walker stops on an unordered prefix.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "    ordered && located == next", "replace": "    located == next"}],
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "Prefix::SortAll => false,", "replace": "Prefix::SortAll => located == 8,"}],
       "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "function": "checks_prefix", "category": "postcondition not satisfied"}]
     },
     "believed_check_stalls": {

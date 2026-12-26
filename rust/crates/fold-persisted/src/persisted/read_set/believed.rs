@@ -20,7 +20,7 @@ use rtdb_value::coord::Version;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod believed_step;
-use believed_step::{OpenMode, PageRoute};
+use believed_step::{LiveRun, OpenMode, PageRoute, Prefix};
 
 // A version that a restore undid is never offered: the file that holds it is read under the cap of the restore, which hides
 // the version before it is judged, a file written later has the cap applied, and the live versions start again at the cut.
@@ -48,29 +48,27 @@ fn live_locations(
     history: &BelievedHistory, headers: &[EventHeader], opening: Opening<'_>, admits: impl Fn(EventHeader) -> bool,
     memory: &Arc<MemoryBudget>,
 ) -> Result<(Vec<(EventHeader, usize)>, Arc<MemoryReservation>)> {
-    let ordered = !opening.page && headers.is_sorted_by(|a, b| a.precedence() >= b.precedence());
+    let run = if opening.page { LiveRun::Feed } else {
+        LiveRun::Row { newest_first: headers.is_sorted_by(|a, b| !later::is_later(Some(a.precedence()), b.precedence())) }
+    };
+    let mut plan = believed_step::first_check(run);
+    let stride = size_of::<(EventHeader, usize)>();
     let mut located = Vec::new();
     let mut scratch = memory.reserve(0)?;
-    let mut next = 8;
     for (offset, header) in headers.iter().copied().enumerate() {
         if !admits(header) { continue; }
-        if located.len() == located.capacity() {
-            let more = believed_step::grown_by(located.len());
-            // Locations, their sort and the transient vectors of wanted().
-            let per = believed_step::scratch_bytes(8, size_of::<(EventHeader, usize)>());
-            Arc::get_mut(&mut scratch).ok_or_else(miss)?.extend(believed_step::scratch_bytes(more, per))?;
+        if let Some((more, bytes)) = believed_step::location_growth(located.len(), located.capacity(), stride) {
+            Arc::get_mut(&mut scratch).ok_or_else(miss)?.extend(bytes)?;
             located.reserve_exact(more);
         }
         located.push((header, offset));
-        if believed_step::checks_prefix(ordered, located.len(), next) {
+        if believed_step::checks_prefix(plan, located.len()) {
             let prefix: Vec<_> = located.iter().map(|(header, _)| *header).collect();
-            // Include the first unwanted header so take_wanted also records
-            // that an older tail exists. No omitted version can precede it.
-            if believed_step::leaves_older(history.wanted(&prefix), prefix.len()) { break; }
-            next = believed_step::next_check(next);
+            let Some(next) = believed_step::after_check(prefix.len(), history.wanted(&prefix)) else { break };
+            plan = next;
         }
     }
-    if !ordered { located.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence())); }
+    if matches!(plan, Prefix::SortAll) { located.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence())); }
     Ok((located, scratch))
 }
 
@@ -464,6 +462,11 @@ pub(super) mod tests {
             assert_eq!(rows.first().unwrap().1, 50_000);
         }
         headers.truncate(12);
+        {
+            let feed = Opening { page: true, ..Opening::default() };
+            let (rows, _charge) = live_locations(&standing, &headers, feed, |_| true, &memory).unwrap();
+            assert_eq!(rows.len(), 12);
+        }
         headers.swap(0, 11);
         let (rows, _charge) = live_locations(&standing, &headers, Opening::default(), |_| true, &memory).unwrap();
         assert_eq!(rows.len(), 12);

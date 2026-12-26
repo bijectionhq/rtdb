@@ -21,12 +21,25 @@ fn an_open_row_has_the_least_position(other: Option<u64>, inherits: bool) {
     assert(from == 0);
 }
 
-fn each_check_looks_further(ordered: bool, located: usize, next: usize) {
-    let check = believed_step::checks_prefix(ordered, located, next);
-    let after = believed_step::next_check(next);
-    assert(check ==> ordered && located == next);
-    assert(check && 0 < located < usize::MAX ==> located < after);
-    assert(check && located == usize::MAX ==> after == usize::MAX);
+fn each_check_looks_further(plan: believed_step::Prefix, located: usize, wanted: usize) {
+    if believed_step::checks_prefix(plan, located) {
+        assert(plan == believed_step::Prefix::At(located));
+        let next = believed_step::after_check(located, wanted);
+        assert((next is None) == (wanted < located));
+        assert(next matches Some(prefix) ==> (prefix is At));
+        assert(next matches Some(believed_step::Prefix::At(after)) ==> (
+            (0 < located < usize::MAX ==> located < after)
+            && (located == usize::MAX ==> after == usize::MAX)
+        ));
+    }
+}
+
+fn feeds_and_unordered_rows_never_stop_early(located: usize) {
+    let feed = believed_step::first_check(believed_step::LiveRun::Feed);
+    let row = believed_step::first_check(believed_step::LiveRun::Row { newest_first: false });
+    let feed_check = believed_step::checks_prefix(feed, located);
+    let row_check = believed_step::checks_prefix(row, located);
+    assert(!feed_check && !row_check);
 }
 
 /// A null on the left decides a concatenation, whatever the right operand is.

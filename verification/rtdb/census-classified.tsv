@@ -13750,6 +13750,7 @@ rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of_all	shell	collects
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	whole	shell	Forwards the first located mark to settled and renders its row refusal.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	believed_histories	shell	Builds standing windows and projects each history to its stored events.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	histories_since	shell	Builds a since window for each supplied basis and projects the histories to events.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	live_locations	shell	Applies is_later to adjacent headers, reserves location_growth, and follows first_check and after_check while collecting admitted offsets.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	open_to	shell	Enumerates the row identifiers selected by the path and file predicates through is_open.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	open_version	shell	Dispatches the open_mode result to the corresponding event reader and retains the feed read lease.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	page_histories	shell	Projects the feed window and selected columns into windowed_histories.
