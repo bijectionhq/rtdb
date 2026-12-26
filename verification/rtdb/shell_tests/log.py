@@ -316,6 +316,19 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_standing_projections_keep_a_selected_fence_and_require_an_explicit_mark(self):
+        mark = "the live quarantine field is mandatory and only an empty control defaults"
+        cut = "a selected resume keeps the suspension position version and time until service begins"
+        for law, original, changed in (
+            (mark, '#[serde(deserialize_with = "Deserialize::deserialize")] quarantine:', 'quarantine:'),
+            (mark, 'Some(quarantine.is_some())', 'Some(false)'),
+            (cut, 'Held::Resuming { selected: Selected { fence } } } => fence,',
+             'Held::Resuming { selected: Selected { fence } } } => return Some(None),'),
+            (cut, 'version: fence.cut_version', 'version: Version(fence.head_position)'),
+            (cut, 'time_micros: fence.time_micros', 'time_micros: None'),
+        ):
+            self.check_rejected_replacements("head-annex-budget", law, original, (changed,))
+
     def test_both_annexes_use_the_collection_section(self):
         for law, original, changed in (
             ("the bounded layout carries both collection positions and the deadline through the shared section",

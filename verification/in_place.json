@@ -67731,6 +67731,7 @@
         "rtdb_log::head_annex::head_annex_step::pending_append": "rust/crates/log/src/head_annex_step.rs",
         "rtdb_log::head_annex::head_annex_step::read_tag": "rust/crates/log/src/head_annex_step.rs",
         "rtdb_log::head_annex::head_annex_step::selects": "rust/crates/log/src/head_annex_step.rs",
+        "rtdb_log::head_annex::head_annex_step::standing_payload": "rust/crates/log/src/head_annex_step.rs",
         "rtdb_log::head_annex::optional::optional": "rust/crates/log/src/head_annex/optional.rs",
         "rtdb_log::head_annex::optional::put_optional": "rust/crates/log/src/head_annex/optional.rs",
         "rtdb_log::head_annex::optional::read_optional": "rust/crates/log/src/head_annex/optional.rs",
@@ -69970,6 +69971,12 @@
           "file": "rust/crates/log/src/head_annex_step.rs",
           "find": "    if present { 1 } else { 0 }\n",
           "replace": "    if present { 0 } else { 1 }\n"
+        },
+        "w23_c17_standing_body": {
+          "function": "rtdb_log::head_annex::head_annex_step::standing_payload",
+          "file": "rust/crates/log/src/head_annex_step.rs",
+          "find": "if equal { Some(Some(body)) } else { None }",
+          "replace": "if equal { Some(Some(body)) } else { Some(None) }"
         },
         "w23_c17_head_annex_collection_prefix": {
           "function": "rtdb_log::head_annex::head_annex_step::collection_prefix",

@@ -5,6 +5,7 @@
     "rust/crates/tx/src/transact/fences.rs",
     "rust/crates/cell/src/edge/ingress.rs",
     "rust/crates/fold-persisted/src/history/custody_edep.rs",
+    "rust/crates/log/src/head_annex/standing.rs",
     "rust/crates/log/src/head_annex.rs",
     "rust/crates/plan/src/allocation.rs"
   ],
@@ -50,6 +51,8 @@
     "proof::custody_edep_step::strict_increase": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
     "proof::custody_edep_step::has_observation": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
     "proof::custody_edep_step::restore_stamp": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
+    "proof::head_annex_step::standing_payload": "rust/crates/log/src/head_annex_step.rs",
+    "proof::laws::tagged_standing_round_trip": "verification/verus/w23_c17_steps/laws.rs",
     "proof::head_annex_step::pending_append": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::collection_prefix": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::namespace_bytes": "rust/crates/log/src/head_annex_step.rs",
@@ -627,6 +630,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w23_c17_standing_body": {
+      "defect": "A wrong tag is mistaken for the default standing.",
+      "mutate": [{"file":"rust/crates/log/src/head_annex_step.rs","find":"if equal { Some(Some(body)) } else { None }","replace":"if equal { Some(Some(body)) } else { Some(None) }"}],
+      "expect": [{"file":"rust/crates/log/src/head_annex_step.rs","function":"standing_payload","category":"postcondition not satisfied"}]
     },
     "w23_c17_head_annex_collection_prefix": {
       "defect": "A retained digest hides the deadline claim ahead of it.",

@@ -14,6 +14,15 @@
     },
     {
       "paths": [
+        "rust/crates/log/src/head_annex/standing.rs"
+      ],
+      "require": {
+        "the live quarantine field is mandatory and only an empty control defaults": "(?s)pub const STANDING_TAG: &\\[u8\\] = b\"rtdb/standing/v4\\\\0\";.*?Live \\{ #\\[serde\\(deserialize_with = \"Deserialize::deserialize\"\\)\\] quarantine: Option<IgnoredAny> \\}.*?let Some\\(body\\) = standing_payload\\(control, STANDING_TAG\\)\\? else \\{ return Some\\(false\\); \\};\\s*match serde_json::from_slice\\(body\\)\\.ok\\(\\)\\? \\{\\s*Mark::Live \\{ quarantine \\} => Some\\(quarantine\\.is_some\\(\\)\\),\\s*Mark::Ended\\(IgnoredAny\\) => Some\\(false\\),",
+        "a selected resume keeps the suspension position version and time until service begins": "let Some\\(body\\) = standing_payload\\(control, STANDING_TAG\\)\\? else \\{ return Some\\(None\\); \\};\\s*let fence = match serde_json::from_slice\\(body\\)\\.ok\\(\\)\\? \\{\\s*Suspension::Live \\{ service: Held::Suspending \\{ cut: fence \\} \\| Held::Suspended \\{ fence \\} \\}\\s*\\| Suspension::Live \\{ service: Held::Resuming \\{ selected: Selected \\{ fence \\} \\} \\} => fence,\\s*Suspension::Live \\{ service: Held::Serving\\(IgnoredAny\\) \\} \\| Suspension::Ended\\(IgnoredAny\\) => return Some\\(None\\),\\s*\\};\\s*Some\\(Some\\(SuspensionFence \\{ at: Lsn\\(fence\\.head_position\\), version: fence\\.cut_version, time_micros: fence\\.time_micros \\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/head_annex.rs"
       ],
       "require": {

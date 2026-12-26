@@ -82,6 +82,26 @@ proof fn skipping_an_intermediate_observation_preserves_both_orders(
 {
 }
 
+/// A nonempty tag keeps even an empty encoded body distinct from the default control.
+fn tagged_standing_round_trip(tag: &[u8], body: &[u8])
+    requires tag@.len() > 0, tag@.len() + body@.len() <= usize::MAX,
+{
+    let mut encoded = Vec::new();
+    encoded.extend_from_slice(tag);
+    encoded.extend_from_slice(body);
+    proof {
+        assert(encoded@ =~= tag@ + body@);
+        assert(encoded@.take(tag@.len() as int) =~= tag@);
+    }
+    let decoded = head_annex_step::standing_payload(encoded.as_slice(), tag);
+    assert(decoded is Some && decoded != Some(None));
+    if let Some(Some(opened)) = decoded {
+        assert(opened@ =~= encoded@.skip(tag@.len() as int));
+        assert(encoded@.skip(tag@.len() as int) =~= body@);
+        assert(opened@ == body@);
+    }
+}
+
 fn inline_collection_and_retained_slots_round_trip(section: usize, retained: bool)
     requires section == 0 || section == 8 || section == 24,
 {

@@ -139,3 +139,30 @@ pub(crate) fn collection_prefix(total: usize) -> Option<usize> {
         _ => None,
     }
 }
+
+/// Only the empty control means default Standing.
+/// A matching tag with an empty body still has to pass the record decoder.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (control@.len() == 0 || (
+            control@.len() >= tag@.len() && control@.take(tag@.len() as int) == tag@
+        )),
+        (out == Some(None)) == (control@.len() == 0),
+        out matches Some(Some(body)) ==> control@ == tag@ + body@ && control@.len() > 0,
+))]
+pub(crate) fn standing_payload<'a>(control: &'a [u8], tag: &[u8]) -> Option<Option<&'a [u8]>> {
+    if control.is_empty() { return Some(None); }
+    if control.len() < tag.len() { return None; }
+    let (prefix, body) = control.split_at(tag.len());
+    let equal = prefix == tag;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(prefix@ =~= control@.take(tag@.len() as int));
+        if equal {
+            assert(prefix@ =~= tag@);
+            assert(control@ =~= tag@ + body@);
+        }
+        if prefix@ == tag@ { assert(equal); }
+    }
+    if equal { Some(Some(body)) } else { None }
+}

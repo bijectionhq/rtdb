@@ -21495,6 +21495,8 @@ rust/crates/log/src/head_annex.rs	selected_control	shell	Returns a digest only w
 rust/crates/log/src/head_annex/bounded.rs	body	shell	strips exactly the bounded v10 tag
 rust/crates/log/src/head_annex/bounded.rs	decode	shell	reads fixed-width fields in order using read_control_flags, optional and collection::read, then checks the control octet, valid_order and complete
 rust/crates/log/src/head_annex/bounded.rs	encode	shell	writes the control_flags word with optional and collection masks and serializes the indicated fields and control digest in wire order
+rust/crates/log/src/head_annex/standing.rs	quarantined	shell	Decodes the tagged Standing payload and projects the mandatory live mark under head-annex-budget.
+rust/crates/log/src/head_annex/standing.rs	suspension_fence	shell	Projects the cut or selected suspension fence after standing_payload. The head-annex-budget rule checks every service case and coordinate.
 rust/crates/log/src/held_votes.rs	collect_votes	shell	For a configured register, forwards a keeper response with its own last position to store_votes.
 rust/crates/log/src/held_votes.rs	decode	shell	Strips the tag and delegates the ledger bound to next_set, each frame to entry::read and its opaque payload to HeldVotes::decode.
 rust/crates/log/src/held_votes.rs	encode	shell	Writes the ledger tag and hands each opaque vote set to entry::append.
