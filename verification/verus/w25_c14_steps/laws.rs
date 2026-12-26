@@ -3,6 +3,7 @@
 use crate::{accounts_step, counts, exact_mirror_step};
 use std::cmp::Ordering;
 use crate::unary_step::{UnaryBudget, charges};
+use crate::statement_step::{Charge, query_width, retain, snapshot_width};
 use vstd::prelude::*;
 
 verus! {
@@ -42,6 +43,26 @@ proof fn only_one_prefix_of_a_given_length_can_match(key: Seq<u8>, left: Seq<u8>
 }
 
 
+
+fn an_absent_setting_cannot_increase_arity(token: Option<usize>, time: Option<usize>) {
+    let snapshot = snapshot_width(token, time);
+    let combined = query_width(None, token, time);
+    assert(combined == snapshot);
+}
+
+fn retained_size_is_independent_of_payload_order(base: usize, stamp: usize, value: usize) {
+    let first = match retain::<u8>(base, Charge::Timestamp(stamp)) {
+        Ok(Some(n)) => retain(n, Charge::Literal(Ok(value))),
+        other => other,
+    };
+    let second = match retain::<u8>(base, Charge::Literal(Ok(value))) {
+        Ok(Some(n)) => retain(n, Charge::Timestamp(stamp)),
+        other => other,
+    };
+    assert(first == second);
+    assert(first is Ok);
+    assert((first == Ok(None)) <==> (base + stamp + value > usize::MAX));
+}
 
 proof fn a_covered_cut_has_an_order(order: Option<Ordering>)
     requires exact_mirror_step::covers(order),

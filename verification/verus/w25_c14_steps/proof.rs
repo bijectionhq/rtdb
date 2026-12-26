@@ -4,6 +4,12 @@
 mod counts;
 #[path = "../../../rust/crates/identity/src/issuer_records/accounts_step.rs"]
 mod accounts_step;
+#[path = "../../../rust/crates/plan/src/catalog_step.rs"]
+mod catalog_step;
+#[path = "../../../rust/crates/plan/src/control_step.rs"]
+mod control;
+#[path = "../../../rust/crates/plan/src/statement_step.rs"]
+mod statement_step;
 #[path = "../../../rust/crates/writer/src/exact_mirror_step.rs"]
 mod exact_mirror_step;
 #[path = "../../../rust/crates/adapter-server/src/data/service/unary_step.rs"]

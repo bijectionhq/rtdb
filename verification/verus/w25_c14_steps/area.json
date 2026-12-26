@@ -41,11 +41,10 @@
     "proof::accounts_step::member_account": "rust/crates/identity/src/issuer_records/accounts_step.rs",
     "proof::accounts_step::listed": "rust/crates/identity/src/issuer_records/accounts_step.rs",
     "proof::statement_step::setting_width": "rust/crates/plan/src/statement_step.rs",
-    "proof::statement_step::widest": "rust/crates/plan/src/statement_step.rs",
+    "proof::control::parameter_bound": "rust/crates/plan/src/control_step.rs",
     "proof::statement_step::snapshot_width": "rust/crates/plan/src/statement_step.rs",
     "proof::statement_step::query_width": "rust/crates/plan/src/statement_step.rs",
-    "proof::statement_step::fits": "rust/crates/plan/src/statement_step.rs",
-    "proof::statement_step::add_size": "rust/crates/plan/src/statement_step.rs",
+    "proof::catalog_step::checked_bytes_add": "rust/crates/plan/src/catalog_step.rs",
     "proof::statement_step::retain": "rust/crates/plan/src/statement_step.rs",
     "proof::statement_step::payload": "rust/crates/plan/src/statement_step.rs",
     "proof::counts::nonzero_weight": "rust/crates/text/src/score/counts.rs",
@@ -74,6 +73,21 @@
     "proof::laws::uncharged_requests_have_neither_limit_nor_reservation": "verification/verus/w25_c14_steps/laws.rs"
   },
   "controls": {
+    "prepared_clock_displaces_snapshot": {
+      "defect": "The clock alone supplies the parameter bound, discarding the snapshot settings.",
+      "mutate": [{"file":"rust/crates/plan/src/statement_step.rs","find":"parameter_bound(setting_width(clock), snapshot_width(token, time))","replace":"setting_width(clock)"}],
+      "expect": [{"file":"rust/crates/plan/src/statement_step.rs","function":"query_width","category":"postcondition not satisfied"}]
+    },
+    "prepared_literal_loses_refusal": {
+      "defect": "A literal whose measurement failed is charged as an inline parameter.",
+      "mutate": [{"file":"rust/crates/plan/src/statement_step.rs","find":"Charge::Literal(size) => size,","replace":"Charge::Literal(size) => Ok(0),"}],
+      "expect": [{"file":"rust/crates/plan/src/statement_step.rs","function":"payload","category":"postcondition not satisfied"}]
+    },
+    "prepared_size_ignores_header": {
+      "defect": "A newly measured payload replaces all prior charges.",
+      "mutate": [{"file":"rust/crates/plan/src/statement_step.rs","find":"Ok(checked_bytes_add(prior, bytes))","replace":"Ok(checked_bytes_add(0, bytes))"}],
+      "expect": [{"file":"rust/crates/plan/src/statement_step.rs","function":"retain","category":"postcondition not satisfied"}]
+    },
     "w25_c14_unary_expansion": {
       "defect": "Assigns a reservation factor to an uncharged request.",
       "mutate": [{

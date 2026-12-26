@@ -69151,6 +69151,11 @@
         "rtdb_plan::selection_step::moves_below": "rust/crates/plan/src/selection_step.rs",
         "rtdb_plan::sorted_prefix::prefix_width": "rust/crates/plan/src/sorted_prefix.rs",
         "rtdb_plan::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
+        "rtdb_plan::statement_step::payload": "rust/crates/plan/src/statement_step.rs",
+        "rtdb_plan::statement_step::query_width": "rust/crates/plan/src/statement_step.rs",
+        "rtdb_plan::statement_step::retain": "rust/crates/plan/src/statement_step.rs",
+        "rtdb_plan::statement_step::setting_width": "rust/crates/plan/src/statement_step.rs",
+        "rtdb_plan::statement_step::snapshot_width": "rust/crates/plan/src/statement_step.rs",
         "rtdb_plan::test_places::going_binds": "rust/crates/plan/src/test_places.rs",
         "rtdb_plan::test_places::going_reads": "rust/crates/plan/src/test_places.rs",
         "rtdb_plan::test_places::parted": "rust/crates/plan/src/test_places.rs",
@@ -69634,6 +69639,36 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "if !matches!(kind, Ordering::Equal) { return kind; }",
           "replace": "if !matches!(kind, Ordering::Equal) { return name; }"
+        },
+        "prepared_missing_argument_allocates_one_slot": {
+          "function": "rtdb_plan::statement_step::setting_width",
+          "file": "rust/crates/plan/src/statement_step.rs",
+          "find": "match width { Some(n) => n, None => 0 }",
+          "replace": "match width { Some(n) => n, None => 1 }"
+        },
+        "prepared_snapshot_omits_token": {
+          "function": "rtdb_plan::statement_step::snapshot_width",
+          "file": "rust/crates/plan/src/statement_step.rs",
+          "find": "parameter_bound(setting_width(token), setting_width(time))",
+          "replace": "setting_width(time)"
+        },
+        "prepared_width_omits_clock": {
+          "function": "rtdb_plan::statement_step::query_width",
+          "file": "rust/crates/plan/src/statement_step.rs",
+          "find": "parameter_bound(setting_width(clock), snapshot_width(token, time))",
+          "replace": "snapshot_width(token, time)"
+        },
+        "prepared_time_text_is_free": {
+          "function": "rtdb_plan::statement_step::payload",
+          "file": "rust/crates/plan/src/statement_step.rs",
+          "find": "Charge::Timestamp(capacity) => Ok(capacity),\n        Charge::Inline => Ok(0),",
+          "replace": "Charge::Timestamp(capacity) => Ok(0),\n        Charge::Inline => Ok(0),"
+        },
+        "prepared_charge_discards_prior": {
+          "function": "rtdb_plan::statement_step::retain",
+          "file": "rust/crates/plan/src/statement_step.rs",
+          "find": "Ok(checked_bytes_add(prior, bytes))",
+          "replace": "Ok(checked_bytes_add(0, bytes))"
         },
         "plan_count_forgets_scan_predicate": {
           "function": "rtdb_plan::row_need::scan_presence",

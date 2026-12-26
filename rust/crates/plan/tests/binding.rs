@@ -281,6 +281,20 @@ fn table_bindings_resolve_sources_by_qualified_name_on_construction_and_decode()
 }
 
 #[test]
+fn prepared_settings_charge_timestamp_capacity_and_literal_ownership_once() {
+    let mut stamp = String::with_capacity(64);
+    stamp.push_str("2001-01-01");
+    let token = Value::Utf8("abc".into());
+    let expected = size_of::<QuerySettings>() + stamp.capacity() + token.retained_bytes().unwrap();
+    let settings = QuerySettings {
+        clock_time: Some(SettingValue::TimestampLiteral(stamp)),
+        snapshot_token: Some(SettingValue::Literal(token)),
+        snapshot_time: Some(SettingValue::Parameter { index: usize::MAX }),
+    };
+    assert_eq!(settings.retained_bytes().unwrap(), expected);
+}
+
+#[test]
 fn settings_share_slot_numbers_and_the_largest_index_cannot_wrap_to_zero() {
     let mut settings = QuerySettings::default();
     assert_eq!(settings.parameter_count(), 0);

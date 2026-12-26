@@ -1,4 +1,5 @@
 use crate::{ColumnId, Expr, QualifiedTable, Relation, Schema, TemporalFilter};
+use crate::statement_step::{Charge, query_width, retain};
 use rtdb_value::{logical::LogicalType, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -116,14 +117,18 @@ impl QuerySettings {
     /// Size overflow returns an allocation anomaly.
     pub fn retained_bytes(&self) -> rtdb_value::error::Result<usize> {
         let overflow = || rtdb_value::error::Anomaly::from_code(crate::errors::SETTINGS_SIZE, "Query setting allocation overflow");
-        [&self.clock_time,&self.snapshot_token,&self.snapshot_time].into_iter().flatten().try_fold(std::mem::size_of::<Self>(),|bytes,value| {
-            let retained = match value { SettingValue::Literal(value) => value.retained_bytes()?,SettingValue::TimestampLiteral(text) => text.capacity(),_ => 0 };
-            bytes.checked_add(retained).ok_or_else(overflow)
+        [&self.clock_time, &self.snapshot_token, &self.snapshot_time].into_iter().flatten().try_fold(size_of::<Self>(), |bytes, value| {
+            let item = match value {
+                SettingValue::Literal(value) => Charge::Literal(value.retained_bytes()),
+                SettingValue::TimestampLiteral(text) => Charge::Timestamp(text.capacity()),
+                SettingValue::Parameter { .. } | SettingValue::Unevaluated { .. } => Charge::Inline,
+            };
+            retain(bytes, item)?.ok_or_else(overflow)
         })
     }
     pub fn parameter_count(&self) -> usize {
-        [&self.clock_time, &self.snapshot_token, &self.snapshot_time].into_iter().flatten()
-            .map(SettingValue::parameter_count).fold(0, crate::control::parameter_bound)
+        let width = |setting: &Option<SettingValue>| setting.as_ref().map(SettingValue::parameter_count);
+        query_width(width(&self.clock_time), width(&self.snapshot_token), width(&self.snapshot_time))
     }
 }
 

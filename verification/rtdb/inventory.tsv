@@ -5575,6 +5575,7 @@ rust/crates/plan/src/catalog.rs	byte_sum	verus	keep	r-w2-fold	Caller of byte_sum
 rust/crates/plan/src/catalog.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	inferred	active
 rust/crates/plan/src/catalog.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
 rust/crates/plan/src/catalog.rs	w7_query_plan_steps	verus	keep	r-w1-core	Pure decision, consensus, allocation-bound, join-dispatch, rounding, catalog-lookup, and decorrelation steps carved from query, query-operators, lang, and plan (w7_query_plan_steps)	inferred	active
+rust/crates/plan/src/catalog_step.rs	w25_c14_steps	verus	keep	r-w4-query	Check the sum of prepared setting payload sizes and prior charges (w25_c14_steps)	design	active
 rust/crates/plan/src/catalog_step.rs	w7_query_plan_steps	verus	keep	r-w1-core	Pure decision, consensus, allocation-bound, join-dispatch, rounding, catalog-lookup, and decorrelation steps carved from query, query-operators, lang, and plan (w7_query_plan_steps)	design	active
 rust/crates/plan/src/column_need.rs	column_need	verus	keep	r-w4-query	RTDB.Query.Columns asks, keepsOutput, needsWitness: preserve read and volatile outputs and an unused join side's multiplicities (column_need).	design	active
 rust/crates/plan/src/constants.rs	w20_c11_steps	verus	keep	r-w1-core	W20-C11: Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants. (w20_c11_steps)	inferred	active
@@ -5582,6 +5583,7 @@ rust/crates/plan/src/constants_step.rs	w20_c11_steps	verus	keep	r-w1-core	W20-C1
 rust/crates/plan/src/control.rs	w20_c10_steps	verus	keep	r-w1-core	W20-C10: Pure steps for IPC spans, plaintext retries, decimal storage, rank fusion, geometry measurements and control operands. (w20_c10_steps)	inferred	active
 rust/crates/plan/src/control_modes.rs	w16_c09_steps	verus	keep	r-w4-query	Plan access, durability and discard options in control binding (w16_c09_steps).	design	active
 rust/crates/plan/src/control_step.rs	w20_c10_steps	verus	keep	r-w1-core	W20-C10: Pure steps for IPC spans, plaintext retries, decimal storage, rank fusion, geometry measurements and control operands. (w20_c10_steps)	design	active
+rust/crates/plan/src/control_step.rs	w25_c14_steps	verus	keep	r-w4-query	Use the same parameter bound for prepared clock and snapshot settings (w25_c14_steps)	design	active
 rust/crates/plan/src/decorrelate_step.rs	w7_query_plan_steps	verus	keep	r-w1-core	Pure decision, consensus, allocation-bound, join-dispatch, rounding, catalog-lookup, and decorrelation steps carved from query, query-operators, lang, and plan (w7_query_plan_steps)	design	active
 rust/crates/plan/src/equal_columns.rs	equal_columns	verus	keep	r-w4-query	RTDB.Query.Relational Joined, joined_constants (a_derived_constant_changes_no_row): which columns equations make equal (equal_columns).	design	active
 rust/crates/plan/src/equal_columns.rs	implied_constants	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active
@@ -5690,9 +5692,9 @@ rust/crates/plan/src/side_index.rs	plan_access	verus	keep	r-w4-query	Require a s
 rust/crates/plan/src/sorted_prefix.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
 rust/crates/plan/src/sorted_prefix.rs	w19_c16_steps	verus	keep	r-w4-query	Physical window key count and ordered column identity (w19_c16_steps)	design	active
 rust/crates/plan/src/statement.rs	w10_plsx_steps	verus	keep	r-w4-query	Count each setting parameter with the same saturating successor as the relation (Query.Parameters.slotCount).	design	active
-rust/crates/plan/src/statement.rs	w20_c10_steps	verus	keep	r-w4-query	Combine clock and snapshot argument counts with parameter_bound (Query.Parameters.combined).	design	active
-rust/crates/plan/src/statement.rs	w25_c14_steps	verus	keep	r-w1-core	W25-C14: Pure decisions for BM25 terms, retry keys, member account pages, prepared settings, mirror reads and unary requests. (w25_c14_steps)	inferred	active
-rust/crates/plan/src/statement_step.rs	w25_c14_steps	verus	keep	r-w1-core	W25-C14: Pure decisions for BM25 terms, retry keys, member account pages, prepared settings, mirror reads and unary requests. (w25_c14_steps)	design	active
+rust/crates/plan/src/statement.rs	w25_c14_steps	verus	keep	r-w4-query	Project optional setting widths and owned bytes into query_width and retain (w25_c14_steps)	design	active
+rust/crates/plan/src/statement_step.rs	w20_c10_steps	verus	keep	r-w4-query	Combine clock and snapshot argument counts with parameter_bound (Query.Parameters.combined).	design	active
+rust/crates/plan/src/statement_step.rs	w25_c14_steps	verus	keep	r-w4-query	Exact prepared setting arity, payload sizes and measurement refusals (w25_c14_steps)	design	active
 rust/crates/plan/src/test_places.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/test_places.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
 rust/crates/plan/src/test_stages.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active

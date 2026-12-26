@@ -7,7 +7,7 @@
     "rust/crates/typed/src/query/fuse.rs",
     "rust/crates/geometry/src/measure.rs",
     "rust/crates/plan/src/control.rs",
-    "rust/crates/plan/src/statement.rs"
+    "rust/crates/plan/src/statement_step.rs"
   ],
   "flags": [
     "--edition",
