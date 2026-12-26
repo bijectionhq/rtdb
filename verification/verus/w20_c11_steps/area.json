@@ -16,14 +16,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::series_args_step::integer_series": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_step::signed_series": "rust/crates/lang/src/series_step.rs",
     "proof::series_args_step::null_series": "rust/crates/lang/src/series_args_step.rs",
-    "proof::series_args_step::matching_zones": "rust/crates/lang/src/series_args_step.rs",
-    "proof::series_args_step::finer": "rust/crates/lang/src/series_args_step.rs",
-    "proof::series_args_step::millis_to_nanos": "rust/crates/lang/src/series_args_step.rs",
-    "proof::series_args_step::calendar_move": "rust/crates/lang/src/series_args_step.rs",
-    "proof::series_args_step::check_cancellation": "rust/crates/lang/src/series_args_step.rs",
-    "proof::series_args_step::needs_capacity": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_step::series_zone": "rust/crates/lang/src/series_step.rs",
+    "proof::date_shift::series_unit": "rust/crates/lang/src/date_shift.rs",
+    "proof::series_step::millis_to_nanos": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::move_calendar": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::check_due": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::additional_slots": "rust/crates/lang/src/series_step.rs",
+    "proof::series_members::growth": "rust/crates/lang/src/series_members.rs",
     "proof::series_args_step::scratch_total": "rust/crates/lang/src/series_args_step.rs",
     "proof::authority_step::unissued_raise": "rust/crates/typed/src/fence/authority_step.rs",
     "proof::authority_step::same_ledger": "rust/crates/typed/src/fence/authority_step.rs",
@@ -77,6 +78,32 @@
     "proof::laws::a_new_slot_cannot_alias_an_apply_binding": "verification/verus/w20_c11_steps/laws.rs"
   },
   "controls": {
+    "w20_c11_series_null_stride": {
+      "defect": "A null step reaches type dispatch instead of propagating NULL.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "find": "    start_null || end_null || step_null\n",
+        "replace": "    start_null || end_null\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "function": "null_series",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c11_series_omit_charge": {
+      "defect": "Ignore one retained argument in the scratch reservation.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "find": "held.checked_add(retained)",
+        "replace": "Some(held)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "function": "scratch_total",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w20_c11_authority_unissued_raise": {
       "defect": "Allows an unissued enrollment.",
       "mutate": [

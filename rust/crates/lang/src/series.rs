@@ -12,6 +12,7 @@ use rtdb_value::{
 };
 
 use crate::date_shift::{series_point, series_ticks, series_unit};
+use crate::series_args_step::{null_series, scratch_total};
 use crate::series_step::{self, ZoneChoice};
 use crate::{EvalContext, errors::{self, overflow}, series_members::{
     CalendarStep, ClockStep, Direction, Uncounted, calendar_step, clock_step, direction,
@@ -52,7 +53,8 @@ fn series_type(
     stride: &LogicalType,
     inclusive: &LogicalType,
 ) -> Result<LogicalType> {
-    if [start, end, stride, inclusive].contains(&&LogicalType::Null) {
+    let absent = |ty: &LogicalType| matches!(ty, LogicalType::Null);
+    if absent(inclusive) || null_series(absent(start), absent(end), absent(stride)) {
         return Ok(LogicalType::Null);
     }
     let (
@@ -135,10 +137,8 @@ pub fn prepare(arguments: &[Value], scope: &AllocationScope) -> Result<Series> {
         [_, Value::Null | Value::Undefined] => return Ok(Series::Null),
         _ => return Err(mismatch()),
     };
-    if [start, end, step]
-        .into_iter()
-        .any(|value| matches!(value, Value::Null | Value::Undefined))
-    {
+    let absent = |value: &Value| matches!(value, Value::Null | Value::Undefined);
+    if null_series(absent(start), absent(end), absent(step)) {
         return Ok(Series::Null);
     }
     let signed = |value: &Value| match *value {
@@ -156,11 +156,7 @@ pub fn prepare(arguments: &[Value], scope: &AllocationScope) -> Result<Series> {
     }
     let bound = [start, end, step]
         .into_iter()
-        .try_fold(512usize, |bytes, value| {
-            bytes
-                .checked_add(value.retained_bytes()?)
-                .ok_or_else(overflow)
-        })?;
+        .try_fold(512usize, |bytes, value| scratch_total(bytes, value.retained_bytes()?).ok_or_else(overflow))?;
     let scratch = scope.scratch();
     scratch.reserve(bound)?;
     let types = [start, end, step].map(Value::logical_type);

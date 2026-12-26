@@ -90,6 +90,8 @@ mod row_codes;
 mod row_failure;
 pub mod series;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_args_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_members;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_step;

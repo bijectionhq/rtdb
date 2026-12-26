@@ -1,11 +1,33 @@
 //! Consequences of combining the decisions used by each caller.
 
 use std::cmp::Ordering;
+use crate::{authority_step, constants_step, segment_bitmap_step, vector_top_k_step};
+use crate::date_shift::{series_unit, tick};
+use crate::logical::TimeUnit;
+use crate::series_args_step::scratch_total;
 use vstd::prelude::*;
 
 verus! {
 
+fn the_finest_unit_survives_both_comparisons(start: TimeUnit, end: TimeUnit, stride: TimeUnit) {
+    let forward = series_unit(start, end, stride);
+    let reversed = series_unit(stride, end, start);
+    assert(tick(forward) == tick(reversed));
+    assert(tick(forward) <= tick(start) && tick(forward) <= tick(end) && tick(forward) <= tick(stride));
+}
 
+fn scratch_charges_are_independent_of_order(held: usize, a: usize, b: usize) {
+    let forward = match scratch_total(held, a) {
+        Some(next) => scratch_total(next, b),
+        None => None,
+    };
+    let reversed = match scratch_total(held, b) {
+        Some(next) => scratch_total(next, a),
+        None => None,
+    };
+    assert(forward == reversed);
+    assert((forward is Some) <==> held + a + b <= usize::MAX);
+}
 
 proof fn the_chosen_issuer_meets_the_floor(order: Option<Ordering>)
     ensures

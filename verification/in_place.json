@@ -41738,6 +41738,8 @@
         "rtdb_lang::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
+        "rtdb_lang::series_args_step::null_series": "rust/crates/lang/src/series_args_step.rs",
+        "rtdb_lang::series_args_step::scratch_total": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_members::IntegerSeries::at": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::IntegerSeries::new": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::IntegerSeries::row_count": "rust/crates/lang/src/series_members.rs",
@@ -43190,6 +43192,18 @@
           "file": "rust/crates/lang/src/functions/period/period_step.rs",
           "find": "    arguments == wanted\n",
           "replace": "    arguments >= wanted\n"
+        },
+        "w20_c11_series_null_stride": {
+          "function": "rtdb_lang::series_args_step::null_series",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": "    start_null || end_null || step_null\n",
+          "replace": "    start_null || end_null\n"
+        },
+        "w20_c11_series_omit_charge": {
+          "function": "rtdb_lang::series_args_step::scratch_total",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": "held.checked_add(retained)",
+          "replace": "Some(held)"
         },
         "w19_c15_series_calendar": {
           "function": "rtdb_lang::series_step::move_calendar",

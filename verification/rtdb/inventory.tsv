@@ -3959,6 +3959,7 @@ rust/crates/lang/src/common_type.rs	operator_type	verus	keep	r-w4-query	Planner 
 rust/crates/lang/src/comparison_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1..8: pure verified decision steps and state machines for plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service) (w10_plsx_steps)	design	active
 rust/crates/lang/src/date_shift.rs	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
 rust/crates/lang/src/date_shift.rs	w19_c15_steps	verus	keep	r-w4-query	Series use the finest precision from the endpoints and stride (w19_c15_steps)	design	active
+rust/crates/lang/src/date_shift.rs	w20_c11_steps	verus	keep	r-w4-query	Series retain the finest endpoint and stride precision regardless of comparison order (w20_c11_steps)	design	active
 rust/crates/lang/src/decimal_bytes.rs	decimal_row	verus	keep	r-w4-query	The four operators and the casts over decimals are exact, rounded once and never cut (decimal_row)	design	active
 rust/crates/lang/src/decimal_digits.rs	decimal_row	verus	keep	r-w4-query	The four operators and the casts over decimals are exact, rounded once and never cut (decimal_row)	design	active
 rust/crates/lang/src/decimal_row.rs	decimal_row	verus	keep	r-w4-query	The four operators and the casts over decimals are exact, rounded once and never cut (decimal_row)	design	active
@@ -4035,8 +4036,10 @@ rust/crates/lang/src/series.rs	w20_c11_steps	verus	keep	r-w1-core	W20-C11: Serie
 rust/crates/lang/src/series_args_step.rs	w20_c11_steps	verus	keep	r-w1-core	W20-C11: Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants. (w20_c11_steps)	design	active
 rust/crates/lang/src/series_members.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
 rust/crates/lang/src/series_members.rs	w19_c15_steps	verus	keep	r-w4-query	Series choose direction from the leading component, emit an inclusive endpoint once and stay within the list bound (w19_c15_steps)	design	active
+rust/crates/lang/src/series_members.rs	w20_c11_steps	verus	keep	r-w4-query	Series request at most the remaining slots on growth (w20_c11_steps)	design	active
 rust/crates/lang/src/series_step.rs	series_members	verus	keep	r-w4-query	A full temporal series buffer uses the bounded growth rule (series_members)	design	active
 rust/crates/lang/src/series_step.rs	w19_c15_steps	verus	keep	r-w1-core	W19-C15: Streaming Parquet groups, column batches, relay witnesses, series, fresh reads and retired authorities. (w19_c15_steps)	design	active
+rust/crates/lang/src/series_step.rs	w20_c11_steps	verus	keep	r-w4-query	Series admission, calendar stride, cancellation and growth use the live decisions (w20_c11_steps)	design	active
 rust/crates/lang/src/string_step.rs	w11_ttqel_steps	verus	keep	r-w1-core	W11-TTQEL: pure Verus decision steps and state machines for query-operators (mark, sort/batches), lang (functions/string, functions/temporal), typed (changes, query/ranked), eval (run/column), and typed-memory (memory/predecessor) (w11_ttqel_steps)	design	active
 rust/crates/lang/src/temporal_step.rs	w11_ttqel_steps	verus	keep	r-w1-core	W11-TTQEL: pure Verus decision steps and state machines for query-operators (mark, sort/batches), lang (functions/string, functions/temporal), typed (changes, query/ranked), eval (run/column), and typed-memory (memory/predecessor) (w11_ttqel_steps)	design	active
 rust/crates/lang/src/told.rs	session_told	verus	keep	r-w4-query	SESSION-TOLD	design	active
@@ -8015,6 +8018,7 @@ rust/crates/value/src/logical/time_unit.rs	time_order	verus	keep	r-w1-core	Dates
 rust/crates/value/src/logical/time_unit.rs	timestamp_floor	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
 rust/crates/value/src/logical/time_unit.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/logical/time_unit.rs	w19_c15_steps	verus	keep	r-w4-query	Series precision is chosen from the production timestamp units (w19_c15_steps)	design	active
+rust/crates/value/src/logical/time_unit.rs	w20_c11_steps	verus	keep	r-w4-query	Series precision is chosen from the production timestamp units (w20_c11_steps)	design	active
 rust/crates/value/src/logical/time_unit.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
 rust/crates/value/src/lookup.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
 rust/crates/value/src/lookup.rs	counted_bag	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
