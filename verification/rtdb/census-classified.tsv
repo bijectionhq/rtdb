@@ -13769,6 +13769,7 @@ rust/crates/fold-persisted/src/persisted/read_set/aside.rs	name	shell	projects t
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	note	shell	Inserts the marked columns under the exact version when is_marked finds a first column.
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of	shell	Looks up the version returned by may_lack for a surviving put.
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of_all	shell	collects the union of marks returned by of for the supplied events
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	read	shell	projects requested damaged cells through is_shown and is_cut and records only recoveries from set_aside under erased-units
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	whole	shell	Forwards the first located mark to settled and renders its row refusal.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	believed_histories	shell	Builds standing windows and projects each history to its stored events.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	histories_since	shell	Builds a since window for each supplied basis and projects the histories to events.
@@ -13798,9 +13799,12 @@ rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	version_at	shell	c
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	byte_range	shell	makes the range from the two bounds; an empty upper one is open
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	depend_on_units	shell	reads the units that `attached` lists of each column, and any unit where it lists none
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	extend_events	shell	counts the row of each put
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	extend_row	shell	records the exact row returned by counted_row and its attachment units under erased-units
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	folded_table	shell	decodes only the address selected by fold_source and forwards missing evidence under erased-units
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	id_bytes	shell	gives the bytes of each kind of id
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	listed_units	shell	hands on what `attached` lists and refuses the rest
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	time_cell	shell	gives the time of a cell that holds one
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	unordered_id	shell	renders the fixed unordered id refusal for the named table
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	visible_at	shell	hands the events to `selected_event` and gives its document
 rust/crates/fold-persisted/src/persisted/read_set/charge.rs	event	shell	gives back what `hold`, `event_bytes` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/charge.rs	event_bytes	shell	adds the bytes of the parts of an event
@@ -14087,6 +14091,7 @@ rust/crates/fold-persisted/src/persisted/read_set/selection.rs	weigh_place	shell
 rust/crates/fold-persisted/src/persisted/read_set/selection.rs	weighs_versions	shell	asks whether the table holds places
 rust/crates/fold-persisted/src/persisted/read_set/shown.rs	into_shown	shell	Sorts the retained witnesses by descending full precedence and projects their events together with every visited unit.
 rust/crates/fold-persisted/src/persisted/read_set/shown.rs	shown	shell	Visits the requested row with projection, units and written basis, charges the retained result of each judged event and forwards every missing column.
+rust/crates/fold-persisted/src/persisted/read_set/shown.rs	take	shell	forwards arrival and erase precedence into the witness map and charges only new content and units under erased-units
 rust/crates/fold-persisted/src/persisted/read_set/sources.rs	add	shell	indexes the file and installs its initial tally
 rust/crates/fold-persisted/src/persisted/read_set/sources.rs	keep	shell	updates the selected tally for a kept row
 rust/crates/fold-persisted/src/persisted/read_set/sources.rs	leave	shell	records the reason on the selected tally

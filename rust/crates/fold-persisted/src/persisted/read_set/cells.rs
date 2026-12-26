@@ -1,6 +1,6 @@
 use rtdb_value::unit_digest::attached;
 
-use super::*;
+use super::{*, read_set_step::FoldSource};
 
 /// The document an entity's newest-first `events` show at `valid_at`; an erasure ends the history below it, while a
 /// newer version written after the erase is visible.
@@ -15,7 +15,7 @@ pub(super) struct Counted(Dependencies);
 
 impl Counted {
     pub(super) fn extend_row(&mut self, table: &TableRef, iid: Iid, cells: &StructFields<Value>) {
-        if *table == receipts_table() { return; }
+        let Some(iid) = read_set_step::counted_row(*table == receipts_table(), iid) else { return };
         self.0.row(table, iid);
         depend_on_units(&mut self.0, table, cells);
     }
@@ -33,14 +33,16 @@ impl Counted {
 /// The table whose rows a fold row of `table` counts, as its own cells name it: a bound's parent by its table column, a
 /// constraint group's count by its key. `None` for a lent block, which names its bound by digest alone.
 pub(super) fn folded_table(groups: &TableRef, table: &TableRef, cells: &StructFields<Value>) -> Option<TableRef> {
-    if table == groups {
-        let Some(Value::Binary(id)) = cells.get("_id") else { return None };
-        return crate::history::CountedGroup::counted_table(id);
+    let key = match cells.get("_id") { Some(Value::Binary(id)) => Some(id), _ => None };
+    let name = match cells.get("table") { Some(Value::Utf8(name)) => Some(name), _ => None };
+    match read_set_step::fold_source(table == groups, key, name) {
+        FoldSource::Group(id) => crate::history::CountedGroup::counted_table(id),
+        FoldSource::Bound(name) => {
+            let (schema, name) = name.split_once('.')?;
+            Some(TableRef::new(schema, name))
+        }
+        FoldSource::Unknown => None,
     }
-    // A bound's parent, timeline and end name their table. A block does not.
-    let Some(Value::Utf8(name)) = cells.get("table") else { return None };
-    let (schema, name) = name.split_once('.')?;
-    Some(TableRef::new(schema, name))
 }
 
 /// Adds the units of a row's attachment cell to `read`. A cell that does not list them leaves the unit unknown, so what reads the

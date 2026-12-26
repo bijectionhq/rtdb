@@ -658,13 +658,25 @@ fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
 
     let group = crate::history::CountedGroup { table: table.clone(), constraint: "one-per-room".into(), epoch: 2, group: [5; 32] };
     let EntityId::Binary(id) = group.id() else { panic!("a count row is keyed by bytes") };
-    let count = StructFields::from([("_id".into(), Value::Binary(id))]);
+    let only_key = StructFields::from([("_id".into(), Value::Binary(id.clone()))]);
+    assert_eq!(fold(&crate::history::group_counts_table(), Some(only_key)), aggregate.entries());
+    let count = StructFields::from([
+        ("_id".into(), Value::Binary(id)),
+        ("table".into(), Value::Utf8("public.decoy".into())),
+    ]);
+    assert_eq!(fold(&bounds, Some(count.clone())), {
+        let mut decoy = rows.clone();
+        decoy.aggregate(&TableRef::new("public", "decoy"));
+        decoy.entries()
+    });
     assert_eq!(fold(&crate::history::group_counts_table(), Some(count)), aggregate.entries(),
         "a constraint group's shared count folds every member");
 
     let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
     let mut any = rows.clone();
     any.any();
+    let no_key = StructFields::from([("table".into(), Value::Utf8("public.seats".into()))]);
+    assert_eq!(fold(&crate::history::group_counts_table(), Some(no_key)), any.entries());
     assert_eq!(fold(&blocks, Some(StructFields::default())), any.entries(), "a block names no table, so every erase closes it");
 }
 

@@ -19,6 +19,25 @@ class ReadShellTests(ShellCase):
             with self.subTest(original=original):
                 self.check_rejected_replacements("derived-read-footprint", law, original, (mutant,))
 
+    def test_counted_sources_and_cell_damage_follow_the_exact_row(self):
+        counted = "a counted row contributes its identity and every unit together"
+        source = "only a binary group key or the bound parent can name a fold source"
+        retry = "a retry retains only selected cell damage and marks that same event"
+        for law, original, mutant in (
+            (counted, "*table == receipts_table()", "false"),
+            (counted, "self.0.row(table, iid);", ""),
+            (counted, "depend_on_units(&mut self.0, table, cells);", ""),
+            (source, "fold_source(table == groups, key, name)", "fold_source(false, key, name)"),
+            (source, "FoldSource::Unknown => None,", "FoldSource::Unknown => Some(table.clone()),"),
+            ("a damaged unit column depends on every erasure", "None => read.any(),", "None => (),"),
+            ("an unnamed source of a folded history depends on every erasure",
+             "Some(source) => read.aggregate(&source),", "Some(_) => (),"),
+            (retry, "aside_step::is_shown(columns.map(|selected| selected.contains(column)))", "true"),
+            (retry, "aside_step::is_cut(selected.contains(column))", "false"),
+            (retry, "self.note(table, event.iid, &event.header(), unread);", ""),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
     def test_whole_row_erase_uses_every_shown_content_above_its_floor(self):
         floor = "shown holds only puts above the latest whole-row erase"
         content = "shown charges new units and holds the newest witness keyed by projected content"

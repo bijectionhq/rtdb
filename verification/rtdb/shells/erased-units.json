@@ -1,6 +1,26 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/persisted/read_set/cells.rs"],
+      "require": {
+        "a counted row contributes its identity and every unit together": "let Some\\(iid\\) = read_set_step::counted_row\\(\\*table == receipts_table\\(\\), iid\\) else \\{ return \\};\\s*self\\.0\\.row\\(table, iid\\);\\s*depend_on_units\\(&mut self\\.0, table, cells\\);",
+        "only a binary group key or the bound parent can name a fold source": "let key = match cells\\.get\\(\"_id\"\\) \\{ Some\\(Value::Binary\\(id\\)\\) => Some\\(id\\), _ => None \\};\\s*let name = match cells\\.get\\(\"table\"\\) \\{ Some\\(Value::Utf8\\(name\\)\\) => Some\\(name\\), _ => None \\};\\s*match read_set_step::fold_source\\(table == groups, key, name\\) \\{\\s*FoldSource::Group\\(id\\) => crate::history::CountedGroup::counted_table\\(id\\),\\s*FoldSource::Bound\\(name\\) => \\{\\s*let \\(schema, name\\) = name\\.split_once\\('\\.'\\)\\?;\\s*Some\\(TableRef::new\\(schema, name\\)\\)\\s*\\}\\s*FoldSource::Unknown => None,",
+        "a damaged unit column depends on every erasure": "for column in rtdb_typed::erase::unit_columns\\(table\\) \\{\\s*match attached\\(cells\\.get\\(\\*column\\), <\\[u8\\]>::to_vec\\) \\{\\s*Some\\(units\\) => read\\.units\\(units\\),\\s*None => read\\.any\\(\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/persisted/read_set.rs"],
+      "require": {
+        "an unnamed source of a folded history depends on every erasure": "match cells\\.and_then\\(\\|cells\\| folded_table\\(&self\\.groups, table, cells\\)\\) \\{\\s*Some\\(source\\) => read\\.aggregate\\(&source\\),\\s*None => read\\.any\\(\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/persisted/read_set/aside.rs"],
+      "require": {
+        "a retry retains only selected cell damage and marks that same event": "let refusal = match read \\{ Ok\\(event\\) => return Ok\\(event\\), Err\\(refusal\\) => refusal \\};\\s*let retry = batch\\.read_event_set_aside\\(row\\)\\.ok\\(\\)\\.map\\(\\|\\(mut event, mut unread\\)\\| \\{\\s*unread\\.retain\\(\\|column\\| aside_step::is_shown\\(columns\\.map\\(\\|selected\\| selected\\.contains\\(column\\)\\)\\)\\);\\s*if let \\(Some\\(selected\\), StoredOperation::Put\\(cells\\)\\) = \\(columns, &mut event\\.operation\\) \\{\\s*let more: Vec<String> = cells\\.keys\\(\\)\\.filter\\(\\|column\\| aside_step::is_cut\\(selected\\.contains\\(column\\)\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*for column in more \\{ let _ = cells\\.remove\\(&column\\); \\}\\s*\\}\\s*\\(event, unread\\)\\s*\\}\\);\\s*let \\(event, unread\\) = aside_step::set_aside\\(refusal, retry\\)\\?;\\s*self\\.note\\(table, event\\.iid, &event\\.header\\(\\), unread\\);\\s*Ok\\(event\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/persisted/read_set/shown.rs"],
       "require": {
         "shown holds only puts above the latest whole-row erase": "let precedence = event\\.header\\(\\)\\.precedence\\(\\);\\s*let mut cells = match step::arrival\\(self\\.floor, precedence, event\\.operation\\) \\{\\s*Arrival::Ignore => return Ok\\(0\\),\\s*Arrival::Erase\\(floor\\) => \\{\\s*self\\.floor = Some\\(floor\\);\\s*self\\.held\\.retain\\(\\|_, \\(held, _\\)\\| is_later\\(Some\\(floor\\), \\*held\\)\\);\\s*return Ok\\(0\\);\\s*\\}\\s*Arrival::Put\\(cells\\) => cells,",

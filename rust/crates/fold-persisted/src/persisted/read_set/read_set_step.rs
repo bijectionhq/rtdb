@@ -86,6 +86,39 @@ pub(super) fn role_of(receipt: bool, fold: bool, definition: bool, batch: bool) 
     }
 }
 
+/// A receipt row adds neither an ordinary row dependency nor any of its attachment units.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> receipt, !receipt ==> out == Some(iid),
+))]
+pub(super) fn counted_row<I>(receipt: bool, iid: I) -> Option<I> {
+    if receipt { None } else { Some(iid) }
+}
+
+/// The one address a fold row can use to identify its source.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum FoldSource<K, N> {
+    Group(K),
+    Bound(N),
+    Unknown,
+}
+
+/// The other field cannot stand in for an absent or ill-typed source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Unknown <==> (if group { key is None } else { name is None }),
+        out is Group <==> group && key is Some,
+        out is Bound <==> !group && name is Some,
+        out matches FoldSource::Group(id) ==> key == Some(id),
+        out matches FoldSource::Bound(table) ==> name == Some(table),
+))]
+pub(super) fn fold_source<K, N>(group: bool, key: Option<K>, name: Option<N>) -> FoldSource<K, N> {
+    if group {
+        match key { Some(id) => FoldSource::Group(id), None => FoldSource::Unknown }
+    } else {
+        match name { Some(table) => FoldSource::Bound(table), None => FoldSource::Unknown }
+    }
+}
+
 /// Whether an erase can name the rows of a table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> role is Row))]
 pub(super) fn names_rows(role: Role) -> bool {

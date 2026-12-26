@@ -5,6 +5,22 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Neither kind of count can fall back to the other address when its own is missing.
+fn missing_count_address(key: u64, name: u64) {
+    let group = read_set_step::fold_source::<u64, u64>(true, None, Some(name));
+    let bound = read_set_step::fold_source::<u64, u64>(false, Some(key), None);
+    assert(group is Unknown);
+    assert(bound is Unknown);
+}
+
+/// A receipt stays out of both the counted rows and the ordinary history dependencies.
+fn receipts_are_not_counted(iid: u128, versions: usize) {
+    let role = read_set_step::role_of(true, false, false, false);
+    let history = read_set_step::names_a_row(role, versions);
+    let count = read_set_step::counted_row(true, iid);
+    assert(!history && count is None);
+}
+
 /// Clipping two count reads to one basis gives the same answer in either order.
 fn count_windows(history: bool, cut: i64, first: i64, second: i64) {
     let start = read_set_step::default_from(history, cut);

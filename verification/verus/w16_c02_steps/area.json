@@ -2,6 +2,7 @@
   "summary": "Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/read_set.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/cells.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs",
     "rust/crates/adapter-server/src/cell/lifecycle.rs",
     "rust/crates/cell-records/src/records/members.rs",
@@ -22,6 +23,10 @@
     "proof::read_set_step::probe_at": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
     "proof::read_set_step::coverage_charge": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
     "proof::laws::count_windows": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::read_set_step::counted_row": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::read_set_step::fold_source": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::laws::missing_count_address": "verification/verus/w16_c02_steps/laws.rs",
+    "proof::laws::receipts_are_not_counted": "verification/verus/w16_c02_steps/laws.rs",
     "proof::read_set_step::role_of": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
     "proof::read_set_step::names_rows": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
     "proof::read_set_step::counts_rows": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
@@ -92,6 +97,26 @@
     "proof::laws::a_lost_match_stays_lost": "verification/verus/w16_c02_steps/laws.rs"
   },
   "controls": {
+    "a_receipt_contributes_a_row": {
+      "defect": "A count treats a receipt as an ordinary row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "find": "if receipt { None } else { Some(iid) }", "replace": "Some(iid)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "function": "counted_row", "category": "postcondition not satisfied"}]
+    },
+    "a_group_loses_its_members": {
+      "defect": "An available group id no longer contributes a dependency on its source.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "find": "Some(id) => FoldSource::Group(id)", "replace": "Some(_) => FoldSource::Unknown"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "function": "fold_source", "category": "postcondition not satisfied"}]
+    },
+    "a_group_borrows_a_bound_name": {
+      "defect": "A count without a binary key takes its table from an unrelated field.",
+      "mutate": [{"file": "verification/verus/w16_c02_steps/laws.rs", "find": "(true, None, Some(name))", "replace": "(false, None, Some(name))"}],
+      "expect": [{"file": "verification/verus/w16_c02_steps/laws.rs", "function": "missing_count_address", "category": "assertion failed"}]
+    },
+    "a_receipt_is_an_erasure_target": {
+      "defect": "A receipt row enters a count despite the history excluding it.",
+      "mutate": [{"file": "verification/verus/w16_c02_steps/laws.rs", "find": "counted_row(true, iid)", "replace": "counted_row(false, iid)"}],
+      "expect": [{"file": "verification/verus/w16_c02_steps/laws.rs", "function": "receipts_are_not_counted", "category": "assertion failed"}]
+    },
     "history_starts_at_the_cut": {
       "defect": "A history read can skip an aged run.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "find": "    if history { i64::MIN } else { cut }\n", "replace": "    cut\n"}],
