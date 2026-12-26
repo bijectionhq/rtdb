@@ -89,6 +89,19 @@ proof fn a_caught_up_follower_meets_every_lag_limit(head: u64, through: u64, lim
 {
 }
 
+/// At a fixed head a single application crosses the readiness boundary exactly one batch above the limit.
+fn one_more_applied_batch_reduces_positive_lag(head: u64, through: u64, limit: u64)
+    requires through < head,
+{
+    let before = handoff_step::lag(head, through);
+    let after = handoff_step::lag(head, through + 1);
+    let was_ready = handoff_step::ready(before, limit);
+    let now_ready = handoff_step::ready(after, limit);
+    assert(before == after + 1);
+    assert(was_ready ==> now_ready);
+    assert((!was_ready && now_ready) == (before == limit + 1));
+}
+
 proof fn a_moved_writer_cannot_claim_a_seat(version: u64, epoch: u64, writer: u64)
     requires epoch != writer,
     ensures !handoff_step::eligible(Some(handoff_step::stationary(version, epoch, version, writer))),

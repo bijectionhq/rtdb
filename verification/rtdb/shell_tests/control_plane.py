@@ -5992,6 +5992,15 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("membership", law, original, (replacement,))
 
+    def test_prewarm_uses_the_observed_lag_and_configured_limit(self):
+        law = "prewarm readiness compares the live head with the applied position at the configured batch limit"
+        for original, replacement in (
+            ("step::lag(live_head.0, through.0)", "step::lag(through.0, live_head.0)"),
+            ("step::ready(lag_batches, config.max_lag_batches)", "step::ready(lag_batches, u64::MAX)"),
+            ("head_at_ready: live_head,", "head_at_ready: through,"),
+        ):
+            self.check_rejected_replacements("membership", law, original, (replacement,))
+
     def test_planned_handoff_uses_the_caller_cutoff_at_the_turn(self):
         self.check_rejected_replacements(
             "membership", "a source waiting for its database turn spends the caller deadline before fencing",

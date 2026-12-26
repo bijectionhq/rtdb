@@ -197,6 +197,7 @@
         "rust/crates/cell/src/handoff.rs"
       ],
       "require": {
+        "prewarm readiness compares the live head with the applied position at the configured batch limit": "let through = handle\\.watch_applied\\(\\)\\.position\\(\\);\\s*let live_head = probe\\s*\\.cut\\(\\)\\s*\\.await\\s*\\.map_err\\(PreWarmAbort::Failed\\)\\?\\s*\\.position\\(\\);\\s*let lag_batches = step::lag\\(live_head\\.0, through\\.0\\);\\s*if step::ready\\(lag_batches, config\\.max_lag_batches\\) \\{\\s*return Ok\\(PreWarmReady \\{\\s*db_id,\\s*head_version: expected_version,\\s*predecessor_epoch,\\s*segment,\\s*through,\\s*head_at_ready: live_head,\\s*lag_batches,",
         "the pinned handoff uses only the membership-selected successor": "let successor = self\\.membership\\.handoff_successor\\(&cell, &self\\.pool, &key, &self\\.member, now, Some\\(schemas\\)\\)[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed, last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(&successor, &request, budget\\)\\.await\\?"
       }
     },
