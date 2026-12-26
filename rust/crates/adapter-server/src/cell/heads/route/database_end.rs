@@ -9,6 +9,7 @@ use rtdb_trust::authorization::DirectoryRead;
 use rtdb_value::timestamp::Timestamp;
 
 use super::{BoundHeads, covers, reach_step::CellRead};
+use crate::cell::heads::address_step::end_micros;
 use crate::protocol::{Outcome as Reply, decode::cell::DecodedDatabaseEnd, gone, lifecycle::refusal};
 use crate::protocol::proto::{Empty, refusal::{GoneCause, Reason}};
 
@@ -58,7 +59,7 @@ impl BoundHeads {
                             shared: loss.surviving.map(|cut| SharedCut { position: cut.position, time: cut.time_micros.map(Timestamp) }),
                         },
                     },
-                    head_version, position, recorded_at: recorded_at_millis.map(|millis| Timestamp(millis.saturating_mul(1000))),
+                    head_version, position, recorded_at: recorded_at_millis.map(|millis| Timestamp(end_micros(millis))),
                     challenge, observed_at: Timestamp(now.as_micros()),
                 };
                 (pool, Some(sign_database_end(stated, &signer).map_err(|error| refusal(&error))?.into()))

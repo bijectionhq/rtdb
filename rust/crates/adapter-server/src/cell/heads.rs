@@ -113,10 +113,12 @@ pub fn name_gone(state: NameGone) -> Reason {
         NameGone::Ended => return gone(GoneCause::Ended),
         NameGone::Moved { pool, route_generation } => return moved(pool, route_generation),
         NameGone::Rebound(db) => (GoneCause::Rebound, Some(Bytes::copy_from_slice(&db)), None),
-        NameGone::Lost { predecessor, successor, surviving } =>
-            (GoneCause::Lost, Some(Bytes::copy_from_slice(&successor)), surviving.map(|cut| proto::Cut {
+        NameGone::Lost { predecessor, successor, surviving } => {
+            let (successor, prefix) = address_step::lost_rescope(predecessor, successor, surviving);
+            (GoneCause::Lost, Some(Bytes::copy_from_slice(&successor)), prefix.map(|(predecessor, cut)| proto::Cut {
                 database_id: Bytes::copy_from_slice(&predecessor), position: Some(cut.position), time_micros: cut.time_micros,
-            })),
+            }))
+        }
     };
     Reason::Gone(Gone {
         cause: cause.into(), current_scope: None,

@@ -1043,12 +1043,15 @@ rust/crates/adapter-server/src/admin/root_admin.rs	set_store_admission	shell	mak
 rust/crates/adapter-server/src/admin/root_admin.rs	transport_error	shell	words an error under the code of the root admin
 rust/crates/adapter-server/src/admin/root_admin.rs	widen	shell	makes one call and words its error
 rust/crates/adapter-server/src/cell/heads.rs	basis_bytes	shell	puts each value in the field that names it
+rust/crates/adapter-server/src/cell/heads.rs	confirmed	shell	Maps each ConfirmedKind to its wire head or refusal, rendering the same observation's floor, birth and last restore through the evidence codecs
 rust/crates/adapter-server/src/cell/heads.rs	floor_evidence	shell	Projects the boundary seal and frame together, takes the inherited cut from the birth proof and dispatches the three cases through write_floor
 rust/crates/adapter-server/src/cell/heads.rs	moved	shell	puts each value in the field that names it
+rust/crates/adapter-server/src/cell/heads.rs	name_gone	shell	Projects NameGone to its typed refusal and renders the redirect and optional prefix paired by lost_rescope
 rust/crates/adapter-server/src/cell/heads.rs	unbound	shell	Projects the binding refusal into Unbound and renders only the state permitted by tells
 rust/crates/adapter-server/src/cell/heads/route.rs	admitted_here	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	admitted_scope	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	answer	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-server/src/cell/heads/route.rs	answer_one	shell	Resolves the principal, reads a bound head and releases under renewed authority after configured_birth or capability_name_matches and fork_birth_is_imported
 rust/crates/adapter-server/src/cell/heads/route.rs	armed_deadlines	shell	passes the call on with its own arguments; open callees: read_armed_deadlines (adapter-server/src/cell/heads/route/row_deadlines.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	authorize_whole_name	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	capable_binding	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1060,6 +1063,7 @@ rust/crates/adapter-server/src/cell/heads/route.rs	configured_whole_release	shel
 rust/crates/adapter-server/src/cell/heads/route.rs	confirmed_or_end	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	covers	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	covers_key	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-server/src/cell/heads/route.rs	database_route	shell	Calls route with tenant and grant checks, applies pool_told and confirms the same placement before releasing it through the principal's directory authority
 rust/crates/adapter-server/src/cell/heads/route.rs	directory_release	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	end_or_unknown	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	feed_position	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1113,6 +1117,7 @@ rust/crates/adapter-server/src/cell/heads/route.rs	told	shell	thin cell-heads ro
 rust/crates/adapter-server/src/cell/heads/route.rs	unnamed	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	within_ceiling	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	writer_continuation	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-server/src/cell/heads/route/database_end.rs	database_end	shell	Signs only HeadAccess's stated end with the observation and end_micros time, records contradictions and renews the route release under the covered key
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	census	shell	reads the census, then mints the release, then tells each answer
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	census_contents	shell	gives the contents their wire form
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	census_totals	shell	gives the totals their wire form
@@ -1139,6 +1144,7 @@ rust/crates/adapter-server/src/cell/heads/route/footprint.rs	retained_history_fl
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	seal	shell	seals with the signer, if one is held
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	seal_retained	shell	seals with the signer, if one is held
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	told_bound	shell	gives each bound its wire form and reason
+rust/crates/adapter-server/src/cell/heads/route/fork_attachable.rs	fork_attachable	shell	Renders the attach state returned by HeadAccess, withholding unknown states, then renews the release for the returned pool and birth key
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	counter_archive	shell	opens the owner archive through the installed sealed reader and maps the storage error
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	incomplete	shell	constructs the typed IncompleteHistory refusal for an unreadable wake cursor or binding
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	wake_page	shell	unpacks the scope and reads the home tenure due time only on the visit selected by owner_counters_step::visits_home

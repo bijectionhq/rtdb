@@ -38,7 +38,7 @@ use route_step::{
     map_database_class, opened_scope_audience_salt_present, renewed_wall_micros,
     served_outcome_kind, subscribe_feed_gate, trust_root_lookup_admitted,
 };
-use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, names, pool_told}, basis_bytes};
+use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, configured_birth, names, pool_told}, basis_bytes};
 
 mod pool_envelope;
 mod pool_watch;
@@ -216,7 +216,7 @@ impl NodeHeads {
         }
         let binding = if let Some(name) = name {
             principal.authorize_whole(name, Right::Read).map_err(|error| refusal(&error))?;
-            self.access.binding(db, principal.tenant_member(), |birth_name| Ok(birth_name.is_none_or(|birth| birth == name)))
+            self.access.binding(db, principal.tenant_member(), |birth_name| Ok(configured_birth(birth_name.map(|birth| birth == name))))
                 .await.map_err(|error| refusal(&error))?.map_err(super::unbound)?
         } else {
             self.resolve_database(principal, db).await.map_err(|error| refusal(&error))??

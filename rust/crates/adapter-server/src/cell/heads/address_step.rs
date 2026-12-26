@@ -101,3 +101,60 @@ pub(super) fn names(grant: NameGrant) -> Option<bool> {
         NameGrant::Refused => None,
     }
 }
+
+/// After authorization of the requested name, an explicit birth name must agree.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (agrees != Some(false))))]
+pub(super) fn configured_birth(agrees: Option<bool>) -> bool {
+    match agrees {
+        Some(false) => false,
+        Some(true) | None => true,
+    }
+}
+
+/// A lost database redirects to the successor, but the shared prefix belongs to the predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == successor,
+    out.1 == (match surviving {
+        Some(cut) => Some((predecessor, cut)),
+        None => None,
+    }),
+))]
+pub(super) fn lost_rescope<D, C>(predecessor: D, successor: D, surviving: Option<C>) -> (D, Option<(D, C)>) {
+    let prefix = match surviving {
+        Some(cut) => Some((predecessor, cut)),
+        None => None,
+    };
+    (successor, prefix)
+}
+
+/// Convert the control record's signed milliseconds to the nearest representable microsecond.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    millis * 1_000 < i64::MIN ==> out == i64::MIN,
+    millis * 1_000 > i64::MAX ==> out == i64::MAX,
+    i64::MIN <= millis * 1_000 <= i64::MAX ==> out == millis * 1_000,
+))]
+pub(super) fn end_micros(millis: i64) -> i64 {
+    let micros = (millis as i128) * 1_000;
+    if micros < i64::MIN as i128 { return i64::MIN; }
+    if micros > i64::MAX as i128 { return i64::MAX; }
+    micros as i64
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mismatch_refuses_only_an_explicit_birth_name() {
+        assert!(configured_birth(None));
+        assert!(configured_birth(Some(true)));
+        assert!(!configured_birth(Some(false)));
+    }
+
+    #[test]
+    fn a_recorded_end_saturates_at_both_limits() {
+        for ms in [i64::MIN, i64::MIN / 1_000, -1, 0, 1, i64::MAX / 1_000, i64::MAX] {
+            assert_eq!(end_micros(ms), ms.saturating_mul(1_000));
+        }
+    }
+}

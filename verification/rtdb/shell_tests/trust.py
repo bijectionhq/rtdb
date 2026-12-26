@@ -1224,6 +1224,16 @@ class TrustShellTests(ShellCase):
 
     def test_heads_release_mutants(self):
         for law, original, mutant in (
+            ("only a stated end is signed and released under its covered birth",
+             "birth_key_digest(db, &birth_key)", "birth_key_digest(db, &[])"),
+            ("only a stated end is signed and released under its covered birth",
+             "Timestamp(end_micros(millis))", "Timestamp(millis)"),
+            ("the covered fork key releases its own attach state and no unknown state",
+             "AttachTold::Unknown => return Err(Reason::Unavailable(Empty {}))", "AttachTold::Unknown => ForkAttachState::Expired"),
+            ("the covered fork key releases its own attach state and no unknown state",
+             "pool: &pool, id: database.0, birth_key: &birth_key", "pool: &pool, id: database.0, birth_key: &[]"),
+            ("the configured head checks the authorized name against the recorded birth",
+             "configured_birth(birth_name.map(|birth| birth == name))", "true"),
             ("only the authenticated actor admits its own enrollment page",
              "self.fence_actor(realm)? != actor", "false"),
             ("only the authenticated actor admits its own enrollment page",

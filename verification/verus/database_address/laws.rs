@@ -1,5 +1,6 @@
 // What an id alone tells of a database.
 use crate::address_step::{asks_elsewhere, names, pool_told, tells, Confirmed, NameGrant, PoolTold, Unbound};
+use crate::address_step::{configured_birth, end_micros, lost_rescope};
 use vstd::prelude::*;
 
 verus! {
@@ -28,6 +29,27 @@ pub fn a_name_without_a_grant_is_no_error() {
     let unnamed = names(NameGrant::Unnamed);
     let ungranted = names(NameGrant::Ungranted);
     assert(unnamed == ungranted && unnamed == Some(false));
+}
+
+pub fn a_conflicting_birth_never_uses_an_authorized_name() {
+    let conflict = configured_birth(Some(false));
+    let absent = configured_birth(None);
+    assert(!conflict && absent);
+}
+
+pub fn the_redirect_does_not_move_the_surviving_cut(source: u64, target: u64, at: u64) {
+    let kept = lost_rescope(source, target, Some(at));
+    let unknown = lost_rescope(source, target, None::<u64>);
+    assert(kept == (target, Some((source, at))));
+    assert(unknown == (target, None::<(u64, u64)>));
+}
+
+pub fn a_later_record_cannot_move_an_end_earlier(first: i64, last: i64)
+    requires first <= last,
+{
+    let a = end_micros(first);
+    let b = end_micros(last);
+    assert(a <= b);
 }
 
 }

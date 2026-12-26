@@ -3498,6 +3498,9 @@
         "rtdb_adapter_server::admin::service_step::both_parts": "rust/crates/adapter-server/src/admin/service_step.rs",
         "rtdb_adapter_server::admin::service_step::ending": "rust/crates/adapter-server/src/admin/service_step.rs",
         "rtdb_adapter_server::cell::heads::address_step::asks_elsewhere": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+        "rtdb_adapter_server::cell::heads::address_step::configured_birth": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+        "rtdb_adapter_server::cell::heads::address_step::end_micros": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+        "rtdb_adapter_server::cell::heads::address_step::lost_rescope": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
         "rtdb_adapter_server::cell::heads::address_step::names": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
         "rtdb_adapter_server::cell::heads::address_step::pool_told": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
         "rtdb_adapter_server::cell::heads::address_step::tells": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
@@ -4554,6 +4557,24 @@
           "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
           "find": "        Unbound::Known => true,\n        Unbound::Unknown | Unbound::Ungranted => false,",
           "replace": "        Unbound::Known | Unbound::Ungranted => true,\n        Unbound::Unknown => false,"
+        },
+        "an_authorized_name_overrides_a_conflicting_birth": {
+          "function": "rtdb_adapter_server::cell::heads::address_step::configured_birth",
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "find": "        Some(false) => false,",
+          "replace": "        Some(false) => true,"
+        },
+        "the_redirect_swaps_the_lost_and_surviving_databases": {
+          "function": "rtdb_adapter_server::cell::heads::address_step::lost_rescope",
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "find": "        Some(cut) => Some((predecessor, cut)),\n        None => None,\n    };\n    (successor, prefix)",
+          "replace": "        Some(cut) => Some((successor, cut)),\n        None => None,\n    };\n    (predecessor, prefix)"
+        },
+        "the_end_record_reports_milliseconds_as_microseconds": {
+          "function": "rtdb_adapter_server::cell::heads::address_step::end_micros",
+          "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+          "find": "    let micros = (millis as i128) * 1_000;",
+          "replace": "    let micros = millis as i128;"
         },
         "an_unsaid_state_opens": {
           "function": "rtdb_adapter_server::admin::account_state_step::ordered",

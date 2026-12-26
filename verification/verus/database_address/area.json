@@ -2,7 +2,8 @@
   "summary": "A caller hears the same of a database that its grants do not name as of an id that no database has, a register that could not be read refuses nobody, and a pool is named only to a caller whose ceiling covers it.",
   "caller_sources": [
     "rust/crates/adapter-server/src/cell/heads.rs",
-    "rust/crates/adapter-server/src/cell/heads/route.rs"
+    "rust/crates/adapter-server/src/cell/heads/route.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/database_end.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -12,12 +13,57 @@
     "proof::address_step::tells": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
     "proof::address_step::pool_told": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
     "proof::address_step::names": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+    "proof::address_step::configured_birth": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+    "proof::address_step::end_micros": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+    "proof::address_step::lost_rescope": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+    "proof::laws::a_conflicting_birth_never_uses_an_authorized_name": "verification/verus/database_address/laws.rs",
+    "proof::laws::the_redirect_does_not_move_the_surviving_cut": "verification/verus/database_address/laws.rs",
+    "proof::laws::a_later_record_cannot_move_an_end_earlier": "verification/verus/database_address/laws.rs",
     "proof::laws::a_pool_outside_the_ceiling_is_not_named": "verification/verus/database_address/laws.rs",
     "proof::laws::a_name_without_a_grant_is_no_error": "verification/verus/database_address/laws.rs",
     "proof::laws::not_there_is_not_yours": "verification/verus/database_address/laws.rs",
     "proof::laws::an_unread_register_refuses_nobody": "verification/verus/database_address/laws.rs"
   },
   "controls": {
+    "an_authorized_name_overrides_a_conflicting_birth": {
+      "defect": "A configured reader can use one name to read a database born with another name.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+        "find": "        Some(false) => false,",
+        "replace": "        Some(false) => true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+        "function": "configured_birth",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_redirect_swaps_the_lost_and_surviving_databases": {
+      "defect": "The caller redirects to the lost database and a cut on its successor.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+        "find": "        Some(cut) => Some((predecessor, cut)),\n        None => None,\n    };\n    (successor, prefix)",
+        "replace": "        Some(cut) => Some((successor, cut)),\n        None => None,\n    };\n    (predecessor, prefix)"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+        "function": "lost_rescope",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_end_record_reports_milliseconds_as_microseconds": {
+      "defect": "The signed end reports its record time in the wrong unit.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+        "find": "    let micros = (millis as i128) * 1_000;",
+        "replace": "    let micros = millis as i128;"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
+        "function": "end_micros",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "an_ungranted_database_is_told": {
       "defect": "An account learns that a database outside its grants exists.",
       "mutate": [

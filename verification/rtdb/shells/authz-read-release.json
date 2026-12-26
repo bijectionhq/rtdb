@@ -1,6 +1,24 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route/database_end.rs"],
+      "require": {
+        "only a stated end is signed and released under its covered birth": "(?s)access\\.stated_end\\(db, self\\.principal\\.tenant_member\\(\\), covers\\(capability, db, now\\), &birth_key\\).*?EndAnswer::Unknown => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),.*?EndAnswer::NotEnded \\{ pool \\} => \\(pool, None\\),\\s*EndAnswer::Ended\\(stated\\) => \\{.*?pool: watch\\.serving_pool\\(\\)\\.to_owned\\(\\), database: db,\\s*birth_key_digest: birth_key_digest\\(db, &birth_key\\),.*?recorded_at: recorded_at_millis\\.map\\(\\|millis\\| Timestamp\\(end_micros\\(millis\\)\\)\\),\\s*challenge, observed_at: Timestamp\\(now\\.as_micros\\(\\)\\),\\s*\\};\\s*\\(pool, Some\\(sign_database_end\\(stated, &signer\\).*?let release = watch\\.release_directory\\(&self\\.heads, self\\.renewed\\(\\)\\.await\\?, DirectoryRead::Route \\{ pool: &pool, id: database\\.0, birth_key: &birth_key \\}\\)\\?;\\s*Ok\\(\\(statement, release\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route/fork_attachable.rs"],
+      "require": {
+        "the covered fork key releases its own attach state and no unknown state": "(?s)access\\.fork_attachable\\(db, self\\.principal\\.tenant_member\\(\\), covers\\(capability, db, now\\), &birth_key\\).*?let \\(pool, birth_key, state\\) = match answer \\{\\s*ForkAttachable::Unknown => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),\\s*ForkAttachable::NotReserved \\{ pool, birth_key \\} => \\(pool, birth_key, ForkAttachState::NotReserved\\),\\s*ForkAttachable::Told \\{ pool, birth_key, told \\} => \\(pool, birth_key, match told \\{\\s*AttachTold::Attachable => ForkAttachState::Attachable,\\s*AttachTold::Attaching => ForkAttachState::Attaching,\\s*AttachTold::Discarding => ForkAttachState::Discarding,\\s*AttachTold::Attached => ForkAttachState::Attached,\\s*AttachTold::Ended => ForkAttachState::Ended,\\s*AttachTold::Expired => ForkAttachState::Expired,\\s*AttachTold::Discarded => ForkAttachState::Discarded,\\s*AttachTold::Unknown => return Err\\(Reason::Unavailable\\(Empty \\{\\}\\)\\),.*?let release = watch\\.release_directory\\(&self\\.heads, self\\.renewed\\(\\)\\.await\\?, DirectoryRead::Route \\{ pool: &pool, id: database\\.0, birth_key: &birth_key \\}\\)\\?;\\s*Ok\\(\\(state, release\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route.rs"],
+      "require": {
+        "the configured head checks the authorized name against the recorded birth": "principal\\.authorize_whole\\(name, Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*self\\.access\\.binding\\(db, principal\\.tenant_member\\(\\), \\|birth_name\\| Ok\\(configured_birth\\(birth_name\\.map\\(\\|birth\\| birth == name\\)\\)\\)\\)\\s*\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?\\.map_err\\(super::unbound\\)\\?"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-server/src/protocol/renewed.rs"],
       "require": {
         "a renewal samples the capability and account again before releasing a page": "principal\\.revalidate\\(Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\.await\\?;\\s*Ok\\(Self \\{ principal \\}\\)[\\s\\S]*?loop \\{\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(wall\\.now\\(\\)\\)\\?;\\s*\\}\\s*let asked = Self::once\\(principal, wall\\.now\\(\\)\\)\\.await\\.map\\(drop\\);",
