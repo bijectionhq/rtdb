@@ -11,6 +11,25 @@ def signerScope (cell pool : Bool) (activation selected : Nat) : Prop :=
 def namedCut (width : Nat) (position : Option Nat) (version : Nat) : Prop :=
   width = 16 ∧ position = some version
 
+def sameCut (held asked : List UInt8) (stored requested : Option Nat)
+    (signedTime askedTime : Option Int) : Prop :=
+  held = asked ∧ stored = requested ∧ signedTime = askedTime
+
+def sameDigest (signed computed : Vector UInt8 32) : Prop := signed = computed
+
+/-- Opening the original certificate at a named cut fixes the database, version and optional time.
+The comparison concerns the digest bytes and makes no claim about injectivity of the digest. -/
+theorem reopened_selection {held asked : List UInt8} {stored requested : Option Nat}
+    {signedTime askedTime : Option Int} {version : Nat} {signed computed : Vector UInt8 32}
+    (named : namedCut held.length stored version)
+    (same : sameCut held asked stored requested signedTime askedTime)
+    (certificate : sameDigest signed computed) :
+    namedCut asked.length requested version ∧ held = asked ∧ signedTime = askedTime ∧ signed = computed := by
+  obtain ⟨database, position, time⟩ := same
+  exact ⟨by rw [← database, ← position]; exact named, database, time, certificate⟩
+
+#print axioms reopened_selection
+
 def sealable (bindings : Nat) (alreadyBound : Bool) : Prop :=
   0 < bindings ∧ alreadyBound = false
 

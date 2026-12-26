@@ -1,5 +1,26 @@
 [
   {
+    "name": "same_width_foreign_cut",
+    "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "find": "held == asked && stored == requested && signed_time == asked_time",
+    "replace": "held.len() == asked.len() && stored == requested && signed_time == asked_time",
+    "theorem": "link_same_cut_spec"
+  },
+  {
+    "name": "ignore_missing_selection_time",
+    "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "find": "held == asked && stored == requested && signed_time == asked_time",
+    "replace": "held == asked && stored == requested && (asked_time is None || signed_time == asked_time)",
+    "theorem": "link_same_cut_spec"
+  },
+  {
+    "name": "certify_a_substituted_page_digest",
+    "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "find": "ensures out == (signed == computed),",
+    "replace": "ensures out == (signed != computed),",
+    "theorem": "link_attests"
+  },
+  {
     "name": "rename_existing_catalog_identifier",
     "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
     "find": "oid > 0 && prior != Some(false)",

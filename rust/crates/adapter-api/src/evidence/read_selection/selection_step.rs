@@ -5,9 +5,22 @@ use vstd::prelude::*;
 
 pub(super) type Cut<'a> = (&'a [u8], Option<u64>, Option<i64>);
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.sameCut
+pub(super) open spec fn same_cut_spec(
+    held: Seq<u8>, asked: Seq<u8>, stored: Option<u64>, requested: Option<u64>,
+    signed_time: Option<i64>, asked_time: Option<i64>,
+) -> bool {
+    held == asked && stored == requested && signed_time == asked_time
+}
+}
+
 /// Reopening a selection preserves presence as well as value for both optional fields.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (held.0@ =~= asked.0@ && held.1 == asked.1 && held.2 == asked.2),
+    ensures
+        out == same_cut_spec(held.0@, asked.0@, held.1, asked.1, held.2, asked.2),
+        out <==> (held.0@ =~= asked.0@ && held.1 == asked.1 && held.2 == asked.2),
 ))]
 pub(super) fn same_cut(held: Cut<'_>, asked: Cut<'_>) -> bool {
     let position = match (held.1, asked.1) {
@@ -24,8 +37,9 @@ pub(super) fn same_cut(held: Cut<'_>, asked: Cut<'_>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (signed == computed),
+    ensures out == (signed == computed),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.sameDigest
 pub(super) fn attests(signed: [u8; 32], computed: [u8; 32]) -> bool {
     let same = signed == computed;
     #[cfg(verus_keep_ghost)]

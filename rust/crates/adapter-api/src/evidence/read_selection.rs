@@ -246,6 +246,20 @@ mod tests {
     use rtdb_typed::model::TableName;
 
     #[test]
+    fn a_reopened_selection_preserves_a_zero_cut_and_every_digest_byte() {
+        let held: selection_step::Cut<'_> = (&[7; 16], Some(0), Some(0));
+        assert!(selection_step::same_cut(held, held));
+        assert!(!selection_step::same_cut(held, (held.0, None, held.2)));
+        assert!(!selection_step::same_cut(held, (held.0, held.1, None)));
+        let mut database = [7; 16];
+        database[15] = 8;
+        assert!(!selection_step::same_cut(held, (&database, held.1, held.2)));
+        let mut digest = [0; 32];
+        digest[31] = 1;
+        assert!(!selection_step::attests([0; 32], digest));
+    }
+
+    #[test]
     fn a_selection_seal_has_four_fields_and_no_suffix() {
         let seal = ReadSelectionSeal { activation: 7, cell: "c".into(), pool: "p".into(), digest: [3; 32] };
         let mut bytes = seal.encode_cbor();

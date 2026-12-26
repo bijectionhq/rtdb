@@ -57,6 +57,30 @@ theorem link_selection_cut (width : Nat) (position : Option Nat) (version : Nat)
     selection_cut width position version ↔ namedCut width position version := by
   simp [selection_cut, namedCut]
 
+theorem link_same_cut_spec (held asked : List UInt8) (stored requested : Option Nat)
+    (signedTime askedTime : Option Int) :
+    same_cut_spec held asked stored requested signedTime askedTime ↔
+      sameCut held asked stored requested signedTime askedTime := by
+  simp [same_cut_spec, sameCut, and_assoc]
+
+theorem link_attests (signed computed : Vector UInt8 32) :
+    attests signed computed ↔ sameDigest signed computed := by
+  simp [attests, sameDigest]
+
+theorem same_named_certificate {held asked : List UInt8} {stored requested : Option Nat}
+    {signedTime askedTime : Option Int} {version : Nat} {signed computed : Vector UInt8 32}
+    (named : selection_cut held.length stored version)
+    (same : same_cut_spec held asked stored requested signedTime askedTime)
+    (certificate : attests signed computed) :
+    selection_cut asked.length requested version ∧ held = asked ∧ signedTime = askedTime ∧ signed = computed := by
+  obtain ⟨cut, rest⟩ := reopened_selection ((link_selection_cut _ _ _).mp named)
+    ((link_same_cut_spec _ _ _ _ _ _).mp same) ((link_attests _ _).mp certificate)
+  exact ⟨(link_selection_cut _ _ _).mpr cut, rest⟩
+
+#print axioms link_same_cut_spec
+#print axioms link_attests
+#print axioms same_named_certificate
+
 theorem link_can_seal (bindings : Nat) (alreadyBound : Bool) :
     can_seal bindings alreadyBound ↔ sealable bindings alreadyBound := by
   cases alreadyBound <;> simp [can_seal, sealable]
