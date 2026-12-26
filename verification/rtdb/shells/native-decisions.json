@@ -126,9 +126,15 @@
       }
     },
     {
+      "paths": ["rust/crates/fold-persisted/src/erasure/event_step.rs"],
+      "require": {
+        "only receipts supply their decision position": "fn seen_of\\(receipt: bool, recorded: u64\\) -> Option<u64> \\{\\s*if receipt \\{ Some\\(recorded\\) \\} else \\{ None \\}\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/erasure.rs"],
       "require": {
-        "receipt closure uses the recorded position": "if !is_receipts_table\\(table\\) \\{ return units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_in_memory\\(&unit\\.0\\)\\); \\}\\s*let recorded = header\\.version\\(\\)\\.transaction_version\\(\\)\\.0;\\s*units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_dependency\\(&unit\\.0, recorded\\)\\)"
+        "receipt closure uses the recorded position": "match event_step::seen_of\\(is_receipts_table\\(table\\), header\\.version\\(\\)\\.transaction_version\\(\\)\\.0\\) \\{\\s*Some\\(recorded\\) => units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_dependency\\(&unit\\.0, recorded\\)\\),\\s*None => units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_in_memory\\(&unit\\.0\\)\\),\\s*\\}"
       }
     },
     {

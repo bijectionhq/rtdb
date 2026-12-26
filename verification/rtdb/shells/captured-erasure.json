@@ -130,7 +130,7 @@
         "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
-        "decoded and encoded row masks match any attached unit by digest": "fn\\s*closes_any\\(masks:\\s*&LineageErasures,\\s*table:\\s*&TableRef,\\s*header:\\s*EventHeader,\\s*units:\\s*&\\[UnitDigest\\]\\)\\s*->\\s*bool\\s*\\{\\s*if\\s*!is_receipts_table\\(table\\)\\s*\\{\\s*return\\s*units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*masks\\.closes_in_memory\\(&unit\\.0\\)\\);\\s*\\}[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*masks\\.closes_dependency\\(&unit\\.0,\\s*recorded\\)\\)[\\s\\S]*?\\|_\\|\\s*Ok\\(closes_any\\(masks,\\s*table,\\s*header,\\s*&read_event_units\\(\\)\\?\\)\\)[\\s\\S]*?let\\s*\\[column\\]\\s*=\\s*columns\\s*else\\s*\\{\\s*unreachable!\\(\"a\\s*unit\\s*mask\\s*selects\\s*one\\s*attachment\\s*column\"\\)\\s*\\};\\s*Ok\\(rtdb_catalog::attachment_digests\\(columns,\\s*cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true,\\s*\\|units\\|\\s*closes_any\\(masks,\\s*table,\\s*event\\.header\\(\\),\\s*&units\\)\\)",
+        "decoded and encoded row masks match any attached unit by digest": "fn\\s*closes_any\\(masks:\\s*&LineageErasures,\\s*table:\\s*&TableRef,\\s*header:\\s*EventHeader,\\s*units:\\s*&\\[UnitDigest\\]\\)\\s*->\\s*bool\\s*\\{\\s*match event_step::seen_of\\(is_receipts_table\\(table\\), header\\.version\\(\\)\\.transaction_version\\(\\)\\.0\\) \\{\\s*Some\\(recorded\\) => units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_dependency\\(&unit\\.0, recorded\\)\\),\\s*None => units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_in_memory\\(&unit\\.0\\)\\),\\s*\\}[\\s\\S]*?\\|_\\|\\s*Ok\\(closes_any\\(masks,\\s*table,\\s*header,\\s*&read_event_units\\(\\)\\?\\)\\)[\\s\\S]*?let\\s*\\[column\\]\\s*=\\s*columns\\s*else\\s*\\{\\s*unreachable!\\(\"a\\s*unit\\s*mask\\s*selects\\s*one\\s*attachment\\s*column\"\\)\\s*\\};\\s*Ok\\(rtdb_catalog::attachment_digests\\(columns,\\s*cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true,\\s*\\|units\\|\\s*closes_any\\(masks,\\s*table,\\s*event\\.header\\(\\),\\s*&units\\)\\)",
         "an attachment-only match redacts after checking the exact event coordinate": "let slot = masks\\.slot\\(table, header\\.iid, header\\.system_from, version\\.transaction_version\\(\\)\\.0, version\\.ordinal\\(\\)\\);\\s*let columns = unit_mask_columns\\(masks, table\\);\\s*let closed = match read_op::attachments\\(header\\.op, slot\\.is_some\\(\\), !columns\\.is_empty\\(\\), masks\\.has_closed_units\\(\\)\\) \\{\\s*read_op::Attachments::Columns => attached_unit_closed\\(columns\\)\\?,\\s*read_op::Attachments::DeleteUnits => attached_unit_closed\\(&\\[\\]\\)\\?,\\s*read_op::Attachments::Skip => false,\\s*\\};\\s*Ok\\(EventMask::of\\(header\\.op, slot, closed\\)\\)",
         "an exact tombstone keeps the original valid slice and discards the payload": "pub fn masked_stored_event\\([^\\n]*\\{\\s*match stored_event_mask\\(masks, table, &event\\) \\{\\s*EventMask::Retain => Some\\(event\\),\\s*EventMask::Erase => None,\\s*EventMask::Delete => Some\\(StoredEvent \\{ admission: None, operation: StoredOperation::DELETE, \\.\\.event \\}\\),\\s*EventMask::Redact => Some\\(StoredEvent \\{ admission: None, operation: StoredOperation::Redacted, \\.\\.event \\}\\)"
       }
@@ -373,13 +373,19 @@
       }
     },
     {
+      "paths": ["rust/crates/fold-core/src/erasure/bound_step.rs"],
+      "require": {
+        "an unrepresentable recorded budget leaves no delivery time": "fn recorded_budget\\(duration: u128\\) -> u64 \\{\\s*if duration <= u64::MAX as u128 \\{ duration as u64 \\} else \\{ 0 \\}\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-core/src/erasure/policy.rs"
       ],
       "require": {
         "the delivery margin is shorter than the least in-flight bound": "const _: \\(\\) = assert!\\(EraseInflight::DELIVERY_MARGIN\\.as_micros\\(\\) < EraseInflight::MIN\\.as_micros\\(\\)\\);",
         "an erase is acknowledged only strictly before its deadline less the delivery margin": "if lapse::before_reserve\\(t_e, self\\.recorded_micros\\(\\), Self::MARGIN_MICROS, witnessed_upper\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(Anomaly::from_code\\(crate::errors::ERASE_ACKNOWLEDGED_LATE,",
-        "the acknowledgement keeps the whole delivery margin of the recorded bound": "const MARGIN_MICROS: u64 = Self::DELIVERY_MARGIN\\.as_micros\\(\\) as u64;[\\s\\S]*?fn recorded_micros\\(self\\) -> u64 \\{ u64::try_from\\(self\\.0\\.as_micros\\(\\)\\)\\.unwrap_or\\(0\\) \\}"
+        "the acknowledgement keeps the whole delivery margin of the recorded bound": "const MARGIN_MICROS: u64 = Self::DELIVERY_MARGIN\\.as_micros\\(\\) as u64;[\\s\\S]*?fn recorded_micros\\(self\\) -> u64 \\{ bound_step::recorded_budget\\(self\\.0\\.as_micros\\(\\)\\) \\}"
       }
     },
     {
