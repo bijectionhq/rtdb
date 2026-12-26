@@ -69,7 +69,8 @@ fn check_space(
     for operand in operands {
         let equal = match operand {
             Operand::Geometry(value) => Some(value.space == *space),
-            Operand::Absent | Operand::Position(_) | Operand::Box(_) | Operand::Circle { .. } => None,
+            Operand::Box(_) => Some(*space == GeometrySpace::wgs84_xy()),
+            Operand::Absent | Operand::Position(_) | Operand::Circle { .. } => None,
         };
         if !step::space_matches(equal) {
             return Err(crate::unsupported_space("Spatial operands require the declared coordinate space"));
@@ -160,6 +161,26 @@ fn geometry_pair(
     operation: SpatialOperation, left: Operand<'_>, right: Operand<'_>, work: &mut crate::GeometryWork,
 ) -> Result<SpatialResult, crate::GeometryRefusal> {
     use SpatialOperation::*;
+    use predicates::box_relation::{box_covers, box_intersects};
+    let answer = match (operation, &left, &right) {
+        (Intersects | Disjoint, Operand::Geometry(shape), Operand::Box(area))
+        | (Intersects | Disjoint, Operand::Box(area), Operand::Geometry(shape)) =>
+            box_intersects(shape, *area, work)? != (operation == Disjoint),
+        (CoveredBy, Operand::Geometry(shape), Operand::Box(area))
+        | (Covers, Operand::Box(area), Operand::Geometry(shape)) => box_covers(shape, *area, work)?,
+        (Intersects | Disjoint, Operand::Box(a), Operand::Box(b)) =>
+            a.meets_box(*b, work)? != (operation == Disjoint),
+        (CoveredBy, Operand::Box(a), Operand::Box(b)) | (Covers, Operand::Box(b), Operand::Box(a)) =>
+            b.covers_box(*a, work)?,
+        _ => return geometry_operands(operation, left, right, work),
+    };
+    Ok(SpatialResult::Boolean(answer))
+}
+
+fn geometry_operands(
+    operation: SpatialOperation, left: Operand<'_>, right: Operand<'_>, work: &mut crate::GeometryWork,
+) -> Result<SpatialResult, crate::GeometryRefusal> {
+    use SpatialOperation::*;
     let (Operand::Geometry(left), Operand::Geometry(right)) = (left, right) else {
         return Err(crate::invalid("Spatial predicates require geometry operands"));
     };
@@ -231,7 +252,7 @@ impl AdmittedOperand {
 pub fn admit_operand(
     value: &crate::Gv,
     space: &GeometrySpace,
-    classification_region: bool,
+    exact_region: bool,
     preparation: crate::predicates::prepared::Preparation,
     work: &mut crate::GeometryWork,
 ) -> anyhow::Result<AdmittedOperand> {
@@ -246,7 +267,7 @@ pub fn admit_operand(
         ));
     }
     if value.get("west").is_some() {
-        return admit_box(value, space, classification_region, preparation, work);
+        return admit_box(value, space, exact_region, preparation, work);
     }
     if value.get("radius_m").is_some() {
         return admit_circle(value, &declaration, work);
@@ -273,14 +294,8 @@ fn field_count(value: &crate::Gv) -> Option<usize> {
     if let crate::Gv::Object(fields) = value { Some(fields.len()) } else { None }
 }
 
-fn admit_box(
-    value: &crate::Gv, space: &GeometrySpace, classification_region: bool,
-    preparation: predicates::prepared::Preparation, work: &mut crate::GeometryWork,
-) -> anyhow::Result<AdmittedOperand> {
-    anyhow::ensure!(
-        *space == GeometrySpace::wgs84_xy(),
-        "Box bounds require WGS84 XY"
-    );
+/// Admit the same closed WGS84 bounds for index selection and residual evaluation.
+pub fn box_region(value: &crate::Gv) -> anyhow::Result<predicates::BoxRegion> {
     let bounds = crate::predicates::BoxRegion {
         west: quantity(value, "west")?,
         east: quantity(value, "east")?,
@@ -294,7 +309,19 @@ fn admit_box(
         ),
         "A box requires WGS84 west, south, east and north bounds"
     );
-    Ok(if classification_region {
+    Ok(bounds)
+}
+
+fn admit_box(
+    value: &crate::Gv, space: &GeometrySpace, exact_region: bool,
+    preparation: predicates::prepared::Preparation, work: &mut crate::GeometryWork,
+) -> anyhow::Result<AdmittedOperand> {
+    anyhow::ensure!(
+        *space == GeometrySpace::wgs84_xy(),
+        "Box bounds require WGS84 XY"
+    );
+    let bounds = box_region(value)?;
+    Ok(if exact_region {
         AdmittedOperand::Box(bounds)
     } else {
         work.charge(8)?;
@@ -399,12 +426,18 @@ pub fn evaluate_values(
         )?);
     }
     let first = operands.first().context("A spatial operation requires an operand")?;
-    let left = admit_operand(first, space, false, operation.preparation(), work)?;
+    // A region used as a box keeps its parallels, including on the converse path.
+    // Other operations on a box explicitly request its polygonal representation.
+    use SpatialOperation::{Classify, CoveredBy, Covers, Disjoint, Intersects};
+    let pair = first.get("west").is_some() && operands.get(1).is_some_and(|v| v.get("west").is_some());
+    let left_box = matches!(operation, Intersects | Disjoint | Covers) || (pair && operation == CoveredBy);
+    let right_box = matches!(operation, Intersects | Disjoint | CoveredBy | Classify) || (pair && operation == Covers);
+    let left = admit_operand(first, space, left_box, operation.preparation(), work)?;
     let right = match operands.get(1) {
         Some(value) => admit_operand(
             value,
             space,
-            operation == SpatialOperation::Classify,
+            right_box,
             operation.preparation(),
             work,
         )?,
@@ -453,6 +486,37 @@ pub fn invoke(request: serde_json::Value) -> anyhow::Result<serde_json::Value> {
 
 #[cfg(test)]
 mod evaluation_tests {
+    #[test]
+    fn exact_boxes_keep_parallels_poles_and_both_names_of_the_seam() -> anyhow::Result<()> {
+        use super::{SpatialOperation::*, evaluate_values};
+        use crate::{GeometrySpace, GeometryWork, Gv};
+        use serde_json::json;
+        let area = |west: f64, south: f64, east: f64, north: f64|
+            Gv::from(&json!({"west":west,"south":south,"east":east,"north":north}));
+        let point = |x: f64, y: f64| Gv::from(&json!({"type":"Point","coordinates":[x,y]}));
+        for (shape, region, meets, within) in [
+            (point(0.25, 60.), area(0.,60.,90.,70.), true, true),
+            (point(-180., 0.), area(170.,-1.,180.,1.), true, true),
+            (point(-123., 90.), area(10.,80.,20.,90.), true, true),
+            (point(0., 0.), area(170.,-10.,-170.,10.), false, false),
+            (area(-180.,0.,-180.,1.), area(170.,0.,180.,1.), true, true),
+            (area(-12.,80.,-5.,90.), area(10.,80.,20.,90.), true, false),
+            (Gv::from(&json!({"type":"Polygon","coordinates":[[[100.,70.],[110.,70.],[110.,75.],[100.,75.],[100.,70.]]]})),
+                area(104.,75.02,106.,76.), true, false),
+        ] {
+            for (op, expected) in [(Intersects, meets), (Disjoint, !meets), (CoveredBy, within)] {
+                for (operation, operands) in [
+                    (op, [shape.clone(), region.clone()]),
+                    (op.transposed().unwrap(), [region.clone(), shape.clone()]),
+                ] {
+                    let result = evaluate_values(operation, &GeometrySpace::wgs84_xy(), &operands, &mut GeometryWork::default())?;
+                    assert!(matches!(result, super::SpatialResult::Boolean(actual) if actual == expected));
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn refusals_distinguish_space_from_geometry() -> anyhow::Result<()> {
         let reply = super::invoke(serde_json::json!({

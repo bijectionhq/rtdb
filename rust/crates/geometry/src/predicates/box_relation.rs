@@ -38,6 +38,32 @@ use crate::{
 mod box_relation_step;
 use box_relation_step::{self as step, Ends};
 
+impl BoxRegion {
+    // At a shared latitude two closed circular intervals meet exactly when
+    // either contains the other's starting meridian. A shared pole suffices.
+    pub(super) fn meets_box(self, other: Self, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+        work.charge(4)?;
+        let latitude = self.south.max(other.south);
+        Ok(latitude <= self.north.min(other.north)
+            && (self.north.min(other.north) == 90.0 || self.has([other.west, latitude]) || other.has([self.west, latitude])))
+    }
+
+    pub(super) fn covers_box(self, other: Self, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+        work.charge(8)?;
+        if other.south < self.south || other.north > self.north { return Ok(false); }
+        if other.south == 90.0 || other.north == -90.0 { return Ok(true); }
+        work.allocate(8 * std::mem::size_of::<(f64, f64)>())?;
+        let parts = self.parts();
+        Ok(other.parts().into_iter().all(|(west, east)| {
+            if west == east && west.abs() == 180.0 {
+                parts.iter().any(|&(lo, hi)| lo == -180.0 || hi == 180.0)
+            } else {
+                parts.iter().any(|&(lo, hi)| lo <= west && east <= hi)
+            }
+        }))
+    }
+}
+
 /// Whether `geometry` meets the closed box: a position of it lies in the box,
 /// on its sides included. An empty geometry meets nothing.
 pub fn box_intersects(
