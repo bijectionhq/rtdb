@@ -2,10 +2,10 @@
 //! can fail, asked one by one above it.
 
 use std::sync::Arc;
-use rtdb_value::{error::Result, logical::{LogicalType, ScalarType}, value::Value};
+use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 use crate::{BinaryOp, ColumnId, Expr, Ids, NamedExpr, Relation, RelationNode, Schema};
 use crate::can_fail::infallible;
-use crate::tests_beneath::needle;
+use crate::tests_beneath::{IdDomain, needle, point_operand, scalar_domain};
 use crate::test_places::{Place, parted};
 use super::{Rewrite, decorrelate::{Correlation, hidden}};
 
@@ -57,24 +57,13 @@ pub(crate) fn failing_candidates_apart(query: &Arc<Relation>, ids: &mut Ids) -> 
     Ok(Some(Rewrite::to(query, Arc::new(marked.project(expressions)?))))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum IdDomain {
-    Integer,
-    String,
-    Keyword,
-    Uuid,
-}
-
 fn id_domain(data_type: &LogicalType) -> Option<IdDomain> {
     let inner = match data_type {
         LogicalType::Maybe(inner) => inner.as_ref(),
         other => other,
     };
     match inner {
-        LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => Some(IdDomain::Integer),
-        LogicalType::Scalar(ScalarType::Utf8) => Some(IdDomain::String),
-        LogicalType::Scalar(ScalarType::Keyword) => Some(IdDomain::Keyword),
-        LogicalType::Scalar(ScalarType::Uuid) => Some(IdDomain::Uuid),
+        LogicalType::Scalar(ty) => scalar_domain(ty),
         _ => None,
     }
 }
@@ -111,12 +100,11 @@ pub(super) fn id_in_mark_disjunction(child: &Relation, dependent: &Relation, com
     let mut equalities = Vec::with_capacity(rows.len());
     for row in rows {
         let [value] = row.as_slice() else { return None };
-        if !matches!(value, Expr::Literal(_) | Expr::Parameter { .. }) {
-            return None;
-        }
-        if id_domain(&value.data_type()) != Some(domain) {
-            return None;
-        }
+        let constant = match value {
+            Expr::Literal(_) | Expr::Parameter { .. } => id_domain(&value.data_type()),
+            _ => None,
+        };
+        let value = point_operand(domain, constant, value)?;
         equalities.push(Expr::binary(
             BinaryOp::Eq,
             Expr::column(needle_id, needle_ty.clone()),

@@ -3282,7 +3282,7 @@ rust/crates/plan/src/rules/columns.rs	rust/crates/plan	kernel	8	0	0	0	0	6	0	2	0	
 rust/crates/plan/src/rules/decorrelate.rs	rust/crates/plan	kernel	169	0	0	1	0	0	0	167	0	1	0	0	-
 rust/crates/plan/src/rules/equalities.rs	rust/crates/plan	kernel+test	13	0	0	0	0	3	0	8	2	0	0	0	-
 rust/crates/plan/src/rules/equalities/equality_step.rs	rust/crates/plan	kernel	9	8	1	0	0	0	0	0	0	0	9	0	equal_columns;w21_c08_steps
-rust/crates/plan/src/rules/membership.rs	rust/crates/plan	kernel	4	0	0	0	0	3	0	0	0	1	0	0	-
+rust/crates/plan/src/rules/membership.rs	rust/crates/plan	kernel	3	0	0	0	0	2	0	1	0	0	0	0	-
 rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	5	0	0	0	0	2	0	3	0	0	0	0	-
 rust/crates/plan/src/rules_step.rs	rust/crates/plan	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w10_plsx_steps
 rust/crates/plan/src/selection_step.rs	rust/crates/plan	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	rule_shapes;selection_step
@@ -3291,7 +3291,7 @@ rust/crates/plan/src/sorted_prefix.rs	rust/crates/plan	kernel+test	6	2	0	0	0	0	0
 rust/crates/plan/src/statement.rs	rust/crates/plan	kernel	10	0	0	0	0	4	0	0	0	6	0	0	-
 rust/crates/plan/src/test_places.rs	rust/crates/plan	test	6	0	0	0	0	0	0	0	6	0	0	0	-
 rust/crates/plan/src/test_stages.rs	rust/crates/plan	test	8	0	0	0	0	0	0	0	8	0	0	0	-
-rust/crates/plan/src/tests_beneath.rs	rust/crates/plan	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	tests_beneath
+rust/crates/plan/src/tests_beneath.rs	rust/crates/plan	kernel+test	8	4	0	0	0	0	0	0	2	2	4	0	tests_beneath
 rust/crates/plan/tests/aggregate_forms.rs	rust/crates/plan	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/plan/tests/between.rs	rust/crates/plan	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/plan/tests/binding.rs	rust/crates/plan	test	24	0	0	0	0	0	0	0	24	0	0	0	-

@@ -22600,6 +22600,7 @@ rust/crates/plan/src/rules/equalities.rs	exact_equality_type	shell	Unwraps the o
 rust/crates/plan/src/rules/equalities.rs	imply	shell	Reads column identifiers and labels for same_class and implies.
 rust/crates/plan/src/rules/equalities.rs	new	shell	Collects equations and indexes the labels returned by equal_columns::classes when has_classes holds.
 rust/crates/plan/src/rules/equalities.rs	typed_position	shell	Passes the schema lookup and field type comparison to equality_step::typed_position.
+rust/crates/plan/src/rules/membership.rs	id_domain	shell	Unwraps the optional type and borrows its scalar for tests_beneath::scalar_domain
 rust/crates/plan/src/rules/presence.rs	count_presence	shell	Wraps the result of of_counted_columns in the original aggregate schema and a Rewrite
 rust/crates/plan/src/rules/presence.rs	nullness_type	shell	Constructs the nullable Boolean type for a presence column
 rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged input for an empty request and guards recursion into scan_nullness_at

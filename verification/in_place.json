@@ -61228,9 +61228,23 @@
         "rtdb_plan::test_stages::one_stage": "rust/crates/plan/src/test_stages.rs",
         "rtdb_plan::test_stages::rising": "rust/crates/plan/src/test_stages.rs",
         "rtdb_plan::tests_beneath::beneath": "rust/crates/plan/src/tests_beneath.rs",
-        "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs"
+        "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs"
       },
       "controls": {
+        "plan_membership_unsigned_key": {
+          "function": "rtdb_plan::tests_beneath::scalar_domain",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "ScalarType::I64 => Some(IdDomain::Integer)",
+          "replace": "ScalarType::I64 | ScalarType::U64 => Some(IdDomain::Integer)"
+        },
+        "plan_membership_cross_domain": {
+          "function": "rtdb_plan::tests_beneath::point_operand",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "(IdDomain::String, Some(IdDomain::String))",
+          "replace": "(IdDomain::String, Some(_))"
+        },
         "a_join_shows_only_its_keys": {
           "function": "rtdb_plan::column_need::asked",
           "file": "rust/crates/plan/src/column_need.rs",

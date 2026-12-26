@@ -8957,6 +8957,7 @@ rust/crates/value/src/logical/scalar_type.rs	equal_columns	verus	keep	r-w4-query
 rust/crates/value/src/logical/scalar_type.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
 rust/crates/value/src/logical/scalar_type.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/value/src/logical/scalar_type.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
+rust/crates/value/src/logical/scalar_type.rs	tests_beneath	verus	keep	r-w4-query	The scalar domains admitted for point equalities in a membership test.	design	active
 rust/crates/value/src/logical/scalar_type.rs	w21_c01_steps	verus	keep	r-w1-core	W21-C01: Pure decisions for the stored numbers of column types, the settlement of index entries, a park and the text of kept votes. (w21_c01_steps)	design	active
 rust/crates/value/src/logical/scalar_type.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Scalar keys used in partial sorting.	design	active
 rust/crates/value/src/logical/scalar_type.rs	w21_c08_steps	verus	keep	r-w1-core	W21-C08: Scalar types admitted to exact planner equalities.	design	active
@@ -8975,6 +8976,7 @@ rust/crates/value/src/logical/time_unit.rs	key_kind	verus	keep	r-w4-query	KEY-KI
 rust/crates/value/src/logical/time_unit.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/value/src/logical/time_unit.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
 rust/crates/value/src/logical/time_unit.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
+rust/crates/value/src/logical/time_unit.rs	tests_beneath	verus	keep	r-w4-query	Time units used by the scalar type.	design	active
 rust/crates/value/src/logical/time_unit.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
 rust/crates/value/src/logical/time_unit.rs	timestamp_floor	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
 rust/crates/value/src/logical/time_unit.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active

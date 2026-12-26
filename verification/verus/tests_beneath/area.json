@@ -5,15 +5,58 @@
     "rust/crates/plan/src/backfill.rs"
   ],
   "flags": [
+    "--edition",
+    "2024",
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
+    "proof::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs",
+    "proof::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
     "proof::tests_beneath::beneath": "rust/crates/plan/src/tests_beneath.rs",
     "proof::laws::a_row_is_listed_where_one_equality_holds": "verification/verus/tests_beneath/laws.rs",
     "proof::laws::no_row_of_the_answer_is_left_out": "verification/verus/tests_beneath/laws.rs"
   },
   "controls": {
+    "a_reversed_equality_loses_its_needle": {
+      "defect": "The equality with a candidate on the left no longer yields the right column.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/tests_beneath.rs",
+        "find": "    } else if left == candidate && right != candidate {\n        Some(right)",
+        "replace": "    } else if left == candidate && right != candidate {\n        None"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/tests_beneath.rs",
+        "function": "needle",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "an_unsigned_key_joins_the_signed_domain": {
+      "defect": "Unsigned keys are admitted beside signed integer IDs.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/tests_beneath.rs",
+        "find": "ScalarType::I64 => Some(IdDomain::Integer)",
+        "replace": "ScalarType::I64 | ScalarType::U64 => Some(IdDomain::Integer)"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/tests_beneath.rs",
+        "function": "scalar_domain",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_text_id_accepts_a_keyword": {
+      "defect": "A point equality admits an operand from a different domain.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/tests_beneath.rs",
+        "find": "(IdDomain::String, Some(IdDomain::String))",
+        "replace": "(IdDomain::String, Some(_))"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/tests_beneath.rs",
+        "function": "point_operand",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "the_candidate_is_its_own_needle": {
       "defect": "The mark compares a candidate with itself, and each row is in the list.",
       "mutate": [

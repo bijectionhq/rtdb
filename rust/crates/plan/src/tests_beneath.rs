@@ -6,8 +6,46 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::logical::ScalarType;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The domains in which a point seek preserves the equality of a mark.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum IdDomain { Integer, String, Keyword, Uuid }
+
+/// Signed integers share a domain across widths. Text, keywords and UUIDs never do.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(IdDomain::Integer) <==> ((*ty) is I8 || (*ty) is I16 || (*ty) is I32 || (*ty) is I64),
+    out == Some(IdDomain::String) <==> (*ty) is Utf8,
+    out == Some(IdDomain::Keyword) <==> (*ty) is Keyword,
+    out == Some(IdDomain::Uuid) <==> (*ty) is Uuid,
+))]
+pub(crate) fn scalar_domain(ty: &ScalarType) -> Option<IdDomain> {
+    match ty {
+        ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 => Some(IdDomain::Integer),
+        ScalarType::Utf8 => Some(IdDomain::String),
+        ScalarType::Keyword => Some(IdDomain::Keyword),
+        ScalarType::Uuid => Some(IdDomain::Uuid),
+        _ => None,
+    }
+}
+
+/// Only a constant from the column's own domain can supply a point equality.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if constant == Some(column) { Some(value) } else { None },
+))]
+pub(crate) fn point_operand<T>(column: IdDomain, constant: Option<IdDomain>, value: T) -> Option<T> {
+    match (column, constant) {
+        (IdDomain::Integer, Some(IdDomain::Integer))
+        | (IdDomain::String, Some(IdDomain::String))
+        | (IdDomain::Keyword, Some(IdDomain::Keyword))
+        | (IdDomain::Uuid, Some(IdDomain::Uuid)) => Some(value),
+        _ => None,
+    }
+}
 
 /// A test of the stored cells beneath the projection that shows the backfill.
 #[derive(Clone, Copy)]
@@ -33,6 +71,8 @@ pub open spec fn compares(left: Option<u32>, right: Option<u32>, asked: u32, can
 /// The column that an equality of two columns holds against `candidate`. An operand that is no column is `None`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out matches Some(asked) ==> asked != candidate && compares(left, right, asked, candidate),
+        out is Some <==> (left is Some && right is Some && left != right
+            && (left == Some(candidate) || right == Some(candidate))),
 ))]
 pub fn needle(left: Option<u32>, right: Option<u32>, candidate: u32) -> Option<u32> {
     let (Some(left), Some(right)) = (left, right) else { return None };
@@ -53,7 +93,17 @@ pub fn beneath(stores: bool) -> Beneath {
 
 #[cfg(test)]
 mod tests {
-    use super::needle;
+    use super::*;
+
+    #[test]
+    fn a_point_equality_preserves_the_operand_and_never_coerces_a_key() {
+        let integer = scalar_domain(&ScalarType::I8).unwrap();
+        assert_eq!(point_operand(integer, scalar_domain(&ScalarType::I64), 42), Some(42));
+        assert_eq!(point_operand(integer, scalar_domain(&ScalarType::U64), 42), None);
+        assert_eq!(point_operand(IdDomain::Keyword, scalar_domain(&ScalarType::Utf8), "a"), None);
+        assert_eq!(point_operand(IdDomain::String, scalar_domain(&ScalarType::Uuid), "a"), None);
+        assert_eq!(point_operand(IdDomain::Uuid, None, 42), None);
+    }
 
     #[test]
     fn the_needle_is_the_column_beside_the_candidate() {
