@@ -167,3 +167,11 @@ fn erasure_and_byte_limits_survive_refusal_admission() {
     let bytes = rtdb_wire::error_codec::encode_error_bytes(&error);
     assert!(matches!(ReadStatus::decode(&bytes), Ok(ReadStatus::ErasedSinceBasis { .. })));
 }
+
+#[test]
+fn flight_status_preserves_a_proxied_refusal_without_inferring_it_from_the_message() {
+    let bytes = ReadStatus::encode_busy(super::ANOMALY_ERASED_SINCE_BASIS, "basis changed");
+    assert_eq!(ReadStatus::decode(&bytes), Ok(ReadStatus::ErasedSinceBasis { message: Some("basis changed".into()) }));
+    let ordinary = ReadStatus::encode_busy("rtdb.error/busy", super::ANOMALY_ERASED_SINCE_BASIS);
+    assert!(matches!(ReadStatus::decode(&ordinary), Ok(ReadStatus::Other { .. })));
+}

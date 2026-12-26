@@ -1,6 +1,6 @@
 use rtdb_value::{
     custody_observation::observed,
-    error::{ERASED_SINCE_BASIS, IncorrectKind, Kind, NotFoundKind},
+    error::{Anomaly, BusyKind, ERASED_SINCE_BASIS, IncorrectKind, Kind, NotFoundKind},
 };
 use rtdb_wire::{error::v1::Error, error_codec::decode_error_bytes, fields};
 
@@ -75,6 +75,13 @@ pub enum ReadStatus {
 }
 
 impl ReadStatus {
+    /// Carry a read refusal through a Flight SQL proxy without changing its diagnostic name.
+    pub fn encode_busy(name: &str, message: &str) -> Vec<u8> {
+        let detail = Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), message)
+            .with_busy_code(name.to_owned());
+        rtdb_wire::error_codec::encode_error_bytes(&detail)
+    }
+
     pub fn decode(bytes: &[u8]) -> Result<Self, ReadError> {
         fields::check::<Error>(bytes).map_err(|_| ReadError::Protocol("unread RTDB error detail"))?;
         let error = decode_error_bytes(bytes).map_err(|_| ReadError::Protocol("invalid RTDB error detail"))?;
