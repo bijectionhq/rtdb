@@ -377,6 +377,42 @@ mod tests {
     }
 
     #[test]
+    fn boolean_coercion_truth_tests_and_not_distinguish_absence_from_other_values() {
+        let catalog = FunctionCatalog::builtins();
+        let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        for (value, absent, held, coerced) in [
+            (Value::Null, true, None, false),
+            (Value::Undefined, true, None, false),
+            (Value::Bool(false), false, Some(false), false),
+            (Value::Bool(true), false, Some(true), true),
+            (Value::I64(0), false, None, true),
+            (Value::Utf8("".into()), false, None, true),
+        ] {
+            let eval = |id| {
+                let Selected::Compute { dispatch: ComputeDispatch::Single(handle), result_type } =
+                    catalog.select_scalar(id, &[value.logical_type()]).unwrap()
+                else { panic!("expected a scalar predicate") };
+                let kernel = catalog.compute_overload(handle).unwrap().kernel;
+                kernel.eval_row(std::slice::from_ref(&value), &result_type, &ctx)
+            };
+            assert_eq!(eval(ScalarId::Boolean), Ok(Value::Bool(coerced)));
+            assert_eq!(eval(ScalarId::BooleanPred), Ok(Value::Bool(held.is_some())));
+            assert_eq!(eval(ScalarId::IsNull), Ok(Value::Bool(absent)));
+            assert_eq!(eval(ScalarId::IsTrue), Ok(Value::Bool(held == Some(true))));
+            assert_eq!(eval(ScalarId::IsFalse), Ok(Value::Bool(held == Some(false))));
+            match held {
+                Some(b) => assert_eq!(eval(ScalarId::Not), Ok(Value::Bool(!b))),
+                None if absent => assert_eq!(eval(ScalarId::Not), Ok(Value::Null)),
+                None => assert_eq!(eval(ScalarId::Not).unwrap_err().code, crate::errors::FUNCTION_TYPE_MISMATCH),
+            }
+        }
+    }
+
+    #[test]
     fn the_logarithms_have_the_same_bits_on_every_platform() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();

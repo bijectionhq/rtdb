@@ -83,6 +83,20 @@ proof fn cast_hex_and_precision_bounds_sound(high: u8, low: u8, raw: i64)
 {
 }
 
+/// SQL truth tests see two kinds of unknown, which XTQL coercion and NOT distinguish.
+fn comparison_truth_inputs(input: TruthInput) {
+    let held = sql_truth(input);
+    let coerced = boolean_truth_value(input);
+    let accepted = not_operand_admissible(input);
+    match held {
+        Some(b) => { assert(accepted && coerced == b); }
+        None => {
+            assert(accepted == (input is Absent));
+            assert(coerced == !accepted);
+        }
+    }
+}
+
 /// `truth_column_scratch_bytes` allocates at least `2` bytes for any non-empty bitmap,
 /// and `ordering_to_signum` stays within `{-1, 0, 1}`.
 proof fn comparison_scratch_and_signum_sound(len: usize, is_less: bool, is_greater: bool)

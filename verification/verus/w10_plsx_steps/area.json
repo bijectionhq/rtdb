@@ -96,6 +96,7 @@
     "proof::comparison_step::arrow_types_comparable": "rust/crates/lang/src/comparison_step.rs",
     "proof::comparison_step::arrow_column_metadata_eligible": "rust/crates/lang/src/comparison_step.rs",
     "proof::comparison_step::ordering_to_signum": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::sql_truth": "rust/crates/lang/src/comparison_step.rs",
     "proof::comparison_step::boolean_truth_value": "rust/crates/lang/src/comparison_step.rs",
     "proof::comparison_step::not_operand_admissible": "rust/crates/lang/src/comparison_step.rs",
     "proof::comparison_step::truth_column_scratch_bytes": "rust/crates/lang/src/comparison_step.rs",
@@ -155,6 +156,7 @@
     "proof::laws::relation_cross_and_patch_gaps_sound": "verification/verus/w10_plsx_steps/laws.rs",
     "proof::laws::cast_hex_and_precision_bounds_sound": "verification/verus/w10_plsx_steps/laws.rs",
     "proof::laws::comparison_scratch_and_signum_sound": "verification/verus/w10_plsx_steps/laws.rs",
+    "proof::laws::comparison_truth_inputs": "verification/verus/w10_plsx_steps/laws.rs",
     "proof::laws::query_bind_pipeline_and_returning_sound": "verification/verus/w10_plsx_steps/laws.rs",
     "proof::laws::xtql_unify_priority_and_truth_fold_sound": "verification/verus/w10_plsx_steps/laws.rs",
     "proof::laws::flight_service_ticket_and_closed_session_sound": "verification/verus/w10_plsx_steps/laws.rs"
@@ -1460,8 +1462,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/comparison_step.rs",
-          "find": "    !is_missing_or_null_or_false\n}",
-          "replace": "    is_missing_or_null_or_false\n}"
+          "find": "    !matches!(input, TruthInput::Absent | TruthInput::Boolean(false))",
+          "replace": "    matches!(input, TruthInput::Absent | TruthInput::Boolean(false))"
         }
       ],
       "expect": [
@@ -1477,14 +1479,48 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/comparison_step.rs",
-          "find": "pub(crate) fn not_operand_admissible(is_absent_null_or_bool: bool) -> bool {\n    is_absent_null_or_bool\n}",
-          "replace": "pub(crate) fn not_operand_admissible(is_absent_null_or_bool: bool) -> bool {\n    let _ = is_absent_null_or_bool;\n    true\n}"
+          "find": "    !matches!(input, TruthInput::Other)",
+          "replace": "    let _ = input;\n    true"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/lang/src/comparison_step.rs",
           "function": "not_operand_admissible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_truth_coerces_non_boolean": {
+      "defect": "SQL truth tests return true for non-booleans by applying the XTQL coercion.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "TruthInput::Absent | TruthInput::Other => None,",
+          "replace": "TruthInput::Absent => None, TruthInput::Other => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "sql_truth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_truth_inverts_boolean": {
+      "defect": "The SQL projection preserves presence but reverses the boolean payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "TruthInput::Boolean(held) => Some(held),",
+          "replace": "TruthInput::Boolean(held) => Some(!held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "sql_truth",
           "category": "postcondition not satisfied"
         }
       ]

@@ -22,7 +22,7 @@ use rtdb_value::{
 
 use crate::arrow_kernel::{ArrowInput, check_row, filled_column};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
-use crate::comparison_step::{self, IdEqAnyStart};
+use crate::comparison_step::{self, IdEqAnyStart, TruthInput, sql_truth};
 use crate::context::EvalContext;
 use crate::kernel::{ColumnFn, Kernel, Operand, RowFn};
 use crate::volatility::Volatility;
@@ -284,26 +284,26 @@ fn eval_compare_nulls_last(args: &[Value], ctx: &EvalContext<'_>) -> Result<Valu
     eval_compare_nulls(args, ctx, false)
 }
 
-/// A value's SQL truth: every value other than a boolean is unknown.
-fn truth_of(value: Option<&Value>) -> Option<bool> {
+fn truth_of(value: Option<&Value>) -> TruthInput {
     match value {
-        Some(Value::Bool(held)) => Some(*held),
-        _ => None,
+        None | Some(Value::Null | Value::Undefined) => TruthInput::Absent,
+        Some(Value::Bool(held)) => TruthInput::Boolean(*held),
+        Some(_) => TruthInput::Other,
     }
 }
 
 /// `IS NULL`: `IS UNKNOWN` of the operand's presence (verified `truth::tested`).
 fn eval_is_null(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let presence = args.first().filter(|value| !is_null(value)).map(|_| true);
+    let presence = (!matches!(truth_of(args.first()), TruthInput::Absent)).then_some(true);
     Ok(Value::Bool(truth::tested(presence, Definite::IsUnknown)))
 }
 
 fn eval_is_true(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(truth::tested(truth_of(args.first()), Definite::IsTrue)))
+    Ok(Value::Bool(truth::tested(sql_truth(truth_of(args.first())), Definite::IsTrue)))
 }
 
 fn eval_is_false(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(truth::tested(truth_of(args.first()), Definite::IsFalse)))
+    Ok(Value::Bool(truth::tested(sql_truth(truth_of(args.first())), Definite::IsFalse)))
 }
 
 fn truth_column(
@@ -354,23 +354,20 @@ fn is_false_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &Eva
 
 /// `NOT`: verified `truth::not` of a boolean or NULL operand.
 fn eval_not(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let admissible = matches!(args.first(), None | Some(Value::Null | Value::Undefined | Value::Bool(_)));
-    if comparison_step::not_operand_admissible(admissible) {
-        Ok(truth_value(truth::not(truth_of(args.first()))))
+    let input = truth_of(args.first());
+    if comparison_step::not_operand_admissible(input) {
+        Ok(truth_value(truth::not(sql_truth(input))))
     } else {
         Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NOT requires boolean input"))
     }
 }
 
 fn eval_boolean(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(comparison_step::boolean_truth_value(matches!(
-        args.first(),
-        None | Some(Value::Null | Value::Undefined | Value::Bool(false))
-    ))))
+    Ok(Value::Bool(comparison_step::boolean_truth_value(truth_of(args.first()))))
 }
 
 fn eval_boolean_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(matches!(args.first(), Some(Value::Bool(_)))))
+    Ok(Value::Bool(sql_truth(truth_of(args.first())).is_some()))
 }
 
 fn eval_number_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

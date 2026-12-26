@@ -115,22 +115,45 @@ pub(crate) fn ordering_to_signum(is_less: bool, is_greater: bool) -> i32 {
     }
 }
 
+/// SQL truth tests treat both absence and non-booleans as unknown.
+/// Only absence is a valid unknown operand for `NOT`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum TruthInput {
+    Absent,
+    Boolean(bool),
+    Other,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> !(input is Boolean),
+        input matches TruthInput::Boolean(held) ==> out == Some(held),
+))]
+pub(crate) fn sql_truth(input: TruthInput) -> Option<bool> {
+    match input {
+        TruthInput::Boolean(held) => Some(held),
+        TruthInput::Absent | TruthInput::Other => None,
+    }
+}
+
 /// Result of XTQL `boolean(x)`: false only for absent, null, undefined, or `false`.
 #[cfg_attr(verus_keep_ghost, verus_spec(truth =>
     ensures
-        truth == !is_missing_or_null_or_false,
+        truth <==> (input is Other || input == TruthInput::Boolean(true)),
 ))]
-pub(crate) fn boolean_truth_value(is_missing_or_null_or_false: bool) -> bool {
-    !is_missing_or_null_or_false
+pub(crate) fn boolean_truth_value(input: TruthInput) -> bool {
+    !matches!(input, TruthInput::Absent | TruthInput::Boolean(false))
 }
 
 /// Whether `NOT` admits its operand (absent, null, undefined, or boolean).
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
-        ok == is_absent_null_or_bool,
+        ok <==> (input is Absent || input is Boolean),
 ))]
-pub(crate) fn not_operand_admissible(is_absent_null_or_bool: bool) -> bool {
-    is_absent_null_or_bool
+pub(crate) fn not_operand_admissible(input: TruthInput) -> bool {
+    !matches!(input, TruthInput::Other)
 }
 
 /// Computes `ceil(len / 8) * 2` scratch bytes for direct `BooleanArray` truth evaluation without overflow.

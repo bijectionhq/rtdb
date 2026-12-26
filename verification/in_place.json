@@ -64180,6 +64180,7 @@
         "rtdb_lang::comparison_step::not_operand_admissible": "rust/crates/lang/src/comparison_step.rs",
         "rtdb_lang::comparison_step::ordering_to_signum": "rust/crates/lang/src/comparison_step.rs",
         "rtdb_lang::comparison_step::same_value_result": "rust/crates/lang/src/comparison_step.rs",
+        "rtdb_lang::comparison_step::sql_truth": "rust/crates/lang/src/comparison_step.rs",
         "rtdb_lang::comparison_step::strict_eq_result": "rust/crates/lang/src/comparison_step.rs",
         "rtdb_lang::comparison_step::truth_column_scratch_bytes": "rust/crates/lang/src/comparison_step.rs",
         "rtdb_lang::comparison_step::truth_test_is_true_mode": "rust/crates/lang/src/comparison_step.rs",
@@ -65690,8 +65691,8 @@
         "w10_cmp_boolean_truth_inverted": {
           "function": "rtdb_lang::comparison_step::boolean_truth_value",
           "file": "rust/crates/lang/src/comparison_step.rs",
-          "find": "    !is_missing_or_null_or_false\n}",
-          "replace": "    is_missing_or_null_or_false\n}"
+          "find": "    !matches!(input, TruthInput::Absent | TruthInput::Boolean(false))",
+          "replace": "    matches!(input, TruthInput::Absent | TruthInput::Boolean(false))"
         },
         "w10_cmp_distinct_from_not_negated": {
           "function": "rtdb_lang::comparison_step::distinct_from_result",
@@ -65714,8 +65715,8 @@
         "w10_cmp_not_operand_always_true": {
           "function": "rtdb_lang::comparison_step::not_operand_admissible",
           "file": "rust/crates/lang/src/comparison_step.rs",
-          "find": "pub(crate) fn not_operand_admissible(is_absent_null_or_bool: bool) -> bool {\n    is_absent_null_or_bool\n}",
-          "replace": "pub(crate) fn not_operand_admissible(is_absent_null_or_bool: bool) -> bool {\n    let _ = is_absent_null_or_bool;\n    true\n}"
+          "find": "    !matches!(input, TruthInput::Other)",
+          "replace": "    let _ = input;\n    true"
         },
         "w10_cmp_same_value_ignores_null_pair": {
           "function": "rtdb_lang::comparison_step::same_value_result",
@@ -65746,6 +65747,18 @@
           "file": "rust/crates/lang/src/comparison_step.rs",
           "find": "pub(crate) fn truth_test_is_true_mode(expected: bool) -> bool {\n    expected\n}",
           "replace": "pub(crate) fn truth_test_is_true_mode(expected: bool) -> bool {\n    !expected\n}"
+        },
+        "w10_cmp_truth_coerces_non_boolean": {
+          "function": "rtdb_lang::comparison_step::sql_truth",
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "TruthInput::Absent | TruthInput::Other => None,",
+          "replace": "TruthInput::Absent => None, TruthInput::Other => Some(true),"
+        },
+        "w10_cmp_truth_inverts_boolean": {
+          "function": "rtdb_lang::comparison_step::sql_truth",
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "TruthInput::Boolean(held) => Some(held),",
+          "replace": "TruthInput::Boolean(held) => Some(!held),"
         },
         "w10_cmp_truth_scratch_drops_ceil": {
           "function": "rtdb_lang::comparison_step::truth_column_scratch_bytes",
