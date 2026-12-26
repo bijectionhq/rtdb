@@ -8916,6 +8916,8 @@ rust/crates/value/src/big_endian.rs	written_order	verus	keep	r-w1-core	WRITTEN-O
 rust/crates/value/src/big_endian.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/bin_start.rs	bin_start	verus	keep	r-w4-query	The bin that SQL DATE_BIN puts an instant in starts at or before it (bin_start).	design	active
 rust/crates/value/src/bin_start.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
+rust/crates/value/src/birth.rs	range_change	verus	keep	r-w1-core	A feed key defaults once at birth and preserves the 64-byte admission bound after inheritance	design	active
+rust/crates/value/src/birth.rs	w16_c03_steps	verus	keep	r-w1-core	Shared lifecycle retry and preparation windows used by cell admission	design	active
 rust/crates/value/src/budget.rs	append_pacing	verus	keep	r-w1-core	What a seat may have in flight: a claim gives back exactly what it took, one failed round shrinks the budget once, and samples count for a minute (append_pacing)	design	active
 rust/crates/value/src/budget.rs	budget_level	verus	keep	r-w1-core	Shared input of budget_level	design	active
 rust/crates/value/src/budget.rs	memory_reservation	verus	keep	r-w1-core	One reservation of memory (no Lean rule): taken less given back is what is held, within the limit, and a growing container is paid for before its entries come (memory_reservation)	design	active
