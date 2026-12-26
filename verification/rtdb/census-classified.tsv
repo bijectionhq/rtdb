@@ -15332,29 +15332,9 @@ rust/crates/geometry/src/cells.rs	signed	shell	turns the sign of a float where t
 rust/crates/geometry/src/cells.rs	square_of	shell	float arithmetic for the face and the leaf square of a direction
 rust/crates/geometry/src/cells.rs	st_to_uv	shell	one float formula with a branch on the middle
 rust/crates/geometry/src/cells.rs	uv_to_st	shell	one float formula with a branch on the sign
-rust/crates/geometry/src/encounters/geodesic.rs	after	shell	names the cut after
-rust/crates/geometry/src/encounters/geodesic.rs	before	shell	names the cut before
-rust/crates/geometry/src/encounters/geodesic.rs	boundary	shell	halves a piece as is_above_middle says
-rust/crates/geometry/src/encounters/geodesic.rs	combine	shell	adds a term to the wave of its frequency
-rust/crates/geometry/src/encounters/geodesic.rs	contacts	shell	orders the contacts of a radius of zero
-rust/crates/geometry/src/encounters/geodesic.rs	critical_points	shell	bisects by the bound of the slope; split_depth ends it
-rust/crates/geometry/src/encounters/geodesic.rs	crossings	shell	measures each piece; crossing decides
-rust/crates/geometry/src/encounters/geodesic.rs	derivative_waves	shell	expands the products of two motions into waves
-rust/crates/geometry/src/encounters/geodesic.rs	distance	shell	measures the two positions at one fraction
-rust/crates/geometry/src/encounters/geodesic.rs	intervals	shell	orders the work of one evaluation; geodesic_step holds its decisions
-rust/crates/geometry/src/encounters/geodesic.rs	is_inside	shell	compares a separation with the radius
-rust/crates/geometry/src/encounters/geodesic.rs	is_tangent	shell	passes its neighbours to is_tangent
-rust/crates/geometry/src/encounters/geodesic.rs	joined	shell	joins pieces that meet
-rust/crates/geometry/src/encounters/geodesic.rs	lone_contacts	shell	adds the cuts that is_lone_contact names
-rust/crates/geometry/src/encounters/geodesic.rs	motion	shell	takes the arc frame, or that of a stationary point
-rust/crates/geometry/src/encounters/geodesic.rs	neighbour	shell	compares two separations and the radius
-rust/crates/geometry/src/encounters/geodesic.rs	note_root	shell	joins a root to the one just before it
-rust/crates/geometry/src/encounters/geodesic.rs	of	shell	collects the cuts that keeps_cut admits and their separations
-rust/crates/geometry/src/encounters/geodesic.rs	share_pole	shell	passes two comparisons to stands_on_pole
-rust/crates/geometry/src/encounters/geodesic.rs	slope	shell	sums the terms of the waves
-rust/crates/geometry/src/encounters/geodesic.rs	span	shell	names the part of a piece for each crossing
-rust/crates/geometry/src/encounters/geodesic.rs	validate_radius	shell	passes two comparisons to admits_radius
-rust/crates/geometry/src/encounters/geodesic.rs	zero_contacts	shell	keeps the candidates at zero distance
+rust/crates/geometry/src/encounters/geodesic.rs	after	shell	geometry-spatial checks the current index and checked successor passed to neighbour. The comparison in neighbour remains open.
+rust/crates/geometry/src/encounters/geodesic.rs	before	shell	geometry-spatial checks the current index and checked predecessor passed to neighbour. The comparison in neighbour remains open.
+rust/crates/geometry/src/encounters/geodesic.rs	distance	shell	geometry-spatial checks both endpoint pairs and the shared fraction passed to position_at before point_distance. Interpolation and measurement remain open.
 rust/crates/geometry/src/generator.rs	add	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	area_boundary	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	boundary	shell	writes the boundary that boundary_kind chose
@@ -15921,11 +15901,9 @@ rust/crates/geometry/src/topology/relation.rs	vertex	shell	Exact geometric topol
 rust/crates/geometry/src/topology/relation.rs	walk_operand_edges	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
 rust/crates/geometry/src/topology/relation.rs	walked_cells	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
 rust/crates/geometry/src/trajectory.rs	intervals	shell	geometry-spatial checks endpoint order and the work account passed to PreparedGeometry::trajectory_intervals. The callee remains open in predicates/prepared.rs.
-rust/crates/geometry/src/trajectory.rs	longitude_delta	shell	shorter_arc of the verified trajectory_step decides; one subtraction
-rust/crates/geometry/src/trajectory.rs	of_profile	shell	finds the model whose profile has the name
-rust/crates/geometry/src/trajectory.rs	position_at	shell	is_on_step of the verified trajectory_step decides; open callees: arc_position, geodesic_position (geometry/src/predicates/segment_distance.rs)
-rust/crates/geometry/src/trajectory.rs	profile	shell	names the profile of each model
-rust/crates/geometry/src/trajectory.rs	validate_motion	shell	arc_frame decides; open callees: arc_frame (geometry/src/measure.rs)
+rust/crates/geometry/src/trajectory.rs	longitude_delta	shell	geometry-spatial checks that trajectory_step::shorter_arc receives the signed longitude difference.
+rust/crates/geometry/src/trajectory.rs	profile	shell	geometry-spatial checks each interpolation variant against its declared wire profile.
+rust/crates/geometry/src/trajectory.rs	validate_motion	shell	geometry-spatial checks that arc_frame receives the ordered endpoints and any refusal propagates unchanged. The callee remains open in measure.rs.
 rust/crates/geometry/src/trajectory.rs	validate_position	shell	geometry-spatial checks coordinate order and the refusal selected by boxes::on_earth
 rust/crates/geometry/src/wkb.rs	append_wkb	shell	hands the output and the heights to the writer
 rust/crates/geometry/src/wkb.rs	collection	shell	writes a count and each member
