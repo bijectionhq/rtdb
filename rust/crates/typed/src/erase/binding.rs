@@ -15,6 +15,9 @@ use crate::{
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod binding_step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod probe;
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -78,8 +81,8 @@ pub fn stored_unit(rows: &[Row], time: i64, point: Option<BindingPoint>) -> Resu
     let Some(row) = active.next() else { return Ok(None); };
     let Some(Value::Binary(bytes)) = row.columns.get(UNIT) else { return Err(BindingRowError); };
     let unit = BoundUnit::from_bytes(bytes).ok_or(BindingRowError)?;
-    if active.next().is_some() || row.units.len() != 1 || !row.units.contains(bytes)
-        || point.is_some_and(|point| unit.cell != point.cell)
+    if !binding_step::unique_unit(active.next().is_some(), row.units.len(), row.units.contains(bytes))
+        || !binding_step::point_matches(unit.cell, point.map(|point| point.cell))
     {
         return Err(BindingRowError);
     }
@@ -109,26 +112,30 @@ pub fn is_system_table(name: &TableName) -> bool {
 /// Whether `row` is a live binding or lineage attachment creation in `table`
 /// (the shape emitted by [`BindingRef::live_row`] and [`BindingRef::attachment_row`]).
 pub fn is_live_system_row(table: &TableName, row: &Row) -> bool {
-    if !is_system_table(table)
-        || row.valid != ValidTime::ALWAYS
-        || row.expires.is_some()
-        || row.place.is_empty()
-        || row.place.len() > crate::model::MAX_KEY_BYTES
+    if !binding_step::live_metadata(is_system_table(table), row.valid == ValidTime::ALWAYS, row.expires.is_some())
+        || !binding_step::place_admitted(row.place.len(), crate::model::MAX_KEY_BYTES)
     {
         return false;
     }
     let Ok(Some(unit)) = stored_unit(std::slice::from_ref(row), 0, None) else {
         return false;
     };
+    binding_identity(table, row, unit)
+}
+
+fn binding_identity(table: &TableName, row: &Row, unit: BoundUnit) -> bool {
     let Some(Value::Binary(subject)) = row.columns.get(SUBJECT) else { return false };
-    if subject.len() != 32 || !matches!(row.columns.get(ISSUED), Some(Value::Int64(_))) {
+    if !binding_step::subject_columns(subject.len(), matches!(row.columns.get(ISSUED), Some(Value::Int64(_)))) {
         return false;
     }
     if *table == self::table() {
         row.id == *subject
     } else {
-        row.id == unit.anchor().digest().0
-            && matches!(row.columns.get(DESCENDANT), Some(Value::Binary(desc)) if desc.len() == 16)
+        let width = match row.columns.get(DESCENDANT) {
+            Some(Value::Binary(desc)) => Some(desc.len()),
+            _ => None,
+        };
+        binding_step::attachment_identity(row.id == unit.anchor().digest().0, width)
     }
 }
 
@@ -182,7 +189,7 @@ impl SubjectHit {
     /// Project a row of the admitted binding table, whose label column is `_place`.
     pub fn from_row(member_database_id: DatabaseId, row: Row, time: Timestamp) -> Option<Self> {
         let unit = stored_unit(std::slice::from_ref(&row), time.0, None).ok().flatten()?;
-        if row.place.is_empty() || row.place.len() > crate::model::MAX_KEY_BYTES {
+        if !binding_step::place_admitted(row.place.len(), crate::model::MAX_KEY_BYTES) {
             return None;
         }
         Some(Self { member_database_id, unit, place: row.place })
@@ -248,10 +255,9 @@ pub struct SubjectScan {
 
 impl SubjectScan {
     pub fn selects_routes(routes: &Predicate) -> bool {
-        routes.table == table()
-            && !routes.every_place()
-            && routes.filter.is_none()
-            && routes.valid == ValidSelect::All
+        binding_step::route_shape(
+            routes.table == table(), routes.every_place(), routes.filter.is_some(), routes.valid == ValidSelect::All,
+        )
     }
 
     pub fn new(places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>>, subject: Digest, through: Version) -> Option<Self> {
@@ -259,8 +265,9 @@ impl SubjectScan {
     }
 
     pub fn for_table(table: TableName, places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>>, subject: Digest, through: Version) -> Option<Self> {
-        if !is_system_table(&table) || matches!(NamedPlaces::of(&places, &families, false), NamedPlaces::Every) { return None; }
-        let through = i64::try_from(through.0).ok()?;
+        let every = matches!(NamedPlaces::of(&places, &families, false), NamedPlaces::Every);
+        if !binding_step::scan_admitted(is_system_table(&table), every) { return None; }
+        let through = binding_step::through_timestamp(through.0)?;
         let mut filters = vec![
             Filter::Compare { column: Column::Field(SUBJECT.into()), op: Compare::Eq, value: Value::Binary(subject.to_vec()) },
             Filter::Compare { column: Column::Field(ISSUED.into()), op: Compare::Le, value: Value::Int64(through) },
@@ -331,7 +338,7 @@ pub fn descendant_probe(
     probe::probe_answer(state, binding.intent.unit(), birth, basis.clone(), || {
         let row = rows.iter().find(|row| row.valid.contains(time.0)).ok_or(BindingRowError)?;
         let Some(Value::Int64(issued)) = row.columns.get(ISSUED) else { return Err(BindingRowError); };
-        u64::try_from(*issued).map(Version).map_err(|_| BindingRowError)
+        binding_step::issued_version(*issued).map(Version).ok_or(BindingRowError)
     })
 }
 
@@ -436,7 +443,7 @@ impl BoundUnit {
         u64::from_be_bytes([0, 0, a, b, c, d, e, f])
     }
 
-    fn mint_micros(self) -> i128 { i128::from(self.mint_ms()) * 1_000 }
+    fn mint_micros(self) -> i128 { binding_step::mint_time(self.mint_ms()) }
 
     pub fn minted_after(self, birth_upper: Timestamp) -> bool {
         !verdict::minted_by(self.mint_micros(), birth_upper.0, MINT_SKEW_MICROS)

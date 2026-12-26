@@ -1,0 +1,1336 @@
+{
+  "summary": "Pure typed maintenance, binding, projection, ranked seed, expression and text decisions.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained.rs",
+    "rust/crates/typed/src/erase/binding.rs",
+    "rust/crates/typed/src/index_projection.rs",
+    "rust/crates/typed/src/maintained/ranked_state.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/text.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::maintained_step::consolidate": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::visit_peers": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::seed_matches": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::retained_entry": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::plan_admitted": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::scale_fits": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::distinct_fits": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::distinct_after": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::after_free": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::remove_group": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::groups_fit": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::maintained_step::staging_fits": "rust/crates/typed/src/maintained/maintained_step.rs",
+    "proof::binding_step::unique_unit": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::binding_step::point_matches": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::binding_step::place_admitted": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::binding_step::live_metadata": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::binding_step::subject_columns": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::binding_step::attachment_identity": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::binding_step::route_shape": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::binding_step::scan_admitted": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::binding_step::issued_version": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::binding_step::through_timestamp": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::binding_step::mint_time": "rust/crates/typed/src/erase/binding/binding_step.rs",
+    "proof::projection_step::needs_slices": "rust/crates/typed/src/index_projection/projection_step.rs",
+    "proof::projection_step::sample_suffix": "rust/crates/typed/src/index_projection/projection_step.rs",
+    "proof::projection_step::retain_measure": "rust/crates/typed/src/index_projection/projection_step.rs",
+    "proof::projection_step::sample_count": "rust/crates/typed/src/index_projection/projection_step.rs",
+    "proof::projection_step::float_recipe": "rust/crates/typed/src/index_projection/projection_step.rs",
+    "proof::projection_step::grouped_residue": "rust/crates/typed/src/index_projection/projection_step.rs",
+    "proof::projection_step::omit_group": "rust/crates/typed/src/index_projection/projection_step.rs",
+    "proof::projection_step::keep_erasure": "rust/crates/typed/src/index_projection/projection_step.rs",
+    "proof::projection_step::hash_backfills": "rust/crates/typed/src/index_projection/projection_step.rs",
+    "proof::projection_step::covered_column": "rust/crates/typed/src/index_projection/projection_step.rs",
+    "proof::ranked_seed_step::committed_start": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::exact_probe": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::same_scope": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::partner_order": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::remaining": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::page_cap": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::partner_target": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::left_covered": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::partner_covered": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::key_count_valid": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::describe_ready": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::predicate_allowed": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::page_rows": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::ranked_key_bytes": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::ranked_seed_step::entry_bytes": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+    "proof::tuple_step::node_count": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::child_depth": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::arity": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::case_width": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::truth_failure": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::branch_failure": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::comparison_failure": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::holds_truth": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::operands_present": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::instant_valid": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::cast_target": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::precision_valid": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::decimal_fits": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::tuple_step::common_scale": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::text_step::digest_limb": "rust/crates/typed/src/text/text_step.rs",
+    "proof::text_step::key_only": "rust/crates/typed/src/text/text_step.rs",
+    "proof::text_step::extend_coverage": "rust/crates/typed/src/text/text_step.rs",
+    "proof::text_step::prefix_length": "rust/crates/typed/src/text/text_step.rs",
+    "proof::text_step::term_bytes": "rust/crates/typed/src/text/text_step.rs",
+    "proof::text_step::range_bytes": "rust/crates/typed/src/text/text_step.rs",
+    "proof::text_step::place_endpoints": "rust/crates/typed/src/text/text_step.rs",
+    "proof::text_step::scoring_union": "rust/crates/typed/src/text/text_step.rs",
+    "proof::text_step::score_term": "rust/crates/typed/src/text/text_step.rs",
+    "proof::text_step::posting_fields": "rust/crates/typed/src/text/text_step.rs",
+    "proof::text_step::staged_order": "rust/crates/typed/src/text/text_step.rs"
+  },
+  "controls": {
+    "w13_c06_consolidate": {
+      "defect": "Break the consolidate rule by returning Some(prior).",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn consolidate(prior: i128, delta: i64) -> Option<i128> {\n    prior.checked_add(delta as i128)\n}",
+          "replace": "pub(crate) fn consolidate(prior: i128, delta: i64) -> Option<i128> {\n    Some(prior)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "consolidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_visit_peers": {
+      "defect": "Break the visit peers rule by returning pairs && !was_present.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn visit_peers(pairs: bool, was_present: bool) -> bool {\n    pairs || !was_present\n}",
+          "replace": "pub(crate) fn visit_peers(pairs: bool, was_present: bool) -> bool {\n    pairs && !was_present\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "visit_peers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_seed_matches": {
+      "defect": "Break the seed matches rule by returning counts || !was_present.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn seed_matches(counts: bool, was_present: bool) -> bool {\n    counts && !was_present\n}",
+          "replace": "pub(crate) fn seed_matches(counts: bool, was_present: bool) -> bool {\n    counts || !was_present\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "seed_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_retained_entry": {
+      "defect": "Break the retained entry rule by returning held.saturating_add(payload).",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn retained_entry(held: u64, header: u64, payload: u64) -> u64 {\n    held.saturating_add(header).saturating_add(payload)\n}",
+          "replace": "pub(crate) fn retained_entry(held: u64, header: u64, payload: u64) -> u64 {\n    held.saturating_add(payload)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "retained_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_plan_admitted": {
+      "defect": "Break the plan admitted rule by returning limit > 0 && !matches!(distinct, Some(0)) && invalid_scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn plan_admitted(limit: usize, distinct: Option<usize>, invalid_scale: bool) -> bool {\n    limit > 0 && !matches!(distinct, Some(0)) && !invalid_scale\n}",
+          "replace": "pub(crate) fn plan_admitted(limit: usize, distinct: Option<usize>, invalid_scale: bool) -> bool {\n    limit > 0 && !matches!(distinct, Some(0)) && invalid_scale\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "plan_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_scale_fits": {
+      "defect": "Break the scale fits rule by returning scale < fixed && fixed <= bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn scale_fits(scale: u8, fixed: u8, bound: u8) -> bool {\n    scale <= fixed && fixed <= bound\n}",
+          "replace": "pub(crate) fn scale_fits(scale: u8, fixed: u8, bound: u8) -> bool {\n    scale < fixed && fixed <= bound\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "scale_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_distinct_fits": {
+      "defect": "Break the distinct fits rule by returning added == 0 || (held <= limit && added < limit - held).",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn distinct_fits(held: usize, added: usize, limit: usize) -> bool {\n    added == 0 || (held <= limit && added <= limit - held)\n}",
+          "replace": "pub(crate) fn distinct_fits(held: usize, added: usize, limit: usize) -> bool {\n    added == 0 || (held <= limit && added < limit - held)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "distinct_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_distinct_after": {
+      "defect": "Break the distinct after rule by returning held.saturating_add(added).",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn distinct_after(held: usize, added: usize, removed: usize) -> usize {\n    held.saturating_add(added).saturating_sub(removed)\n}",
+          "replace": "pub(crate) fn distinct_after(held: usize, added: usize, removed: usize) -> usize {\n    held.saturating_add(added)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "distinct_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_after_free": {
+      "defect": "Break the after free rule by returning used.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn after_free(used: u64, freed: u64) -> u64 {\n    used.saturating_sub(freed)\n}",
+          "replace": "pub(crate) fn after_free(used: u64, freed: u64) -> u64 {\n    used\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "after_free",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_remove_group": {
+      "defect": "Break the remove group rule by returning rows == 0 || !global.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn remove_group(rows: i64, global: bool) -> bool {\n    rows == 0 && !global\n}",
+          "replace": "pub(crate) fn remove_group(rows: i64, global: bool) -> bool {\n    rows == 0 || !global\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "remove_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_groups_fit": {
+      "defect": "Break the groups fit rule by returning groups.saturating_sub(removals) < limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn groups_fit(groups: usize, removals: usize, limit: usize) -> bool {\n    groups.saturating_sub(removals) <= limit\n}",
+          "replace": "pub(crate) fn groups_fit(groups: usize, removals: usize, limit: usize) -> bool {\n    groups.saturating_sub(removals) < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "groups_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_staging_fits": {
+      "defect": "Break the staging fits rule by returning used <= limit && slots < limit - used.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "find": "pub(crate) fn staging_fits(used: u64, slots: u64, limit: u64) -> bool {\n    used <= limit && slots <= limit - used\n}",
+          "replace": "pub(crate) fn staging_fits(used: u64, slots: u64, limit: u64) -> bool {\n    used <= limit && slots < limit - used\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/maintained_step.rs",
+          "function": "staging_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_unique_unit": {
+      "defect": "Break the unique unit rule by returning !another && count <= 1 && contains_unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn unique_unit(another: bool, count: usize, contains_unit: bool) -> bool {\n    !another && count == 1 && contains_unit\n}",
+          "replace": "pub(crate) fn unique_unit(another: bool, count: usize, contains_unit: bool) -> bool {\n    !another && count <= 1 && contains_unit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "unique_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_point_matches": {
+      "defect": "Break the point matches rule by returning match expected { Some(value) => cell == value, None => false, }.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn point_matches(cell: u64, expected: Option<u64>) -> bool {\n    match expected {\n        Some(value) => cell == value,\n        None => true,\n    }\n}",
+          "replace": "pub(crate) fn point_matches(cell: u64, expected: Option<u64>) -> bool {\n    match expected {\n        Some(value) => cell == value,\n        None => false,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "point_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_place_admitted": {
+      "defect": "Break the place admitted rule by returning len > 0 && len < bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn place_admitted(len: usize, bound: usize) -> bool {\n    len > 0 && len <= bound\n}",
+          "replace": "pub(crate) fn place_admitted(len: usize, bound: usize) -> bool {\n    len > 0 && len < bound\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "place_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_live_metadata": {
+      "defect": "Break the live metadata rule by returning system && always && expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn live_metadata(system: bool, always: bool, expires: bool) -> bool {\n    system && always && !expires\n}",
+          "replace": "pub(crate) fn live_metadata(system: bool, always: bool, expires: bool) -> bool {\n    system && always && expires\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "live_metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_subject_columns": {
+      "defect": "Break the subject columns rule by returning width == 16 && issued.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn subject_columns(width: usize, issued: bool) -> bool {\n    width == 32 && issued\n}",
+          "replace": "pub(crate) fn subject_columns(width: usize, issued: bool) -> bool {\n    width == 16 && issued\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "subject_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_attachment_identity": {
+      "defect": "Break the attachment identity rule by returning anchor_matches && matches!(descendant_bytes, Some(32)).",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn attachment_identity(anchor_matches: bool, descendant_bytes: Option<usize>) -> bool {\n    anchor_matches && matches!(descendant_bytes, Some(16))\n}",
+          "replace": "pub(crate) fn attachment_identity(anchor_matches: bool, descendant_bytes: Option<usize>) -> bool {\n    anchor_matches && matches!(descendant_bytes, Some(32))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "attachment_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_route_shape": {
+      "defect": "Break the route shape rule by returning live && !every_place && filtered && all_times.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn route_shape(live: bool, every_place: bool, filtered: bool, all_times: bool) -> bool {\n    live && !every_place && !filtered && all_times\n}",
+          "replace": "pub(crate) fn route_shape(live: bool, every_place: bool, filtered: bool, all_times: bool) -> bool {\n    live && !every_place && filtered && all_times\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "route_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_scan_admitted": {
+      "defect": "Break the scan admitted rule by returning system && every_place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn scan_admitted(system: bool, every_place: bool) -> bool {\n    system && !every_place\n}",
+          "replace": "pub(crate) fn scan_admitted(system: bool, every_place: bool) -> bool {\n    system && every_place\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "scan_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_issued_version": {
+      "defect": "Break the issued version rule by returning if issued <= 0 { None } else { Some(issued as u64) }.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn issued_version(issued: i64) -> Option<u64> {\n    if issued < 0 { None } else { Some(issued as u64) }\n}",
+          "replace": "pub(crate) fn issued_version(issued: i64) -> Option<u64> {\n    if issued <= 0 { None } else { Some(issued as u64) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "issued_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_through_timestamp": {
+      "defect": "Break the through timestamp rule by returning if version >= i64::MAX as u64 { None } else { Some(version as i64) }.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn through_timestamp(version: u64) -> Option<i64> {\n    if version > i64::MAX as u64 { None } else { Some(version as i64) }\n}",
+          "replace": "pub(crate) fn through_timestamp(version: u64) -> Option<i64> {\n    if version >= i64::MAX as u64 { None } else { Some(version as i64) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "through_timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_mint_time": {
+      "defect": "Break the mint time rule by returning (ms as i128) * 100.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "find": "pub(crate) fn mint_time(ms: u64) -> i128 {\n    (ms as i128) * 1_000\n}",
+          "replace": "pub(crate) fn mint_time(ms: u64) -> i128 {\n    (ms as i128) * 100\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/binding_step.rs",
+          "function": "mint_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_needs_slices": {
+      "defect": "Break the needs slices rule by returning valid_time && expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "find": "pub(crate) fn needs_slices(valid_time: bool, expires: bool) -> bool {\n    valid_time || expires\n}",
+          "replace": "pub(crate) fn needs_slices(valid_time: bool, expires: bool) -> bool {\n    valid_time && expires\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "function": "needs_slices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_sample_suffix": {
+      "defect": "Break the sample suffix rule by returning kind_integer || instant_timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "find": "pub(crate) fn sample_suffix(kind_integer: bool, instant_timestamp: bool) -> bool {\n    kind_integer && instant_timestamp\n}",
+          "replace": "pub(crate) fn sample_suffix(kind_integer: bool, instant_timestamp: bool) -> bool {\n    kind_integer || instant_timestamp\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "function": "sample_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_retain_measure": {
+      "defect": "Break the retain measure rule by returning (integer || float) && key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "find": "pub(crate) fn retain_measure(integer: bool, float: bool, key: bool) -> bool {\n    (integer || float) && !key\n}",
+          "replace": "pub(crate) fn retain_measure(integer: bool, float: bool, key: bool) -> bool {\n    (integer || float) && key\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "function": "retain_measure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_sample_count": {
+      "defect": "Break the sample count rule by returning if available < 6 { available } else { 5 }.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "find": "pub(crate) fn sample_count(available: usize) -> usize {\n    if available < 6 { available } else { 6 }\n}",
+          "replace": "pub(crate) fn sample_count(available: usize) -> usize {\n    if available < 6 { available } else { 5 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "function": "sample_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_float_recipe": {
+      "defect": "Break the float recipe rule by returning (ordered && spatial) && has_float.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "find": "pub(crate) fn float_recipe(ordered: bool, spatial: bool, has_float: bool) -> bool {\n    (ordered || spatial) && has_float\n}",
+          "replace": "pub(crate) fn float_recipe(ordered: bool, spatial: bool, has_float: bool) -> bool {\n    (ordered && spatial) && has_float\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "function": "float_recipe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_grouped_residue": {
+      "defect": "Break the grouped residue rule by returning groups > 0 && sums > 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "find": "pub(crate) fn grouped_residue(groups: usize, sums: usize) -> bool {\n    groups > 0 || sums > 0\n}",
+          "replace": "pub(crate) fn grouped_residue(groups: usize, sums: usize) -> bool {\n    groups > 0 && sums > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "function": "grouped_residue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_omit_group": {
+      "defect": "Break the omit group rule by returning sums == 0 || bare_place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "find": "pub(crate) fn omit_group(sums: usize, bare_place: bool) -> bool {\n    sums == 0 && bare_place\n}",
+          "replace": "pub(crate) fn omit_group(sums: usize, bare_place: bool) -> bool {\n    sums == 0 || bare_place\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "function": "omit_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_keep_erasure": {
+      "defect": "Break the keep erasure rule by returning kept_total && folded_and_kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "find": "pub(crate) fn keep_erasure(kept_total: bool, folded_and_kept: bool) -> bool {\n    kept_total || folded_and_kept\n}",
+          "replace": "pub(crate) fn keep_erasure(kept_total: bool, folded_and_kept: bool) -> bool {\n    kept_total && folded_and_kept\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "function": "keep_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_hash_backfills": {
+      "defect": "Break the hash backfills rule by returning non_null > 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "find": "pub(crate) fn hash_backfills(non_null: usize) -> bool {\n    non_null != 0\n}",
+          "replace": "pub(crate) fn hash_backfills(non_null: usize) -> bool {\n    non_null > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "function": "hash_backfills",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_covered_column": {
+      "defect": "Break the covered column rule by returning id && retained.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "find": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id || retained\n}",
+          "replace": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id && retained\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/index_projection/projection_step.rs",
+          "function": "covered_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_committed_start": {
+      "defect": "Break the committed start rule by returning !staged || !resumed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn committed_start(staged: bool, resumed: bool) -> bool {\n    !staged && !resumed\n}",
+          "replace": "pub(crate) fn committed_start(staged: bool, resumed: bool) -> bool {\n    !staged || !resumed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "committed_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_exact_probe": {
+      "defect": "Break the exact probe rule by returning exact && width != dimensions.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn exact_probe(exact: bool, width: usize, dimensions: usize) -> bool {\n    exact && width == dimensions\n}",
+          "replace": "pub(crate) fn exact_probe(exact: bool, width: usize, dimensions: usize) -> bool {\n    exact && width != dimensions\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "exact_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_same_scope": {
+      "defect": "Break the same scope rule by returning places && families && !valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn same_scope(places: bool, families: bool, valid: bool) -> bool {\n    places && families && valid\n}",
+          "replace": "pub(crate) fn same_scope(places: bool, families: bool, valid: bool) -> bool {\n    places && families && !valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "same_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_partner_order": {
+      "defect": "Break the partner order rule by returning !descending && pairs < limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn partner_order(descending: bool, pairs: usize, limit: usize) -> bool {\n    !descending && pairs <= limit\n}",
+          "replace": "pub(crate) fn partner_order(descending: bool, pairs: usize, limit: usize) -> bool {\n    !descending && pairs < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "partner_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_remaining": {
+      "defect": "Break the remaining rule by returning limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn remaining(limit: u64, retained: u64) -> u64 {\n    limit.saturating_sub(retained)\n}",
+          "replace": "pub(crate) fn remaining(limit: u64, retained: u64) -> u64 {\n    limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_page_cap": {
+      "defect": "Break the page cap rule by returning if requested > available { requested } else { available }.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn page_cap(requested: u64, available: u64) -> u64 {\n    if requested < available { requested } else { available }\n}",
+          "replace": "pub(crate) fn page_cap(requested: u64, available: u64) -> u64 {\n    if requested > available { requested } else { available }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "page_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_partner_target": {
+      "defect": "Break the partner target rule by returning rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn partner_target(rows: usize) -> usize {\n    if rows == 0 { 1 } else { rows }\n}",
+          "replace": "pub(crate) fn partner_target(rows: usize) -> usize {\n    rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "partner_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_left_covered": {
+      "defect": "Break the left covered rule by returning complete || !truncated.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn left_covered(complete: bool, truncated: bool) -> bool {\n    complete && !truncated\n}",
+          "replace": "pub(crate) fn left_covered(complete: bool, truncated: bool) -> bool {\n    complete || !truncated\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "left_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_partner_covered": {
+      "defect": "Break the partner covered rule by returning partner_complete && complete && truncated.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn partner_covered(partner_complete: bool, complete: bool, truncated: bool) -> bool {\n    partner_complete && complete && !truncated\n}",
+          "replace": "pub(crate) fn partner_covered(partner_complete: bool, complete: bool, truncated: bool) -> bool {\n    partner_complete && complete && truncated\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "partner_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_key_count_valid": {
+      "defect": "Break the key count valid rule by returning keys > 0 && keys < bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn key_count_valid(keys: usize, bound: usize) -> bool {\n    keys > 0 && keys <= bound\n}",
+          "replace": "pub(crate) fn key_count_valid(keys: usize, bound: usize) -> bool {\n    keys > 0 && keys < bound\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "key_count_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_describe_ready": {
+      "defect": "Break the describe ready rule by returning index <= legs && preceding_done.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn describe_ready(index: usize, legs: usize, preceding_done: bool) -> bool {\n    index < legs && preceding_done\n}",
+          "replace": "pub(crate) fn describe_ready(index: usize, legs: usize, preceding_done: bool) -> bool {\n    index <= legs && preceding_done\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "describe_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_predicate_allowed": {
+      "defect": "Break the predicate allowed rule by returning all_times && membership && !legal_hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn predicate_allowed(all_times: bool, membership: bool, legal_hold: bool) -> bool {\n    all_times && !membership && !legal_hold\n}",
+          "replace": "pub(crate) fn predicate_allowed(all_times: bool, membership: bool, legal_hold: bool) -> bool {\n    all_times && membership && !legal_hold\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "predicate_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_page_rows": {
+      "defect": "Break the page rows rule by returning if read > cap { read } else { cap }.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn page_rows(read: usize, cap: usize) -> usize {\n    if read < cap { read } else { cap }\n}",
+          "replace": "pub(crate) fn page_rows(read: usize, cap: usize) -> usize {\n    if read > cap { read } else { cap }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "page_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_ranked_key_bytes": {
+      "defect": "Break the ranked key bytes rule by returning place as u64.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn ranked_key_bytes(place: usize, id: usize) -> u64 {\n    place.saturating_add(id) as u64\n}",
+          "replace": "pub(crate) fn ranked_key_bytes(place: usize, id: usize) -> u64 {\n    place as u64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "ranked_key_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_entry_bytes": {
+      "defect": "Break the entry bytes rule by returning payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "find": "pub(crate) fn entry_bytes(key: u64, payload: u64) -> u64 {\n    key.saturating_add(payload)\n}",
+          "replace": "pub(crate) fn entry_bytes(key: u64, payload: u64) -> u64 {\n    payload\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
+          "function": "entry_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_node_count": {
+      "defect": "Break the node count rule by returning used.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn node_count(used: usize, added: usize) -> usize {\n    used.saturating_add(added)\n}",
+          "replace": "pub(crate) fn node_count(used: usize, added: usize) -> usize {\n    used\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "node_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_child_depth": {
+      "defect": "Break the child depth rule by returning depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn child_depth(depth: usize) -> usize {\n    depth.saturating_add(1)\n}",
+          "replace": "pub(crate) fn child_depth(depth: usize) -> usize {\n    depth\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "child_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_arity": {
+      "defect": "Break the arity rule by returning match exact { Some(n) => count == n, None => count > 1, }.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn arity(count: usize, exact: Option<usize>) -> bool {\n    match exact {\n        Some(n) => count == n,\n        None => count > 0,\n    }\n}",
+          "replace": "pub(crate) fn arity(count: usize, exact: Option<usize>) -> bool {\n    match exact {\n        Some(n) => count == n,\n        None => count > 1,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "arity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_case_width": {
+      "defect": "Break the case width rule by returning count > 0 && count < bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn case_width(count: usize, bound: usize) -> bool {\n    count > 0 && count <= bound\n}",
+          "replace": "pub(crate) fn case_width(count: usize, bound: usize) -> bool {\n    count > 0 && count < bound\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "case_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_truth_failure": {
+      "defect": "Break the truth failure rule by returning failed && !truth.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn truth_failure(failed: bool, truth: bool) -> bool {\n    failed || !truth\n}",
+          "replace": "pub(crate) fn truth_failure(failed: bool, truth: bool) -> bool {\n    failed && !truth\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "truth_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_branch_failure": {
+      "defect": "Break the branch failure rule by returning left && right.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn branch_failure(left: bool, right: bool) -> bool {\n    left || right\n}",
+          "replace": "pub(crate) fn branch_failure(left: bool, right: bool) -> bool {\n    left && right\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "branch_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_comparison_failure": {
+      "defect": "Break the comparison failure rule by returning left || right || comparable.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn comparison_failure(left: bool, right: bool, comparable: bool) -> bool {\n    left || right || !comparable\n}",
+          "replace": "pub(crate) fn comparison_failure(left: bool, right: bool, comparable: bool) -> bool {\n    left || right || comparable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "comparison_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_holds_truth": {
+      "defect": "Break the holds truth rule by returning matches!(value, Some(false)).",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn holds_truth(value: Option<bool>) -> bool {\n    matches!(value, Some(true))\n}",
+          "replace": "pub(crate) fn holds_truth(value: Option<bool>) -> bool {\n    matches!(value, Some(false))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "holds_truth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_operands_present": {
+      "defect": "Break the operands present rule by returning !left_null || !right_null.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn operands_present(left_null: bool, right_null: bool) -> bool {\n    !left_null && !right_null\n}",
+          "replace": "pub(crate) fn operands_present(left_null: bool, right_null: bool) -> bool {\n    !left_null || !right_null\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "operands_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_instant_valid": {
+      "defect": "Break the instant valid rule by returning min < instant && instant <= max.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn instant_valid(instant: i64, min: i64, max: i64) -> bool {\n    min <= instant && instant <= max\n}",
+          "replace": "pub(crate) fn instant_valid(instant: i64, min: i64, max: i64) -> bool {\n    min < instant && instant <= max\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "instant_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_cast_target": {
+      "defect": "Break the cast target rule by returning precision > 0 && precision <= bound && scale < precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn cast_target(precision: u8, scale: u8, bound: u8) -> bool {\n    precision > 0 && precision <= bound && scale <= precision\n}",
+          "replace": "pub(crate) fn cast_target(precision: u8, scale: u8, bound: u8) -> bool {\n    precision > 0 && precision <= bound && scale < precision\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "cast_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_precision_valid": {
+      "defect": "Break the precision valid rule by returning precision > 0 && precision < bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn precision_valid(precision: u8, bound: u8) -> bool {\n    precision > 0 && precision <= bound\n}",
+          "replace": "pub(crate) fn precision_valid(precision: u8, bound: u8) -> bool {\n    precision > 0 && precision < bound\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "precision_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_decimal_fits": {
+      "defect": "Break the decimal fits rule by returning scale < bound && fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn decimal_fits(scale: u8, bound: u8, fits: bool) -> bool {\n    scale <= bound && fits\n}",
+          "replace": "pub(crate) fn decimal_fits(scale: u8, bound: u8, fits: bool) -> bool {\n    scale < bound && fits\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "decimal_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_common_scale": {
+      "defect": "Break the common scale rule by returning if left < right { left } else { right }.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "find": "pub(crate) fn common_scale(left: u8, right: u8) -> u8 {\n    if left > right { left } else { right }\n}",
+          "replace": "pub(crate) fn common_scale(left: u8, right: u8) -> u8 {\n    if left < right { left } else { right }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "function": "common_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_digest_limb": {
+      "defect": "Break the digest limb rule by returning (previous, carry).",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn digest_limb(previous: u64, next: u64, carry: bool) -> (u64, bool) {\n    let wide = previous as u128 + next as u128 + if carry { 1u128 } else { 0u128 };\n    let base = u64::MAX as u128 + 1;\n    if wide >= base { ((wide - base) as u64, true) } else { (wide as u64, false) }\n}",
+          "replace": "pub(crate) fn digest_limb(previous: u64, next: u64, carry: bool) -> (u64, bool) {\n    (previous, carry)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "digest_limb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_key_only": {
+      "defect": "Break the key only rule by returning terms == 0 && dictionary == 0 && documents == 0 && !every.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn key_only(terms: usize, dictionary: usize, documents: usize, every: bool) -> bool {\n    terms == 0 && dictionary == 0 && (documents == 0 || !every)\n}",
+          "replace": "pub(crate) fn key_only(terms: usize, dictionary: usize, documents: usize, every: bool) -> bool {\n    terms == 0 && dictionary == 0 && documents == 0 && !every\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "key_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_extend_coverage": {
+      "defect": "Break the extend coverage rule by returning previous && includes_documents.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn extend_coverage(previous: bool, includes_documents: bool) -> bool {\n    previous || includes_documents\n}",
+          "replace": "pub(crate) fn extend_coverage(previous: bool, includes_documents: bool) -> bool {\n    previous && includes_documents\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "extend_coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_prefix_length": {
+      "defect": "Break the prefix length rule by returning encoded - 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn prefix_length(encoded: usize) -> usize {\n    encoded - 2\n}",
+          "replace": "pub(crate) fn prefix_length(encoded: usize) -> usize {\n    encoded - 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "prefix_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_term_bytes": {
+      "defect": "Break the term bytes rule by returning header as u64.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn term_bytes(header: usize, token: usize) -> u64 {\n    (header + token) as u64\n}",
+          "replace": "pub(crate) fn term_bytes(header: usize, token: usize) -> u64 {\n    header as u64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "term_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_range_bytes": {
+      "defect": "Break the range bytes rule by returning prefix + header.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn range_bytes(prefix: u64, header: u64) -> u64 {\n    2 * prefix + header\n}",
+          "replace": "pub(crate) fn range_bytes(prefix: u64, header: u64) -> u64 {\n    prefix + header\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "range_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_place_endpoints": {
+      "defect": "Break the place endpoints rule by returning bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn place_endpoints(bytes: u64) -> u64 {\n    bytes.saturating_mul(2)\n}",
+          "replace": "pub(crate) fn place_endpoints(bytes: u64) -> u64 {\n    bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "place_endpoints",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_scoring_union": {
+      "defect": "Break the scoring union rule by returning literal && pattern.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn scoring_union(literal: bool, pattern: bool) -> bool {\n    literal || pattern\n}",
+          "replace": "pub(crate) fn scoring_union(literal: bool, pattern: bool) -> bool {\n    literal && pattern\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "scoring_union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_score_term": {
+      "defect": "Break the score term rule by returning documents >= 0 && scoring.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn score_term(documents: i128, scoring: bool) -> bool {\n    documents > 0 && scoring\n}",
+          "replace": "pub(crate) fn score_term(documents: i128, scoring: bool) -> bool {\n    documents >= 0 && scoring\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "score_term",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_posting_fields": {
+      "defect": "Break the posting fields rule by returning if payload <= 16 { None } else { Some(payload - 16) }.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn posting_fields(payload: usize) -> Option<usize> {\n    if payload < 16 { None } else { Some(payload - 16) }\n}",
+          "replace": "pub(crate) fn posting_fields(payload: usize) -> Option<usize> {\n    if payload <= 16 { None } else { Some(payload - 16) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "posting_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_staged_order": {
+      "defect": "Break the staged order rule by returning (from, 0, 0, 1).",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "find": "pub(crate) fn staged_order(from: i64) -> (i64, i64, u64, u64) {\n    (from, 0, 0, 0)\n}",
+          "replace": "pub(crate) fn staged_order(from: i64) -> (i64, i64, u64, u64) {\n    (from, 0, 0, 1)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/text/text_step.rs",
+          "function": "staged_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

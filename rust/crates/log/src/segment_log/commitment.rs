@@ -1,6 +1,11 @@
 //! The public opening and the separate erasable ciphertext in a placed log record.
 
+#[allow(clippy::indexing_slicing, reason = "The tag scan proves both indices in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod commitment_step;
+
 use bytes::Bytes;
+use commitment_step::{BirthRead, Representation};
 use crate::sealed_frame::{FrameProof, SealedFrame};
 use crate::writer_seal::WriterSeal;
 use logkeeper_contract::{AcceptedPage, BatchSeal, Lsn, PlainBatch, Record, Replication, SegmentRef};
@@ -77,7 +82,7 @@ pub struct StoredFrame<'a> {
 
 impl<'a> StoredFrame<'a> {
     pub(crate) fn bound_segment(bytes: &'a [u8]) -> Option<Result<logkeeper_contract::SegmentId>> {
-        bytes.starts_with(b"RTDB-RECORD").then(|| Self::decode(bytes).map(|stored| stored.opening.header.segment()))
+        commitment_step::record_family(bytes, charge::RECORD).then(|| Self::decode(bytes).map(|stored| stored.opening.header.segment()))
     }
 
     pub fn decode(bytes: &'a [u8]) -> Result<Self> {
@@ -92,12 +97,17 @@ impl<'a> StoredFrame<'a> {
 
     /// The encoded opening of a stored or an opened record.
     pub fn opening_bytes(bytes: &'a [u8]) -> Option<&'a [u8]> {
-        if bytes.starts_with(charge::OPENED) { charge::accepted(bytes).map(|(_, opening, _)| opening) }
-        else { charge::stored(bytes).map(|(opening, _)| opening) }
+        match commitment_step::representation(bytes, charge::OPENED) {
+            Representation::Opened => charge::accepted(bytes).map(|(_, opening, _)| opening),
+            Representation::Stored => charge::stored(bytes).map(|(opening, _)| opening),
+        }
     }
 
     pub fn opening(bytes: &'a [u8]) -> Result<FrameOpening> {
-        let frame = if bytes.starts_with(charge::OPENED) { Self::opened(bytes)?.0 } else { Self::decode(bytes)? };
+        let frame = match commitment_step::representation(bytes, charge::OPENED) {
+            Representation::Opened => Self::opened(bytes)?.0,
+            Representation::Stored => Self::decode(bytes)?,
+        };
         Ok(frame.opening)
     }
 
@@ -196,8 +206,10 @@ impl From<packet::Issue> for FrameBatchError {
 
 /// The row at `at` and the packet that admitted it, if `page` is a page of `segment` that holds it.
 pub(super) fn accepted_row<'a>(page: &'a AcceptedPage, segment: &SegmentRef, at: Lsn) -> Option<(&'a Record, &'a PlainBatch)> {
-    if page.segment != segment.id { return None; }
-    let row = packet::row(page.from.0, at.0, page.records.len())?;
+    let row = commitment_step::accepted_index(
+        commitment_step::page_segment(page.segment.0, segment.id.0),
+        packet::row(page.from.0, at.0, page.records.len()),
+    )?;
     Some((&page.records.get(row)?.1, page.packet(at)?))
 }
 
@@ -207,10 +219,21 @@ impl crate::DatabaseLog {
     ) -> Result<Option<(SegmentRef, Lsn)>> {
         match self.predecessor_evidence(current).await.map_err(crate::log_anomaly)? {
             crate::HistoryHolding::Segment { segment, end } => {
-                Ok(Some((segment, end.unwrap_or_else(|| current.genesis.predecessor_end()))))
+                let last = commitment_step::predecessor_end(end.map(|at| at.0), current.genesis.predecessor_end().0);
+                Ok(Some((segment, Lsn(last))))
             }
             crate::HistoryHolding::Released(_) => Ok(None),
             crate::HistoryHolding::Lost(loss) => Err(loss.into_anomaly()),
+        }
+    }
+
+    async fn retained_birth(
+        &self, current: &SegmentRef, end: Option<Lsn>,
+    ) -> Result<Option<crate::sealed_frame::SealedBirth>> {
+        match self.retained_frame_batch(current, current.genesis.base, end).await? {
+            crate::HistoryRead::Held(batch) => crate::sealed_frame::SealedBirth::from_batch(batch).map(Some),
+            crate::HistoryRead::Uncommitted | crate::HistoryRead::Released(_) => Ok(None),
+            crate::HistoryRead::Lost(loss) => Err(loss.into_anomaly()),
         }
     }
 
@@ -225,18 +248,12 @@ impl crate::DatabaseLog {
         }
         let mut segment = head.segment().map(|seg| (seg, None::<Lsn>));
         while let Some((current, segment_end)) = segment {
-            match &current.genesis.predecessor {
-                Predecessor::Root { basis: RootBasis::Fork { .. }, .. } => {
-                    return SealedBirth::from_batch(self.frame_batch(&current, current.genesis.base).await?).map(Some);
-                }
-                Predecessor::Empty => {
-                    return match self.retained_frame_batch(&current, current.genesis.base, segment_end).await? {
-                        crate::HistoryRead::Held(batch) => SealedBirth::from_batch(batch).map(Some),
-                        crate::HistoryRead::Uncommitted | crate::HistoryRead::Released(_) => Ok(None),
-                        crate::HistoryRead::Lost(loss) => Err(loss.into_anomaly()),
-                    };
-                }
-                _ => {}
+            let predecessor = &current.genesis.predecessor;
+            let fork = matches!(predecessor, Predecessor::Root { basis: RootBasis::Fork { .. }, .. });
+            match commitment_step::birth_read(fork, matches!(predecessor, Predecessor::Empty)) {
+                BirthRead::Fork => return SealedBirth::from_batch(self.frame_batch(&current, current.genesis.base).await?).map(Some),
+                BirthRead::Retained => return self.retained_birth(&current, segment_end).await,
+                BirthRead::Earlier => {}
             }
             segment = self.step_predecessor_for_birth(&current).await?.map(|(older, end)| (older, Some(end)));
         }
@@ -492,7 +509,8 @@ impl crate::DatabaseLog {
         -> std::result::Result<AcceptedPage, FrameBatchError>
     {
         let page = self.segments.read(segment, at, limit).await.map_err(FrameBatchError::Keeper)?;
-        match frame_step::page(page.segment == segment.id, page.from.0, page.committed.0, at.0) {
+        let same = commitment_step::page_segment(page.segment.0, segment.id.0);
+        match frame_step::page(same, page.from.0, page.committed.0, at.0) {
             frame_step::Page::Holds => Ok(page),
             frame_step::Page::NotYet => Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound)),
             frame_step::Page::Foreign => Err(invalid().into()),

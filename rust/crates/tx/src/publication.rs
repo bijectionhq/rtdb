@@ -1,5 +1,8 @@
 //! Assemble the authenticated cell-keyed parts of one staged publication into one typed decision.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publication_step;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -45,7 +48,7 @@ impl PartCell {
     pub const HOME: Self = Self(None);
 
     pub fn at(cell: Cell) -> Self {
-        Self(cell.number().map(|number| (number, number)))
+        Self(publication_step::single_cell(cell.number()))
     }
 
     pub fn range(range: CellRange) -> Result<Self, PartError> {
@@ -110,9 +113,16 @@ impl StageUnits {
     }
 }
 
+fn is_writer_control(op: &Mutation) -> bool {
+    publication_step::writer_control(
+        matches!(op, Mutation::SweepExpired(_)), matches!(op, Mutation::ReclaimBounds(_)),
+        matches!(op, Mutation::SeedBound(_)), matches!(op, Mutation::ExpireIndexStage(_)), matches!(op, Mutation::Fence(_)),
+    )
+}
+
 impl Part {
     pub fn new(guards: Vec<Guard>, primary: Vec<Mutation>, alternative: Option<Alternative>) -> Result<Self, PartError> {
-        let (condition, on_false) = alternative.map(|arm| (Some(arm.condition), arm.on_false)).unwrap_or_default();
+        let (condition, on_false) = publication_step::split_arm(alternative.map(|arm| (arm.condition, arm.on_false)));
         Self::fragment(guards, primary, condition, on_false)
     }
 
@@ -121,12 +131,15 @@ impl Part {
         mut guards: Vec<Guard>, mut primary: Vec<Mutation>, mut condition: Option<Condition>, mut on_false: Vec<Mutation>,
     ) -> Result<Self, PartError> {
         // A staged fragment cannot carry the registry authority needed at selection.
-        if matches!(&condition, Some(Condition::Adds(group)) if group.procedure_digest().is_some()) {
+        let procedure = match &condition {
+            Some(Condition::Adds(group)) => Some(group.procedure_digest().is_some()),
+            _ => None,
+        };
+        if !publication_step::fragment_allowed(procedure) {
             return Err(PartError::MixedConditions);
         }
         let mutations = primary.iter().chain(&on_false);
-        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
-            | Mutation::ExpireIndexStage(_) | Mutation::Fence(_))) {
+        if mutations.into_iter().any(is_writer_control) {
             return Err(PartError::WriterControl);
         }
         for guard in &mut guards { guard.resolve_literal_union(); }
@@ -168,10 +181,10 @@ impl Part {
 
     pub fn guards(&self) -> impl Iterator<Item = &Guard> {
         let condition = match self.condition.as_ref() {
-            Some(Condition::Guards(group)) => group.guards(),
-            Some(Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_)) | None => &[],
+            Some(Condition::Guards(group)) => Some(group.guards()),
+            Some(Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_)) | None => None,
         };
-        self.guards.iter().chain(condition)
+        self.guards.iter().chain(publication_step::stage_guards(condition))
     }
 
     /// Guards named on either arm, for admission only. Stage never checks their evidence.
@@ -223,8 +236,11 @@ impl Part {
 
     /// Whether the answer to its publication tells the caller about stored rows, as a typed submission's does.
     pub fn reads_rows(&self) -> bool {
-        !self.guards.is_empty() || self.condition.is_some()
-            || rtdb_typed::submit::reads_rows(&self.primary) || rtdb_typed::submit::reads_rows(&self.on_false)
+        publication_step::reads_condition(self.guards.len(), self.condition.is_some())
+            || publication_step::reads_arms(
+                rtdb_typed::submit::reads_rows(&self.primary),
+                || rtdb_typed::submit::reads_rows(&self.on_false),
+            )
     }
 
     pub fn carries_erasure(&self) -> bool {
@@ -249,7 +265,7 @@ impl Part {
 
     /// Validate both arms and condition adds before admitting durable bytes.
     pub fn validate_cell(&self, snapshot: &Snapshot, scope: PartCell) -> Result<(), PartError> {
-        if scope != PartCell::HOME && matches!(self.condition, Some(Condition::ScopedUnique(_))) {
+        if !publication_step::scope_admitted(scope == PartCell::HOME, matches!(self.condition, Some(Condition::ScopedUnique(_)))) {
             return Err(PartError::CellMismatch);
         }
         let placed = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
@@ -290,14 +306,14 @@ impl Part {
 
     /// Recheck a durable part under the complete publication's catalog declarations.
     pub fn validate_publish_cell(&self, snapshot: &Snapshot, scope: PartCell, placements: &PublicationPlacements) -> Result<(), PartError> {
-        if scope != PartCell::HOME && matches!(self.condition, Some(Condition::ScopedUnique(_))) {
+        if !publication_step::scope_admitted(scope == PartCell::HOME, matches!(self.condition, Some(Condition::ScopedUnique(_)))) {
             return Err(PartError::CellMismatch);
         }
         Self::check_cell(snapshot, scope, &self.primary, self.condition_adds(), |table| {
-            placements.primary.get(table).unwrap_or_else(|| snapshot.placement(table))
+            publication_step::placement(placements.primary.get(table), snapshot.placement(table))
         })?;
         Self::check_cell(snapshot, scope, &self.on_false, &[], |table| {
-            placements.alternative.get(table).unwrap_or_else(|| snapshot.placement(table))
+            publication_step::placement(placements.alternative.get(table), snapshot.placement(table))
         })
     }
 
@@ -327,7 +343,7 @@ impl Part {
 fn stage_class<'a>(
     snapshot: &'a Snapshot, scope: PartCell, table: &TableRef, provisional: &'a PlacementClass,
 ) -> &'a PlacementClass {
-    if snapshot.contains_table(table) || scope == PartCell::HOME {
+    if publication_step::use_catalog(snapshot.contains_table(table), scope == PartCell::HOME) {
         snapshot.placement(table)
     } else {
         // A definition can arrive in a different part. Verify its actual class again at Publish.

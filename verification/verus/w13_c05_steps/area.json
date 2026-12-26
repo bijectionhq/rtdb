@@ -1,0 +1,1174 @@
+{
+  "summary": "Bloom probes, history range writes, directory accounting, tree page validation, statistics selections and live batch reuse.",
+  "caller_sources": [
+    "rust/crates/format/src/bloom.rs",
+    "rust/crates/format/src/entity_history.rs",
+    "rust/crates/format/src/page_directory.rs",
+    "rust/crates/format/src/cow_page.rs",
+    "rust/crates/format/src/statistics.rs",
+    "rust/crates/fold-persisted/src/live/rows.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::bloom_step::bitmap_complete": "rust/crates/format/src/bloom/bloom_step.rs",
+    "proof::bloom_step::use_radix": "rust/crates/format/src/bloom/bloom_step.rs",
+    "proof::bloom_step::cell_probes": "rust/crates/format/src/bloom/bloom_step.rs",
+    "proof::bloom_step::probe_result": "rust/crates/format/src/bloom/bloom_step.rs",
+    "proof::bloom_step::cardinality_matches": "rust/crates/format/src/bloom/bloom_step.rs",
+    "proof::bloom_step::probe_offset": "rust/crates/format/src/bloom/bloom_step.rs",
+    "proof::bloom_step::radix_bucket": "rust/crates/format/src/bloom/bloom_step.rs",
+    "proof::bloom_step::bucket_end": "rust/crates/format/src/bloom/bloom_step.rs",
+    "proof::bloom_step::advance_bucket": "rust/crates/format/src/bloom/bloom_step.rs",
+    "proof::bloom_step::can_hash_physical": "rust/crates/format/src/bloom/bloom_step.rs",
+    "proof::entity_history_step::header_present": "rust/crates/format/src/entity_history/entity_history_step.rs",
+    "proof::entity_history_step::fenced_rows": "rust/crates/format/src/entity_history/entity_history_step.rs",
+    "proof::entity_history_step::single_batch": "rust/crates/format/src/entity_history/entity_history_step.rs",
+    "proof::entity_history_step::prefix_complete": "rust/crates/format/src/entity_history/entity_history_step.rs",
+    "proof::entity_history_step::range_fits": "rust/crates/format/src/entity_history/entity_history_step.rs",
+    "proof::entity_history_step::written_length": "rust/crates/format/src/entity_history/entity_history_step.rs",
+    "proof::entity_history_step::range_end": "rust/crates/format/src/entity_history/entity_history_step.rs",
+    "proof::entity_history_step::encode_reservation": "rust/crates/format/src/entity_history/entity_history_step.rs",
+    "proof::entity_history_step::authenticated_length": "rust/crates/format/src/entity_history/entity_history_step.rs",
+    "proof::entity_history_step::entry_count": "rust/crates/format/src/entity_history/entity_history_step.rs",
+    "proof::page_directory_step::maps_cover_pages": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::published_page": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::independent_frames": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::ordered_pair": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::reuse_decision": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::prefetch_page": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::frame_chunk": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::serialization_bytes": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::allocation_bytes": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::salted_section": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::section_flags": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::cow_page_step::is_leaf": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::child_of": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::child_height": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::row_limit": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::valid_rows": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::cell_bytes_fit": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::layout_matches": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::block_matches": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::batch_allowed": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::cow_page_step::prefetch_row": "rust/crates/format/src/cow_page/cow_page_step.rs",
+    "proof::statistics_step::absolute_row": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::relative_row": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::parent_has_nulls": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::visible_end": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::last_row": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::selected_run": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::add_present": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::validity_suffices": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::valid_cells": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::statistics_step::bloom_filled": "rust/crates/format/src/statistics/statistics_step.rs",
+    "proof::rows_step::headers_match": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::reuse_headers": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::batch_charge": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::include_put": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::retry_column_unchanged": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::uniform_time": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::canonical_field": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::compressible": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::cached_column": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::plain_batch": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::joinable": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::iid_reservation": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::rows_step::time_span": "rust/crates/fold-persisted/src/live/rows/rows_step.rs"
+  },
+  "controls": {
+    "w13_c05_bloom_bitmap_complete": {
+      "defect": "Accepts a bitmap with trailing bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    consumed == length\n}",
+          "replace": "    consumed <= length\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "function": "bitmap_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_bloom_use_radix": {
+      "defect": "Skips radix sorting exactly at the crossover.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    positions >= 1024\n}",
+          "replace": "    positions > 1024\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "function": "use_radix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_bloom_cell_probes": {
+      "defect": "Gives a missing cell a nonzero second hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    match hashes {\n        Some(pair) => pair,\n        None => (0, 0),\n    }\n}",
+          "replace": "    match hashes {\n        Some(pair) => pair,\n        None => (0, 1),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "function": "cell_probes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_bloom_probe_result": {
+      "defect": "Claims a completed probe found every requested place.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    if remaining == 0 { Some(marked) } else { None }\n}",
+          "replace": "    if remaining == 0 { Some(true) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "function": "probe_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_bloom_cardinality_matches": {
+      "defect": "Accepts a bitset with excess population.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    bits == declared\n}",
+          "replace": "    bits >= declared\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "function": "cardinality_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_bloom_probe_offset": {
+      "defect": "Counts the unread suffix as consumed.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    length - remaining\n}",
+          "replace": "    length\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "function": "probe_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_bloom_radix_bucket": {
+      "defect": "Selects the low digit again on the high pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    (position >> shift) & mask\n}",
+          "replace": "    position & mask\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "function": "radix_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_bloom_bucket_end": {
+      "defect": "Drops the bucket population from the prefix sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    start + count\n}",
+          "replace": "    start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "function": "bucket_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_bloom_advance_bucket": {
+      "defect": "Reuses the slot just filled.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    offset + 1\n}",
+          "replace": "    offset\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "function": "advance_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_bloom_can_hash_physical": {
+      "defect": "Requires identical fields even when canonical conversion succeeds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    same_type || canonical\n}",
+          "replace": "    same_type && canonical\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "function": "can_hash_physical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_entity_history_header_present": {
+      "defect": "Permits a null in a mandatory header.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "find": "    nulls == 0\n}",
+          "replace": "    nulls <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "function": "header_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_entity_history_fenced_rows": {
+      "defect": "Trusts fences without requiring non-null IIDs.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "find": "    nulls == 0 && fenced\n}",
+          "replace": "    fenced\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "function": "fenced_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_entity_history_single_batch": {
+      "defect": "Admits a footer without any record batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "find": "    blocks == 1\n}",
+          "replace": "    blocks <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "function": "single_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_entity_history_prefix_complete": {
+      "defect": "Accepts a truncated continuation prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "find": "    length >= 4 && (!continuation || length >= 8)\n}",
+          "replace": "    length >= 4\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "function": "prefix_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_entity_history_range_fits": {
+      "defect": "Rejects a write that exactly fills its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "find": "    requested <= limit - used\n}",
+          "replace": "    requested < limit - used\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "function": "range_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_entity_history_written_length": {
+      "defect": "Leaves a successful write out of the byte count.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "find": "    used + written\n}",
+          "replace": "    used\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "function": "written_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_entity_history_range_end": {
+      "defect": "Fails to advance past a full range.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "find": "    if width < rows - first { first + width } else { rows }\n}",
+          "replace": "    if width < rows - first { first } else { rows }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "function": "range_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_entity_history_encode_reservation": {
+      "defect": "Drops the IPC overhead from the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "find": "    bytes.checked_add(4096)\n}",
+          "replace": "    Some(bytes)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "function": "encode_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_entity_history_authenticated_length": {
+      "defect": "Accepts a shorter buffer than the authenticated length.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "find": "    bytes == declared as usize\n}",
+          "replace": "    bytes <= declared as usize\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "function": "authenticated_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_entity_history_entry_count": {
+      "defect": "Reports an empty directory for nonempty history.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "find": "    ((length - header) / width) as u32\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/entity_history_step.rs",
+          "function": "entry_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_maps_cover_pages": {
+      "defect": "Accepts surplus zone maps.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    maps == pages\n}",
+          "replace": "    maps >= pages\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "maps_cover_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_published_page": {
+      "defect": "Admits the first unpublished page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    page < pages\n}",
+          "replace": "    page <= pages\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "published_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_independent_frames": {
+      "defect": "Treats a dictionary-dependent layout as independent.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    dictionaries == 0\n}",
+          "replace": "    dictionaries == 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "independent_frames",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_ordered_pair": {
+      "defect": "Routes duplicate pages through the strictly ordered fast path.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    page < next\n}",
+          "replace": "    page <= next\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "ordered_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_reuse_decision": {
+      "defect": "Reuses a decision for a different page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    last == page\n}",
+          "replace": "    last <= page\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "reuse_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_prefetch_page": {
+      "defect": "Prefetches the current page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    page.saturating_add(2)\n}",
+          "replace": "    page\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "prefetch_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_frame_chunk": {
+      "defect": "Reads past the last partial chunk.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    if remaining < capacity as u64 { remaining as usize } else { capacity }\n}",
+          "replace": "    capacity\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "frame_chunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_serialization_bytes": {
+      "defect": "Halves the serialization allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    length.checked_mul(8)\n}",
+          "replace": "    length.checked_mul(4)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "serialization_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_allocation_bytes": {
+      "defect": "Drops the fixed allocation allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    match length.checked_mul(16) {\n        Some(bytes) => bytes.checked_add(65_536),\n        None => None,\n    }\n}",
+          "replace": "    length.checked_mul(16)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "allocation_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_salted_section": {
+      "defect": "Omits the section salt.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    match payload.checked_add(32) {\n        Some(bytes) => bytes.checked_add(total),\n        None => None,\n    }\n}",
+          "replace": "    payload.checked_add(total)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "salted_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_page_directory_section_flags": {
+      "defect": "Omits the flag byte in the third format.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "find": "    if has_maps { total.checked_add(1) } else { Some(total) }\n}",
+          "replace": "    Some(total)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "function": "section_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_cow_page_is_leaf": {
+      "defect": "Allows a height-one leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "find": "    height == 0\n}",
+          "replace": "    height <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "function": "is_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_cow_page_child_of": {
+      "defect": "Treats a sibling as a child.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "find": "    child < u8::MAX && child + 1 == parent\n}",
+          "replace": "    child == parent\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "function": "child_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_cow_page_child_height": {
+      "defect": "Keeps the parent height when decoding a child.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "find": "    height - 1\n}",
+          "replace": "    height\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "function": "child_height",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_cow_page_row_limit": {
+      "defect": "Applies branch fanout to leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "find": "    if height == 0 { leaf_rows } else { fanout }\n}",
+          "replace": "    fanout\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "function": "row_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_cow_page_valid_rows": {
+      "defect": "Allows empty pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "find": "    rows > 0 && rows <= limit\n}",
+          "replace": "    rows <= limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "function": "valid_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_cow_page_cell_bytes_fit": {
+      "defect": "Rejects pages at the exact byte limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "find": "    bytes <= limit\n}",
+          "replace": "    bytes < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "function": "cell_bytes_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_cow_page_layout_matches": {
+      "defect": "Allows page dictionaries.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "find": "    fields && blocks == 1 && !dictionaries && !metadata\n}",
+          "replace": "    fields && blocks == 1 && !metadata\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "function": "layout_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_cow_page_block_matches": {
+      "defect": "Ignores a body length mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "find": "    (legacy || version) && declared >= 0 && declared as u64 == size as u64\n}",
+          "replace": "    (legacy || version) && declared >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "function": "block_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_cow_page_batch_allowed": {
+      "defect": "Admits variadic buffers.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "find": "    rows > 0 && rows as u64 <= limit as u64 && !variadic\n}",
+          "replace": "    rows > 0 && rows as u64 <= limit as u64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "function": "batch_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_cow_page_prefetch_row": {
+      "defect": "Prefetches the current row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "find": "    if row + 4 < end { Some(row + 4) } else { None }\n}",
+          "replace": "    if row + 4 < end { Some(row) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/cow_page_step.rs",
+          "function": "prefetch_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_statistics_absolute_row": {
+      "defect": "Drops the relative row from the mask index.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    offset + relative\n}",
+          "replace": "    offset\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "function": "absolute_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_statistics_relative_row": {
+      "defect": "Does not subtract the selection offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    row - offset\n}",
+          "replace": "    row\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "function": "relative_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_statistics_parent_has_nulls": {
+      "defect": "Ignores a single null in the parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    nulls != 0\n}",
+          "replace": "    nulls > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "function": "parent_has_nulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_statistics_visible_end": {
+      "defect": "Lets the last run extend past the selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    let local = run_end - offset;\n    if local < end { local } else { end }\n}",
+          "replace": "    run_end - offset\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "function": "visible_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_statistics_last_row": {
+      "defect": "Uses the exclusive end as a row index.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    end - 1\n}",
+          "replace": "    end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "function": "last_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_statistics_selected_run": {
+      "defect": "Drops runs containing one selected row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    selected > 0\n}",
+          "replace": "    selected > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "function": "selected_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_statistics_add_present": {
+      "defect": "Discards a present run.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    count + selected\n}",
+          "replace": "    count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "function": "add_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_statistics_validity_suffices": {
+      "defect": "Uses physical validity for annotated fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    (flat || list) && same_layout && !annotated\n}",
+          "replace": "    (flat || list) && same_layout\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "function": "validity_suffices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_statistics_valid_cells": {
+      "defect": "Counts nulls as valid rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    rows - nulls\n}",
+          "replace": "    rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "function": "valid_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_statistics_bloom_filled": {
+      "defect": "Leaves one unwritten byte in the Bloom slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "find": "    remaining == 0\n}",
+          "replace": "    remaining <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/statistics/statistics_step.rs",
+          "function": "bloom_filled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_headers_match": {
+      "defect": "Accepts a batch with missing headers.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    headers == rows\n}",
+          "replace": "    headers <= rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "headers_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_reuse_headers": {
+      "defect": "Reuses headers across different operation layouts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    same_rows && same_layout\n}",
+          "replace": "    same_rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "reuse_headers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_batch_charge": {
+      "defect": "Omits the header charge from retained bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    data.saturating_add(headers)\n}",
+          "replace": "    data\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "batch_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_include_put": {
+      "defect": "Drops a captured empty put schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    captured || inferred || declared\n}",
+          "replace": "    inferred || declared\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "include_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_retry_column_unchanged": {
+      "defect": "Keeps a populated retry column when all new horizons are absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    !any_horizon && !has_column\n}",
+          "replace": "    !any_horizon\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "retry_column_unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_uniform_time": {
+      "defect": "Checks only the earliest system time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    first == time && last == time\n}",
+          "replace": "    first == time\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "uniform_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_canonical_field": {
+      "defect": "Treats different field metadata as canonical.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    same_type && same_metadata\n}",
+          "replace": "    same_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "canonical_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_compressible": {
+      "defect": "Rejects an eligible 128-row column.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    nulls == 0 && rows >= 128\n}",
+          "replace": "    nulls == 0 && rows > 128\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "compressible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_cached_column": {
+      "defect": "Returns a cached accelerator for a different column.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    cached == requested\n}",
+          "replace": "    cached != requested\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "cached_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_plain_batch": {
+      "defect": "Ignores origin metadata during packing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    !keys && !positions && !origins\n}",
+          "replace": "    !keys && !positions\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "plain_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_joinable": {
+      "defect": "Combines batches from different budgets.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    same_schema && same_budget\n}",
+          "replace": "    same_schema\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "joinable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_iid_reservation": {
+      "defect": "Omits the fixed scratch allowance for an IID read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    match estimate.checked_mul(3) {\n        Some(bytes) => bytes.checked_add(1024),\n        None => None,\n    }\n}",
+          "replace": "    estimate.checked_mul(3)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "iid_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c05_rows_time_span": {
+      "defect": "Fails to extend the time span with the next batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    let start = if first < low { first } else { low };\n    let end = if last > high { last } else { high };\n    (start, end)\n}",
+          "replace": "    (first, last)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "time_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

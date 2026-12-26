@@ -8,6 +8,10 @@ use crate::{Ids, PhysicalNode, Scan, ScanPath, with_children};
 use crate::can_fail::decides;
 use crate::row_estimate::{joined_rows, smaller_estimate};
 use crate::rules::{self, EqualityClasses, Rewrite, has_volatile_input, reorderable_join};
+#[path = "optimize_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod optimize_step;
+use optimize_step as step;
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
@@ -16,6 +20,10 @@ pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relati
     if decorrelates {
         rewrite = rewrite.then(select_memberships)?.then(|query| dependent_plans_as_joins(query, &mut ids))?;
     }
+    converge(rewrite)
+}
+
+fn converge(mut rewrite: Rewrite) -> Result<Arc<Relation>> {
     const MAX_PASSES: usize = 6;
     for _ in 0..MAX_PASSES {
         let before = Arc::clone(rewrite.plan());
@@ -46,19 +54,27 @@ pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relatio
 /// The selections move beneath the applies first. A selection on the mark of an apply then takes both as one semi or anti
 /// join, so such an apply waits for the selection above it.
 fn dependent_plans_as_joins(query: &Arc<Relation>, ids: &mut Ids) -> Result<Rewrite> {
-    let mut as_join = |query: &Arc<Relation>, waits: bool| match query.node() {
-        RelationNode::Apply { .. } if !waits => Ok(or_same(query, rules::apply_as_join(query, ids)?)),
-        RelationNode::Mark { .. } => Ok(or_same(query, rules::mark_as_join(query)?)),
-        RelationNode::Filter { input, .. } if rules::selects_applied_mark(query, input) => match rules::select_applied_mark(query)? {
-            Some(joined) => Ok(joined),
-            None => Rewrite::beneath(query, |apply| Ok(or_same(apply, rules::apply_as_join(apply, ids)?))),
-        },
-        RelationNode::Filter { .. } => Ok(or_same(query, rules::select_mark(query)?)),
-        _ => Ok(Rewrite::same(query)),
-    };
+    let mut as_join = |query: &Arc<Relation>, waits: bool| rewrite_dependent(query, waits, ids);
     Rewrite::from_the_root(query, &|query| Ok(or_same(query, rules::select_beneath_apply(query)?)))?
         .then(|query| Rewrite::from_the_leaves(query, false, &|query, input, _| Some(rules::selects_applied_mark(query, input)), &mut as_join))?
         .then(take_conditions_apart)
+}
+
+fn rewrite_dependent(query: &Arc<Relation>, waits: bool, ids: &mut Ids) -> Result<Rewrite> {
+    match query.node() {
+        RelationNode::Apply { .. } if !waits => Ok(or_same(query, rules::apply_as_join(query, ids)?)),
+        RelationNode::Mark { .. } => Ok(or_same(query, rules::mark_as_join(query)?)),
+        RelationNode::Filter { input, .. } if rules::selects_applied_mark(query, input) => selected_apply(query, ids),
+        RelationNode::Filter { .. } => Ok(or_same(query, rules::select_mark(query)?)),
+        _ => Ok(Rewrite::same(query)),
+    }
+}
+
+fn selected_apply(query: &Arc<Relation>, ids: &mut Ids) -> Result<Rewrite> {
+    match rules::select_applied_mark(query)? {
+        Some(joined) => Ok(joined),
+        None => Rewrite::beneath(query, |apply| Ok(or_same(apply, rules::apply_as_join(apply, ids)?))),
+    }
 }
 
 /// Decorrelation lifts a condition once for each dependent plan around it, and keeps it as one until none is left.
@@ -71,20 +87,31 @@ fn take_conditions_apart(query: &Arc<Relation>) -> Result<Rewrite> {
 fn push(query: &Arc<Relation>) -> Result<Rewrite> {
     let below = |query: &Arc<Relation>, input: &Arc<Relation>, _: bool| match query.node() {
         RelationNode::PatchGaps { .. } | RelationNode::Effect { .. } => None,
-        _ => Some(!(reorderable_join(query) && reorderable_join(input))),
+        _ => {
+            let parent = reorderable_join(query);
+            Some(step::outer_join_run(parent, parent && reorderable_join(input)))
+        }
     };
     Rewrite::from_the_leaves(query, true, &below, &mut |query, outermost| match query.node() {
         RelationNode::Filter { .. } => select(query),
+        _ => push_node(query, outermost),
+    })
+}
+
+fn push_node(query: &Arc<Relation>, outermost: bool) -> Result<Rewrite> {
+    match query.node() {
         RelationNode::Limit { .. } => bound(query),
         RelationNode::Sort { .. } => Ok(or_same(query, rules::sort_with_no_bound(query)?)),
         RelationNode::Project { .. } => Ok(or_same(query, rules::fuse_projections(query)?)),
         RelationNode::Aggregate { .. } => Ok(or_same(query, rules::count_presence(query)?)),
-        RelationNode::Join { .. } => join(query)?.then(|joined| {
-            if outermost && reorderable_join(joined) { rules::joins_reordered(joined, &reorder_by(Arc::clone(joined), None)?) }
-            else { Ok(Rewrite::same(joined)) }
-        }),
+        RelationNode::Join { .. } => join(query)?.then(|joined| order_join_run(joined, outermost)),
         _ => Ok(Rewrite::same(query)),
-    })
+    }
+}
+
+fn order_join_run(joined: &Arc<Relation>, outermost: bool) -> Result<Rewrite> {
+    if step::order_run(outermost, outermost && reorderable_join(joined)) { rules::joins_reordered(joined, &reorder_by(Arc::clone(joined), None)?) }
+    else { Ok(Rewrite::same(joined)) }
 }
 
 /// Moves a selection down. Selections over a scan are one conjunction, as the reference merges them. Elsewhere they stay
@@ -98,51 +125,59 @@ fn select_at(query: &Arc<Relation>) -> Result<Rewrite> {
     if let Some(constant) = rules::select_constant(query) { return Ok(constant); }
     if let Some(split) = rules::split_selection(query)? { return split.then(|stack| select_down_to(stack, input)); }
     if predicate.referenced_columns().is_empty() { return over_scan(query); }
+    move_selection(query, input, predicate)
+}
+
+fn move_selection(query: &Arc<Relation>, input: &Arc<Relation>, predicate: &Expr) -> Result<Rewrite> {
     let moved = match input.node() {
         RelationNode::Project { .. } | RelationNode::Rename { .. } | RelationNode::Extend { .. } =>
-            match rules::select_below_projection(query)? {
-                Some(moved) => Some(moved.then(|query| Rewrite::beneath(query, select))?),
-                None => match rules::restrict_below_projection(query)? {
-                    Some(restricted) => Some(restricted.then(|query|
-                        Rewrite::beneath(query, |projection| Rewrite::beneath(projection, select)))?),
-                    None => None,
-                },
-            },
-        RelationNode::Filter { predicate: existing, .. } => {
-            if matches!(existing, Expr::Literal(Value::Bool(false))) { return Ok(Rewrite::same(query)); }
-            // A selection that can fail does not keep one that cannot from the operators beneath it.
-            let passes = decides(predicate) && !decides(existing);
-            if !passes && rules::selection_order(existing) <= rules::selection_order(predicate) { return over_scan(query); }
-            match rules::swap_selections(query)? {
-                Some(swapped) => Some(swapped.then(|query| Rewrite::beneath(query, select))?.then(over_scan)?),
-                None => return over_scan(query),
-            }
-        }
-        RelationNode::Join { left, right, .. } => {
-            let below = match rules::select_constants_below_join(query)? {
-                Some(below) => Some(below),
-                None => rules::select_below_join(query)?,
-            };
-            match below {
-                Some(below) => Some(below.then(|query| select_in_sides(query, left, right))?),
-                None => match rules::select_into_condition(query)? {
-                    Some(joined) => Some(joined.then(join)?),
-                    None => None,
-                },
-            }
-        }
-        RelationNode::Unnest { .. } => match rules::select_below_unnest(query)? {
-            Some(moved) => Some(moved.then(|query| Rewrite::beneath(query, select))?),
-            None => None,
-        },
-        RelationNode::Mark { .. } => match rules::select_membership(query)? {
-            Some(selected) => Some(selected.then(|extended| Rewrite::beneath(extended, select))?),
-            None => None,
-        },
+            below_projection(query)?,
+        RelationNode::Filter { predicate: existing, .. } => return stacked_selection(query, predicate, existing),
+        RelationNode::Join { left, right, .. } => below_join(query, left, right)?,
+        RelationNode::Unnest { .. } => select_beneath(rules::select_below_unnest(query)?)?,
+        RelationNode::Mark { .. } => select_beneath(rules::select_membership(query)?)?,
         RelationNode::Scan(_) => rules::select_in_scan(query)?,
         _ => None,
     };
     Ok(or_same(query, moved))
+}
+
+fn select_beneath(moved: Option<Rewrite>) -> Result<Option<Rewrite>> {
+    moved.map(|rewrite| rewrite.then(|query| Rewrite::beneath(query, select))).transpose()
+}
+
+fn below_projection(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    if let Some(moved) = rules::select_below_projection(query)? {
+        return select_beneath(Some(moved));
+    }
+    rules::restrict_below_projection(query)?.map(|restricted| restricted.then(|query|
+        Rewrite::beneath(query, |projection| Rewrite::beneath(projection, select)))).transpose()
+}
+
+fn stacked_selection(query: &Arc<Relation>, predicate: &Expr, existing: &Expr) -> Result<Rewrite> {
+    if matches!(existing, Expr::Literal(Value::Bool(false))) { return Ok(Rewrite::same(query)); }
+    // A selection that can fail does not keep one that cannot from the operators beneath it.
+    let upper_decides = decides(predicate);
+    let passes = step::selection_passes(upper_decides, upper_decides && decides(existing));
+    if !passes && rules::selection_order(existing) <= rules::selection_order(predicate) { return over_scan(query); }
+    match rules::swap_selections(query)? {
+        Some(swapped) => swapped.then(|query| Rewrite::beneath(query, select))?.then(over_scan),
+        None => over_scan(query),
+    }
+}
+
+fn below_join(query: &Arc<Relation>, left: &Arc<Relation>, right: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    let below = match rules::select_constants_below_join(query)? {
+        Some(below) => Some(below),
+        None => rules::select_below_join(query)?,
+    };
+    Ok(match below {
+        Some(below) => Some(below.then(|query| select_in_sides(query, left, right))?),
+        None => match rules::select_into_condition(query)? {
+            Some(joined) => Some(joined.then(join)?),
+            None => None,
+        },
+    })
 }
 
 /// Merges a selection into the one below it where that one stands over a scan.
@@ -213,12 +248,9 @@ pub trait TableStatistics {
 /// The scanned table and column `id` of `relation` reads unchanged, through the operators that pass a column through.
 fn column_origin(relation: &Relation, id: ColumnId) -> Option<(&QualifiedTable, &str)> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
-        RelationNode::Scan(scan) => scan.columns.iter().find(|field| field.id == id).map(|field| (&scan.table.name, field.name.as_str())),
-        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-            let named = expressions.iter().find(|named| named.field.id == id)?;
-            let Expr::Column { id: inner, .. } = &named.expr else { return None };
-            column_origin(input, *inner)
-        }
+        RelationNode::Scan(scan) => scan_origin(scan, id),
+        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } =>
+            column_origin(input, projected_column(expressions, id)?),
         RelationNode::Extend { input, .. } | RelationNode::Filter { input, .. } | RelationNode::Sort { input, .. }
         | RelationNode::SortLimit { input, .. } | RelationNode::Limit { input, .. } | RelationNode::Distinct { input }
         | RelationNode::Ordinality { input, .. } | RelationNode::Window { input, .. } =>
@@ -229,6 +261,17 @@ fn column_origin(relation: &Relation, id: ColumnId) -> Option<(&QualifiedTable, 
         RelationNode::Reference { binding } => column_origin(&binding.relation, id),
         _ => None,
     })
+}
+
+fn scan_origin(scan: &Scan, id: ColumnId) -> Option<(&QualifiedTable, &str)> {
+    let field = scan.columns.iter().find(|field| field.id == id)?;
+    Some((&scan.table.name, field.name.as_str()))
+}
+
+fn projected_column(expressions: &[NamedExpr], id: ColumnId) -> Option<ColumnId> {
+    let named = expressions.iter().find(|named| named.field.id == id)?;
+    let Expr::Column { id: inner, .. } = &named.expr else { return None };
+    Some(*inner)
 }
 
 /// The distinct values of column `id` of `relation`, where it is a scanned column with a sketch.
@@ -244,62 +287,75 @@ fn column_distinct(relation: &Relation, id: ColumnId, statistics: &mut dyn Table
 
 fn estimated_rows(relation: &Relation, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
-        RelationNode::Scan(scan) => {
-            let table = statistics.row_count(&scan.table.name)?
-                .filter(|_| !rtdb_effects::buggify!("plan::missing_row_estimate"));
-            let mut rows = table;
-            for predicate in &scan.predicates {
-                rows = smaller_estimate(rows, filtered_rows(table, predicate, &mut |id| column_distinct(relation, id, statistics))?);
-            }
-            Ok(if scan.access.points().is_some_and(BTreeSet::is_empty) { Some(0) } else { rows })
-        }
+        RelationNode::Scan(scan) => estimate_scan(scan, relation, statistics),
         RelationNode::Values { rows } => Ok(Some(rows.len() as u64)),
         RelationNode::LiteralPages { pages } =>
-            Ok(Some(pages.iter().fold(0u64, |total, page| total.saturating_add(page.len() as u64)))),
+            Ok(Some(pages.iter().fold(0u64, |total, page| step::literal_total(total, page.len() as u64)))),
         RelationNode::ArrowLiteralPages { pages } =>
-            Ok(Some(pages.pages().iter().fold(0u64, |total, page| total.saturating_add(page.as_record_batch().num_rows() as u64)))),
+            Ok(Some(pages.pages().iter().fold(0u64, |total, page| step::literal_total(total, page.as_record_batch().num_rows() as u64)))),
         RelationNode::Project { input, .. } | RelationNode::Extend { input, .. } | RelationNode::Rename { input, .. }
         | RelationNode::Sort { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::Window { input, .. }
         | RelationNode::Distinct { input } => estimated_rows(input, statistics),
+        _ => estimate_operator(relation, statistics),
+    })
+}
+
+fn estimate_scan(scan: &Scan, relation: &Relation, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
+    let table = statistics.row_count(&scan.table.name)?
+        .filter(|_| !rtdb_effects::buggify!("plan::missing_row_estimate"));
+    let mut rows = table;
+    for predicate in &scan.predicates {
+        rows = smaller_estimate(rows, filtered_rows(table, predicate, &mut |id| column_distinct(relation, id, statistics))?);
+    }
+    Ok(step::scan_estimate(scan.access.points().is_some_and(BTreeSet::is_empty), rows))
+}
+
+fn estimate_operator(relation: &Relation, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
+    match relation.node() {
         RelationNode::Filter { input, predicate } => {
             let rows = estimated_rows(input, statistics)?;
             filtered_rows(rows, predicate, &mut |id| column_distinct(input, id, statistics))
         }
         RelationNode::Limit { input, fetch, .. } | RelationNode::SortLimit { input, fetch, .. } =>
             Ok(smaller_estimate(estimated_rows(input, statistics)?, literal_fetch(fetch.as_ref()))),
-        RelationNode::Aggregate { groups, .. } if groups.is_empty() => Ok(Some(1)),
-        RelationNode::Aggregate { input, groups, .. } => {
-            let rows = estimated_rows(input, statistics)?;
-            let mut groups_at_most = Some(1u64);
-            for group in groups {
-                let values = match &group.expr {
-                    Expr::Column { id, .. } => column_distinct(input, *id, statistics)?,
-                    _ => None,
-                };
-                groups_at_most = groups_at_most.zip(values).map(|(product, values)| product.saturating_mul(values));
-            }
-            Ok(smaller_estimate(rows, groups_at_most))
-        }
-        RelationNode::Join { left, right, kind: JoinKind::Inner | JoinKind::Cross, condition } => {
-            let left_rows = estimated_rows(left, statistics)?;
-            let right_rows = estimated_rows(right, statistics)?;
-            let equijoin = condition.as_ref().is_some_and(|expr| direct_equijoin(expr, left.schema(), right.schema()));
-            let key_values = match condition.as_ref().and_then(direct_join_columns) {
-                Some((a, b)) if equijoin => {
-                    let (left_key, right_key) = if left.schema().get(a).is_some() { (a, b) } else { (b, a) };
-                    let left_values = column_distinct(left, left_key, statistics)?;
-                    let right_values = column_distinct(right, right_key, statistics)?;
-                    left_values.max(right_values)
-                }
-                _ => None,
-            };
-            Ok(literal_equijoin_rows(left, right, condition.as_ref())
-                .or_else(|| joined_rows(left_rows, right_rows, equijoin, key_values)))
-        }
+        RelationNode::Aggregate { input, groups, .. } => estimate_groups(input, groups, statistics),
+        RelationNode::Join { left, right, kind: JoinKind::Inner | JoinKind::Cross, condition } =>
+            estimate_join(left, right, condition.as_ref(), statistics),
         RelationNode::Let { body, .. } => estimated_rows(body, statistics),
         RelationNode::Reference { binding } => estimated_rows(&binding.relation, statistics),
         _ => Ok(None),
-    })
+    }
+}
+
+fn estimate_groups(input: &Relation, groups: &[NamedExpr], statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
+    if groups.is_empty() { return Ok(Some(1)); }
+    let rows = estimated_rows(input, statistics)?;
+    let mut groups_at_most = Some(1u64);
+    for group in groups {
+        let values = match &group.expr {
+            Expr::Column { id, .. } => column_distinct(input, *id, statistics)?,
+            _ => None,
+        };
+        groups_at_most = groups_at_most.zip(values).map(|(product, values)| product.saturating_mul(values));
+    }
+    Ok(smaller_estimate(rows, groups_at_most))
+}
+
+fn estimate_join(left: &Relation, right: &Relation, condition: Option<&Expr>, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
+    let left_rows = estimated_rows(left, statistics)?;
+    let right_rows = estimated_rows(right, statistics)?;
+    let equijoin = condition.is_some_and(|expr| direct_equijoin(expr, left.schema(), right.schema()));
+    let key_values = match condition.and_then(direct_join_columns) {
+        Some((a, b)) if equijoin => {
+            let (left_key, right_key) = if left.schema().get(a).is_some() { (a, b) } else { (b, a) };
+            let left_values = column_distinct(left, left_key, statistics)?;
+            let right_values = column_distinct(right, right_key, statistics)?;
+            left_values.max(right_values)
+        }
+        _ => None,
+    };
+    Ok(literal_equijoin_rows(left, right, condition)
+        .or_else(|| joined_rows(left_rows, right_rows, equijoin, key_values)))
 }
 
 fn literal_fetch(fetch: Option<&Expr>) -> Option<u64> {
@@ -315,19 +371,24 @@ fn filtered_rows(rows: Option<u64>, predicate: &Expr, distinct: &mut dyn FnMut(C
         Expr::Binary { op: BinaryOp::And, left, right } =>
             Ok(smaller_estimate(filtered_rows(rows, left, distinct)?, filtered_rows(rows, right, distinct)?)),
         Expr::Binary { op, left, right } if column_constant(left, right) || column_constant(right, left) => {
-            let column = match (left.as_ref(), right.as_ref()) {
-                (Expr::Column { id, .. }, _) | (_, Expr::Column { id, .. }) => Some(*id),
-                _ => None,
-            };
-            let divisor = match op {
-                BinaryOp::Eq => match column { Some(id) => distinct(id)?.unwrap_or(4), None => 4 },
-                BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => 2,
-                _ => 1,
-            };
-            Ok(rows.map(|rows| rows.div_ceil(divisor.max(1))))
+            let divisor = filter_divisor(op, left, right, distinct)?;
+            Ok(rows.map(|rows| rows.div_ceil(divisor)))
         }
         _ => Ok(rows),
     })
+}
+
+fn filter_divisor(op: &BinaryOp, left: &Expr, right: &Expr, distinct: &mut dyn FnMut(ColumnId) -> Result<Option<u64>>) -> Result<u64> {
+    let column = match (left, right) {
+        (Expr::Column { id, .. }, _) | (_, Expr::Column { id, .. }) => Some(*id),
+        _ => None,
+    };
+    let divisor = match op {
+        BinaryOp::Eq => step::equality_divisor(column.map(distinct).transpose()?.flatten()),
+        BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => 2,
+        _ => 1,
+    };
+    Ok(divisor)
 }
 
 fn column_constant(column: &Expr, constant: &Expr) -> bool {
@@ -339,7 +400,7 @@ fn direct_equijoin(condition: &Expr, left: &Schema, right: &Schema) -> bool {
         Expr::Binary { op: BinaryOp::And, left: first, right: second } =>
             direct_equijoin(first, left, right) && direct_equijoin(second, left, right),
         _ => direct_join_columns(condition).is_some_and(|(a, b)| {
-            (left.get(a).is_some() && right.get(b).is_some()) || (left.get(b).is_some() && right.get(a).is_some())
+            step::opposing_keys(left.get(a).is_some(), right.get(b).is_some(), left.get(b).is_some(), right.get(a).is_some())
         }),
     })
 }
@@ -376,32 +437,43 @@ fn literal_equijoin_rows(left: &Relation, right: &Relation, condition: Option<&E
 }
 
 fn literal_i64_keys(mut relation: &Relation, mut key: ColumnId) -> Option<(&[Vec<Expr>], usize)> {
-    const MAX_LITERAL_ROWS: usize = 16;
 
     loop {
         let field = relation.schema().get(key)?;
-        let ty = match &field.data_type {
-            LogicalType::Maybe(inner) => inner.as_ref(),
-            ty => ty,
-        };
-        if *ty != LogicalType::Scalar(ScalarType::I64) { return None; }
+        if !is_i64_key(&field.data_type) { return None; }
         match relation.node() {
             RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-                let named = expressions.iter().find(|named| named.field.id == key)?;
-                let Expr::Column { id, data_type } = &named.expr else { return None; };
-                if *data_type != field.data_type || input.schema().get(*id)?.data_type != *data_type { return None; }
-                key = *id;
+                key = literal_source(input, expressions, key, &field.data_type)?;
                 relation = input;
             }
-            RelationNode::Values { rows } if rows.len() <= MAX_LITERAL_ROWS => {
-                let column = relation.schema().fields().iter().position(|field| field.id == key)?;
-                return rows.iter().all(|row|
-                    matches!(row.get(column), Some(Expr::Literal(Value::I64(_) | Value::Null))))
-                    .then_some((rows.as_slice(), column));
+            RelationNode::Values { rows } if step::small_literal(rows.len()) => {
+                return literal_column(relation, rows, key);
             }
             _ => return None,
         }
     }
+}
+
+fn is_i64_key(data_type: &LogicalType) -> bool {
+    let ty = match data_type {
+        LogicalType::Maybe(inner) => inner.as_ref(),
+        ty => ty,
+    };
+    *ty == LogicalType::Scalar(ScalarType::I64)
+}
+
+fn literal_source(input: &Relation, expressions: &[NamedExpr], key: ColumnId, expected: &LogicalType) -> Option<ColumnId> {
+    let named = expressions.iter().find(|named| named.field.id == key)?;
+    let Expr::Column { id, data_type } = &named.expr else { return None; };
+    if data_type != expected || input.schema().get(*id)?.data_type != *data_type { return None; }
+    Some(*id)
+}
+
+fn literal_column<'a>(relation: &Relation, rows: &'a [Vec<Expr>], key: ColumnId) -> Option<(&'a [Vec<Expr>], usize)> {
+    let column = relation.schema().fields().iter().position(|field| field.id == key)?;
+    rows.iter().all(|row|
+        matches!(row.get(column), Some(Expr::Literal(Value::I64(_) | Value::Null))))
+        .then_some((rows, column))
 }
 
 /// Reorders each run of inner joins in the plan, dependent plans included, by its inputs' estimated rows.
@@ -423,7 +495,7 @@ fn order_joins(
             Ok(logical)
         })?;
         let physical = PhysicalNode::with_inputs(relation, children, scan_path, None);
-        if !(run && outermost) { return Ok(physical); }
+        if !step::order_run(outermost, run) { return Ok(physical); }
         let ordered = reorder_by(Arc::clone(&physical), Some(statistics))?;
         rules::joins_reordered(physical.logical(), ordered.logical())?;
         Ok(ordered)
@@ -464,7 +536,7 @@ struct JoinInput<T> { plan: T, rows: Option<u64> }
 
 impl<T: JoinTree> JoinInput<T> {
     fn rank(&self) -> (bool, u64) {
-        (self.rows.is_none(), self.rows.unwrap_or_default())
+        step::input_rank(self.rows)
     }
 
     /// `statistics` is present where the run is ordered by estimates, and gives the join key's distinct values.
@@ -472,121 +544,165 @@ impl<T: JoinTree> JoinInput<T> {
         let estimate = statistics.is_some();
         let (left, right) = (self.plan.logical(), other.plan.logical());
         let direct = estimate && condition.as_ref().is_some_and(|expr| direct_equijoin(expr, left.schema(), right.schema()));
-        let build_left = !direct || self.rank() <= other.rank();
-        let (build_rows, probe_rows) = if build_left { (self.rows, other.rows) } else { (other.rows, self.rows) };
+        let build_left = step::build_left(direct, self.rows, other.rows);
+        let (build_rows, probe_rows) = step::build_estimates(build_left, self.rows, other.rows);
         let literal_rows = if direct { literal_equijoin_rows(left, right, condition.as_ref()) } else { None };
-        let key_values = match (statistics.as_mut(), condition.as_ref().and_then(direct_join_columns)) {
-            (Some(statistics), Some((a, b))) if direct => {
-                let (own, others) = if left.schema().get(a).is_some() { (a, b) } else { (b, a) };
-                column_distinct(left, own, &mut **statistics)?.max(column_distinct(right, others, &mut **statistics)?)
-            }
-            _ => None,
-        };
+        let key_values = join_distinct(left, right, statistics, condition.as_ref(), direct)?;
         let rows = literal_rows.or_else(|| joined_rows(self.rows, other.rows, direct, key_values));
         let relation = Relation::join(Arc::clone(left), Arc::clone(right), kind, condition)?;
-        let evidence = if estimate && kind == JoinKind::Inner {
-            let reason = match (build_rows, probe_rows) {
-                (Some(build), Some(probe)) if build < probe => JoinBuildReason::SmallerInput,
-                (Some(build), Some(probe)) if build == probe => JoinBuildReason::StableTie,
-                (Some(_), None) => JoinBuildReason::KnownInput,
-                (None, None) => JoinBuildReason::UnknownInputs,
-                _ => JoinBuildReason::ExistingOrder,
-            };
+        let evidence = if step::record_evidence(estimate, kind == JoinKind::Inner) {
+            let reason = build_reason(build_rows, probe_rows);
             Some(JoinPlanEvidence { build_left, build_rows, probe_rows, reason })
         } else { None };
         Ok(Self { plan: T::build(relation, vec![self.plan, other.plan], evidence), rows })
     }
 }
 
+fn join_distinct(
+    left: &Relation, right: &Relation, statistics: &mut Option<&mut dyn TableStatistics>, condition: Option<&Expr>, direct: bool,
+) -> Result<Option<u64>> {
+    Ok(match (statistics.as_mut(), condition.and_then(direct_join_columns)) {
+        (Some(statistics), Some((a, b))) if direct => {
+            let (own, others) = if left.schema().get(a).is_some() { (a, b) } else { (b, a) };
+            column_distinct(left, own, &mut **statistics)?.max(column_distinct(right, others, &mut **statistics)?)
+        }
+        _ => None,
+    })
+}
+
+fn build_reason(build_rows: Option<u64>, probe_rows: Option<u64>) -> JoinBuildReason {
+    match (build_rows, probe_rows) {
+        (Some(build), Some(probe)) if build < probe => JoinBuildReason::SmallerInput,
+        (Some(build), Some(probe)) if build == probe => JoinBuildReason::StableTie,
+        (Some(_), None) => JoinBuildReason::KnownInput,
+        (None, None) => JoinBuildReason::UnknownInputs,
+        _ => JoinBuildReason::ExistingOrder,
+    }
+}
+
+fn flatten<T: JoinTree>(relation: &T, leaves: &mut Vec<T>, conditions: &mut Vec<Expr>) {
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.logical().node() {
+        RelationNode::Join { condition, .. } if reorderable_join(relation.logical()) => {
+            let Some((left, right)) = relation.join_inputs() else {
+                leaves.push(relation.clone());
+                return;
+            };
+            flatten(left, leaves, conditions);
+            flatten(right, leaves, conditions);
+            let mut remaining: Vec<Expr> = condition.iter().cloned().collect();
+            while let Some(expression) = remaining.pop() {
+                if let Expr::Binary { op: BinaryOp::And, left, right } = expression { remaining.push(*right); remaining.push(*left); }
+                else { conditions.push(expression); }
+            }
+        }
+        _ => leaves.push(relation.clone()),
+    })
+}
+
 /// Greedily joins connected inputs in stable rank order, then crosses the disconnected groups.
 fn reorder_by<T: JoinTree>(relation: T, mut statistics: Option<&mut dyn TableStatistics>) -> Result<T> {
-    fn flatten<T: JoinTree>(relation: &T, leaves: &mut Vec<T>, conditions: &mut Vec<Expr>) {
-        stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.logical().node() {
-            RelationNode::Join { condition, .. } if reorderable_join(relation.logical()) => {
-                let Some((left, right)) = relation.join_inputs() else {
-                    leaves.push(relation.clone());
-                    return;
-                };
-                flatten(left, leaves, conditions);
-                flatten(right, leaves, conditions);
-                let mut remaining: Vec<Expr> = condition.iter().cloned().collect();
-                while let Some(expression) = remaining.pop() {
-                    if let Expr::Binary { op: BinaryOp::And, left, right } = expression { remaining.push(*right); remaining.push(*left); }
-                    else { conditions.push(expression); }
-                }
-            }
-            _ => leaves.push(relation.clone()),
-        })
-    }
     let (mut leaves, mut conditions) = (Vec::new(), Vec::new());
     flatten(&relation, &mut leaves, &mut conditions);
     let estimate = statistics.is_some();
-    let mut inputs = match statistics.as_deref_mut() {
-        None => {
-            if leaves.len() < 3 { return Ok(relation); }
-            leaves.into_iter().map(|plan| JoinInput { plan, rows: None }).collect::<Vec<_>>()
-        }
-        Some(statistics) => {
-            if leaves.iter().any(|leaf| has_volatile_input(leaf.logical())) { return Ok(relation); }
-            let inputs = leaves.into_iter().map(|plan| {
-                let rows = estimated_rows(plan.logical(), statistics)?;
-                Ok(JoinInput { plan, rows })
-            }).collect::<Result<Vec<_>>>()?;
-            let consider_builds = !conditions.is_empty() && conditions.iter().all(|condition| direct_join_columns(condition).is_some());
-            if inputs.iter().all(|input| input.rows.is_none())
-                || !consider_builds && inputs.is_sorted_by_key(JoinInput::rank) {
-                return Ok(relation);
-            }
-            inputs
-        }
-    };
+    let Some(mut inputs) = join_inputs(leaves, &conditions, &mut statistics)? else { return Ok(relation); };
     if estimate {
         inputs.sort_by_key(JoinInput::rank);
     }
     let classes = estimate.then(|| EqualityClasses::new(&conditions, relation.logical().schema()));
+    let mut conditions: Vec<_> = conditions.into_iter().map(|condition| (condition.referenced_columns(), condition)).collect();
+    let mut groups = connected_groups(inputs, &mut conditions, classes.as_ref(), &mut statistics)?;
+    let Some(last) = groups.pop() else { return Ok(relation); };
+    let reordered = cross_groups(groups, last, conditions, &mut statistics)?;
+    if reordered.logical().schema().fields().iter().map(|field| field.id).eq(relation.logical().schema().fields().iter().map(|field| field.id)) { return Ok(reordered); }
+    let expressions = relation.logical().schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
+    Ok(T::build(Arc::clone(reordered.logical()).project(expressions)?, vec![reordered], None))
+}
+
+fn join_inputs<T: JoinTree>(
+    leaves: Vec<T>, conditions: &[Expr], statistics: &mut Option<&mut dyn TableStatistics>,
+) -> Result<Option<Vec<JoinInput<T>>>> {
+    let Some(statistics) = statistics.as_deref_mut() else {
+        if !step::reorder_without_stats(leaves.len()) { return Ok(None); }
+        return Ok(Some(leaves.into_iter().map(|plan| JoinInput { plan, rows: None }).collect()));
+    };
+if leaves.iter().any(|leaf| has_volatile_input(leaf.logical())) { return Ok(None); }
+let inputs = leaves.into_iter().map(|plan| {
+    let rows = estimated_rows(plan.logical(), statistics)?;
+    Ok(JoinInput { plan, rows })
+}).collect::<Result<Vec<_>>>()?;
+    Ok(choose_inputs(inputs, conditions))
+}
+
+fn choose_inputs<T: JoinTree>(inputs: Vec<JoinInput<T>>, conditions: &[Expr]) -> Option<Vec<JoinInput<T>>> {
+let consider_builds = !conditions.is_empty() && conditions.iter().all(|condition| direct_join_columns(condition).is_some());
+    let unknown = inputs.iter().all(|input| input.rows.is_none());
+    let sorted = inputs.is_sorted_by_key(JoinInput::rank);
+    (!step::keep_order(unknown, consider_builds, sorted)).then_some(inputs)
+}
+
+type Condition = (BTreeSet<ColumnId>, Expr);
+
+fn connected_groups<T: JoinTree>(
+    inputs: Vec<JoinInput<T>>, conditions: &mut Vec<Condition>, classes: Option<&EqualityClasses>,
+    statistics: &mut Option<&mut dyn TableStatistics>,
+) -> Result<Vec<JoinInput<T>>> {
     let ids = |relation: &T| relation.logical().schema().ids();
-    let mut conditions: Vec<(BTreeSet<ColumnId>, Expr)> = conditions.into_iter().map(|condition| (condition.referenced_columns(), condition)).collect();
     let mut remaining: std::collections::VecDeque<JoinInput<T>> = inputs.into();
     let mut groups = Vec::new();
     while let Some(first) = remaining.pop_front() {
         let mut plan = first;
         loop {
             let planned = ids(&plan.plan);
-            let connects = |candidate: &JoinInput<T>, columns: &BTreeSet<ColumnId>| {
-                let candidate = ids(&candidate.plan);
-                columns.iter().any(|id| planned.contains(id)) && columns.iter().any(|id| candidate.contains(id))
-                    && columns.iter().all(|id| planned.contains(id) || candidate.contains(id))
-            };
-            let Some((index, implied)) = remaining.iter().enumerate().find_map(|(index, candidate)| {
-                if conditions.iter().any(|(columns, _)| connects(candidate, columns)) {
-                    return Some((index, None));
-                }
-                let equality = classes.as_ref()?.connection(plan.plan.logical().schema(), candidate.plan.logical().schema())?;
-                Some((index, Some(equality)))
-            }) else { break; };
+            let Some((index, implied)) = connection(&plan, &planned, &remaining, conditions, classes) else { break; };
             let Some(candidate) = remaining.remove(index) else { break; };
             let joined = planned.union(&ids(&candidate.plan)).copied().collect::<BTreeSet<_>>();
-            let (used, kept): (Vec<_>, Vec<_>) = conditions.into_iter().partition(|(columns, _)| !columns.is_empty() && columns.is_subset(&joined));
-            conditions = kept;
+            let (used, kept): (Vec<_>, Vec<_>) = std::mem::take(conditions).into_iter().partition(|(columns, _)| step::consume_condition(columns.is_empty(), columns.is_subset(&joined)));
+            *conditions = kept;
             let condition = implied.into_iter().chain(used.into_iter().map(|(_, condition)| condition)).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
-            plan = plan.join(candidate, JoinKind::Inner, condition, &mut statistics)?;
+            plan = plan.join(candidate, JoinKind::Inner, condition, statistics)?;
         }
         groups.push(plan);
     }
-    let Some(last) = groups.pop() else { return Ok(relation); };
+    Ok(groups)
+}
+
+fn connection<T: JoinTree>(
+    plan: &JoinInput<T>, planned: &BTreeSet<ColumnId>, remaining: &std::collections::VecDeque<JoinInput<T>>,
+    conditions: &[Condition], classes: Option<&EqualityClasses>,
+) -> Option<(usize, Option<Expr>)> {
+    remaining.iter().enumerate().find_map(|(index, candidate)| {
+        let candidate = candidate.plan.logical();
+        let ids = candidate.schema().ids();
+        if conditions.iter().any(|(columns, _)| connects(planned, &ids, columns)) {
+            return Some((index, None));
+        }
+        let equality = classes?.connection(plan.plan.logical().schema(), candidate.schema())?;
+        Some((index, Some(equality)))
+    })
+}
+
+fn connects(planned: &BTreeSet<ColumnId>, candidate: &BTreeSet<ColumnId>, columns: &BTreeSet<ColumnId>) -> bool {
+    step::joins_sides(
+        columns.iter().any(|id| planned.contains(id)),
+        columns.iter().any(|id| candidate.contains(id)),
+        columns.iter().all(|id| planned.contains(id) || candidate.contains(id)),
+    )
+}
+
+fn cross_groups<T: JoinTree>(
+    groups: Vec<JoinInput<T>>, last: JoinInput<T>, conditions: Vec<Condition>, statistics: &mut Option<&mut dyn TableStatistics>,
+) -> Result<T> {
     let mut groups = groups.into_iter();
     let crossed = match groups.next() {
-        Some(first) => Some(groups.try_fold(first, |left, right| left.join(right, JoinKind::Cross, None, &mut statistics))?),
+        Some(first) => Some(groups.try_fold(first, |left, right| left.join(right, JoinKind::Cross, None, statistics))?),
         None => None,
     };
     let condition = conditions.into_iter().map(|(_, condition)| condition).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
     let reordered = match crossed {
-        Some(crossed) => crossed.join(last, if condition.is_some() { JoinKind::Inner } else { JoinKind::Cross }, condition, &mut statistics)?.plan,
+        Some(crossed) => crossed.join(last, if condition.is_some() { JoinKind::Inner } else { JoinKind::Cross }, condition, statistics)?.plan,
         None => match condition { Some(condition) => T::build(Arc::clone(last.plan.logical()).filter(condition)?, vec![last.plan], None), None => last.plan },
     };
-    if reordered.logical().schema().fields().iter().map(|field| field.id).eq(relation.logical().schema().fields().iter().map(|field| field.id)) { return Ok(reordered); }
-    let expressions = relation.logical().schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
-    Ok(T::build(Arc::clone(reordered.logical()).project(expressions)?, vec![reordered], None))
+    Ok(reordered)
 }
 
 #[cfg(test)]

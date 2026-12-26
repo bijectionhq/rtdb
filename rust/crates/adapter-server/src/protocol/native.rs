@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod native_step;
+
 use rtdb_adapter_api::carried;
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_adapter_api::typed as typed_wire;
@@ -39,7 +42,7 @@ pub fn decode_client_admission_tag(tag: Option<&rtdb_wire::admission::v1::Client
 }
 
 pub(crate) fn decode_generation_lease(bytes: &[u8]) -> Result<Option<GenerationLease>, Status> {
-    if bytes.is_empty() {
+    if native_step::lease_absent(bytes.len()) {
         return Ok(None);
     }
     GenerationLease::decode(bytes).map(Some)
@@ -139,26 +142,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             adds: adds.into_iter().map(add_result).collect(),
             condition_adds: condition_adds.into_iter().map(add_result).collect(),
             erasures: erasures.into_iter().map(|erasure| Bytes::copy_from_slice(&erasure)).collect(),
-            row_deadlines: row_deadlines.into_iter().map(|edit| proto::RowDeadlineEdited {
-                mutation_ordinal: edit.mutation_ordinal,
-                address: Some(proto::RowDeadlineAddress {
-                    table: Some(proto::Table { schema: edit.address.key.table.schema, name: edit.address.key.table.table }),
-                    row_key: edit.address.key.bytes,
-                    purpose: edit.address.role,
-                }),
-                outcome: Some(match edit.armed {
-                    Some(armed) => proto::row_deadline_edited::Outcome::Armed(proto::ArmedRowDeadline {
-                        at_micros: armed.at_micros,
-                        event_id: Bytes::copy_from_slice(armed.event_id.as_bytes()),
-                        edit_generation: Bytes::copy_from_slice(armed.event_id.as_bytes()),
-                    }),
-                    None => proto::row_deadline_edited::Outcome::Cancelled(proto::Empty {}),
-                }),
-                minimum_arm: edit.minimum_arm.map(|arm| match arm {
-                    tx::DeadlineMinimumArm::Absolute => proto::row_deadline_edited::MinimumArm::Absolute as i32,
-                    tx::DeadlineMinimumArm::CommitRelative => proto::row_deadline_edited::MinimumArm::CommitRelative as i32,
-                }),
-            }).collect(),
+            row_deadlines: row_deadlines.into_iter().map(deadline_edited).collect(),
             cancelled_deadlines: cancelled.into_iter().map(|ended| proto::RowDeadlineCancelled {
                 mutation_ordinal: ended.mutation_ordinal,
                 address: Some(proto::RowDeadlineAddress {
@@ -174,6 +158,29 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             }).collect(),
         }),
         tx::Recorded::Refused { head, cause } => refused_submit(database, Some(submit_cut_to_wire(database, head)), &cause, false),
+    }
+}
+
+fn deadline_edited(edit: tx::RowDeadlineEdited) -> proto::RowDeadlineEdited {
+    proto::RowDeadlineEdited {
+        mutation_ordinal: edit.mutation_ordinal,
+        address: Some(proto::RowDeadlineAddress {
+            table: Some(proto::Table { schema: edit.address.key.table.schema, name: edit.address.key.table.table }),
+            row_key: edit.address.key.bytes,
+            purpose: edit.address.role,
+        }),
+        outcome: Some(match edit.armed {
+            Some(armed) => proto::row_deadline_edited::Outcome::Armed(proto::ArmedRowDeadline {
+                at_micros: armed.at_micros,
+                event_id: Bytes::copy_from_slice(armed.event_id.as_bytes()),
+                edit_generation: Bytes::copy_from_slice(armed.event_id.as_bytes()),
+            }),
+            None => proto::row_deadline_edited::Outcome::Cancelled(proto::Empty {}),
+        }),
+        minimum_arm: edit.minimum_arm.map(|arm| match arm {
+            tx::DeadlineMinimumArm::Absolute => proto::row_deadline_edited::MinimumArm::Absolute as i32,
+            tx::DeadlineMinimumArm::CommitRelative => proto::row_deadline_edited::MinimumArm::CommitRelative as i32,
+        }),
     }
 }
 
@@ -237,7 +244,7 @@ pub fn receipt_submit(
 fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal, prior_use_unknown: bool) -> SubmitResult {
     let (reason, site) = submit_refusal_to_wire(database, refusal);
     // The writer decided the submit, and it says where an earlier one under the key can stand.
-    let refused = if prior_use_unknown { WriteRefused::open(reason) } else { WriteRefused::settled(reason) };
+    let refused = if native_step::refusal_settled(prior_use_unknown) { WriteRefused::settled(reason) } else { WriteRefused::open(reason) };
     let effect = refused.effect(Verb::Submit);
     SubmitResult::Refused { recorded_at, reason: refused.into_reason(), site, effect, evidence: None, appended_nothing: false }
 }
@@ -252,14 +259,14 @@ pub fn lower_data_submit(
 ) -> Result<tx::Submit, DataSubmitError> {
     let frame = submit(request, wire_bytes)?;
     let append_bytes = frame.append_bytes.ok_or(DataSubmitError::EnvelopeExceeded)?;
-    if frame.client_admission_tag.is_some() || frame.generation_lease.is_some() || request.expect_epochs.is_some() {
+    if native_step::ordered_frame(frame.client_admission_tag.is_some(), frame.generation_lease.is_some(), request.expect_epochs.is_some()) {
         return Err(DataSubmitError::RequiresOrderedControl);
     }
     if frame.database != writer.database {
         return Err(invalid_request_status("adapter submission names another database").into());
     }
     let transaction = decode_transaction(request, frame.within, append_bytes, memory)?;
-    if !transaction.fences.is_empty() || request.custody_edep.is_some() {
+    if native_step::ordered_transaction(!transaction.fences.is_empty(), request.custody_edep.is_some()) {
         return Err(invalid_request_status("Fence premises and erasure dependency stamps require an ordered adapter submission").into());
     }
     Ok(transaction.bind(writer.db_log))
@@ -469,62 +476,12 @@ fn lower_branches(
     request: &proto::SubmitRequest,
     rows: &BTreeMap<TableName, SubmitBatch>,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
-    use proto::alternative::Condition;
-
     let invalid = || invalid_request_status("invalid adapter submission");
     let alternative = request
         .alternative
         .as_ref()
         .map(|alternative| {
-            let condition = match alternative.condition.as_ref().ok_or_else(invalid)? {
-                Condition::Guards(group) => {
-                    let guards = group.guards.iter().map(typed_wire::guard).collect::<Result<Vec<_>, _>>()?;
-                    tx::Condition::Guards(tx::AssertionGroup::new(guards).ok_or_else(invalid)?)
-                }
-                Condition::RequireUnique(condition) => tx::Condition::RequireUnique(lower_unique(condition)?),
-                Condition::ScopedUnique(condition) => {
-                    let tuples = condition.tuples.iter().map(|tuple| {
-                        let holders = tuple.holders.iter().map(rtdb_adapter_api::carried::holder).map(|holder| Ok(tx::ScopedHolder {
-                            id: holder.id.to_vec(),
-                            database: holder.database.as_ref().try_into().map_err(|_| invalid())?,
-                            position: holder.position,
-                            valid_from: holder.valid_from,
-                            valid_to: holder.valid_to,
-                            custody: holder.custody.as_ref().try_into().map_err(|_| invalid())?,
-                        })).collect::<Result<_, Status>>()?;
-                        let values = tuple.values.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?;
-                        let final_holders = tuple.final_holders.iter().map(|holder| Ok(tx::ScopedFinalHolder {
-                            id: holder.id.to_vec(),
-                            custody: holder.custody.as_ref().try_into().map_err(|_| invalid())?,
-                        })).collect::<Result<_, Status>>()?;
-                        Ok(tx::ScopedTuple { values, holders, final_holders })
-                    }).collect::<Result<_, Status>>()?;
-                    let table = typed_wire::table(condition.table.as_ref())?;
-                    let index = condition.index.clone();
-                    let scope = condition.scope.to_vec();
-                    let claim = if condition.held_log.is_empty() && condition.held_through == 0 && condition.tuples.is_empty() {
-                        tx::ScopedUnique::awaiting(table, index, scope)
-                    } else {
-                        tx::ScopedUnique::new(table, index, scope, rtdb_value::coord::LogCut {
-                            log: rtdb_value::coord::LogId::from_bytes(condition.held_log.as_ref().try_into().map_err(|_| invalid())?),
-                            through: rtdb_value::coord::Version(condition.held_through),
-                        }, tuples)
-                    };
-                    tx::Condition::ScopedUnique(claim.ok_or_else(invalid)?)
-                }
-                Condition::RequireUniqueAll(group) => {
-                    let tuples = group.tuples.iter().map(lower_unique).collect::<Result<Vec<_>, _>>()?;
-                    tx::Condition::RequireUniqueAll(tx::UniqueGroup::new(tuples).ok_or_else(invalid)?)
-                }
-                Condition::AdmittedBoundFit(condition) => {
-                    let groups = condition.groups.iter().map(typed_wire::bound_group).collect::<Result<_, _>>()?;
-                    tx::Condition::AdmittedBoundFit(tx::AdmittedBoundFit::new(groups).ok_or_else(invalid)?)
-                }
-                Condition::Adds(group) => {
-                    let adds = group.adds.iter().map(lower_add).collect::<Result<Vec<_>, _>>()?;
-                    tx::Condition::Adds(tx::BoundedAddGroup::new(adds).ok_or_else(invalid)?)
-                }
-            };
+            let condition = lower_condition(alternative.condition.as_ref().ok_or_else(invalid)?)?;
             Ok::<_, DataSubmitError>(tx::Alternative {
                 condition,
                 on_false: lower_mutations(&alternative.on_false, rows)?,
@@ -541,6 +498,63 @@ fn lower_branches(
     Ok((ops, alternative))
 }
 
+fn lower_condition(condition: &proto::alternative::Condition) -> Result<tx::Condition, Status> {
+    use proto::alternative::Condition;
+    let invalid = || invalid_request_status("invalid adapter submission");
+    Ok(match condition {
+        Condition::Guards(group) => {
+            let guards = group.guards.iter().map(typed_wire::guard).collect::<Result<Vec<_>, _>>()?;
+            tx::Condition::Guards(tx::AssertionGroup::new(guards).ok_or_else(invalid)?)
+        }
+        Condition::RequireUnique(condition) => tx::Condition::RequireUnique(lower_unique(condition)?),
+        Condition::ScopedUnique(condition) => tx::Condition::ScopedUnique(lower_scoped_unique(condition)?),
+        Condition::RequireUniqueAll(group) => {
+            let tuples = group.tuples.iter().map(lower_unique).collect::<Result<Vec<_>, _>>()?;
+            tx::Condition::RequireUniqueAll(tx::UniqueGroup::new(tuples).ok_or_else(invalid)?)
+        }
+        Condition::AdmittedBoundFit(condition) => {
+            let groups = condition.groups.iter().map(typed_wire::bound_group).collect::<Result<_, _>>()?;
+            tx::Condition::AdmittedBoundFit(tx::AdmittedBoundFit::new(groups).ok_or_else(invalid)?)
+        }
+        Condition::Adds(group) => {
+            let adds = group.adds.iter().map(lower_add).collect::<Result<Vec<_>, _>>()?;
+            tx::Condition::Adds(tx::BoundedAddGroup::new(adds).ok_or_else(invalid)?)
+        }
+    })
+}
+
+fn lower_scoped_unique(condition: &proto::ScopedUnique) -> Result<tx::ScopedUnique, Status> {
+    let invalid = || invalid_request_status("invalid adapter submission");
+    let tuples = condition.tuples.iter().map(|tuple| {
+        let holders = tuple.holders.iter().map(rtdb_adapter_api::carried::holder).map(|holder| Ok(tx::ScopedHolder {
+            id: holder.id.to_vec(),
+            database: holder.database.as_ref().try_into().map_err(|_| invalid())?,
+            position: holder.position,
+            valid_from: holder.valid_from,
+            valid_to: holder.valid_to,
+            custody: holder.custody.as_ref().try_into().map_err(|_| invalid())?,
+        })).collect::<Result<_, Status>>()?;
+        let values = tuple.values.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?;
+        let final_holders = tuple.final_holders.iter().map(|holder| Ok(tx::ScopedFinalHolder {
+            id: holder.id.to_vec(),
+            custody: holder.custody.as_ref().try_into().map_err(|_| invalid())?,
+        })).collect::<Result<_, Status>>()?;
+        Ok(tx::ScopedTuple { values, holders, final_holders })
+    }).collect::<Result<_, Status>>()?;
+    let table = typed_wire::table(condition.table.as_ref())?;
+    let index = condition.index.clone();
+    let scope = condition.scope.to_vec();
+    let claim = if native_step::awaiting_claim(condition.held_log.len(), condition.held_through, condition.tuples.len()) {
+        tx::ScopedUnique::awaiting(table, index, scope)
+    } else {
+        tx::ScopedUnique::new(table, index, scope, rtdb_value::coord::LogCut {
+            log: rtdb_value::coord::LogId::from_bytes(condition.held_log.as_ref().try_into().map_err(|_| invalid())?),
+            through: rtdb_value::coord::Version(condition.held_through),
+        }, tuples)
+    };
+    claim.ok_or_else(invalid)
+}
+
 fn lower_unique(wire: &proto::UniqueCondition) -> Result<tx::UniqueCondition, Status> {
     Ok(tx::UniqueCondition {
         table: typed_wire::table(wire.table.as_ref())?,
@@ -554,10 +568,12 @@ fn lower_bound_debits(wire: &[proto::BoundDebit]) -> Result<tx::BoundDebits, Sta
     let invalid = || invalid_request_status("Each distinct bound debit needs a group and recognized disposition");
     let entries = wire.iter().map(|debit| {
         let group = typed_wire::bound_group(debit.group.as_ref().ok_or_else(invalid)?)?;
-        let disposition = match proto::BoundDisposition::try_from(debit.disposition) {
-            Ok(proto::BoundDisposition::Refuse) => tx::BoundDisposition::Refuse,
-            Ok(proto::BoundDisposition::OweDebt) => tx::BoundDisposition::OweDebt,
-            _ => return Err(invalid()),
+        let disposition = match native_step::debit_policy(
+            debit.disposition, proto::BoundDisposition::Refuse as i32, proto::BoundDisposition::OweDebt as i32,
+        ) {
+            native_step::Debit::Refuse => tx::BoundDisposition::Refuse,
+            native_step::Debit::Owe => tx::BoundDisposition::OweDebt,
+            native_step::Debit::Invalid => return Err(invalid()),
         };
         Ok(tx::BoundDebit { group, disposition })
     }).collect::<Result<_, Status>>()?;
@@ -582,7 +598,7 @@ fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
         },
         expires: add.expires_at_micros,
         units_on_create: add.units_on_create.iter().map(|unit| unit.to_vec()).collect(),
-        bindings: if add.bindings.is_empty() { Vec::new() } else { binding_refs(&add.bindings)? },
+        bindings: if native_step::has_bindings(add.bindings.len()) { binding_refs(&add.bindings)? } else { Vec::new() },
     })
 }
 
@@ -597,42 +613,50 @@ fn generation_unit(unit: &proto::GenerationUnit) -> Result<Vec<u8>, Status> {
 
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
 fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, SubmitBatch>) -> Result<(TableName, tx::PutRow), Status> {
-    use proto::commit_term::Term;
-    use rtdb_typed::model::{EXPIRES, MAX_ROW_UNITS, VALID_FROM, VALID_TO};
+    use rtdb_typed::model::MAX_ROW_UNITS;
 
     let table = typed_wire::table(put.table.as_ref())?;
     let batch = rows.get(&table)
         .ok_or_else(|| invalid_request_status("a put names a missing typed row"))?;
     let row = present("put.row", put.row).map_err(field_refused)?;
     let mut put_row = batch.put_row(row as usize).map_err(invalid_request_status)?;
-    if put.generation_units.len() > MAX_ROW_UNITS {
+    if !native_step::unit_limit(put.generation_units.len(), MAX_ROW_UNITS) {
         return Err(invalid_request_status("a put exceeds its generation unit cap"));
     }
     for unit in &put.generation_units {
         put_row.units.insert(generation_unit(unit)?);
     }
     for term in &put.terms {
-        let plus = match term.term.as_ref().ok_or_else(|| invalid_request_status("missing commit term"))? {
-            Term::CommitTimePlusMicros(plus) => Some(*plus),
-            Term::CommitPosition(_) => None,
-        };
-        let instant = || plus.map(|plus_micros| tx::Instant::CommitTime { plus_micros })
-            .ok_or_else(|| invalid_request_status("a system time takes a commit time"));
-        match term.column.as_str() {
-            VALID_FROM => put_row.valid_from = Some(instant()?),
-            VALID_TO => put_row.valid_to = Some(instant()?),
-            EXPIRES => put_row.expires = Some(instant()?),
-            column if column.starts_with('_') => return Err(invalid_request_status("a commit term names a system column")),
-            column => {
-                let term = match plus {
-                    Some(plus_micros) => tx::Term::CommitTime { plus_micros },
-                    None => tx::Term::CommitPosition,
-                };
-                put_row.columns.insert(column.to_owned(), term);
-            }
-        }
+        apply_term(&mut put_row, term)?;
     }
     Ok((table, put_row))
+}
+
+fn apply_term(put_row: &mut tx::PutRow, term: &proto::CommitTerm) -> Result<(), Status> {
+    use proto::commit_term::Term;
+    use rtdb_typed::model::{EXPIRES, VALID_FROM, VALID_TO};
+    use native_step::CommitTarget;
+    let plus = match term.term.as_ref().ok_or_else(|| invalid_request_status("missing commit term"))? {
+        Term::CommitTimePlusMicros(plus) => Some(*plus),
+        Term::CommitPosition(_) => None,
+    };
+    let instant = || plus.map(|plus_micros| tx::Instant::CommitTime { plus_micros })
+        .ok_or_else(|| invalid_request_status("a system time takes a commit time"));
+    let column = term.column.as_str();
+    match native_step::commit_target(column == VALID_FROM, column == VALID_TO, column == EXPIRES, column.starts_with('_')) {
+        CommitTarget::From => put_row.valid_from = Some(instant()?),
+        CommitTarget::To => put_row.valid_to = Some(instant()?),
+        CommitTarget::Expires => put_row.expires = Some(instant()?),
+        CommitTarget::Invalid => return Err(invalid_request_status("a commit term names a system column")),
+        CommitTarget::Column => {
+            let term = match plus {
+                Some(plus_micros) => tx::Term::CommitTime { plus_micros },
+                None => tx::Term::CommitPosition,
+            };
+            put_row.columns.insert(column.to_owned(), term);
+        }
+    }
+    Ok(())
 }
 
 fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEdit, Status> {
@@ -683,17 +707,17 @@ fn lower_hold(hold: &proto::Hold) -> Result<tx::Hold, Status> {
         let stands = present("hold.on.stands", on.stands).map_err(field_refused)?;
         Ok((on.unit.to_vec(), if stands { tx::HeldUnit::Stands } else { tx::HeldUnit::MayBeGone }))
     }).collect::<Result<std::collections::BTreeMap<_, _>, Status>>()?;
-    if on.len() != hold.on.len() { return Err(invalid_request_status("a hold repeats a unit that it is on")); }
+    if !native_step::distinct_entries(on.len(), hold.on.len()) { return Err(invalid_request_status("a hold repeats a unit that it is on")); }
     let rows = hold.rows.iter().map(|row| Ok((typed_wire::table(row.table.as_ref())?, row.id.to_vec())))
         .collect::<Result<std::collections::BTreeSet<_>, Status>>()?;
-    if rows.len() != hold.rows.len() { return Err(invalid_request_status("a hold repeats a record that it is on")); }
+    if !native_step::distinct_entries(rows.len(), hold.rows.len()) { return Err(invalid_request_status("a hold repeats a record that it is on")); }
     Ok(tx::Hold { id: hold.id.to_vec(), at, on, rows })
 }
 
 /// The units a removal carries, as a canonical set names them.
 fn removal_units(wire: &[Bytes]) -> Result<std::collections::BTreeSet<Vec<u8>>, Status> {
     let units: std::collections::BTreeSet<_> = wire.iter().map(|unit| unit.to_vec()).collect();
-    if units.len() != wire.len() { return Err(invalid_request_status("a removal repeats an erasure unit")); }
+    if !native_step::distinct_entries(units.len(), wire.len()) { return Err(invalid_request_status("a removal repeats an erasure unit")); }
     Ok(units)
 }
 

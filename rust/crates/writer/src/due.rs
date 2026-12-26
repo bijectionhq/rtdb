@@ -6,6 +6,9 @@
 //! a post-seal report of that version; equal covers merge by a per-key join toward firing so
 //! neither racer's hedge is lost.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_step;
+
 use rtdb_value::coord::HOME_OWNER;
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -106,19 +109,22 @@ impl AfterErase {
     }
 
     pub fn rewrite_condemned(issuer: Uuid, position: u64, reader: Uuid, cell: String, due: Timestamp) -> Self {
-        Self { position, database: reader, purpose: AfterErasePurpose::RewriteCondemned { issuer, cell, due } }
+        let (database, issuer) = due_step::follow_up_pair(issuer, reader, true);
+        Self { position, database, purpose: AfterErasePurpose::RewriteCondemned { issuer, cell, due } }
     }
 
     pub fn destroy_frames(issuer: Uuid, position: u64, member: Uuid, due: Timestamp) -> Self {
-        Self { position, database: issuer, purpose: AfterErasePurpose::DestroyFrames { member, due } }
+        let (database, member) = due_step::follow_up_pair(issuer, member, false);
+        Self { position, database, purpose: AfterErasePurpose::DestroyFrames { member, due } }
     }
 
     pub fn issuer(&self) -> Uuid {
-        match self.purpose {
+        let rewrite = match self.purpose {
             AfterErasePurpose::ReviewArchive { .. }
-            | AfterErasePurpose::RouterRetirement | AfterErasePurpose::DestroyFrames { .. } => self.database,
-            AfterErasePurpose::RewriteCondemned { issuer, .. } => issuer,
-        }
+            | AfterErasePurpose::RouterRetirement | AfterErasePurpose::DestroyFrames { .. } => None,
+            AfterErasePurpose::RewriteCondemned { issuer, .. } => Some(issuer),
+        };
+        due_step::issuer(self.database, rewrite)
     }
 
     /// Decodes a persisted invitation. A recognized retired follow-up has no Home purpose.
@@ -172,15 +178,21 @@ struct RewriteCondemnedWire {
 
 impl From<AfterErase> for AfterEraseWire {
     fn from(after: AfterErase) -> Self {
-        let (owed, rewrite, frames) = match after.purpose {
-            AfterErasePurpose::ReviewArchive { turn } => (OwedAfterErase::ReviewArchive { turn }, None, None),
-            AfterErasePurpose::RouterRetirement => (OwedAfterErase::RouterRetirement, None, None),
-            AfterErasePurpose::RewriteCondemned { issuer, cell, due } => (
-                OwedAfterErase::RewriteCondemned, Some(RewriteCondemnedWire { issuer, cell, due_micros: due.0 }), None,
-            ),
-            AfterErasePurpose::DestroyFrames { member, due } => (
-                OwedAfterErase::DestroyFrames, None, Some(DestroyFramesWire { member, due_micros: due.0 }),
-            ),
+        use due_step::{Evidence, Owed};
+        let evidence = match after.purpose {
+            AfterErasePurpose::ReviewArchive { turn } => Evidence::Review(turn),
+            AfterErasePurpose::RouterRetirement => Evidence::Retire,
+            AfterErasePurpose::RewriteCondemned { issuer, cell, due } =>
+                Evidence::Rewrite(RewriteCondemnedWire { issuer, cell, due_micros: due.0 }),
+            AfterErasePurpose::DestroyFrames { member, due } =>
+                Evidence::Destroy(DestroyFramesWire { member, due_micros: due.0 }),
+        };
+        let (kind, rewrite, frames) = due_step::evidence_fields(evidence);
+        let owed = match kind {
+            Owed::Review(turn) => OwedAfterErase::ReviewArchive { turn },
+            Owed::Retire => OwedAfterErase::RouterRetirement,
+            Owed::Rewrite => OwedAfterErase::RewriteCondemned,
+            Owed::Destroy => OwedAfterErase::DestroyFrames,
         };
         Self {
             position: after.position, owed, owner: DueTarget::Unsharded,
@@ -265,7 +277,7 @@ impl TryFrom<ScopeJobWire> for ScopeJobDue {
 
     fn try_from(wire: ScopeJobWire) -> std::result::Result<Self, Self::Error> {
         let ScopeJobWire { job: ScopeJobKind::HoldFenceClose, owner, database, erase } = wire;
-        if owner != HOME_OWNER || erase != 0 {
+        if !due_step::hold_close_scope(owner, HOME_OWNER, erase) {
             return Err("A hold close must name the issuer's stream and no erase");
         }
         Ok(Self::HoldFenceClose(HoldFenceClose(database)))
@@ -319,10 +331,9 @@ pub enum DuePurpose {
 impl DuePurpose {
     /// True for pool-level purposes that run without waking the database.
     pub const fn is_pool_level(&self) -> bool {
-        matches!(
+        let pool_job = matches!(
             self,
             Self::Erase { .. }
-                | Self::AfterErase(AfterErase { purpose: AfterErasePurpose::ReviewArchive { .. }, .. })
                 | Self::Collect { .. }
                 | Self::Unbound { .. }
                 | Self::Fork { .. }
@@ -331,7 +342,9 @@ impl DuePurpose {
                 | Self::ForkStaging { .. }
                 | Self::Dispose { .. }
                 | Self::Awake { .. }
-        )
+        );
+        let review = matches!(self, Self::AfterErase(AfterErase { purpose: AfterErasePurpose::ReviewArchive { .. }, .. }));
+        due_step::pool_level(pool_job, review)
     }
 
     /// Stable merge key within one database's [`DueSet`].
@@ -363,16 +376,17 @@ impl DuePurpose {
 
     /// When the duty is due, `None` for now. A follow-up of an erase carries no instant of its own.
     fn due_at(&self) -> Option<i64> {
-        match self {
-            Self::Erase { due_at_micros } | Self::Collect { due_at_micros } => *due_at_micros,
+        use due_step::Deadline;
+        due_step::firing_time(match self {
+            Self::Erase { due_at_micros } | Self::Collect { due_at_micros } => Deadline::Reclaim(*due_at_micros),
             Self::PinExpiry { at_micros } | Self::RowExpiry { at_micros } | Self::ReceiptReclamation { at_micros }
             | Self::Unbound { at_micros } | Self::Fork { at_micros } | Self::ForkEdge { at_micros, .. }
             | Self::LateBirth { at_micros, .. } | Self::ForkStaging { at_micros, .. } | Self::Dispose { at_micros }
-            | Self::Awake { at_micros } | Self::ScopeJob { at_micros, .. } => Some(*at_micros),
-            Self::RowDeadline(timer) => Some(timer.at_micros),
-            Self::App(app) => Some(app.at_micros),
-            Self::AfterErase(_) | Self::HeldCopies => None,
-        }
+            | Self::Awake { at_micros } | Self::ScopeJob { at_micros, .. } => Deadline::Scheduled(*at_micros),
+            Self::RowDeadline(timer) => Deadline::Scheduled(timer.at_micros),
+            Self::App(app) => Deadline::Scheduled(app.at_micros),
+            Self::AfterErase(_) | Self::HeldCopies => Deadline::Immediate,
+        })
     }
 
     /// Joins two entries of one [`DueKey`] toward firing (T11a-P): the first to fire stays, and `self` where both fire
@@ -437,13 +451,20 @@ impl ReportPosition {
     }
 
     pub const fn is_cover(self) -> bool {
-        matches!(self.stage, ReportStage::Cover)
+        due_step::cover(self.seal_number())
     }
 
     pub const fn sealed_lsn(self) -> Option<Lsn> {
+        match self.seal_number() {
+            Some(number) => Some(Lsn(number)),
+            None => None,
+        }
+    }
+
+    const fn seal_number(self) -> Option<u64> {
         match self.stage {
-            ReportStage::Cover => None,
-            ReportStage::Sealed(lsn) => Some(lsn),
+            ReportStage::Cover => due_step::seal_position(false, 0),
+            ReportStage::Sealed(lsn) => due_step::seal_position(true, lsn.0),
         }
     }
 }
@@ -477,10 +498,8 @@ impl DueSet {
         let mut by_key: BTreeMap<DueKey, DuePurpose> = BTreeMap::new();
         for item in items {
             let key = item.key();
-            match by_key.remove(&key) {
-                Some(existing) => { by_key.insert(key, existing.join(item)); }
-                None => { by_key.insert(key, item); }
-            }
+            let merged = due_step::merge_entry(by_key.remove(&key), item, DuePurpose::join);
+            by_key.insert(key, merged);
         }
         Self { entries: by_key.into_values().collect() }
     }
@@ -489,10 +508,8 @@ impl DueSet {
         let mut map: BTreeMap<DueKey, DuePurpose> = BTreeMap::new();
         for item in &self.entries {
             let key = item.key();
-            match map.remove(&key) {
-                Some(existing) => { map.insert(key, existing.join(item.clone())); }
-                None => { map.insert(key, item.clone()); }
-            }
+            let merged = due_step::merge_entry(map.remove(&key), item.clone(), DuePurpose::join);
+            map.insert(key, merged);
         }
         map
     }
@@ -855,7 +872,9 @@ pub(crate) async fn standing_index_stages(
     memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>, cut: rtdb_value::coord::TimedCut,
 ) -> Result<Vec<rtdb_typed::model::IndexStageExpiry>> {
     let registry = rtdb_tx::typed::cells::definitions();
-    if !head.catalog().tables().chain(head.live().table_names()).any(|table| *table == registry) { return Ok(Vec::new()); }
+    let catalog = head.catalog().tables().any(|table| *table == registry);
+    let live = !catalog && head.live().table_names().any(|table| *table == registry);
+    if !due_step::registry_needed(catalog, live) { return Ok(Vec::new()); }
     let stored = rtdb_fold_persisted::persisted::whole_rows_at_cut(
         head, buffers, memory, &registry, cut.basis.position(), cut.system_time,
     ).await?;

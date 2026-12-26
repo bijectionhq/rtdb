@@ -1,6 +1,9 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod append_step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stamped;
@@ -52,7 +55,7 @@ impl Append {
 
     /// The sections the frame carries. Empty while a decision's encoding is deferred.
     pub(super) fn sections(&self) -> &rtdb_history::Entry {
-        self.decision.as_ref().and_then(crate::speculation::HeadDecision::body).unwrap_or(&self.entry.sections)
+        append_step::sections(self.decision.as_ref().and_then(crate::speculation::HeadDecision::body), &self.entry.sections)
     }
 
     /// Encodes the decision's body if that was deferred off the writer actor.
@@ -77,9 +80,10 @@ impl Append {
     /// Ending or lapsing a turn and releasing a pin settle earlier commands and keep their classes.
     fn records_client_command(&self) -> bool {
         use rtdb_value::schema::Schema;
-        matches!(self.entry.record, Record::Reservation(ReservationRecord {
+        let turn = matches!(self.entry.record, Record::Reservation(ReservationRecord {
             event: ReservationEvent::Reserved { .. } | ReservationEvent::Redeemed { .. }, ..
-        })) || self.entry.sections.section(rtdb_fold_persisted::sections::HistoryPin::NAME).is_some()
+        }));
+        append_step::client_command(turn, self.entry.sections.section(rtdb_fold_persisted::sections::HistoryPin::NAME).is_some())
     }
 }
 
@@ -158,19 +162,19 @@ struct Sealed {
 
 impl Sealed {
     fn new(write: Append, frame: PreparedFrame, last: Lsn) -> Self {
-        let tail = (write.at == last).then(|| Sha256::digest(&frame.accepted).into());
+        let tail = append_step::tail_frame(write.at.0, last.0).then(|| Sha256::digest(&frame.accepted).into());
         Self { write, record: frame.record, digest: frame.digest, restore_opening: frame.restore_opening, tail }
     }
 }
 
 /// Validate the input span before separating keeper records from their local frames.
 fn sealed_tail(first: Lsn, count: usize, sealed: &[Sealed]) -> Result<[u8; 32]> {
-    if sealed.len() != count || sealed.iter().enumerate().any(|(offset, frame)| {
+    if !append_step::span_complete(count, sealed.len()) || sealed.iter().enumerate().any(|(offset, frame)| {
         !stamped::carries(first.0, offset as u64, frame.write.at.0)
     }) {
         return Err(order_error("The sealed group does not cover the prepared positions in order"));
     }
-    sealed.last().and_then(|frame| frame.tail)
+    append_step::tail_digest(sealed.last().map(|frame| frame.tail))
         .ok_or_else(|| order_error("The sealed group lacks its final read-back hash"))
 }
 
@@ -178,7 +182,7 @@ fn sealed_tail(first: Lsn, count: usize, sealed: &[Sealed]) -> Result<[u8; 32]> 
 async fn encode_one_captured(
     mut write: Append, capture: CapturedFrame, last: Lsn,
 ) -> Result<Sealed> {
-    if capture.at() != write.at {
+    if !append_step::capture_matches(capture.at().0, write.at.0) {
         return Err(order_error("The captured frame belongs to another append position"));
     }
     let frame = match write.decision.take() {
@@ -198,11 +202,10 @@ async fn encode_group(
     runtime: &dyn logkeeper_contract::effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     let count = inputs.len();
-    if count == 0 {
+    if append_step::empty_group(count) {
         return Ok(Vec::new());
     }
-    const MIN_FRAMES_PER_WORKER: usize = 4;
-    if !runtime.parallel() || count < MIN_FRAMES_PER_WORKER {
+    if !append_step::offload(runtime.parallel(), count) {
         let mut sealed = Vec::with_capacity(count);
         for (write, capture) in inputs {
             sealed.push(encode_one_captured(write, capture, last).await?);
@@ -246,10 +249,8 @@ impl Authority {
     /// a before-T write is known late once it reaches T, with no clock of this node's read.
     /// `MIN` before anything was witnessed, which refuses nothing early.
     pub(in crate::pipeline) fn witnessed_lower(&self) -> Timestamp {
-        self.db_log
-            .seat()
-            .and_then(|seat| seat.witnessed.latest_safe_lower())
-            .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()))
+        let witness = self.db_log.seat().and_then(|seat| seat.witnessed.latest_safe_lower());
+        Timestamp(append_step::safe_lower(witness.map(|time| time.as_micros()), Timestamp::MIN.0))
     }
 
     /// Compact Schema-ID WAL batch codec sharing this writer's schema registry and segment emission tracker.
@@ -289,7 +290,7 @@ impl Authority {
     /// retaining cached owner reaction enrollments across consecutive groups of the same burst.
     pub(in crate::pipeline) fn refresh_published(&mut self, view: WriteView<'_>) -> Result<()> {
         let writer_epoch = view.database.authority()?;
-        if writer_epoch.epoch != self.writer_epoch.epoch {
+        if !append_step::same_epoch(self.writer_epoch.epoch.0, writer_epoch.epoch.0) {
             return Err(no_writer());
         }
         let writer = view.database.seat.phase.writer().ok_or_else(no_writer)?;

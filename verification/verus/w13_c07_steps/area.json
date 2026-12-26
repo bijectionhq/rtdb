@@ -1,0 +1,1577 @@
+{
+  "summary": "Pure aggregate, join filter, analysis, catalog relation, logical type and temporal text decision steps.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/aggregate.rs",
+    "rust/crates/query-operators/src/join_filters.rs",
+    "rust/crates/query/src/analysis.rs",
+    "rust/crates/query/src/catalog_relation.rs",
+    "rust/crates/value/src/logical.rs",
+    "rust/crates/value/src/temporal_text.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::aggregate_step::factory_count_matches": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::global_parallel": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::group_parallel": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::spill_room": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::ordinal_fits": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::whole_batch": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::distinct_needed": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::selected_total": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::list_bytes": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::borrow_winner": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::result_capacities": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::ordered_pair": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::run_size": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::ordered_collection": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::order_page_bytes": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::aggregate_step::dense_groups": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+    "proof::join_filters_step::candidate_full": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::grow_entries": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::candidate_capacity": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::entity_bytes": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::entity_eligible": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::unresolved_empty": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::distinct_total": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::complete_evidence": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::description_bytes": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::flush_needed": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::keep_lower_bound": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::plain_decimal": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::candidate_limit": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::map_bytes": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::analysis_step::peak_bytes": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::analysis_step::counter_sum": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::analysis_step::counter_peak": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::analysis_step::flag_seen": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::analysis_step::track_headers": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::analysis_step::display_integer": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::analysis_step::display_micros": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::analysis_step::scan_output_bytes": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::analysis_step::node_output_bytes": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::analysis_step::scan_node_bytes": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::analysis_step::subtree_bytes": "rust/crates/query/src/analysis/analysis_step.rs",
+    "proof::catalog_relation_step::trie_scratch": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::type_scratch": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::struct_null_bytes": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::key_scratch": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::buffer_bound": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::temporal_min": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::temporal_max": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::actual_nullable": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::keep_logical": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::widen_logical": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::fits_reservation": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::page_full": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::supply_default": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::ordinal_number": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::catalog_relation_step::size_conflict": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+    "proof::logical_step::field_bytes": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::leg_bytes": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::starts_with_null": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::materialize_prefix": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::non_null_count": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::run_end_allowed": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::valid_run_child": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::valid_union": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::valid_union_leg": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::valid_width": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::decimal_width": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::time_width": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::plain_leg": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::logical_step::period_unit": "rust/crates/value/src/logical/logical_step.rs",
+    "proof::temporal_text_step::fraction_width": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::in_day": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::show_seconds": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::show_zone": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::explicit_utc": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::normalized_fraction": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::digits_end": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::next_unit": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::valid_fraction": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::complete_duration": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::write_seconds": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::negative_zero": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::has_clock": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::date_byte": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::time_byte": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::signed_digit": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+    "proof::laws::last_group_fits_output": "verification/verus/w13_c07_steps/laws.rs",
+    "proof::laws::probe_limit_allows_empty_evidence": "verification/verus/w13_c07_steps/laws.rs",
+    "proof::laws::admitted_evidence_stays_visible": "verification/verus/w13_c07_steps/laws.rs",
+    "proof::laws::null_observation_widens_once": "verification/verus/w13_c07_steps/laws.rs",
+    "proof::laws::null_cannot_be_a_run_or_a_union_value": "verification/verus/w13_c07_steps/laws.rs",
+    "proof::laws::seconds_end_the_clock": "verification/verus/w13_c07_steps/laws.rs",
+    "proof::laws::noncanonical_candidates_cannot_trigger_header_observation": "verification/verus/w13_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w13_c07_aggregate_factory_count_matches": {
+      "defect": "Allow extra factories.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    factories == expressions\n",
+          "replace": "    factories >= expressions\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "factory_count_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_global_parallel": {
+      "defect": "Schedule empty work.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    parallel && columns != 0\n",
+          "replace": "    parallel\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "global_parallel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_group_parallel": {
+      "defect": "Parallelize after admission closes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    parallel && !closed\n",
+          "replace": "    parallel\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "group_parallel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_spill_room": {
+      "defect": "Charge baseline storage twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    limit.saturating_sub(used.saturating_sub(baseline))\n",
+          "replace": "    limit.saturating_sub(used)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "spill_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_ordinal_fits": {
+      "defect": "Permit a group beyond the reference limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "pub(crate) fn ordinal_fits(ordinal: usize) -> bool {\n    ordinal < i32::MAX as usize\n",
+          "replace": "pub(crate) fn ordinal_fits(ordinal: usize) -> bool {\n    ordinal <= i32::MAX as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "ordinal_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_whole_batch": {
+      "defect": "Retain deferred rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    mapped == rows\n",
+          "replace": "    mapped <= rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "whole_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_distinct_needed": {
+      "defect": "Deduplicate extrema.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    distinct && argument && !extremum\n",
+          "replace": "    distinct && argument\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "distinct_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_selected_total": {
+      "defect": "Reject a full reference vector.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "        Some(total) => if total <= i32::MAX as usize { Some(total) } else { None },\n",
+          "replace": "        Some(total) => if total < i32::MAX as usize { Some(total) } else { None },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "selected_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_list_bytes": {
+      "defect": "Omit the fixed allocation overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "pub(crate) fn list_bytes(groups: usize) -> Option<usize> {\n    let scaled = match groups.checked_mul(64) {\n        Some(n) => n,\n        None => return None,\n    };\n    scaled.checked_add(4096)\n}",
+          "replace": "pub(crate) fn list_bytes(groups: usize) -> Option<usize> {\n    let scaled = match groups.checked_mul(64) {\n        Some(n) => n,\n        None => return None,\n    };\n    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "list_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_borrow_winner": {
+      "defect": "Borrow a row for an interpolated result.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    !continuous && borrowable\n",
+          "replace": "    borrowable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "borrow_winner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_result_capacities": {
+      "defect": "Allocate values for borrowed winners.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    if borrow { (0, groups) } else { (groups, 0) }\n",
+          "replace": "    (groups, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "result_capacities",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_ordered_pair": {
+      "defect": "Ignore descending rank order.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    if descending { (right, left) } else { (left, right) }\n",
+          "replace": "    (left, right)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "ordered_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_run_size": {
+      "defect": "Stall when memory is tight.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    if available == 0 { 1 } else if available > 4096 { 4096 } else { available }\n",
+          "replace": "    if available > 4096 { 4096 } else { available }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "run_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_ordered_collection": {
+      "defect": "Apply array ordering to other aggregates.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    has_order && array\n",
+          "replace": "    has_order\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "ordered_collection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_order_page_bytes": {
+      "defect": "Omit the fixed allocation overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "pub(crate) fn order_page_bytes(rows: usize) -> Option<usize> {\n    let scaled = match rows.checked_mul(16) {\n        Some(n) => n,\n        None => return None,\n    };\n    scaled.checked_add(512)\n}",
+          "replace": "pub(crate) fn order_page_bytes(rows: usize) -> Option<usize> {\n    let scaled = match rows.checked_mul(16) {\n        Some(n) => n,\n        None => return None,\n    };\n    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "order_page_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_aggregate_dense_groups": {
+      "defect": "Treat a nullable group vector as dense.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "    int64 && nulls == 0\n",
+          "replace": "    int64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "dense_groups",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_candidate_full": {
+      "defect": "Accept one excess IID.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    len == limit\n",
+          "replace": "    len > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "candidate_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_grow_entries": {
+      "defect": "Skip the initial reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    len == 0 || power_of_two\n",
+          "replace": "    power_of_two\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "grow_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_candidate_capacity": {
+      "defect": "Reserve no space for the first candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    if doubled == 0 { 1 } else if doubled > limit { limit } else { doubled }\n",
+          "replace": "    if doubled == 0 { 0 } else if doubled > limit { limit } else { doubled }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "candidate_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_entity_bytes": {
+      "defect": "Omit the fixed allocation overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "pub(crate) fn entity_bytes(retained: usize) -> Option<usize> {\n    let scaled = match retained.checked_mul(3) {\n        Some(n) => n,\n        None => return None,\n    };\n    scaled.checked_add(256)\n}",
+          "replace": "pub(crate) fn entity_bytes(retained: usize) -> Option<usize> {\n    let scaled = match retained.checked_mul(3) {\n        Some(n) => n,\n        None => return None,\n    };\n    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "entity_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_entity_eligible": {
+      "defect": "Discard empty exact evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    canonical || len == 0\n",
+          "replace": "    canonical\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "entity_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_unresolved_empty": {
+      "defect": "Claim an empty count for resolved entities.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    unresolved && entity\n",
+          "replace": "    unresolved || entity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "unresolved_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_distinct_total": {
+      "defect": "Forget prior distinct keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    previous.saturating_add(count)\n",
+          "replace": "    count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "distinct_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_complete_evidence": {
+      "defect": "Reinstate incomplete evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    prior && complete\n",
+          "replace": "    prior || complete\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "complete_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_description_bytes": {
+      "defect": "Omit the fixed allocation overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "pub(crate) fn description_bytes(name_len: usize) -> Option<usize> {\n    let scaled = match name_len.checked_mul(8) {\n        Some(n) => n,\n        None => return None,\n    };\n    scaled.checked_add(4096)\n}",
+          "replace": "pub(crate) fn description_bytes(name_len: usize) -> Option<usize> {\n    let scaled = match name_len.checked_mul(8) {\n        Some(n) => n,\n        None => return None,\n    };\n    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "description_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_flush_needed": {
+      "defect": "Flush an exact fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    pending + width > capacity\n",
+          "replace": "    pending + width >= capacity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "flush_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_keep_lower_bound": {
+      "defect": "Keep exact candidates for unsupported values.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    retain_limit && exceeded\n",
+          "replace": "    retain_limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "keep_lower_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_plain_decimal": {
+      "defect": "Admit extension storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    decimal && !extension\n",
+          "replace": "    decimal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "plain_decimal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_candidate_limit": {
+      "defect": "Disable candidates for a tiny probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "        Some(n) => if n <= 2 { 1 } else if n - 1 > cap { cap } else { n - 1 },\n",
+          "replace": "        Some(n) => if n <= 2 { 0 } else if n - 1 > cap { cap } else { n - 1 },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "candidate_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_join_filters_map_bytes": {
+      "defect": "Omit the fixed allocation overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "pub(crate) fn map_bytes(count: usize) -> Option<usize> {\n    let scaled = match count.checked_mul(512) {\n        Some(n) => n,\n        None => return None,\n    };\n    scaled.checked_add(256)\n}",
+          "replace": "pub(crate) fn map_bytes(count: usize) -> Option<usize> {\n    let scaled = match count.checked_mul(512) {\n        Some(n) => n,\n        None => return None,\n    };\n    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "map_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_peak_bytes": {
+      "defect": "Ignore a new memory peak.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    if sample > old_peak { sample } else { old_peak }\n",
+          "replace": "    old_peak\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "peak_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_counter_sum": {
+      "defect": "Drop the counter delta.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    prior.saturating_add(delta)\n",
+          "replace": "    prior\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "counter_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_counter_peak": {
+      "defect": "Lose the previous high water mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    if prior >= sample { prior } else { sample }\n",
+          "replace": "    sample\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "counter_peak",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_flag_seen": {
+      "defect": "Clear a previously observed flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    prior || sample\n",
+          "replace": "    sample\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "flag_seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_track_headers": {
+      "defect": "Skip the first admitted key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    admitted != 0\n",
+          "replace": "    admitted > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "track_headers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_display_integer": {
+      "defect": "Report excess counts as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    if value > i64::MAX as u64 { i64::MAX } else { value as i64 }\n",
+          "replace": "    if value > i64::MAX as u64 { 0 } else { value as i64 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "display_integer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_display_micros": {
+      "defect": "Reset a long elapsed time.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    if value > i64::MAX as u128 { i64::MAX } else { value as i64 }\n",
+          "replace": "    if value > i64::MAX as u128 { 0 } else { value as i64 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "display_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_scan_output_bytes": {
+      "defect": "Omit the source name.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    base.checked_add(source)\n",
+          "replace": "    Some(base)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "scan_output_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_node_output_bytes": {
+      "defect": "Forget pushdown output.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    row.checked_add(pushdowns)\n",
+          "replace": "    Some(row)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "node_output_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_scan_node_bytes": {
+      "defect": "Omit table storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    named.checked_add(table)\n",
+          "replace": "    Some(named)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "scan_node_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_analysis_subtree_bytes": {
+      "defect": "Drop a child reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "find": "    parent.checked_add(child)\n",
+          "replace": "    Some(parent)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/analysis/analysis_step.rs",
+          "function": "subtree_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_trie_scratch": {
+      "defect": "Omit the fixed allocation overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "pub(crate) fn trie_scratch(part: usize) -> Option<usize> {\n    let scaled = match part.checked_mul(4) {\n        Some(n) => n,\n        None => return None,\n    };\n    scaled.checked_add(512)\n}",
+          "replace": "pub(crate) fn trie_scratch(part: usize) -> Option<usize> {\n    let scaled = match part.checked_mul(4) {\n        Some(n) => n,\n        None => return None,\n    };\n    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "trie_scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_type_scratch": {
+      "defect": "Omit the fixed allocation overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "pub(crate) fn type_scratch(retained: usize) -> Option<usize> {\n    let scaled = match retained.checked_mul(32) {\n        Some(n) => n,\n        None => return None,\n    };\n    scaled.checked_add(512)\n}",
+          "replace": "pub(crate) fn type_scratch(retained: usize) -> Option<usize> {\n    let scaled = match retained.checked_mul(32) {\n        Some(n) => n,\n        None => return None,\n    };\n    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "type_scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_struct_null_bytes": {
+      "defect": "Omit the fixed allocation overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "pub(crate) fn struct_null_bytes(children: usize) -> Option<usize> {\n    let scaled = match children.checked_mul(9) {\n        Some(n) => n,\n        None => return None,\n    };\n    scaled.checked_add(1)\n}",
+          "replace": "pub(crate) fn struct_null_bytes(children: usize) -> Option<usize> {\n    let scaled = match children.checked_mul(9) {\n        Some(n) => n,\n        None => return None,\n    };\n    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "struct_null_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_key_scratch": {
+      "defect": "Omit the fixed allocation overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "pub(crate) fn key_scratch(names: usize) -> Option<usize> {\n    let scaled = match names.checked_mul(16) {\n        Some(n) => n,\n        None => return None,\n    };\n    scaled.checked_add(1024)\n}",
+          "replace": "pub(crate) fn key_scratch(names: usize) -> Option<usize> {\n    let scaled = match names.checked_mul(16) {\n        Some(n) => n,\n        None => return None,\n    };\n    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "key_scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_buffer_bound": {
+      "defect": "Forget already allocated buffers.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    prior.checked_add(growth)\n",
+          "replace": "    Some(growth)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "buffer_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_temporal_min": {
+      "defect": "Reverse the empty minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    match observed { Some(n) => n, None => i64::MAX }\n",
+          "replace": "    match observed { Some(n) => n, None => i64::MIN }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "temporal_min",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_temporal_max": {
+      "defect": "Reverse the empty maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    match observed { Some(n) => n, None => i64::MIN }\n",
+          "replace": "    match observed { Some(n) => n, None => i64::MAX }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "temporal_max",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_actual_nullable": {
+      "defect": "Miss observed nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    declared || null_count != 0\n",
+          "replace": "    declared\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "actual_nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_keep_logical": {
+      "defect": "Publish a bottom logical type.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    same_type && !bottom\n",
+          "replace": "    same_type\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "keep_logical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_widen_logical": {
+      "defect": "Widen a nullable declaration twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    actual && !declared\n",
+          "replace": "    actual\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "widen_logical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_fits_reservation": {
+      "defect": "Reject an exact fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    retained <= reserved\n",
+          "replace": "    retained < reserved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "fits_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_page_full": {
+      "defect": "Emit a page late.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    rows == limit\n",
+          "replace": "    rows > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "page_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_supply_default": {
+      "defect": "Override an explicit temporal field.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    stored && !explicit\n",
+          "replace": "    stored\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "supply_default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_ordinal_number": {
+      "defect": "Number from zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    if index < i32::MAX as usize { Some((index + 1) as i32) } else { None }\n",
+          "replace": "    if index < i32::MAX as usize { Some(index as i32) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "ordinal_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_catalog_relation_size_conflict": {
+      "defect": "Ignore increasing published sizes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "find": "    first != next\n",
+          "replace": "    first > next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_step.rs",
+          "function": "size_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_field_bytes": {
+      "defect": "Drop the string header.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    named.checked_add(header)\n",
+          "replace": "    Some(named)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "field_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_leg_bytes": {
+      "defect": "Ignore child storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    prior.checked_add(child)\n",
+          "replace": "    Some(prior)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "leg_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_starts_with_null": {
+      "defect": "Reorder a trailing null.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    !single && !flat && !nullable && null\n",
+          "replace": "    !flat && !nullable && null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "starts_with_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_materialize_prefix": {
+      "defect": "Prepend an absent null.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    !flat && leading_null && contributes\n",
+          "replace": "    !flat && contributes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "materialize_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_non_null_count": {
+      "defect": "Include the null leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    if nullable { len - 1 } else { len }\n",
+          "replace": "    len\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "non_null_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_run_end_allowed": {
+      "defect": "Encode bottom.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    !bottom && !null\n",
+          "replace": "    !null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "run_end_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_valid_run_child": {
+      "defect": "Accept a nested encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    run_end_allowed(bottom, null) && !encoded\n",
+          "replace": "    run_end_allowed(bottom, null)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "valid_run_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_valid_union": {
+      "defect": "Accept a singleton union.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    values >= 2\n",
+          "replace": "    values >= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "valid_union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_valid_union_leg": {
+      "defect": "Accept encoded legs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    monomorphic && unencoded\n",
+          "replace": "    monomorphic\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "valid_union_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_valid_width": {
+      "defect": "Reject a zero-width value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    width >= 0\n",
+          "replace": "    width > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "valid_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_decimal_width": {
+      "defect": "Drop decimal256.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    bits == 32 || bits == 64 || bits == 128 || bits == 256\n",
+          "replace": "    bits == 32 || bits == 64 || bits == 128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "decimal_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_time_width": {
+      "defect": "Narrow fine time units.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    if fine { 64 } else { 32 }\n",
+          "replace": "    32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "time_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_plain_leg": {
+      "defect": "Exclude null from plain legs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    null || scalar\n",
+          "replace": "    scalar\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "plain_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_logical_period_unit": {
+      "defect": "Accept a non-UTC period bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "find": "    microseconds && utc\n",
+          "replace": "    microseconds\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/logical_step.rs",
+          "function": "period_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_fraction_width": {
+      "defect": "Pad milliseconds to microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    if grouped && nanos % 1_000_000 == 0 { 3 }\n",
+          "replace": "    if grouped && nanos % 1_000_000 == 0 { 6 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "fraction_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_in_day": {
+      "defect": "Include midnight of the next day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    value >= 0 && value < 86_400_000_000_000\n",
+          "replace": "    value >= 0 && value <= 86_400_000_000_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "in_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_show_seconds": {
+      "defect": "Suppress fractional seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    force || second != 0 || sub != 0\n",
+          "replace": "    force || second != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "show_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_show_zone": {
+      "defect": "Bracket the UTC designator.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    iso && !utc_designator && !numeric\n",
+          "replace": "    iso && !numeric\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "show_zone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_explicit_utc": {
+      "defect": "Use a numeric offset for ISO UTC.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    !iso && offset == 0\n",
+          "replace": "    offset == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "explicit_utc",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_normalized_fraction": {
+      "defect": "Admit a whole second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    nanos < 1_000_000_000\n",
+          "replace": "    nanos <= 1_000_000_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "normalized_fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_digits_end": {
+      "defect": "Forget the terminal run of digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    end\n",
+          "replace": "    start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "digits_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_next_unit": {
+      "defect": "Allow repeated units.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    stage < unit\n",
+          "replace": "    stage <= unit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "next_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_valid_fraction": {
+      "defect": "Reject nanosecond precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    digits <= 9 && seconds_marker\n",
+          "replace": "    digits < 9 && seconds_marker\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "valid_fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_complete_duration": {
+      "defect": "Accept a trailing T.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    hours || minutes || seconds || (days && !separator)\n",
+          "replace": "    hours || minutes || seconds || days\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "complete_duration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_write_seconds": {
+      "defect": "Lose a fraction after whole minutes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    seconds != 0 || remainder != 0 || (hours == 0 && minutes == 0)\n",
+          "replace": "    seconds != 0 || (hours == 0 && minutes == 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "write_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_negative_zero": {
+      "defect": "Reverse the sign of a subsecond value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    seconds == 0 && remainder < 0\n",
+          "replace": "    seconds == 0 && remainder > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "negative_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_has_clock": {
+      "defect": "Lose a time-only interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    days != 0 || nanos != 0\n",
+          "replace": "    days != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "has_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_date_byte": {
+      "defect": "Exclude weeks.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    (byte >= 48 && byte <= 57) || byte == 45 || byte == 89 || byte == 77 || byte == 87 || byte == 68\n",
+          "replace": "    (byte >= 48 && byte <= 57) || byte == 45 || byte == 89 || byte == 77 || byte == 68\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "date_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_time_byte": {
+      "defect": "Exclude decimal points.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    (byte >= 48 && byte <= 57) || byte == 45 || byte == 72 || byte == 77 || byte == 83 || byte == 46\n",
+          "replace": "    (byte >= 48 && byte <= 57) || byte == 45 || byte == 72 || byte == 77 || byte == 83\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "time_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c07_temporal_text_signed_digit": {
+      "defect": "Exclude a minus sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "find": "    (byte >= 48 && byte <= 57) || byte == 45\n",
+          "replace": "    byte >= 48 && byte <= 57\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
+          "function": "signed_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

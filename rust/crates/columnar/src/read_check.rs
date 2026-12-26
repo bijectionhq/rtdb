@@ -7,6 +7,9 @@ use crate::{EXTENSION_NAME_KEY, from_field, leg_name, read_value_as, schema::sca
 use rtdb_budget::memory::MemoryBudget;
 use crate::{read_rules::{self, Reading, Shape}, values::held_type};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_check_step;
+
 /// What a stored cell is to whoever counts the cells of a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoredCell {
@@ -33,8 +36,8 @@ impl<'a> ColumnPresence<'a> {
     pub fn is_bottom(&self) -> bool { self.logical == LogicalType::Nothing }
 
     pub fn uses_parent_validity(&self) -> bool {
-        self.plan.is_none() && !self.check
-            && !matches!(self.field.data_type(), DataType::Null | DataType::Union(..) | DataType::RunEndEncoded(..))
+        read_check_step::parent_validity(self.plan.is_some(), self.check,
+            matches!(self.field.data_type(), DataType::Null | DataType::Union(..) | DataType::RunEndEncoded(..)))
     }
 
     /// Checks a stored event slot and reports whether its logical read follows its physical layout.
@@ -55,7 +58,7 @@ impl<'a> ColumnPresence<'a> {
     }
 
     pub fn is_present(&self, array: &dyn Array, row: usize) -> Result<bool> {
-        if row >= array.len() || array.data_type() != self.field.data_type() { return Err(layout()); }
+        if !read_check_step::cell_admitted(row, array.len(), array.data_type() == self.field.data_type()) { return Err(layout()); }
         if let Some(plan) = &self.plan {
             return Ok(plan.check(self.field, array, row, None)? != ReadKind::Absent);
         }
@@ -66,7 +69,7 @@ impl<'a> ColumnPresence<'a> {
     /// The cell for a count, which a damaged one does not stop. It is not absent: a page that counts it so would be passed over
     /// by a search that has to meet it.
     pub fn stored(&self, array: &dyn Array, row: usize) -> Result<StoredCell> {
-        if row >= array.len() || array.data_type() != self.field.data_type() { return Err(layout()); }
+        if !read_check_step::cell_admitted(row, array.len(), array.data_type() == self.field.data_type()) { return Err(layout()); }
         Ok(match self.is_present(array, row) {
             Ok(true) => StoredCell::Present,
             Ok(false) => StoredCell::Absent,
@@ -80,7 +83,7 @@ fn stored_alias(logical: &LogicalType, field: &Field, array: &dyn Array, row: us
         return stored_alias(held_type(logical, &held)?.as_ref(), held.field, held.array, held.row);
     }
     let expected = to_field(field.name(), logical)?;
-    Ok((expected.data_type() == field.data_type() && expected.metadata() != field.metadata()).then_some(expected))
+    Ok(read_check_step::stored_alias(expected.data_type() == field.data_type(), expected.metadata() == field.metadata()).then_some(expected))
 }
 
 // A named union leg can override its child's type. Track whether the read
@@ -92,12 +95,9 @@ fn present_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usiz
     if let Some(held) = crate::parts::held(field, array, row)? {
         return present_as(held_type(logical, &held)?.as_ref(), held.field, held.array, held.row);
     }
-    match field.data_type() {
-        DataType::Null if array.is_null(row) || logical == &LogicalType::Null => return Ok((false, field.is_nullable())),
-        _ if array.is_null(row) => return Ok((false, true)),
-        _ if logical == &LogicalType::Null => return Ok((false, false)),
-        _ => {}
-    }
+    if let Some(follows) = read_check_step::absent_layout(
+        field.data_type() == &DataType::Null, field.is_nullable(), array.is_null(row), logical == &LogicalType::Null,
+    ) { return Ok((false, follows)); }
     let physical = from_field(field)?;
     let physical = required(&physical);
     let logical = required(logical);
@@ -105,40 +105,56 @@ fn present_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usiz
         if needs_check(field, false) { check_cell(field, array, row, false)?; }
         return Ok((true, true));
     }
+    present_converted(field, array, row, physical, logical)
+}
+
+fn present_converted(field: &Field, array: &dyn Array, row: usize, physical: &LogicalType, logical: &LogicalType) -> Result<(bool, bool)> {
     match (field.data_type(), logical) {
         (DataType::Struct(fields), LogicalType::Struct(types)) => {
-            let mut follows_layout = true;
-            for (field, child) in fields.iter().zip(array.as_struct().columns()) {
-                let ty = types.get(field.name()).ok_or_else(layout)?;
-                follows_layout &= if ty == &LogicalType::Nothing {
-                    field.data_type() == &DataType::Null && !field.is_nullable()
-                } else {
-                    present_as(ty, field, child.as_ref(), row)?.1
-                };
-            }
-            Ok((true, follows_layout))
+            struct_present(fields, types, array, row)
         }
         (DataType::List(_) | DataType::FixedSizeList(_, _), LogicalType::List { kind, element })
             if matches!(kind, ListKind::List | ListKind::Set | ListKind::FixedSizeList(_)) => {
-            let (field, values) = match field.data_type() {
-                DataType::List(child) => (child, array.as_list::<i32>().value(row)),
-                DataType::FixedSizeList(child, _) => (child, array.as_fixed_size_list().value(row)),
-                _ => return Err(layout()),
-            };
-            let mut follows_layout = matches!(physical, LogicalType::List { kind: stored, .. } if stored == kind);
-            for row in 0..values.len() { follows_layout &= present_as(element, field, values.as_ref(), row)?.1; }
-            Ok((true, follows_layout))
+            list_present(field, array, row, physical, kind, element)
         }
         (_, LogicalType::Scalar(_)) => {
-            let expected = to_field(field.name(), logical)?;
-            if expected.data_type() == array.data_type() {
-                if needs_check(&expected, false) { check_cell(&expected, array, row, false)?; }
-                Ok((true, false))
-            } else {
-                Ok((!matches!(read_value_as(logical, field, array, row)?, Value::Null | Value::Undefined), false))
-            }
+            scalar_present(field, array, row, logical)
         }
         _ => Ok((!matches!(read_value_as(logical, field, array, row)?, Value::Null | Value::Undefined), false)),
+    }
+}
+
+fn struct_present(fields: &arrow_schema::Fields, types: &rtdb_value::ordered::StructFields<LogicalType>, array: &dyn Array, row: usize) -> Result<(bool, bool)> {
+    let mut follows_layout = true;
+    for (field, child) in fields.iter().zip(array.as_struct().columns()) {
+        let ty = types.get(field.name()).ok_or_else(layout)?;
+        follows_layout &= if ty == &LogicalType::Nothing {
+            read_check_step::bottom_storage(field.data_type() == &DataType::Null, field.is_nullable())
+        } else {
+            present_as(ty, field, child.as_ref(), row)?.1
+        };
+    }
+    Ok((true, follows_layout))
+}
+
+fn list_present(field: &Field, array: &dyn Array, row: usize, physical: &LogicalType, kind: &ListKind, element: &LogicalType) -> Result<(bool, bool)> {
+    let (field, values) = match field.data_type() {
+        DataType::List(child) => (child, array.as_list::<i32>().value(row)),
+        DataType::FixedSizeList(child, _) => (child, array.as_fixed_size_list().value(row)),
+        _ => return Err(layout()),
+    };
+    let mut follows_layout = matches!(physical, LogicalType::List { kind: stored, .. } if stored == kind);
+    for row in 0..values.len() { follows_layout &= present_as(element, field, values.as_ref(), row)?.1; }
+    Ok((true, follows_layout))
+}
+
+fn scalar_present(field: &Field, array: &dyn Array, row: usize, logical: &LogicalType) -> Result<(bool, bool)> {
+    let expected = to_field(field.name(), logical)?;
+    if expected.data_type() == array.data_type() {
+        if needs_check(&expected, false) { check_cell(&expected, array, row, false)?; }
+        Ok((true, false))
+    } else {
+        Ok((!matches!(read_value_as(logical, field, array, row)?, Value::Null | Value::Undefined), false))
     }
 }
 
@@ -148,7 +164,7 @@ fn required(ty: &LogicalType) -> &LogicalType {
 
 fn present(field: &Field, array: &dyn Array, row: usize) -> Result<bool> {
     if let Some(held) = crate::parts::held(field, array, row)? { return present(held.field, held.array, held.row); }
-    Ok(field.data_type() != &DataType::Null && array.is_valid(row))
+    Ok(read_check_step::cell_present(field.data_type() == &DataType::Null, array.is_valid(row)))
 }
 
 /// Checks value-dependent reads from a column whose Arrow layout has already been validated.
@@ -181,14 +197,14 @@ enum CellReadMode {
 impl<'a> CellReadCheck<'a> {
     /// Admits the first selected cell and prepares a check for later cells of the same layout.
     pub fn admit(field: &'a Field, array: &dyn Array, logical: &LogicalType, row: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if row >= array.len() || array.data_type() != field.data_type() { return Err(layout()); }
+        if !read_check_step::cell_admitted(row, array.len(), array.data_type() == field.data_type()) { return Err(layout()); }
         let check = Self::for_layout(field, logical, memory)?;
         check.check(array, row)?;
         Ok(check)
     }
 
     pub fn validate(&self, array: &dyn Array, row: usize) -> Result<()> {
-        if row >= array.len() || array.data_type() != self.field.data_type() { return Err(layout()); }
+        if !read_check_step::cell_admitted(row, array.len(), array.data_type() == self.field.data_type()) { return Err(layout()); }
         self.check(array, row)
     }
 
@@ -223,20 +239,9 @@ impl<'a> CellReadCheck<'a> {
     }
 }
 
-
 fn ambiguous_union(field: &Field, logical: &LogicalType) -> Result<bool> {
     if let DataType::Union(children, UnionMode::Dense) = field.data_type() {
-        for (_, child) in children.iter() {
-            let physical = from_field(child)?;
-            if let LogicalType::Union(legs) = logical
-                && let Some(named) = legs.iter().find(|leg| leg_name(leg).is_ok_and(|name| name == *child.name()))
-                && *named != physical
-            {
-                return Ok(true);
-            }
-            if ambiguous_union(child, &physical)? { return Ok(true); }
-        }
-        return Ok(false);
+        return ambiguous_legs(children, logical);
     }
     let logical = match logical { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
     match (field.data_type(), logical) {
@@ -253,8 +258,22 @@ fn ambiguous_union(field: &Field, logical: &LogicalType) -> Result<bool> {
     }
 }
 
+fn ambiguous_legs(children: &arrow_schema::UnionFields, logical: &LogicalType) -> Result<bool> {
+    for (_, child) in children.iter() {
+        let physical = from_field(child)?;
+        if let LogicalType::Union(legs) = logical
+            && let Some(named) = legs.iter().find(|leg| leg_name(leg).is_ok_and(|name| name == *child.name()))
+            && *named != physical
+        {
+            return Ok(true);
+        }
+        if ambiguous_union(child, &physical)? { return Ok(true); }
+    }
+    return Ok(false);
+}
+
 fn reserve_plan(field: &Field, memory: &Arc<MemoryBudget>) -> Result<Arc<rtdb_budget::memory::MemoryReservation>> {
-    let bytes = rtdb_value::byte_sum::ByteSum::of(field.size()).times(8).bytes_or(layout)?;
+    let bytes = read_check_step::plan_bytes(field.size()).ok_or_else(layout)?;
     memory.reserve(bytes)
 }
 
@@ -278,14 +297,7 @@ impl ReadPlan {
         if *logical == LogicalType::Nothing { return Self::Bottom; }
         match field.data_type() {
             DataType::Union(fields, UnionMode::Dense) => {
-                let children = fields.iter().map(|(id, child)| {
-                    let named = match logical {
-                        LogicalType::Union(legs) => legs.iter().find(|leg| leg_name(leg).is_ok_and(|name| name == *child.name())),
-                        _ => None,
-                    };
-                    (id, named.map_or_else(|| Self::derive(child), |leg| Self::new(child, leg)))
-                }).collect();
-                return Self::Union(children);
+                return Self::union_plan(fields, logical);
             }
             DataType::RunEndEncoded(_, child) => {
                 let child = match logical {
@@ -296,38 +308,66 @@ impl ReadPlan {
             }
             _ => {}
         }
-        let logical = match logical { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
+        Self::value_plan(field, required(logical))
+    }
+
+    fn union_plan(fields: &arrow_schema::UnionFields, logical: &LogicalType) -> Self {
+        let children = fields.iter().map(|(id, child)| {
+            let named = match logical {
+                LogicalType::Union(legs) => legs.iter().find(|leg| leg_name(leg).is_ok_and(|name| name == *child.name())),
+                _ => None,
+            };
+            (id, named.map_or_else(|| Self::derive(child), |leg| Self::new(child, leg)))
+        }).collect();
+        Self::Union(children)
+    }
+
+    fn value_plan(field: &Field, logical: &LogicalType) -> Self {
         match (logical, field.data_type()) {
-            (LogicalType::Null, _) => Self::Null { bottom: field.data_type() == &DataType::Null && !field.is_nullable() },
+            (LogicalType::Null, _) => Self::Null { bottom: read_check_step::bottom_storage(field.data_type() == &DataType::Null, field.is_nullable()) },
             (LogicalType::Struct(types), DataType::Struct(fields)) => {
-                let children = fields.iter().map(|field| match types.get(field.name()) {
-                    Some(LogicalType::Nothing) => None,
-                    Some(ty) => Some(Self::new(field, ty)),
-                    None => Some(Self::Invalid(layout())),
-                }).collect();
-                let entry = fields.iter().any(|field| field.name() == "key") && fields.iter().any(|field| field.name() == "value");
-                Self::Struct { children, kind: if entry { ReadKind::MapEntry } else { ReadKind::Present } }
+                Self::struct_plan(fields, types)
             }
             (LogicalType::List { kind, element }, DataType::List(child) | DataType::FixedSizeList(child, _) | DataType::Map(child, _)) => {
-                if matches!(kind, ListKind::List | ListKind::FixedSizeList(_))
-                    && ListValue::supports_numeric_arrow(child)
-                    && from_field(child).is_ok_and(|physical| physical == **element) {
-                    return Self::Plain(ReadKind::Present);
-                }
-                let child = Self::new(child, element);
-                if matches!(kind, ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set) && child.infallible() {
-                    Self::Plain(ReadKind::Present)
-                } else {
-                    Self::Sequence { child: Box::new(child), kind: kind.clone() }
-                }
+                Self::sequence_plan(child, kind, element)
             }
+            _ => Self::scalar_plan(field, logical),
+        }
+    }
+
+    fn struct_plan(fields: &arrow_schema::Fields, types: &rtdb_value::ordered::StructFields<LogicalType>) -> Self {
+        let children = fields.iter().map(|field| match types.get(field.name()) {
+            Some(LogicalType::Nothing) => None,
+            Some(ty) => Some(Self::new(field, ty)),
+            None => Some(Self::Invalid(layout())),
+        }).collect();
+        let entry = read_check_step::map_entry(fields.iter().any(|field| field.name() == "key"), fields.iter().any(|field| field.name() == "value"));
+        Self::Struct { children, kind: if entry { ReadKind::MapEntry } else { ReadKind::Present } }
+    }
+
+    fn sequence_plan(child: &Field, kind: &ListKind, element: &LogicalType) -> Self {
+        if matches!(kind, ListKind::List | ListKind::FixedSizeList(_))
+            && ListValue::supports_numeric_arrow(child)
+            && from_field(child).is_ok_and(|physical| physical == *element) {
+            return Self::Plain(ReadKind::Present);
+        }
+        let child = Self::new(child, element);
+        if read_check_step::plain_sequence(matches!(kind, ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set), child.infallible()) {
+            Self::Plain(ReadKind::Present)
+        } else {
+            Self::Sequence { child: Box::new(child), kind: kind.clone() }
+        }
+    }
+
+    fn scalar_plan(field: &Field, logical: &LogicalType) -> Self {
+        match (logical, field.data_type()) {
             (LogicalType::Scalar(ScalarType::Uri), DataType::Utf8) => Self::Uri,
             (LogicalType::Scalar(scalar), data_type) if scalar_reader_accepts(scalar, data_type) => match scalar {
                 ScalarType::Timestamp { .. } => Self::Plain(ReadKind::Timestamp),
                 _ => Self::Plain(ReadKind::Present),
             },
             (LogicalType::Scalar(ScalarType::Decimal { bit_width, .. }), _)
-                if !matches!(bit_width, 32 | 64 | 128 | 256) =>
+                if !read_check_step::decimal_width(*bit_width) =>
                 Self::Invalid(Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "Decimal coefficient must fill its declared signed width")),
             _ => Self::Invalid(layout()),
         }
@@ -349,7 +389,7 @@ impl ReadPlan {
     }
 
     fn check(&self, field: &Field, array: &dyn Array, row: usize, memory: Option<&Arc<MemoryBudget>>) -> Result<ReadKind> {
-        use ReadKind::*;
+        use ReadKind::Absent;
         match self {
             Self::Bottom => return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")),
             Self::Union(children) => {
@@ -365,8 +405,27 @@ impl ReadPlan {
             _ => {}
         }
         if array.is_null(row) { return Ok(Absent); }
+        self.check_present(field, array, row, memory)
+    }
+
+    fn check_present(&self, field: &Field, array: &dyn Array, row: usize, memory: Option<&Arc<MemoryBudget>>) -> Result<ReadKind> {
         Ok(match self {
-            Self::Null { bottom: true } if memory.is_some() => {
+            Self::Struct { children, kind } => {
+                check_struct_plans(fields_for_struct(field)?, array, row, memory, children)?;
+                *kind
+            }
+            Self::Sequence { child, kind } => {
+                check_sequence_plan(crate::ArrowCell { field, array, row }, memory, child, kind)?;
+                ReadKind::Present
+            }
+            _ => return self.check_leaf(array, row, memory.is_some()),
+        })
+    }
+
+    fn check_leaf(&self, array: &dyn Array, row: usize, funded: bool) -> Result<ReadKind> {
+        use ReadKind::{Absent, Present};
+        Ok(match self {
+            Self::Null { bottom: true } if funded => {
                 return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
             }
             Self::Null { .. } => Absent,
@@ -375,36 +434,42 @@ impl ReadPlan {
                 UriParts::parse(array.as_string::<i32>().value(row))?;
                 Present
             }
-            Self::Struct { children, kind } => {
-                let DataType::Struct(fields) = field.data_type() else { return Err(layout()); };
-                for ((field, array), plan) in fields.iter().zip(array.as_struct().columns()).zip(children) {
-                    if let Some(plan) = plan { plan.check(field, array.as_ref(), row, memory)?; }
-                }
-                *kind
-            }
-            Self::Sequence { child, kind } => {
-                let cell = crate::ArrowCell { field, array, row };
-                let (field, values, range) = cell.sequence_range().ok_or_else(layout)?;
-                let count = range.len();
-                let mut range_ok = true;
-                let mut entries_ok = true;
-                for row in range {
-                    let result = child.check(field, values, row, memory)?;
-                    range_ok &= result == Timestamp;
-                    entries_ok &= result == MapEntry;
-                }
-                match kind {
-                    ListKind::TimestampTzRange if !read_rules::reads_as(Shape::Bounds, count, range_ok, entries_ok) =>
-                        return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")),
-                    ListKind::Map { .. } if !read_rules::reads_as(Shape::Entries, count, range_ok, entries_ok) => return Err(layout()),
-                    _ => {}
-                }
-                Present
-            }
             Self::Invalid(error) => return Err(error.clone()),
-            Self::Bottom | Self::Union(_) | Self::Run(_) => return Err(layout()),
+            Self::Bottom | Self::Union(_) | Self::Run(_) | Self::Struct { .. } | Self::Sequence { .. } => return Err(layout()),
         })
     }
+}
+
+fn fields_for_struct(field: &Field) -> Result<&arrow_schema::Fields> {
+    let DataType::Struct(fields) = field.data_type() else { return Err(layout()); };
+    Ok(fields)
+}
+
+fn check_struct_plans(
+    fields: &arrow_schema::Fields, array: &dyn Array, row: usize, memory: Option<&Arc<MemoryBudget>>, children: &[Option<ReadPlan>],
+) -> Result<()> {
+    for ((field, array), plan) in fields.iter().zip(array.as_struct().columns()).zip(children) {
+        if let Some(plan) = plan { plan.check(field, array.as_ref(), row, memory)?; }
+    }
+    Ok(())
+}
+
+fn check_sequence_plan(cell: crate::ArrowCell<'_>, memory: Option<&Arc<MemoryBudget>>, child: &ReadPlan, kind: &ListKind) -> Result<()> {
+    let (field, values, range) = cell.sequence_range().ok_or_else(layout)?;
+    let count = range.len();
+    let mut range_ok = true;
+    let mut entries_ok = true;
+    for row in range {
+        let result = child.check(field, values, row, memory)?;
+        (range_ok, entries_ok) = read_check_step::sequence_progress(range_ok, entries_ok, result == ReadKind::Timestamp, result == ReadKind::MapEntry);
+    }
+    match kind {
+        ListKind::TimestampTzRange if !read_rules::reads_as(Shape::Bounds, count, range_ok, entries_ok) =>
+            return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")),
+        ListKind::Map { .. } if !read_rules::reads_as(Shape::Entries, count, range_ok, entries_ok) => return Err(layout()),
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Whether a value of `field` can be or hold a period.
@@ -441,7 +506,7 @@ fn extension(field: &Field) -> Option<crate::ExtensionType> {
 }
 
 fn needs_check(field: &Field, under_struct: bool) -> bool {
-    if matches!(extension(field), Some(crate::ExtensionType::Uri | crate::ExtensionType::TimestampTzRange)) { return true; }
+    if checked_extension(field) { return true; }
     match field.data_type() {
         DataType::Null => read_rules::is_bottom(true, field.is_nullable(), under_struct),
         DataType::Struct(fields) => fields.iter().any(|child| needs_check(child, true)),
@@ -456,13 +521,22 @@ fn needs_check(field: &Field, under_struct: bool) -> bool {
 // Returns whether the selected cell reads as a timestamp, for range endpoints.
 fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) -> Result<bool> {
     if let Some(held) = crate::parts::held(field, array, row)? { return check_cell(held.field, held.array, held.row, false); }
-    match field.data_type() {
-        DataType::Null => {
-            if read_rules::is_bottom(true, field.is_nullable(), under_struct) {
-                return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
-            }
+    if field.data_type() == &DataType::Null {
+        if read_rules::is_bottom(true, field.is_nullable(), under_struct) {
+            return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
         }
-        _ if array.is_null(row) => {}
+        return Ok(false);
+    }
+    if array.is_null(row) { return Ok(false); }
+    check_present_cell(field, array, row)
+}
+
+fn checked_extension(field: &Field) -> bool {
+    matches!(extension(field), Some(crate::ExtensionType::Uri | crate::ExtensionType::TimestampTzRange))
+}
+
+fn check_present_cell(field: &Field, array: &dyn Array, row: usize) -> Result<bool> {
+    match field.data_type() {
         DataType::Timestamp(..) => return Ok(true),
         DataType::Utf8 if extension(field) == Some(crate::ExtensionType::Uri) => { UriParts::parse(array.as_string::<i32>().value(row))?; }
         DataType::Struct(fields) => {
@@ -470,32 +544,32 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
                 check_cell(child, column.as_ref(), row, true)?;
             }
         }
-        DataType::List(child) => {
-            let (values, range) = crate::parts::children(array, row)?;
-            for index in range {
-                check_cell(child, values, index, false)?;
-            }
-        }
-        DataType::FixedSizeList(child, _) => {
-            let (values, range) = crate::parts::children(array, row)?;
-            let count = range.len();
-            let mut endpoints = true;
-            for index in range {
-                endpoints &= check_cell(child, values, index, false)?;
-            }
-            if extension(field) == Some(crate::ExtensionType::TimestampTzRange) && !read_rules::reads_as(Shape::Bounds, count, endpoints, false) {
-                return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps"));
-            }
-        }
-        DataType::Map(child, _) => {
-            let (entries, range) = crate::parts::children(array, row)?;
-            for index in range {
-                check_cell(child, entries, index, false)?;
-            }
-        }
+        DataType::List(child) | DataType::Map(child, _) => check_children(child, array, row)?,
+        DataType::FixedSizeList(child, _) => check_fixed_children(field, child, array, row)?,
         _ => {}
     }
     Ok(false)
+}
+
+fn check_children(child: &Field, array: &dyn Array, row: usize) -> Result<()> {
+    let (values, range) = crate::parts::children(array, row)?;
+    for index in range {
+        check_cell(child, values, index, false)?;
+    }
+    Ok(())
+}
+
+fn check_fixed_children(field: &Field, child: &Field, array: &dyn Array, row: usize) -> Result<()> {
+    let (values, range) = crate::parts::children(array, row)?;
+    let count = range.len();
+    let mut endpoints = true;
+    for index in range {
+        endpoints &= check_cell(child, values, index, false)?;
+    }
+    if extension(field) == Some(crate::ExtensionType::TimestampTzRange) && !read_rules::reads_as(Shape::Bounds, count, endpoints, false) {
+        return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps"));
+    }
+    Ok(())
 }
 
 fn layout() -> Anomaly { Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow array and logical field layout disagree") }

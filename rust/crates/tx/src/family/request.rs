@@ -4,6 +4,9 @@
 //! cells in name order, and a decoder's caller ([`GuardedWrite::decode_canonical_request`]) refuses
 //! bytes that do not re-encode to themselves.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod request_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -78,7 +81,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
         otherwise: effects_of(required(otherwise, "a request's otherwise branch")?)?,
         requires: requires.into_iter().map(guard_of).collect::<Result<_>>()?,
         adapter: adapter.map(|adapter| {
-            if adapter.publication_intent.is_some() && adapter.publication_manifest.is_none() {
+            if !request_step::valid_publication(adapter.publication_intent.is_some(), adapter.publication_manifest.is_some()) {
                 return Err(invalid("A publication intent requires a manifest"));
             }
             Ok(AdapterSubmission {
@@ -157,10 +160,7 @@ fn guard(guard: &Guard) -> proto::Guard {
             }),
             Guard::CountAtMost { range, when } => Kind::CountAtMost(CountAtMost {
                 range: Some(count_range(range)),
-                when: Some((match when {
-                    When::Before => proto::When::Before,
-                    When::After => proto::When::After,
-                }) as i32),
+                when: Some(request_step::wire_choice(matches!(when, When::After), proto::When::Before as i32, proto::When::After as i32)),
             }),
         }),
     }
@@ -182,10 +182,12 @@ fn guard_of(guard: proto::Guard) -> Result<Guard> {
         },
         Kind::CountAtMost(count) => Guard::CountAtMost {
             range: count_range_of(count.range)?,
-            when: match proto::When::try_from(required(count.when, "a count guard's side")?) {
-                Ok(proto::When::Before) => When::Before,
-                Ok(proto::When::After) => When::After,
-                Ok(proto::When::Unspecified) | Err(_) => return Err(invalid("A tx outcome record names no guard side")),
+            when: match request_step::read_choice(
+                required(count.when, "a count guard's side")?, proto::When::Before as i32, proto::When::After as i32,
+            ) {
+                Some(false) => When::Before,
+                Some(true) => When::After,
+                None => return Err(invalid("A tx outcome record names no guard side")),
             },
         },
     })
@@ -320,17 +322,16 @@ fn row_effect_of(effect: proto::RowEffect) -> Result<RowEffect> {
 }
 
 fn history_access(access: HistoryAccess) -> i32 {
-    (match access {
-        HistoryAccess::Current => proto::HistoryAccess::Current,
-        HistoryAccess::Archive => proto::HistoryAccess::Archive,
-    }) as i32
+    request_step::wire_choice(
+        matches!(access, HistoryAccess::Archive), proto::HistoryAccess::Current as i32, proto::HistoryAccess::Archive as i32,
+    )
 }
 
 fn history_access_of(access: i32) -> Result<HistoryAccess> {
-    match proto::HistoryAccess::try_from(access) {
-        Ok(proto::HistoryAccess::Current) => Ok(HistoryAccess::Current),
-        Ok(proto::HistoryAccess::Archive) => Ok(HistoryAccess::Archive),
-        Ok(proto::HistoryAccess::Unspecified) | Err(_) => Err(invalid("A tx outcome record names no history access")),
+    match request_step::read_choice(access, proto::HistoryAccess::Current as i32, proto::HistoryAccess::Archive as i32) {
+        Some(false) => Ok(HistoryAccess::Current),
+        Some(true) => Ok(HistoryAccess::Archive),
+        None => Err(invalid("A tx outcome record names no history access")),
     }
 }
 
@@ -460,18 +461,13 @@ pub(crate) fn split_anchor(bytes: &[u8]) -> (Place, &[u8]) {
 const CUSTODY_EDEP_CANONICAL: &[u8] = b"\xffrtdb.custody-edep.v1\0";
 
 fn split_custody_edep(bytes: &[u8]) -> Result<(Option<u64>, &[u8])> {
-    let Some(stamped) = bytes.strip_prefix(CUSTODY_EDEP_CANONICAL) else {
-        return Ok((None, bytes));
-    };
-    let (version, payload) = stamped.split_first_chunk().ok_or_else(invalid_record)?;
-    Ok((Some(u64::from_be_bytes(*version)), payload))
+    let (version, payload) = request_step::read_stamp(bytes, CUSTODY_EDEP_CANONICAL, 8).map_err(|()| invalid_record())?;
+    let version = version.map(<[u8; 8]>::try_from).transpose().map_err(|_| invalid_record())?;
+    Ok((version.map(u64::from_be_bytes), payload))
 }
 
 fn bind_custody_edep(payload: Vec<u8>, dependency: Option<u64>) -> Vec<u8> {
-    match dependency {
-        Some(dependency) => [CUSTODY_EDEP_CANONICAL, &dependency.to_be_bytes(), &payload].concat(),
-        None => payload,
-    }
+    request_step::custody_payload(CUSTODY_EDEP_CANONICAL, dependency.map(u64::to_be_bytes), payload)
 }
 
 // The optional v1 prefix precedes the protobuf body and follows any anchor and custody prefixes.
@@ -492,11 +488,8 @@ fn bind_place(payload: Vec<u8>, anchor: Place) -> Vec<u8> {
 }
 
 fn split_client_admission_tag(bytes: &[u8]) -> Result<(Option<&[u8; 32]>, &[u8])> {
-    let Some(tagged) = bytes.strip_prefix(CLIENT_ADMISSION_CANONICAL) else {
-        return Ok((None, bytes));
-    };
-    let (tag, payload) = tagged.split_first_chunk().ok_or_else(invalid_record)?;
-    Ok((Some(tag), payload))
+    let (tag, payload) = request_step::read_stamp(bytes, CLIENT_ADMISSION_CANONICAL, 32).map_err(|()| invalid_record())?;
+    Ok((tag.map(<&[u8; 32]>::try_from).transpose().map_err(|_| invalid_record())?, payload))
 }
 
 // The optional v2 prefix names the authenticated stable actor of a submit that writes a fence or adds to an owner counter,
@@ -619,8 +612,7 @@ impl GuardedWrite {
         if let Some((_, submit)) = self.adapter_submit() {
             submit.validate_unit_ids()?;
         }
-        let bytes = self.canonical_request()?.as_bytes().len().saturating_add(self.client_admission_payload_bytes());
-        Ok(u64::try_from(bytes).unwrap_or(u64::MAX))
+        Ok(request_step::admission_bytes(self.canonical_request()?.as_bytes().len(), self.client_admission_payload_bytes()))
     }
 }
 

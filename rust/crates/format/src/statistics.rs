@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod statistics_step;
+
 use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
@@ -27,14 +30,14 @@ impl Mask {
         match self {
             Self::All => 0..len,
             Self::Span(span) => span.clone(),
-            Self::Selected { offset, rows } => *offset..*offset + rows.len(),
+            Self::Selected { offset, rows } => *offset..statistics_step::absolute_row(*offset, rows.len()),
         }
     }
 
     fn rows(&self, len: usize) -> impl Iterator<Item = usize> + '_ {
         let (span, selected) = match self {
             Self::Selected { offset, rows } => {
-                (0..0, Some(rows.set_indices().map(move |row| *offset + row)))
+                (0..0, Some(rows.set_indices().map(move |row| statistics_step::absolute_row(*offset, row))))
             }
             _ => (self.span(len), None),
         };
@@ -44,7 +47,7 @@ impl Mask {
     /// Whether the mask keeps `row`, a row of its span.
     fn keeps(&self, row: usize) -> bool {
         match self {
-            Self::Selected { offset, rows } => rows.value(row - *offset),
+            Self::Selected { offset, rows } => rows.value(statistics_step::relative_row(row, *offset)),
             _ => true,
         }
     }
@@ -52,7 +55,7 @@ impl Mask {
     fn count_in(&self, span: Range<usize>) -> usize {
         match self {
             Self::Selected { offset, rows } => {
-                let start = span.start - *offset;
+                let start = statistics_step::relative_row(span.start, *offset);
                 rows.inner().count_set_bits_offset(rows.offset() + start, span.len())
             }
             _ => span.len(),
@@ -60,7 +63,7 @@ impl Mask {
     }
 
     fn with_parent_validity(&self, array: &dyn Array) -> Option<Self> {
-        let Some(validity) = array.nulls().filter(|validity| validity.null_count() != 0) else {
+        let Some(validity) = array.nulls().filter(|validity| statistics_step::parent_has_nulls(validity.null_count())) else {
             // An explicit selection keeps unreferenced dense union child slots out of the fold.
             return matches!(self, Self::All).then(|| Self::Span(0..array.len()));
         };
@@ -287,22 +290,95 @@ fn column_value(column: ColumnSummary) -> Result<Value> {
                 ("min".into(), min.map_or(Value::Null, Value::F64)),
                 ("max".into(), max.map_or(Value::Null, Value::F64)),
             ])),
-            Flavour::Bytes(bloom, bounds) => {
-                let bloom = bloom.map(|bloom| bloom.to_bytes()).transpose()?;
-                let (min, max) = bounds.map_or((Value::Null, Value::Null), |bounds| {
-                    let (min, max) = bounds.into_parts();
-                    (Value::Binary(min), Value::Binary(max))
-                });
-                Value::Struct(StructFields::from([
-                    ("bloom".into(), bloom.map_or(Value::Null, Value::Binary)),
-                    ("min".into(), min),
-                    ("max".into(), max),
-                ]))
-            }
+            Flavour::Bytes(bloom, bounds) => byte_value(bloom, bounds)?,
         };
         fields.insert(name, value);
     }
     Ok(Value::Struct(fields))
+}
+
+fn byte_value(bloom: Option<BloomFilter>, bounds: Option<ByteBounds>) -> Result<Value> {
+    let bloom = bloom.map(|bloom| bloom.to_bytes()).transpose()?;
+    let (min, max) = bounds.map_or((Value::Null, Value::Null), |bounds| {
+        let (min, max) = bounds.into_parts();
+        (Value::Binary(min), Value::Binary(max))
+    });
+    Ok(Value::Struct(StructFields::from([
+        ("bloom".into(), bloom.map_or(Value::Null, Value::Binary)),
+        ("min".into(), min),
+        ("max".into(), max),
+    ])))
+}
+
+fn child_lists<'a>(
+    cells: impl ExactSizeIterator<Item = Option<&'a Flavour>> + Clone, nulls: Option<NullBuffer>,
+) -> Result<ArrayRef> {
+    let item = Arc::new(Field::new("$data$", DataType::Int32, false));
+    let mut ends = ListEnds::none();
+    let mut children = Vec::new();
+    for cell in cells {
+        let indices = match cell { Some(Flavour::Children(indices)) => indices.as_slice(), _ => &[] };
+        children.extend_from_slice(indices);
+        if !ends.push(indices.len()) { return Err(invalid("Statistics list offset overflow")); }
+    }
+    Ok(Arc::new(ListArray::try_new(item, OffsetBuffer::new(ScalarBuffer::from(ends.into_offsets())),
+        Arc::new(Int32Array::from(children)), nulls).map_err(invalid)?))
+}
+
+fn numeric_bounds<'a>(
+    cells: impl ExactSizeIterator<Item = Option<&'a Flavour>> + Clone, nulls: Option<NullBuffer>,
+) -> Result<ArrayRef> {
+    let mut fields = Vec::with_capacity(2);
+    let mut children: Vec<ArrayRef> = Vec::with_capacity(2);
+    for (lower, name) in [(true, "min"), (false, "max")] {
+        let bound = |cell: &Flavour| match cell { Flavour::Bounds(min, max) => if lower { *min } else { *max }, _ => None };
+        let nullable = cells.clone().flatten().any(|cell| bound(cell).is_none());
+        fields.push(Field::new(name, DataType::Float64, nullable));
+        children.push(Arc::new(Float64Array::from_iter(cells.clone().map(|cell| cell.and_then(bound)))));
+    }
+    Ok(Arc::new(StructArray::try_new(fields.into(), children, nulls).map_err(invalid)?))
+}
+
+fn byte_metadata<'a>(
+    cells: impl ExactSizeIterator<Item = Option<&'a Flavour>> + Clone, nulls: Option<NullBuffer>,
+) -> Result<ArrayRef> {
+    let blooms = cells.clone().map(|cell| match cell {
+        Some(Flavour::Bytes(bloom, _)) => bloom.as_ref(),
+        _ => None,
+    });
+    let bound = |lower: bool| BinaryArray::from_iter(cells.clone().map(|cell| match cell {
+        Some(Flavour::Bytes(_, Some(bounds))) => Some(if lower { bounds.parts().0 } else { bounds.parts().1 }),
+        _ => None,
+    }));
+    let fields = vec![
+        Field::new("bloom", DataType::Binary, true),
+        Field::new("min", DataType::Binary, true),
+        Field::new("max", DataType::Binary, true),
+    ].into();
+    let children: Vec<ArrayRef> = vec![Arc::new(build_blooms(blooms)?), Arc::new(bound(true)), Arc::new(bound(false))];
+    let bytes = StructArray::try_new(fields, children, nulls).map_err(invalid)?;
+    Ok(Arc::new(bytes))
+}
+
+fn flavour_array<'a>(
+    cells: impl ExactSizeIterator<Item = Option<&'a Flavour>> + Clone, example: &Flavour,
+) -> Result<(bool, ArrayRef)> {
+    let nulls = || flavour_nulls(cells.clone());
+    Ok(match example {
+        Flavour::Presence => (cells.clone().any(|cell| cell.is_none()), Arc::new(BooleanArray::from_iter(
+            cells.clone().map(|cell| cell.map(|_| true)),
+        ))),
+        Flavour::Child(_) => (true, Arc::new(Int32Array::from_iter(
+            cells.clone().map(|cell| match cell { Some(Flavour::Child(index)) => Some(*index), _ => None }),
+        ))),
+        Flavour::Children(_) => (true, child_lists(cells.clone(), nulls())?),
+        Flavour::Bounds(..) => (true, numeric_bounds(cells.clone(), nulls())?),
+        Flavour::Bytes(..) => (true, byte_metadata(cells.clone(), nulls())?),
+    })
+}
+
+fn flavour_nulls<'a>(cells: impl Iterator<Item = Option<&'a Flavour>> + Clone) -> Option<NullBuffer> {
+    cells.clone().any(|cell| cell.is_none()).then(|| NullBuffer::from(cells.map(|cell| cell.is_some()).collect::<Vec<_>>()))
 }
 
 fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
@@ -320,56 +396,7 @@ fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
     for name in flavours {
         let cells = || columns.iter().map(|column| column.flavours.get(name));
         let Some(example) = cells().flatten().next() else { continue };
-        let nulls = || (cells().any(|cell| cell.is_none())).then(|| NullBuffer::from(cells().map(|cell| cell.is_some()).collect::<Vec<_>>()));
-        let (nullable, array): (bool, ArrayRef) = match example {
-            Flavour::Presence => (cells().any(|cell| cell.is_none()), Arc::new(BooleanArray::from_iter(
-                cells().map(|cell| cell.map(|_| true)),
-            ))),
-            Flavour::Child(_) => (true, Arc::new(Int32Array::from_iter(
-                cells().map(|cell| match cell { Some(Flavour::Child(index)) => Some(*index), _ => None }),
-            ))),
-            Flavour::Children(_) => {
-                let item = Arc::new(Field::new("$data$", DataType::Int32, false));
-                let mut ends = ListEnds::none();
-                let mut children = Vec::new();
-                for cell in cells() {
-                    let indices = match cell { Some(Flavour::Children(indices)) => indices.as_slice(), _ => &[] };
-                    children.extend_from_slice(indices);
-                    if !ends.push(indices.len()) { return Err(invalid("Statistics list offset overflow")); }
-                }
-                (true, Arc::new(ListArray::try_new(item, OffsetBuffer::new(ScalarBuffer::from(ends.into_offsets())),
-                    Arc::new(Int32Array::from(children)), nulls()).map_err(invalid)?))
-            }
-            Flavour::Bounds(..) => {
-                let mut fields = Vec::with_capacity(2);
-                let mut children: Vec<ArrayRef> = Vec::with_capacity(2);
-                for (lower, name) in [(true, "min"), (false, "max")] {
-                    let bound = |cell: &Flavour| match cell { Flavour::Bounds(min, max) => if lower { *min } else { *max }, _ => None };
-                    let nullable = cells().flatten().any(|cell| bound(cell).is_none());
-                    fields.push(Field::new(name, DataType::Float64, nullable));
-                    children.push(Arc::new(Float64Array::from_iter(cells().map(|cell| cell.and_then(bound)))));
-                }
-                (true, Arc::new(StructArray::try_new(fields.into(), children, nulls()).map_err(invalid)?))
-            }
-            Flavour::Bytes(..) => {
-                let blooms = cells().map(|cell| match cell {
-                    Some(Flavour::Bytes(bloom, _)) => bloom.as_ref(),
-                    _ => None,
-                });
-                let bound = |lower: bool| BinaryArray::from_iter(cells().map(|cell| match cell {
-                    Some(Flavour::Bytes(_, Some(bounds))) => Some(if lower { bounds.parts().0 } else { bounds.parts().1 }),
-                    _ => None,
-                }));
-                let fields = vec![
-                    Field::new("bloom", DataType::Binary, true),
-                    Field::new("min", DataType::Binary, true),
-                    Field::new("max", DataType::Binary, true),
-                ].into();
-                let children: Vec<ArrayRef> = vec![Arc::new(build_blooms(blooms)?), Arc::new(bound(true)), Arc::new(bound(false))];
-                let bytes = StructArray::try_new(fields, children, nulls()).map_err(invalid)?;
-                (true, Arc::new(bytes))
-            }
-        };
+        let (nullable, array) = flavour_array(cells(), example)?;
         fields.push(Field::new(name, array.data_type().clone(), nullable));
         arrays.push(array);
     }
@@ -392,7 +419,7 @@ fn build_blooms<'a>(
             let mut target = ends.place(at).and_then(|place| values.get_mut(place))
                 .ok_or_else(|| invalid("Bloom metadata offsets pass its bytes"))?;
             bloom.write_bytes(&mut target)?;
-            if !target.is_empty() {
+            if !statistics_step::bloom_filled(target.len()) {
                 return Err(invalid("Bloom metadata serialized size disagrees with its offset"));
             }
         }
@@ -408,12 +435,12 @@ fn visible_run_spans<R: RunEndIndexType>(
     let physical = if rows.is_empty() {
         0..0
     } else {
-        runs.get_physical_index(rows.start)..runs.get_physical_index(rows.end - 1) + 1
+        runs.get_physical_index(rows.start)..runs.get_physical_index(statistics_step::last_row(rows.end)) + 1
     };
     let offset = runs.offset();
     let mut start = rows.start;
     let spans = runs.run_ends().values().iter().skip(physical.start).take(physical.len()).map(move |end| {
-        let end = (end.as_usize() - offset).min(rows.end);
+        let end = statistics_step::visible_end(end.as_usize(), offset, rows.end);
         let span = start..end;
         start = end;
         span
@@ -431,8 +458,8 @@ fn run_presence_count<R: RunEndIndexType>(
     for span in spans {
         let row = span.start;
         let selected = mask.count_in(span);
-        if selected != 0 && reader.stored(runs, row)? != rtdb_columnar::StoredCell::Absent {
-            count += selected;
+        if statistics_step::selected_run(selected) && reader.stored(runs, row)? != rtdb_columnar::StoredCell::Absent {
+            count = statistics_step::add_present(count, selected);
         }
     }
     i64::try_from(count).map_err(invalid)
@@ -569,13 +596,13 @@ fn present_cells(field: &Field, array: &dyn Array, mask: &Mask) -> Option<usize>
     let data_type = array.data_type();
     let flat = data_type.is_primitive() || matches!(data_type, DataType::Boolean | DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_));
     let list = matches!(data_type, DataType::List(_) | DataType::FixedSizeList(_, _));
-    if !(flat || list) || field.data_type() != data_type || !field.metadata().is_empty() { return None; }
+    if !statistics_step::validity_suffices(flat, list, field.data_type() == data_type, !field.metadata().is_empty()) { return None; }
     Some(validity_count(array, mask))
 }
 
 fn validity_count(array: &dyn Array, mask: &Mask) -> usize {
     match mask {
-        Mask::All => array.len() - array.null_count(),
+        Mask::All => statistics_step::valid_cells(array.len(), array.null_count()),
         _ if array.null_count() == 0 => mask.count_in(mask.span(array.len())),
         _ => mask.rows(array.len()).filter(|row| array.is_valid(*row)).count(),
     }

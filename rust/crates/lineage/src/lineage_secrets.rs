@@ -18,6 +18,11 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;
 
+#[path = "lineage_secrets_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lineage_secrets_step;
+use lineage_secrets_step as step;
+
 mod stored;
 
 fn record(database: Uuid) -> Result<Passthrough> {
@@ -65,7 +70,7 @@ impl FamilyBirth {
 }
 
 pub async fn write_birth(store: &UnitStore, database: Uuid, parent: Uuid) -> Result<()> {
-    let birth = if database == parent {
+    let birth = if step::starts_family(database.as_u128(), parent.as_u128()) {
         FamilyBirth::Root(database)
     } else {
         FamilyBirth::Member(lineage_of(store, parent).await?)
@@ -98,7 +103,7 @@ pub async fn replaced_regions(store: &UnitStore, database: Uuid) -> Result<Repla
     let founder = lineage_of(store, database).await?;
     match read_replaced(store, founder).await? {
         Some(replaced) => Ok(replaced),
-        None if origin(store, database).await? == Some(Origin::Abroad) => Err(unnamed_region(database)),
+        None if step::needs_region_record(origin(store, database).await? == Some(Origin::Abroad), false) => Err(unnamed_region(database)),
         None => Ok(ReplacedRegions::default()),
     }
 }
@@ -197,7 +202,7 @@ pub async fn record_region_destruction(
 /// The founder's permanent register lists `database` before its birth record is written, so that each import of the family
 /// finds the others there.
 pub async fn inherit_birth(store: &UnitStore, database: Uuid, founder: Uuid, replaced: &ReplacedRegions) -> Result<()> {
-    if replaced.is_empty() { return Err(unnamed_region(database)); }
+    if step::needs_region_record(true, !replaced.is_empty()) { return Err(unnamed_region(database)); }
     require_foreign(store, database, founder).await?;
     match replaced_record(founder)?.write(store, framed(REPLACED_FORMAT, &replaced.encode())).await {
         Ok(_) => {}
@@ -217,17 +222,17 @@ pub async fn inherit_birth(store: &UnitStore, database: Uuid, founder: Uuid, rep
 /// the successor of a replacement that never flushed.
 pub async fn rejoin_birth(store: &UnitStore, database: Uuid, founder: Uuid) -> Result<()> {
     require_foreign(store, database, founder).await?;
-    if read_replaced(store, founder).await?.is_none() { return Err(unnamed_region(database)); }
+    if step::needs_region_record(true, read_replaced(store, founder).await?.is_some()) { return Err(unnamed_region(database)); }
     write_family(store, database, FamilyBirth::Root(founder)).await
 }
 
 async fn require_foreign(store: &UnitStore, database: Uuid, founder: Uuid) -> Result<()> {
-    if database == founder || has_birth(store, founder).await? {
+    if !step::foreign_candidate(database.as_u128(), founder.as_u128()) || has_birth(store, founder).await? {
         return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
             format!("{database} can inherit only a fork family founded outside this storage domain")));
     }
     // Before any write, so that a refused import leaves no region on a family that may still be founded here.
-    if read_birth(store, database).await?.is_some_and(|birth| birth.founder() != founder) {
+    if step::birth_conflicts(read_birth(store, database).await?.map(|birth| birth.founder().as_u128()), founder.as_u128()) {
         return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD, format!("{database} was already born into another fork family")));
     }
     Ok(())
@@ -236,10 +241,9 @@ async fn require_foreign(store: &UnitStore, database: Uuid, founder: Uuid) -> Re
 /// The founder of the fork family `database` roots in this storage domain.
 /// Only a local founder or a replacement with an inherited birth roots the family.
 pub async fn family_root(store: &UnitStore, database: Uuid) -> Result<Option<Uuid>> {
-    Ok(match read_birth(store, database).await? {
-        Some(FamilyBirth::Root(founder)) => Some(founder),
-        Some(FamilyBirth::Member(_)) | None => None,
-    })
+    Ok(read_birth(store, database).await?.and_then(|birth| {
+        step::root_founder(matches!(birth, FamilyBirth::Root(_)), birth.founder().as_u128()).map(Uuid::from_u128)
+    }))
 }
 
 /// How a database came into this storage domain, by its birth record.
@@ -256,7 +260,7 @@ pub(crate) enum Origin {
 /// `None` for a database that was never born here, or whose disposal removed the record.
 pub(crate) async fn origin(store: &UnitStore, database: Uuid) -> Result<Option<Origin>> {
     Ok(read_birth(store, database).await?.map(|birth| match birth {
-        FamilyBirth::Root(founder) if founder == database => Origin::Founder,
+        FamilyBirth::Root(founder) if !step::imported_root(database.as_u128(), founder.as_u128()) => Origin::Founder,
         FamilyBirth::Root(_) => Origin::Abroad,
         FamilyBirth::Member(_) => Origin::Member,
     }))
@@ -267,11 +271,10 @@ fn recovery_record(founder: Uuid) -> Result<Passthrough> {
 }
 
 fn recovery_binding(store: &UnitStore) -> Result<bytes::Bytes> {
-    match store.recovery_bucket() {
-        None => Ok(framed(0, &[])),
-        Some("") => Err(Anomaly::from_code(crate::errors::BIRTH_RECORD, "Recovery requires a named bucket")),
-        Some(bucket) => Ok(framed(1, bucket.as_bytes())),
-    }
+    let bucket = store.recovery_bucket();
+    let format = step::recovery_format(bucket.map(str::len))
+        .ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_RECORD, "Recovery requires a named bucket"))?;
+    Ok(framed(format, bucket.unwrap_or_default().as_bytes()))
 }
 
 /// Read the first family commission independently of the current attachment.
@@ -287,7 +290,7 @@ async fn require_family_medium(store: &UnitStore, founder: Uuid) -> Result<()> {
             "The fork family has no recovery commission")),
         Err(error) => return Err(error.into()),
     };
-    if commissioned != recovery_binding(store)? {
+    if !step::commission_matches(&commissioned, &recovery_binding(store)?) {
         return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD, "The mounted recovery bucket differs from the family's commission"));
     }
     Ok(())
@@ -310,7 +313,7 @@ async fn write_family(store: &UnitStore, database: Uuid, birth: FamilyBirth) -> 
 
 /// Removes a disposed database's birth record.
 pub async fn forget_birth(store: &UnitStore, database: Uuid) -> Result<()> {
-    if let Some(birth) = read_birth(store, database).await? && birth.founder() != database {
+    if let Some(birth) = read_birth(store, database).await? && step::release_lease(database.as_u128(), birth.founder().as_u128()) {
         let founder = birth.founder();
         super::lineage::hold_fence::delete_lease(store, founder, database).await?;
     }
@@ -359,7 +362,7 @@ impl KeyHomeLineageSecrets {
     /// Destroys the lineage key of the fork family `founder` founded: every keyring and keyed iid of the family becomes
     /// underivable, and no import adopts the key again. Only [`Self::destroy_last_member`] calls it.
     async fn destroy(&self, founder: Uuid) -> Result<()> {
-        self.0.founders.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, known| *known != founder);
+        self.0.founders.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, known| step::retain_cached_founder(known.as_u128(), founder.as_u128()));
         self.0.keys.delete(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
@@ -367,7 +370,7 @@ impl KeyHomeLineageSecrets {
     /// inherited root releases its own member lease first, since no founder record here will.
     pub async fn destroy_last_member(&self, condemned: CondemnedFamily) -> Result<()> {
         let [database, founder] = [condemned.last(), condemned.founder()].map(|id| id.uuid());
-        if database != founder {
+        if step::release_lease(database.as_u128(), founder.as_u128()) {
             super::lineage::hold_fence::delete_lease(self.0.store.as_ref(), founder, database).await?;
         }
         super::lineage::hold_fence::retire_slot(self.0.store.as_ref(), founder, self.destroy(founder)).await
@@ -417,7 +420,7 @@ impl Families {
         let founder = lineage_of(self.store.as_ref(), database).await?;
         // A family's key is created when its first publication is sealed, which can come after its first open. The key of an
         // imported family is only ever adopted. A member recorded before that finds none, and never makes another one.
-        if read_replaced(self.store.as_ref(), founder).await?.is_none() {
+        if step::create_local_key(read_replaced(self.store.as_ref(), founder).await?.is_some()) {
             self.keys.create(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))?;
         }
         self.founders.lock().unwrap_or_else(PoisonError::into_inner).insert(database, founder, 1);

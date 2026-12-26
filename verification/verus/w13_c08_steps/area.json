@@ -1,0 +1,1113 @@
+{
+  "summary": "Pure transaction request, publication, retained receipt, row selection, writer append and due reporting decisions.",
+  "caller_sources": [
+    "rust/crates/tx/src/family/request.rs",
+    "rust/crates/tx/src/publication.rs",
+    "rust/crates/tx/src/transact/receipts.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
+    "rust/crates/writer/src/pipeline/writer/append.rs",
+    "rust/crates/writer/src/due.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::request_step::valid_publication": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::request_step::wire_choice": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::request_step::read_choice": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::request_step::strip_tag": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::request_step::take_field": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::request_step::read_stamp": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::request_step::prepend_stamp": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::request_step::custody_payload": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::request_step::admission_total": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::request_step::admission_bytes": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::publication_step::single_cell": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::publication_step::split_arm": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::publication_step::fragment_allowed": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::publication_step::writer_control": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::publication_step::reads_condition": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::publication_step::scope_admitted": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::publication_step::use_catalog": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::publication_step::placement": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::publication_step::reads_arms": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::publication_step::stage_guards": "rust/crates/tx/src/publication/publication_step.rs",
+    "proof::receipts_step::disclose": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::receipts_step::occupied": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::receipts_step::consumed": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::receipts_step::selected_body": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::receipts_step::original_replay": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::receipts_step::consumed_body": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::receipts_step::abandon": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::receipts_step::write_replay": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::receipts_step::completed_write": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::receipts_step::write_lookup": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "proof::rows_step::table_generation": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::family_member": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::row_address_valid": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::change_committed": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::change_valid": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::in_suffix": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::written_here": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::index_witness": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::prefix_safe": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::definition_visible": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::append_step::sections": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::client_command": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::tail_frame": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::span_complete": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::tail_digest": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::capture_matches": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::empty_group": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::offload": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::safe_lower": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::same_epoch": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::due_step::issuer": "rust/crates/writer/src/due/due_step.rs",
+    "proof::due_step::follow_up_pair": "rust/crates/writer/src/due/due_step.rs",
+    "proof::due_step::evidence_fields": "rust/crates/writer/src/due/due_step.rs",
+    "proof::due_step::hold_close_scope": "rust/crates/writer/src/due/due_step.rs",
+    "proof::due_step::firing_time": "rust/crates/writer/src/due/due_step.rs",
+    "proof::due_step::merge_entry": "rust/crates/writer/src/due/due_step.rs",
+    "proof::due_step::registry_needed": "rust/crates/writer/src/due/due_step.rs",
+    "proof::due_step::pool_level": "rust/crates/writer/src/due/due_step.rs",
+    "proof::due_step::cover": "rust/crates/writer/src/due/due_step.rs",
+    "proof::due_step::seal_position": "rust/crates/writer/src/due/due_step.rs",
+    "proof::laws::scoped_publication_needs_home": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::laws::consumed_stock_stays_blocked": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::laws::larger_groups_keep_offload": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::laws::committed_suffix_monotone": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::laws::admission_includes_both_components": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::laws::request_round_trip": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::laws::publication_retention": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::laws::row_suffix": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::laws::sealed_tail": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::laws::follow_up_owner": "verification/verus/w13_c08_steps/laws.rs",
+    "proof::laws::redaction_is_occupied": "verification/verus/w13_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w13_c08_request_step_valid_publication": {
+      "defect": "Rejects an intent backed by a manifest.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    !intent || manifest\n}",
+          "replace": "    !intent && manifest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "valid_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_request_step_wire_choice": {
+      "defect": "Exchanges the two non-default protobuf variants.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    if second { second_tag } else { first_tag }\n}",
+          "replace": "    if second { first_tag } else { second_tag }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "wire_choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_request_step_read_choice": {
+      "defect": "Accepts an unknown variant as the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    if tag == first_tag { Some(false) }\n    else if tag == second_tag { Some(true) }\n    else { None }\n}",
+          "replace": "    if tag == first_tag { Some(false) }\n    else if tag == second_tag { Some(true) }\n    else { Some(false) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "read_choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_request_step_strip_tag": {
+      "defect": "Returns the matched tag instead of the suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    if bytes.len() < tag.len() { return None; }\n    let (prefix, rest) = bytes.split_at(tag.len());\n    if prefix == tag {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ =~= tag@); }\n        Some(rest)\n    } else {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ != tag@); }\n        None\n    }\n}",
+          "replace": "    if bytes.len() < tag.len() { return None; }\n    let (prefix, rest) = bytes.split_at(tag.len());\n    if prefix == tag {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ =~= tag@); }\n        Some(prefix)\n    } else {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ != tag@); }\n        None\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "strip_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_request_step_take_field": {
+      "defect": "Rejects a complete field with an empty payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    if bytes.len() < width { None } else { Some(bytes.split_at(width)) }\n}",
+          "replace": "    if bytes.len() <= width { None } else { Some(bytes.split_at(width)) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "take_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_request_step_read_stamp": {
+      "defect": "Treats a truncated stamp as an unstamped request.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    match strip_tag(bytes, tag) {\n        None => Ok((None, bytes)),\n        Some(rest) => match take_field(rest, width) {\n            Some((field, payload)) => Ok((Some(field), payload)),\n            None => Err(()),\n        },\n    }\n}",
+          "replace": "    match strip_tag(bytes, tag) {\n        None => Ok((None, bytes)),\n        Some(rest) => match take_field(rest, width) {\n            Some((field, payload)) => Ok((Some(field), payload)),\n            None => Ok((None, bytes)),\n        },\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "read_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_request_step_prepend_stamp": {
+      "defect": "Omits the dependency field from a stamped request.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    let mut bytes = Vec::with_capacity(tag.len() + field.len() + payload.len());\n    bytes.extend_from_slice(tag);\n    bytes.extend_from_slice(field);\n    bytes.extend_from_slice(payload);\n    bytes\n}",
+          "replace": "    let mut bytes = Vec::with_capacity(tag.len() + field.len() + payload.len());\n    bytes.extend_from_slice(tag);\n    bytes.extend_from_slice(payload);\n    bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "prepend_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_request_step_custody_payload": {
+      "defect": "Loses an unstamped body.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    match field {\n        Some(value) => prepend_stamp(tag, &value, &payload),\n        None => payload,\n    }\n}",
+          "replace": "    match field {\n        Some(value) => prepend_stamp(tag, &value, &payload),\n        None => Vec::new(),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "custody_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_request_step_admission_total": {
+      "defect": "Subtracts the admission payload from the canonical size.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    encoded.saturating_add(admission)\n}",
+          "replace": "    encoded.saturating_sub(admission)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "admission_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_request_step_admission_bytes": {
+      "defect": "Bills only the canonical bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    admission_total(encoded, admission) as u64\n}",
+          "replace": "    encoded as u64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "admission_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_publication_step_single_cell": {
+      "defect": "Extends a singleton to the first cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "find": "    match number {\n        Some(n) => Some((n, n)),\n        None => None,\n    }\n}",
+          "replace": "    match number {\n        Some(n) => Some((0, n)),\n        None => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "function": "single_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_publication_step_split_arm": {
+      "defect": "Drops the condition on a supplied alternative.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "find": "    match arm {\n        Some((condition, ops)) => (Some(condition), ops),\n        None => (None, Vec::new()),\n    }\n}",
+          "replace": "    match arm {\n        Some((condition, ops)) => (None, ops),\n        None => (None, Vec::new()),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "function": "split_arm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_publication_step_fragment_allowed": {
+      "defect": "Rejects ordinary adds without a procedure.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "find": "    !matches!(adds_procedure, Some(true))\n}",
+          "replace": "    adds_procedure.is_none()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "function": "fragment_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_publication_step_writer_control": {
+      "defect": "Lets a staged part install a fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "find": "    sweep || reclaim || seed || expire || fence\n}",
+          "replace": "    sweep || reclaim || seed || expire\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "function": "writer_control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_publication_step_reads_condition": {
+      "defect": "Skips a condition without explicit guards.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "find": "    guards != 0 || condition\n}",
+          "replace": "    guards != 0 && condition\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "function": "reads_condition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_publication_step_scope_admitted": {
+      "defect": "Admits scoped uniqueness outside Home.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "find": "    home || !scoped_unique\n}",
+          "replace": "    home || scoped_unique\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "function": "scope_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_publication_step_use_catalog": {
+      "defect": "Forgets a known table outside Home.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "find": "    known || home\n}",
+          "replace": "    known && home\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "function": "use_catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_publication_step_placement": {
+      "defect": "Ignores placement declared by the selected arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "find": "    match declared {\n        Some(class) => class,\n        None => catalog,\n    }\n}",
+          "replace": "    match declared {\n        Some(_) => catalog,\n        None => catalog,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "function": "placement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_publication_step_reads_arms": {
+      "defect": "Discards a primary-arm read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "find": "    if primary { true } else { fallback() }\n}",
+          "replace": "    if primary { false } else { fallback() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "function": "reads_arms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_publication_step_stage_guards": {
+      "defect": "Omits the condition's admission guards.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "find": "    match group {\n        Some(guards) => guards,\n        None => &[],\n    }\n}",
+          "replace": "    match group {\n        Some(_) => &[],\n        None => &[],\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/publication_step.rs",
+          "function": "stage_guards",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_disclose": {
+      "defect": "Loses the position of a redacted receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "    match row {\n        Row::Body(body) => Ok(body),\n        Row::Redacted(at) => Err(Denial::Unverifiable(at)),\n        Row::Expired(time) => Err(Denial::Expired(time)),\n    }\n}",
+          "replace": "    match row {\n        Row::Body(body) => Ok(body),\n        Row::Redacted(at) => Err(Denial::Unverifiable(0)),\n        Row::Expired(time) => Err(Denial::Expired(time)),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "disclose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_occupied": {
+      "defect": "Treats a read failure as a vacant key.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "    match selected {\n        Ok(row) => Ok(row.is_some()),\n        Err(error) => Err(error),\n    }\n}",
+          "replace": "    match selected {\n        Ok(row) => Ok(row.is_some()),\n        Err(_) => Ok(false),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "occupied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_consumed": {
+      "defect": "Counts a refused publication as consumed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "pub(crate) fn consumed(intent: bool, refused: bool) -> bool {\n    intent && !refused\n}",
+          "replace": "pub(crate) fn consumed(intent: bool, refused: bool) -> bool {\n    intent\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "consumed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_selected_body": {
+      "defect": "Turns an undisclosable body into absence.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "    match row {\n        Some(Ok(body)) => Ok(Some(body)),\n        Some(Err(error)) => Err(error),\n        None => Ok(None),\n    }\n}",
+          "replace": "    match row {\n        Some(Ok(body)) => Ok(Some(body)),\n        Some(Err(_)) => Ok(None),\n        None => Ok(None),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "selected_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_original_replay": {
+      "defect": "Drops an available original during replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "    match body {\n        Some(value) => Some(replay(value)),\n        None => None,\n    }\n}",
+          "replace": "    match body {\n        Some(_) => None,\n        None => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "original_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_consumed_body": {
+      "defect": "Reverses the retention check for held stock.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "    if consumed { Some(body) } else { None }\n}",
+          "replace": "    if consumed { None } else { Some(body) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "consumed_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_abandon": {
+      "defect": "Releases consumed stock after the answer expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "    match expiry {\n        None => Publication::Release,\n        Some(true) => Publication::Expired,\n        Some(false) => Publication::Conflict,\n    }\n}",
+          "replace": "    match expiry {\n        None => Publication::Release,\n        Some(true) => Publication::Release,\n        Some(false) => Publication::Conflict,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "abandon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_write_replay": {
+      "defect": "Refuses an exact replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "    match verdict {\n        Comparison::Replay(receipt) => Ok(receipt),\n        Comparison::Conflict => Err(()),\n    }\n}",
+          "replace": "    match verdict {\n        Comparison::Replay(receipt) => Err(()),\n        Comparison::Conflict => Err(()),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "write_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_completed_write": {
+      "defect": "Refuses a vacant write slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "    match verdict {\n        Some(result) => match write_replay(result) {\n            Ok(receipt) => Ok(Some(receipt)),\n            Err(()) => Err(()),\n        },\n        None => Ok(None),\n    }\n}",
+          "replace": "    match verdict {\n        Some(result) => match write_replay(result) {\n            Ok(receipt) => Ok(Some(receipt)),\n            Err(()) => Err(()),\n        },\n        None => Err(()),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "completed_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_receipts_step_write_lookup": {
+      "defect": "Reports absence before missing reads arrive.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "    match lookup {\n        Selection::NeedReads(keys) => Ok(Selection::NeedReads(keys)),\n        Selection::Found(verdict) => match completed_write(verdict) {\n            Ok(answer) => Ok(Selection::Found(answer)),\n            Err(()) => Err(()),\n        },\n    }\n}",
+          "replace": "    match lookup {\n        Selection::NeedReads(keys) => Ok(Selection::Found(None)),\n        Selection::Found(verdict) => match completed_write(verdict) {\n            Ok(answer) => Ok(Selection::Found(answer)),\n            Err(()) => Err(()),\n        },\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "function": "write_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_rows_step_table_generation": {
+      "defect": "Starts an undefined table at generation one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    match generation {\n        Some(n) => n,\n        None => 0,\n    }\n}",
+          "replace": "    match generation {\n        Some(n) => n,\n        None => 1,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "table_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_rows_step_family_member": {
+      "defect": "Accepts a family entry with a suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    match split {\n        Some((place, 0)) => Some(place),\n        _ => None,\n    }\n}",
+          "replace": "    match split {\n        Some((place, _)) => Some(place),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "family_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_rows_step_row_address_valid": {
+      "defect": "Admits an empty row id.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    place_len <= u16::MAX as usize && id_len != 0\n}",
+          "replace": "    place_len <= u16::MAX as usize\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "row_address_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_rows_step_change_committed": {
+      "defect": "Accepts the uncommitted zero position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    position != 0 && position <= head\n}",
+          "replace": "    position <= head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "change_committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_rows_step_change_valid": {
+      "defect": "Allows valid addressing to excuse a future change.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    change_committed(position, head) && row_address_valid(place_len, id_len)\n}",
+          "replace": "    change_committed(position, head) || row_address_valid(place_len, id_len)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "change_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_rows_step_in_suffix": {
+      "defect": "Includes the basis itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    position > since\n}",
+          "replace": "    position >= since\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "in_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_rows_step_written_here": {
+      "defect": "Permits a put from a different commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    matches!(written, Some(at) if at == position)\n}",
+          "replace": "    written.is_some()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "written_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_rows_step_index_witness": {
+      "defect": "Accepts an index put lacking the row address.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    match address {\n        Some(bytes) => bytes == row,\n        None => false,\n    }\n}",
+          "replace": "    match address {\n        Some(bytes) => bytes == row,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "index_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_rows_step_prefix_safe": {
+      "defect": "Reuses an absence across clock expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    !bound && !series && !expires && !restricted\n}",
+          "replace": "    !bound && !series && !restricted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "prefix_safe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_rows_step_definition_visible": {
+      "defect": "Uses a definition belonging to another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    same_database && defined <= through\n}",
+          "replace": "    defined <= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "definition_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_append_step_sections": {
+      "defect": "Uses empty entry sections even after decision materialization.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    match decision {\n        Some(body) => body,\n        None => entry,\n    }\n}",
+          "replace": "    match decision {\n        Some(_) => entry,\n        None => entry,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_append_step_client_command": {
+      "defect": "Reserves headroom only when the command also places a pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    turn || pin\n}",
+          "replace": "    turn && pin\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "client_command",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_append_step_tail_frame": {
+      "defect": "Hashes interior frames as tails.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    at == last\n}",
+          "replace": "    at <= last\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "tail_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_append_step_span_complete": {
+      "defect": "Accepts extra sealed frames.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    actual == expected\n}",
+          "replace": "    actual >= expected\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "span_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_append_step_tail_digest": {
+      "defect": "Discards the final read-back hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    match last {\n        Some(tail) => tail,\n        None => None,\n    }\n}",
+          "replace": "    match last {\n        Some(_) => None,\n        None => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "tail_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_append_step_capture_matches": {
+      "defect": "Accepts an older captured position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    captured == write\n}",
+          "replace": "    captured <= write\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "capture_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_append_step_empty_group": {
+      "defect": "Skips the only frame in a singleton batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    frames == 0\n}",
+          "replace": "    frames <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "empty_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_append_step_offload": {
+      "defect": "Keeps the first full worker on the writer task.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "pub(crate) fn offload(parallel: bool, frames: usize) -> bool {\n    parallel && frames >= 4\n}",
+          "replace": "pub(crate) fn offload(parallel: bool, frames: usize) -> bool {\n    parallel && frames > 4\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "offload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_append_step_safe_lower": {
+      "defect": "Invents an epoch lower bound before the first witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    match witness {\n        Some(time) => time,\n        None => floor,\n    }\n}",
+          "replace": "    match witness {\n        Some(time) => time,\n        None => 0,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "safe_lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_append_step_same_epoch": {
+      "defect": "Allows refresh into a successor tenure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    observed == current\n}",
+          "replace": "    observed >= current\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "same_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_due_step_issuer": {
+      "defect": "Charges the reader for a condemned rewrite.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "find": "    match rewrite {\n        Some(owner) => owner,\n        None => database,\n    }\n}",
+          "replace": "    match rewrite {\n        Some(_) => database,\n        None => database,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_due_step_follow_up_pair": {
+      "defect": "Places a rewrite on the issuer instead of the reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "find": "    if rewrite { (member, issuer) } else { (issuer, member) }\n}",
+          "replace": "    (issuer, member)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "follow_up_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_due_step_evidence_fields": {
+      "defect": "Drops the member evidence for frame destruction.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "find": "    match evidence {\n        Evidence::Review(turn) => (Owed::Review(turn), None, None),\n        Evidence::Retire => (Owed::Retire, None, None),\n        Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),\n        Evidence::Destroy(f) => (Owed::Destroy, None, Some(f)),\n    }\n}",
+          "replace": "    match evidence {\n        Evidence::Review(turn) => (Owed::Review(turn), None, None),\n        Evidence::Retire => (Owed::Retire, None, None),\n        Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),\n        Evidence::Destroy(f) => (Owed::Destroy, None, None),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "evidence_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_due_step_hold_close_scope": {
+      "defect": "Allows an erase position on a hold close.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "find": "pub(crate) fn hold_close_scope(owner: u32, home: u32, erase: u64) -> bool {\n    owner == home && erase == 0\n}",
+          "replace": "pub(crate) fn hold_close_scope(owner: u32, home: u32, erase: u64) -> bool {\n    owner == home\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "hold_close_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_due_step_firing_time": {
+      "defect": "Ranks immediate work as a scheduled timer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "find": "    match deadline {\n        Deadline::Immediate => None,\n        Deadline::Scheduled(time) => Some(time),\n        Deadline::Reclaim(due) => due,\n    }\n}",
+          "replace": "    match deadline {\n        Deadline::Immediate => Some(0),\n        Deadline::Scheduled(time) => Some(time),\n        Deadline::Reclaim(due) => due,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "firing_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_due_step_merge_entry": {
+      "defect": "Overwrites the first duty without joining duplicate keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "find": "    match current {\n        None => incoming,\n        Some(first) => join(first, incoming),\n    }\n}",
+          "replace": "    match current {\n        None => incoming,\n        Some(_) => incoming,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "merge_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_due_step_registry_needed": {
+      "defect": "Skips the staged registry when it only exists in the live head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "find": "    catalog || live\n}",
+          "replace": "    catalog && live\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "registry_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_due_step_pool_level": {
+      "defect": "Requires a writer wake for an archive review.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "find": "    pool_job || archive_review\n}",
+          "replace": "    pool_job\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "pool_level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_due_step_cover": {
+      "defect": "Classifies a sealed report as a cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "find": "    seal.is_none()\n}",
+          "replace": "    seal.is_some()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c08_due_step_seal_position": {
+      "defect": "Loses the physical log position of a seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "find": "    if sealed { Some(lsn) } else { None }\n}",
+          "replace": "    if sealed { Some(0) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "seal_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

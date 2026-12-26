@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pressure_step;
+
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -61,9 +64,9 @@ impl StagingRoom {
     pub const UNBOUNDED: Self = Self { free: u64::MAX, bound: None };
 
     pub fn require(&self, staged: u64) -> Result<()> {
-        if staged <= self.free { return Ok(()); }
+        if pressure_step::staging_fits(staged, self.free) { return Ok(()); }
         Err(self.bound.map_or_else(
-            || WritePressure::UnpublishedBytes.into_anomaly(), |(read, limits)| limits.refuse(read.saturating_add(staged)),
+            || WritePressure::UnpublishedBytes.into_anomaly(), |(read, limits)| limits.refuse(pressure_step::total_bytes(read, staged)),
         ))
     }
 }
@@ -71,10 +74,10 @@ impl StagingRoom {
 /// Err(UnpublishedBytes) iff unpublished + batch > l.unpublished_bytes;
 /// Err(CompactionBacklog) iff max_l0 >= l.l0_files_per_table (max over the tables the batch touches).
 pub fn admit_bytes(unpublished: u64, batch: u64, max_l0: u32, l: &Limits) -> std::result::Result<(), WritePressure> {
-    if unpublished.checked_add(batch).is_none_or(|total| total > l.unpublished_bytes) {
+    if pressure_step::bytes_exceed(unpublished, batch, l.unpublished_bytes) {
         return Err(WritePressure::UnpublishedBytes);
     }
-    if max_l0 >= l.l0_files_per_table {
+    if pressure_step::backlogged(max_l0, l.l0_files_per_table) {
         return Err(WritePressure::CompactionBacklog);
     }
     Ok(())
@@ -117,7 +120,7 @@ impl UnpublishedBudget {
     /// Live bytes plus admitted bytes not yet absorbed: the `unpublished` input to [`admit_bytes`].
     pub fn unpublished(&self) -> u64 { Self::total(*self.live.lock(), &self.budget) }
 
-    fn total(live: u64, budget: &MemoryBudget) -> u64 { live.saturating_add(budget.used_bytes() as u64) }
+    fn total(live: u64, budget: &MemoryBudget) -> u64 { pressure_step::total_bytes(live, budget.used_bytes() as u64) }
 
     /// Records the live index's retained bytes after an apply or an absorb.
     pub fn set_live(&self, bytes: u64) { *self.live.lock() = bytes; }
@@ -164,8 +167,8 @@ impl UnpublishedBudget {
 
     fn grow(&self, reservation: &mut MemoryReservation, to: u64) -> Result<()> {
         let live = self.live.lock();
-        let extra = to.saturating_sub(reservation.bytes() as u64);
-        if Self::total(*live, &self.budget).checked_add(extra).is_none_or(|total| total > self.limits.unpublished_bytes) {
+        let extra = pressure_step::additional_bytes(to, reservation.bytes() as u64);
+        if pressure_step::bytes_exceed(Self::total(*live, &self.budget), extra, self.limits.unpublished_bytes) {
             return Err(WritePressure::UnpublishedBytes.into_anomaly());
         }
         let to = usize::try_from(to).map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())?;
@@ -223,14 +226,14 @@ impl Admission {
     /// refuses `Overloaded{UnpublishedBytes}`, and a read's refuses as its budget does. A typed read's speculative ceiling
     /// refuses past it the same way, whichever path charges.
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
-        let charged = self.charged.checked_add(bytes).ok_or_else(|| match &self.scope {
+        let charged = pressure_step::charge_target(self.charged, bytes).ok_or_else(|| match &self.scope {
             Scope::Unpublished { .. } => WritePressure::UnpublishedBytes.into_anomaly(),
             Scope::Erasing { .. } | Scope::Read | Scope::Typed => Anomaly::from_code(
                 crate::errors::READ_ADMISSION,
                 "A read's charge exceeds addressable memory",
             ),
         })?;
-        if self.ceiling.is_some_and(|ceiling| charged > ceiling) {
+        if pressure_step::above_ceiling(charged, self.ceiling) {
             return Err(rtdb_typed::optimizer::over_allowance());
         }
         if charged > self.reserved() {
@@ -254,7 +257,7 @@ impl Admission {
             Scope::Unpublished { budget, .. } => Some(budget.limits),
             Scope::Erasing { .. } | Scope::Read | Scope::Typed => None,
         };
-        let Some(target) = self.reservation.bytes().checked_add(more) else {
+        let Some(target) = pressure_step::prefetch_target(self.reservation.bytes(), more) else {
             return Err(limits.map_or_else(
                 || Anomaly::from_code(crate::errors::READ_ADMISSION, "A read's charge exceeds addressable memory"),
                 |limits| limits.refuse(u64::MAX),
@@ -272,11 +275,11 @@ impl Admission {
         match &self.scope {
             Scope::Unpublished { budget, .. } => {
                 let free = budget.limits.unpublished_bytes.saturating_sub(budget.unpublished());
-                self.reserved().saturating_sub(self.charged).saturating_add(free)
+                pressure_step::available_room(self.reserved(), self.charged, free)
             }
             Scope::Erasing { budget, written } => {
                 let free = budget.limits.unpublished_bytes.saturating_sub(budget.unpublished());
-                (written.bytes() as u64).saturating_add(free)
+                pressure_step::total_bytes(written.bytes() as u64, free)
             }
             Scope::Read | Scope::Typed => u64::MAX,
         }
@@ -295,10 +298,10 @@ impl Admission {
     /// that `U` counts the rows the batch will apply rather than its request's size.
     pub fn hold_staged(&mut self, bytes: u64) -> Result<()> {
         if let Scope::Erasing { budget, written } = &mut self.scope {
-            return if bytes <= written.bytes() as u64 { Ok(()) } else { budget.grow(written, bytes) };
+            return if pressure_step::staging_fits(bytes, written.bytes() as u64) { Ok(()) } else { budget.grow(written, bytes) };
         }
-        let to = self.charged.checked_add(bytes).ok_or_else(|| WritePressure::UnpublishedBytes.into_anomaly())?;
-        if to <= self.reserved() { return Ok(()); }
+        let to = pressure_step::charge_target(self.charged, bytes).ok_or_else(|| WritePressure::UnpublishedBytes.into_anomaly())?;
+        if pressure_step::staging_fits(to, self.reserved()) { return Ok(()); }
         match &self.scope {
             Scope::Unpublished { budget, .. } => budget.grow(&mut self.reservation, to).map_err(|_| budget.limits.refuse(to)),
             Scope::Erasing { .. } | Scope::Read | Scope::Typed => Ok(()),
@@ -310,7 +313,7 @@ impl Admission {
     pub fn finish_staged(mut self, bytes: u64) -> Result<Self> {
         self.hold_staged(bytes)?;
         let retained = match &self.scope {
-            Scope::Unpublished { batch, .. } => (*batch).max(bytes),
+            Scope::Unpublished { batch, .. } => pressure_step::retained_batch(*batch, bytes),
             Scope::Erasing { .. } | Scope::Read | Scope::Typed => 0,
         };
         self.reservation.settle_to(usize::try_from(retained)
@@ -324,7 +327,7 @@ impl Admission {
     /// so freed resident memory returns to the shared `MemoryBudget` while the read remains open.
     #[allow(clippy::expect_used, reason = "It asks for less than the reservation holds, which a reservation never refuses.")]
     pub fn release(&mut self, bytes: u64) {
-        self.charged = self.charged.saturating_sub(bytes);
+        self.charged = pressure_step::after_release(self.charged, bytes);
         if matches!(self.scope, Scope::Typed) {
             let keep = usize::try_from(self.charged).unwrap_or(usize::MAX);
             if keep < self.reservation.bytes() {
@@ -342,10 +345,10 @@ impl rtdb_typed::read::Admission for Admission {
     fn headroom(&self) -> Option<u64> {
         let room = match &self.scope {
             Scope::Unpublished { .. } => self.staging_room(),
-            Scope::Erasing { .. } | Scope::Read | Scope::Typed => self.reserved().saturating_sub(self.charged)
-                .saturating_add(self.reservation.budget().available_bytes() as u64),
+            Scope::Erasing { .. } | Scope::Read | Scope::Typed => pressure_step::available_room(
+                self.reserved(), self.charged, self.reservation.budget().available_bytes() as u64),
         };
-        Some(self.ceiling.map_or(room, |ceiling| room.min(ceiling.saturating_sub(self.charged))))
+        Some(self.ceiling.map_or(room, |ceiling| pressure_step::headroom(room, ceiling, self.charged)))
     }
 }
 

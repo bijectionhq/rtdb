@@ -1,0 +1,1109 @@
+{
+  "summary": "Witnessed time, frame placement and record selection in log, failure attribution and reply admission in maintenance.",
+  "caller_sources": [
+    "rust/crates/log/src/time.rs",
+    "rust/crates/log/src/sealed_frame.rs",
+    "rust/crates/log/src/segment_log/commitment.rs",
+    "rust/crates/log/src/signed_time.rs",
+    "rust/crates/maintenance/src/failure.rs",
+    "rust/crates/maintenance/src/jobs.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::time_step::interval_ordered": "rust/crates/log/src/time/time_step.rs",
+    "proof::time_step::policy_admitted": "rust/crates/log/src/time/time_step.rs",
+    "proof::time_step::past_limit": "rust/crates/log/src/time/time_step.rs",
+    "proof::time_step::pacing_millis": "rust/crates/log/src/time/time_step.rs",
+    "proof::time_step::same_segment": "rust/crates/log/src/time/time_step.rs",
+    "proof::time_step::has_challenge": "rust/crates/log/src/time/time_step.rs",
+    "proof::time_step::quorum_met": "rust/crates/log/src/time/time_step.rs",
+    "proof::time_step::all_distinct": "rust/crates/log/src/time/time_step.rs",
+    "proof::time_step::wall_in_reach": "rust/crates/log/src/time/time_step.rs",
+    "proof::time_step::vouched_wall": "rust/crates/log/src/time/time_step.rs",
+    "proof::sealed_frame_step::wire_depth": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+    "proof::sealed_frame_step::depth_allowed": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+    "proof::sealed_frame_step::hash_bytes": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+    "proof::sealed_frame_step::point_index": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+    "proof::sealed_frame_step::commit_covers": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+    "proof::sealed_frame_step::indirect_commit": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+    "proof::sealed_frame_step::opening_matches": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+    "proof::sealed_frame_step::range_birth": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+    "proof::sealed_frame_step::fork_genesis": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+    "proof::sealed_frame_step::witness_length": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+    "proof::commitment_step::family_width": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+    "proof::commitment_step::prefix_fits": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+    "proof::commitment_step::prefix_matches": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+    "proof::commitment_step::has_tag": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+    "proof::commitment_step::record_family": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+    "proof::commitment_step::representation": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+    "proof::commitment_step::page_segment": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+    "proof::commitment_step::accepted_index": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+    "proof::commitment_step::predecessor_end": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+    "proof::commitment_step::birth_read": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+    "proof::signed_time_step::wire_bounds": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::signed_time_step::persisted_interval": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::signed_time_step::reuse_fact": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::signed_time_step::new_mark": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::signed_time_step::keep_after_uncarry": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::signed_time_step::keep_at_head": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::signed_time_step::pending_after_commit": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::signed_time_step::pending_after_recovery": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::signed_time_step::has_pending": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::signed_time_step::has_carry_targets": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::failure_step::operation_byte": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::failure_step::operation_label": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::failure_step::page_number": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::failure_step::can_blame": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::failure_step::specific_refusal": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::failure_step::file_evidence": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::failure_step::unit_details": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::failure_step::unjudged_removal": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::failure_step::unread_details": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::failure_step::report_refusals": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::jobs_step::compaction_horizon": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+    "proof::jobs_step::read_frontier": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+    "proof::jobs_step::write_frontier": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+    "proof::jobs_step::refuse_inputs": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+    "proof::jobs_step::derived_match": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+    "proof::jobs_step::reply_scope": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+    "proof::jobs_step::successor_matches": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+    "proof::jobs_step::unexpected_cold": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+    "proof::jobs_step::frame_fits": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+    "proof::jobs_step::frame_length": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+    "proof::laws::split_frontier_round_trip": "verification/verus/w13_c02_steps/laws.rs",
+    "proof::laws::surviving_commit": "verification/verus/w13_c02_steps/laws.rs",
+    "proof::laws::invalid_byte_excludes_label": "verification/verus/w13_c02_steps/laws.rs",
+    "proof::laws::exact_tag_implies_family": "verification/verus/w13_c02_steps/laws.rs",
+    "proof::laws::persisted_witness_agrees": "verification/verus/w13_c02_steps/laws.rs",
+    "proof::laws::proof_and_tag_bounds": "verification/verus/w13_c02_steps/laws.rs",
+    "proof::laws::job_reply_coordinates": "verification/verus/w13_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w13_c02_time_step_interval_ordered": {
+      "defect": "Rejects a point interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "    lower <= upper",
+          "replace": "    lower < upper"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "interval_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_time_step_policy_admitted": {
+      "defect": "Accepts a valid but uncovered policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "    valid && covered",
+          "replace": "    valid || covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "policy_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_time_step_past_limit": {
+      "defect": "Counts the last permitted instant as too late.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "    at as i128 > upper as i128 + limit as i128",
+          "replace": "    at as i128 >= upper as i128 + limit as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "past_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_time_step_pacing_millis": {
+      "defect": "Uses the wrong positive pacing interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "        (micros as u64 / 1_000) as i64",
+          "replace": "        (micros as u64 / 1_001) as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "pacing_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_time_step_same_segment": {
+      "defect": "Accepts a different settlement segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "    signed == requested",
+          "replace": "    signed != requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "same_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_time_step_has_challenge": {
+      "defect": "Discards every nonzero nonce.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "        if bytes[i] != 0 { return true; }",
+          "replace": "        if bytes[i] != 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "has_challenge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_time_step_quorum_met": {
+      "defect": "Requires an extra keeper.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "    distinct >= quorum",
+          "replace": "    distinct > quorum"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "quorum_met",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_time_step_all_distinct": {
+      "defect": "Counts duplicate answers as distinct.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "    distinct == answers",
+          "replace": "    distinct <= answers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "all_distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_time_step_wall_in_reach": {
+      "defect": "Requires a round even with no wall gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "wall_in_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_time_step_vouched_wall": {
+      "defect": "Ignores a corrected wall reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "        Some(at) => at,",
+          "replace": "        Some(_) => wall,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "vouched_wall",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_sealed_frame_step_wire_depth": {
+      "defect": "Rejects a full-depth proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "    if count <= 64 { Some(count as u8) } else { None }",
+          "replace": "    if count < 64 { Some(count as u8) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "wire_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_sealed_frame_step_depth_allowed": {
+      "defect": "Rejects the largest encoded depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "    count <= 64",
+          "replace": "    count < 64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "depth_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_sealed_frame_step_hash_bytes": {
+      "defect": "Reads one byte too few per sibling.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "    count as usize * 32",
+          "replace": "    count as usize * 31"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "hash_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_sealed_frame_step_point_index": {
+      "defect": "Shifts the point to the following frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "    at - previous - 1",
+          "replace": "    at - previous"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "point_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_sealed_frame_step_commit_covers": {
+      "defect": "Drops an exact commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "    commit >= at",
+          "replace": "    commit > at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "commit_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_sealed_frame_step_indirect_commit": {
+      "defect": "Requires both forms of indirect evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "    successor || held",
+          "replace": "    successor && held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "indirect_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_sealed_frame_step_opening_matches": {
+      "defect": "Allows a matching position in another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "    position == requested && same_db",
+          "replace": "    position == requested || same_db"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "opening_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_sealed_frame_step_range_birth": {
+      "defect": "Treats an unfiltered branch as a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "    same_child && filtered",
+          "replace": "    same_child || filtered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "range_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_sealed_frame_step_fork_genesis": {
+      "defect": "Swaps created and forked births.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "    genesis && !created",
+          "replace": "    genesis && created"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "fork_genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_sealed_frame_step_witness_length": {
+      "defect": "Drops a representable witness length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "    if len <= u32::MAX as usize { Some(len as u32) } else { None }",
+          "replace": "    if len < u32::MAX as usize { Some(len as u32) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "witness_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_commitment_step_family_width": {
+      "defect": "Includes the version in the family name.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "find": "    width - 1",
+          "replace": "    width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "function": "family_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_commitment_step_prefix_fits": {
+      "defect": "Requires a payload byte after the tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "find": "    n <= size && n <= width",
+          "replace": "    n < size && n <= width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "function": "prefix_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_commitment_step_prefix_matches": {
+      "defect": "Ignores a mismatched tag byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "find": "        if bytes[i] != tag[i] { return false; }",
+          "replace": "        if bytes[i] != tag[i] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "function": "prefix_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_commitment_step_has_tag": {
+      "defect": "Reverses the tag result after checking both extents.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "find": "    prefix_fits(bytes.len(), tag.len(), n) && prefix_matches(bytes, tag, n)",
+          "replace": "    prefix_fits(bytes.len(), tag.len(), n) && !prefix_matches(bytes, tag, n)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "function": "has_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_commitment_step_record_family": {
+      "defect": "Skips recognized record families.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "find": "    has_tag(bytes, record, family_width(record.len()))",
+          "replace": "    !has_tag(bytes, record, family_width(record.len()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "function": "record_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_commitment_step_representation": {
+      "defect": "Decodes an opened record as stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "find": "    if has_tag(bytes, opened, opened.len()) { Representation::Opened } else { Representation::Stored }",
+          "replace": "    if has_tag(bytes, opened, opened.len()) { Representation::Stored } else { Representation::Stored }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "function": "representation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_commitment_step_page_segment": {
+      "defect": "Admits a foreign page.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "find": "    page == segment",
+          "replace": "    page != segment"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "function": "page_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_commitment_step_accepted_index": {
+      "defect": "Reverses the segment check on accepted rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "find": "    if same { row } else { None }",
+          "replace": "    if !same { row } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "function": "accepted_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_commitment_step_predecessor_end": {
+      "defect": "Ignores the explicit end of a predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "find": "        Some(last) => last,",
+          "replace": "        Some(_) => inherited,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "function": "predecessor_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_commitment_step_birth_read": {
+      "defect": "Walks past the first batch of an empty log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "find": "    if fork { BirthRead::Fork } else if empty { BirthRead::Retained } else { BirthRead::Earlier }",
+          "replace": "    if fork { BirthRead::Fork } else if !empty { BirthRead::Retained } else { BirthRead::Earlier }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
+          "function": "birth_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_signed_time_step_wire_bounds": {
+      "defect": "Reverses the persisted interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "        Some(hi) => Some((lower, hi)),",
+          "replace": "        Some(hi) => Some((hi, lower)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "wire_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_signed_time_step_persisted_interval": {
+      "defect": "Refuses a point witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "    upper >= lower",
+          "replace": "    upper > lower"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "persisted_interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_signed_time_step_reuse_fact": {
+      "defect": "Keeps a superseded replay fact.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "    stored == chosen",
+          "replace": "    stored <= chosen"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "reuse_fact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_signed_time_step_new_mark": {
+      "defect": "Carries a mark twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "        if marks[i] == at { return false; }",
+          "replace": "        if marks[i] == at { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "new_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_signed_time_step_keep_after_uncarry": {
+      "defect": "Retains only the withdrawn mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "    mark != withdrawn",
+          "replace": "    mark == withdrawn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "keep_after_uncarry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_signed_time_step_keep_at_head": {
+      "defect": "Loses a mark exactly at the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "    mark <= head",
+          "replace": "    mark < head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "keep_at_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_signed_time_step_pending_after_commit": {
+      "defect": "Retains covered witnesses instead of pending ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "    !covered",
+          "replace": "    covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "pending_after_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_signed_time_step_pending_after_recovery": {
+      "defect": "Drops unconfirmed evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "    !confirmed",
+          "replace": "    confirmed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "pending_after_recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_signed_time_step_has_pending": {
+      "defect": "Reports an empty backlog as pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "    count != 0",
+          "replace": "    count == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "has_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_signed_time_step_has_carry_targets": {
+      "defect": "Skips the single-witness carry.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "    throughs > 0",
+          "replace": "    throughs > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "has_carry_targets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_failure_step_operation_byte": {
+      "defect": "Excludes the last lowercase letter.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    (b'a' <= byte && byte <= b'z') || byte == b'_' || byte == b'-'",
+          "replace": "    (b'a' <= byte && byte < b'z') || byte == b'_' || byte == b'-'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "operation_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_failure_step_operation_label": {
+      "defect": "Publishes an empty operation label.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    if bytes.is_empty() { return false; }",
+          "replace": "    if bytes.is_empty() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "operation_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_failure_step_page_number": {
+      "defect": "Reports all damaged rows on the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    page as u64",
+          "replace": "    0u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "page_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_failure_step_can_blame": {
+      "defect": "Blames a shutdown on corrupt cells.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    unread > 0 && !transient && !exhausted && !closed",
+          "replace": "    unread > 0 && !transient && !exhausted && closed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "can_blame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_failure_step_specific_refusal": {
+      "defect": "Loses a refusal naming files alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    files > 0 || stays_warm",
+          "replace": "    files > 0 && stays_warm"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "specific_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_failure_step_file_evidence": {
+      "defect": "Retries an unjudged file as an ordinary mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    if unjudged { FileEvidence::Aside } else { FileEvidence::Again }",
+          "replace": "    if !unjudged { FileEvidence::Aside } else { FileEvidence::Again }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "file_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_failure_step_unit_details": {
+      "defect": "Suppresses open units unless closed units exist.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    (closed != 0, open != 0)",
+          "replace": "    (closed != 0, closed != 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "unit_details",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_failure_step_unjudged_removal": {
+      "defect": "Projects unread tables as if measured.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    unread || tables_refused",
+          "replace": "    unread && tables_refused"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "unjudged_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_failure_step_unread_details": {
+      "defect": "Omits a single unread table.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    if tables == 0 { None } else { Some(deadline) }",
+          "replace": "    if tables <= 1 { None } else { Some(deadline) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "unread_details",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_failure_step_report_refusals": {
+      "defect": "Omits a lone refused file.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    files != 0",
+          "replace": "    files > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "report_refusals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_jobs_step_compaction_horizon": {
+      "defect": "Admits the absent-horizon sentinel.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "find": "    if at > minimum { Some(at) } else { None }",
+          "replace": "    if at >= minimum { Some(at) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "function": "compaction_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_jobs_step_read_frontier": {
+      "defect": "Loses a split-stream frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "find": "        Some(version) => version,",
+          "replace": "        Some(_) => through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "function": "read_frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_jobs_step_write_frontier": {
+      "defect": "Elides the field on split streams.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "find": "    if frontier == through { None } else { Some(frontier) }",
+          "replace": "    if frontier != through { None } else { Some(frontier) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "function": "write_frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_jobs_step_refuse_inputs": {
+      "defect": "Overrides a named refusal with all inputs.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "find": "    named == 0 && unusable",
+          "replace": "    named == 0 || unusable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "function": "refuse_inputs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_jobs_step_derived_match": {
+      "defect": "Accepts a foreign artefact kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "find": "    table && kind && tries",
+          "replace": "    table && !kind && tries"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "function": "derived_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_jobs_step_reply_scope": {
+      "defect": "Accepts the correct table in another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "find": "    database && table",
+          "replace": "    database || table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "function": "reply_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_jobs_step_successor_matches": {
+      "defect": "Admits the wrong planning root.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "find": "    scope && operation && manifest && root",
+          "replace": "    scope && operation && manifest && !root"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "function": "successor_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_jobs_step_unexpected_cold": {
+      "defect": "Accepts an unexpected cold successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "find": "    replacement || successor",
+          "replace": "    replacement && successor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "function": "unexpected_cold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_jobs_step_frame_fits": {
+      "defect": "Rejects a maximum-size frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "find": "    length <= limit as usize",
+          "replace": "    length < limit as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "function": "frame_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c02_jobs_step_frame_length": {
+      "defect": "Encodes a nonempty frame as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "find": "    if frame_fits(length, limit) { Some(length as u32) } else { None }",
+          "replace": "    if frame_fits(length, limit) { Some(0u32) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+          "function": "frame_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

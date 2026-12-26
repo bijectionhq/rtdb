@@ -1,5 +1,8 @@
 //! A typed text read over the signed document and posting ranges of a pinned cut.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_step;
+
 use crate::query::{RankedPosition, RankedWindow};
 use crate::summary_witness::SummaryWitness;
 use sha2::{Digest, Sha256};
@@ -79,40 +82,10 @@ impl<'r> ScoredText<'r> {
     pub fn ranking_digest(&self, slices: bool) -> [u8; 32] {
         let mut sum = [0u64; 4];
         for hit in &self.hits {
-            // `candidate` holds what `score` was computed of.
-            let Hit { document, id, place, score, candidate: _ } = hit;
-            let mut element = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.candidate\0");
-            for key in [id, place] {
-                element.update((key.len() as u64).to_be_bytes());
-                element.update(key);
-            }
-            match document {
-                // The id and the place name the row, and the partition is where it lies.
-                Document::Stored { version: VersionId { iid: _, system_from, version, ordinal }, partition: _, slice } => {
-                    element.update([0]);
-                    element.update(system_from.to_be_bytes());
-                    element.update(version.to_be_bytes());
-                    element.update(ordinal.to_be_bytes());
-                    let ValidSlice { from, to } = slice;
-                    if slices {
-                        element.update(from.to_be_bytes());
-                        element.update(to.to_be_bytes());
-                    }
-                }
-                // The query's own digest holds the staged row.
-                Document::Staged(row) => {
-                    element.update([1]);
-                    element.update(row.valid.from.to_be_bytes());
-                }
-            }
-            element.update(score.0.to_bits().to_be_bytes());
-            let element: [u8; 32] = element.finalize().into();
+            let element = hit.candidate_digest(slices);
             let mut carry = false;
             for (limb, bytes) in sum.iter_mut().zip(element.as_chunks::<8>().0.iter().rev()) {
-                let (value, first) = limb.overflowing_add(u64::from_be_bytes(*bytes));
-                let (value, second) = value.overflowing_add(u64::from(carry));
-                *limb = value;
-                carry = first || second;
+                (*limb, carry) = text_step::digest_limb(*limb, u64::from_be_bytes(*bytes), carry);
             }
         }
         let mut digest = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.ranking.v2\0");
@@ -197,7 +170,7 @@ impl<'r> RankedText<'r> {
         for (key, ranges) in partitions {
             places.entry(key.clone()).or_default().extend(ranges.places.iter().cloned());
             dictionary.extend(ranges.dictionary);
-            every_document |= ranges.include_documents;
+            every_document = text_step::extend_coverage(every_document, ranges.include_documents);
             documents.extend(ranges.documents);
             for (term, posting) in terms.iter_mut().zip(ranges.postings) {
                 term.extend(posting);
@@ -207,7 +180,7 @@ impl<'r> RankedText<'r> {
             let footprint = Footprint::published_text(&documents, &terms, &dictionary, every_document);
             return DerivedFootprint::new(places, footprint).with_text_epochs(epochs);
         }
-        let footprint = if terms.is_empty() && dictionary.is_empty() && (documents.is_empty() || !every_document) {
+        let footprint = if text_step::key_only(terms.len(), dictionary.len(), documents.len(), every_document) {
             Footprint::keys(Vec::new())
         } else {
             let hits: Vec<_> = self.hits.into_iter().map(|hit| hit.candidate).collect();
@@ -229,7 +202,7 @@ impl Document<'_> {
     fn slice_order(self) -> (i64, i64, u64, u64) {
         match self {
             Self::Stored { version, slice, .. } => (slice.from, version.system_from, version.version, version.ordinal),
-            Self::Staged(row) => (row.valid.from, 0, 0, 0),
+            Self::Staged(row) => text_step::staged_order(row.valid.from),
         }
     }
 }
@@ -292,7 +265,7 @@ impl<'a> TextRead<'a> {
         for token in prefixes {
             let mut prefix = vec![TEXT_TERM];
             ordered_bytes(token.as_bytes(), &mut prefix);
-            prefix.truncate(prefix.len() - 2);
+            prefix.truncate(text_step::prefix_length(prefix.len()));
             if dictionary.last().is_none_or(|parent| !prefix.starts_with(parent)) {
                 dictionary.push(prefix);
             }
@@ -318,61 +291,77 @@ impl<'a> TextRead<'a> {
             let place = ordered_place(source.place());
             places += 1;
             place_bytes += place.len() as u64;
-            let posting_prefix = [place.as_slice(), &[TEXT_TERM]].concat();
-            let read = source.sections();
-            for dictionary in &self.dictionary {
-                let mut range = prefix_range([place.as_slice(), dictionary].concat());
-                while let Some(entry) = read.scan_valid(&range, self.window, self.now).next() {
-                    let rest = entry.key.strip_prefix(posting_prefix.as_slice()).ok_or_else(corrupt_posting)?;
-                    let (token, rest) = split_ordered_place(rest).ok_or_else(corrupt_posting)?;
-                    let token = String::from_utf8(token).map_err(|_| corrupt_posting())?;
-                    charge((std::mem::size_of::<Term>() + token.len()) as u64)?;
-                    // A masked document cannot introduce a term. Skip its entire
-                    // timeline, but leave later documents of this term in range.
-                    let masked = if staged.is_empty() {
-                        false
-                    } else {
-                        let (id, _) = split_ordered_place(rest).ok_or_else(corrupt_posting)?;
-                        with_row_key(source.place(), &id, |key| staged.edits(key))
-                    };
-                    range.0 = if masked {
-                        successor(sliced_entry_key(&entry.key).ok_or_else(corrupt_posting)?)
-                    } else {
-                        self.add_expansion(&mut terms, &token);
-                        successor(crate::seek::consumed(&entry.key, rest).ok_or_else(corrupt_posting)?)
-                    };
-                    if range.0 >= range.1 { break; }
-                }
+            self.expand_source(source, &place, staged, &mut terms, &mut charge)?;
+        }
+        self.expand_rows(additions, column, &mut terms, &mut charge)?;
+        let terms: Vec<_> = terms.into_iter().map(|(term, scoring)| Term::new(term, scoring)).collect();
+        for term in &terms {
+            let per_place = text_step::range_bytes(term.prefix.len() as u64, std::mem::size_of::<KeyRange>() as u64);
+            charge(places.saturating_mul(per_place).saturating_add(text_step::place_endpoints(place_bytes)))?;
+        }
+        self.terms = terms;
+        Ok(())
+    }
+
+    fn is_masked(staged: &Staged, place: &[u8], rest: &[u8]) -> Result<bool> {
+        if staged.is_empty() { return Ok(false); }
+        let (id, _) = split_ordered_place(rest).ok_or_else(corrupt_posting)?;
+        Ok(with_row_key(place, &id, |key| staged.edits(key)))
+    }
+
+    fn expand_source(
+        &self, source: &impl RankedSectionSource, place: &[u8], staged: &Staged,
+        terms: &mut BTreeMap<String, bool>, charge: &mut impl FnMut(u64) -> Result<()>,
+    ) -> Result<()> {
+        let posting_prefix = [place, &[TEXT_TERM]].concat();
+        let read = source.sections();
+        for dictionary in &self.dictionary {
+            let mut range = prefix_range([place, dictionary].concat());
+            while let Some(entry) = read.scan_valid(&range, self.window, self.now).next() {
+                let rest = entry.key.strip_prefix(posting_prefix.as_slice()).ok_or_else(corrupt_posting)?;
+                let (token, rest) = split_ordered_place(rest).ok_or_else(corrupt_posting)?;
+                let token = String::from_utf8(token).map_err(|_| corrupt_posting())?;
+                charge(text_step::term_bytes(std::mem::size_of::<Term>(), token.len()))?;
+                // A masked document cannot introduce a term. Skip its entire
+                // timeline, but leave later documents of this term in range.
+                let masked = Self::is_masked(staged, source.place(), rest)?;
+                range.0 = if masked {
+                    successor(sliced_entry_key(&entry.key).ok_or_else(corrupt_posting)?)
+                } else {
+                    self.add_expansion(terms, &token);
+                    successor(crate::seek::consumed(&entry.key, rest).ok_or_else(corrupt_posting)?)
+                };
+                if range.0 >= range.1 { break; }
             }
         }
+        Ok(())
+    }
+
+    fn expand_rows<'r>(
+        &self, additions: impl Iterator<Item = &'r Row>, column: &str,
+        terms: &mut BTreeMap<String, bool>, charge: &mut impl FnMut(u64) -> Result<()>,
+    ) -> Result<()> {
         for row in additions.filter(|row| self.valid.admits(&row.valid)) {
             if let Some(Value::Utf8(text)) = row.columns.get(column) {
                 let mut admitted = Ok(());
                 self.query.analyzer().visit_tokens(text, |token| {
                     if admitted.is_ok() {
-                        admitted = charge((std::mem::size_of::<Term>() + token.len()) as u64);
+                        admitted = charge(text_step::term_bytes(std::mem::size_of::<Term>(), token.len()));
                         if admitted.is_ok() {
-                            self.add_expansion(&mut terms, token);
+                            self.add_expansion(terms, token);
                         }
                     }
                 });
                 admitted?;
             }
         }
-        let terms: Vec<_> = terms.into_iter().map(|(term, scoring)| Term::new(term, scoring)).collect();
-        for term in &terms {
-            let ends = 2 * term.prefix.len() as u64;
-            charge(places.saturating_mul(ends + std::mem::size_of::<KeyRange>() as u64)
-                .saturating_add(place_bytes.saturating_mul(2)))?;
-        }
-        self.terms = terms;
         Ok(())
     }
 
     fn add_expansion(&self, terms: &mut BTreeMap<String, bool>, token: &str) {
         if let Some(scoring) = self.query.pattern_match(token) {
             if let Some(existing) = terms.get_mut(token) {
-                *existing |= scoring;
+                *existing = text_step::scoring_union(*existing, scoring);
             } else {
                 terms.insert(token.to_owned(), scoring);
             }
@@ -557,12 +546,12 @@ impl<'a> TextRead<'a> {
 
     /// Add scored staged documents once. Paging orders only the rank prefix it reaches.
     pub fn finish<'r>(&self, corpus: TextCorpus<'r>, mut hits: Vec<Hit<'r>>) -> ScoredText<'r> {
-        let has_documents = corpus.statistics.documents > 0;
+        let documents = corpus.statistics.documents;
         hits.extend(corpus.added.into_iter().filter_map(|StagedDocument { row, length, mut terms, matched }| {
             if !matched || !self.covered.matches_row(row) { return None; }
             let mut score = 0.0;
             terms.retain(|&(index, frequency)| {
-                if !has_documents || !self.terms.get(index).is_some_and(|term| term.scoring) { return false; }
+                if !text_step::score_term(documents, self.terms.get(index).is_some_and(|term| term.scoring)) { return false; }
                 score += corpus.scorer.term_score(index, frequency, length);
                 true
             });
@@ -581,6 +570,37 @@ pub(crate) fn rank_prefix<'a>(score: F64, id: &'a [u8], place: &'a [u8]) -> (std
 }
 
 impl Hit<'_> {
+    fn candidate_digest(&self, slices: bool) -> [u8; 32] {
+        // `candidate` holds what `score` was computed of.
+        let Hit { document, id, place, score, candidate: _ } = self;
+        let mut element = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.candidate\0");
+        for key in [id, place] {
+            element.update((key.len() as u64).to_be_bytes());
+            element.update(key);
+        }
+        match document {
+            // The id and the place name the row, and the partition is where it lies.
+            Document::Stored { version: VersionId { iid: _, system_from, version, ordinal }, partition: _, slice } => {
+                element.update([0]);
+                element.update(system_from.to_be_bytes());
+                element.update(version.to_be_bytes());
+                element.update(ordinal.to_be_bytes());
+                let ValidSlice { from, to } = slice;
+                if slices {
+                    element.update(from.to_be_bytes());
+                    element.update(to.to_be_bytes());
+                }
+            }
+            // The query's own digest holds the staged row.
+            Document::Staged(row) => {
+                element.update([1]);
+                element.update(row.valid.from.to_be_bytes());
+            }
+        }
+        element.update(score.0.to_bits().to_be_bytes());
+        element.finalize().into()
+    }
+
     fn prefix(&self) -> (std::cmp::Reverse<F64>, &[u8], &[u8]) {
         rank_prefix(self.score, &self.id, &self.place)
     }
@@ -650,7 +670,7 @@ fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
         let (place, rest) = split_ordered_place(key)?;
         let (_, rest) = split_ordered_place(rest.strip_prefix(&[TEXT_TERM])?)?;
         let (id, rest) = split_ordered_place(rest)?;
-        let (fields, suffix) = entry.payload.split_at_checked(entry.payload.len().checked_sub(16)?)?;
+        let (fields, suffix) = entry.payload.split_at_checked(text_step::posting_fields(entry.payload.len())?)?;
         let tf = u32::from_be_bytes(suffix.get(..4)?.try_into().ok()?);
         let len = u32::from_be_bytes(suffix.get(4..8)?.try_into().ok()?);
         (rest.len() == VersionId::ENCODED).then_some(Posting {

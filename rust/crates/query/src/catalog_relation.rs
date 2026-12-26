@@ -3,6 +3,9 @@
 //! - the storage-inventory family (`xt.trie_stats`, `xt.live_trie_artefacts`), and
 //! - dispatch to external system-relation ports (auth users/roles, metrics).
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod catalog_relation_step;
+
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::sync::Arc;
 
@@ -66,6 +69,25 @@ pub struct CatalogColumns {
 }
 
 impl CatalogColumns {
+    fn tags_builder(entries: &ArrowField) -> Result<TagsBuilder> {
+        let arrow_schema::DataType::Struct(fields) = entries.data_type() else {
+            return Err(catalog_layout());
+        };
+        let [key, value] = &**fields else { return Err(catalog_layout()) };
+        let names = arrow_array::builder::MapFieldNames {
+            entry: entries.name().clone(),
+            key: key.name().clone(),
+            value: value.name().clone(),
+        };
+        Ok(TagsBuilder::new(
+            Some(names),
+            StringBuilder::with_capacity(0, 0),
+            StringBuilder::with_capacity(0, 0),
+        )
+        .with_keys_field(Arc::clone(key))
+        .with_values_field(Arc::clone(value)))
+    }
+
     pub fn new(scan: &Scan, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let bound = scan.columns.iter().try_fold(256, |bytes, field| {
             let layout = checked(scale(field.name.len(), 4)?, scale(field.data_type.retained_bytes()?, 8)?)?;
@@ -79,26 +101,7 @@ impl CatalogColumns {
                 let logical = runtime_scan_type(&scan.table, field);
                 let arrow_field = rtdb_columnar::to_field(&field.name, &logical)?;
                 let builder: Option<Box<dyn ArrayBuilder>> = match arrow_field.data_type() {
-                    arrow_schema::DataType::Map(entries, _) => {
-                        let arrow_schema::DataType::Struct(fields) = entries.data_type() else {
-                            return Err(catalog_layout());
-                        };
-                        let [key, value] = &**fields else { return Err(catalog_layout()) };
-                        let names = arrow_array::builder::MapFieldNames {
-                            entry: entries.name().clone(),
-                            key: key.name().clone(),
-                            value: value.name().clone(),
-                        };
-                        Some(Box::new(
-                            TagsBuilder::new(
-                                Some(names),
-                                StringBuilder::with_capacity(0, 0),
-                                StringBuilder::with_capacity(0, 0),
-                            )
-                            .with_keys_field(Arc::clone(key))
-                            .with_values_field(Arc::clone(value)),
-                        ))
-                    }
+                    arrow_schema::DataType::Map(entries, _) => Some(Box::new(Self::tags_builder(entries)?)),
                     arrow_schema::DataType::Null => None,
                     arrow_schema::DataType::Utf8 => Some(Box::new(StringBuilder::with_capacity(0, 0))),
                     ty => Some(arrow_array::builder::make_builder(ty, 0)),
@@ -109,6 +112,165 @@ impl CatalogColumns {
         Ok(Self { fields, rows: 0, reservation, bound })
     }
 
+    fn scalar_buffer(value: &Cell<'_>) -> Result<usize> {
+        Ok(match value {
+            Cell::Str(value) => checked(5, value.len())?,
+            Cell::Char(value) => 5 + value.len_utf8(),
+            Cell::I32(_) | Cell::Date(_) => 5,
+            Cell::I64(_) | Cell::F64(_) | Cell::Duration(_) => 9,
+            Cell::Bool(_) => 2,
+            Cell::Temporal(_) => 55,
+            _ => return Err(catalog_layout()),
+        })
+    }
+
+    fn buffer_size(value: &Cell<'_>, field: &ArrowField) -> Result<usize> {
+        Ok(match value {
+            Cell::Strings(values) => {
+                values.iter().try_fold(5, |bytes, item| checked(bytes, checked(5, item.len())?))?
+            }
+            Cell::Tags(tags) => tags.iter().try_fold(5, |bytes, (key, value)| {
+                checked(bytes, checked(10, checked(key.len(), value.len())?)?)
+            })?,
+            Cell::Null => match field.data_type() {
+                arrow_schema::DataType::Struct(children) => catalog_relation_step::struct_null_bytes(children.len()).ok_or_else(size_error)?,
+                _ => 9,
+            },
+            other => Self::scalar_buffer(other)?,
+        })
+    }
+
+    fn append_primitive(builder: &mut dyn std::any::Any, value: Cell<'_>) -> Result<()> {
+        match value {
+            Cell::I32(value) => builder.downcast_mut::<Int32Builder>().ok_or_else(catalog_layout)?.append_value(value),
+            Cell::I64(value) => builder.downcast_mut::<Int64Builder>().ok_or_else(catalog_layout)?.append_value(value),
+            Cell::F64(value) => builder.downcast_mut::<Float64Builder>().ok_or_else(catalog_layout)?.append_value(value),
+            Cell::Bool(value) => builder.downcast_mut::<BooleanBuilder>().ok_or_else(catalog_layout)?.append_value(value),
+            Cell::Date(value) => builder.downcast_mut::<Date32Builder>().ok_or_else(catalog_layout)?.append_value(value),
+            Cell::Duration(value) => builder.downcast_mut::<DurationNanosecondBuilder>().ok_or_else(catalog_layout)?.append_value(value),
+            _ => return Err(catalog_layout()),
+        }
+        Ok(())
+    }
+
+    fn append_null(builder: &mut dyn std::any::Any) -> Result<()> {
+        if let Some(builder) = builder.downcast_mut::<StringBuilder>() {
+            builder.append_null();
+        } else if let Some(builder) = builder.downcast_mut::<Int32Builder>() {
+            builder.append_null();
+        } else if let Some(builder) = builder.downcast_mut::<Int64Builder>() {
+            builder.append_null();
+        } else if let Some(builder) = builder.downcast_mut::<Float64Builder>() {
+            builder.append_null();
+        } else if let Some(builder) = builder.downcast_mut::<BooleanBuilder>() {
+            builder.append_null();
+        } else {
+            return Self::append_temporal_null(builder);
+        }
+        Ok(())
+    }
+
+    fn append_temporal_null(builder: &mut dyn std::any::Any) -> Result<()> {
+        if let Some(builder) = builder.downcast_mut::<Date32Builder>() {
+            builder.append_null();
+        } else if let Some(builder) = builder.downcast_mut::<DurationNanosecondBuilder>() {
+            builder.append_null();
+        } else if let Some(builder) = builder.downcast_mut::<TimestampMicrosecondBuilder>() {
+            builder.append_null();
+        } else if let Some(builder) = builder.downcast_mut::<StructBuilder>() {
+            for index in 0..builder.num_fields() {
+                builder
+                    .field_builder::<TimestampMicrosecondBuilder>(index)
+                    .ok_or_else(catalog_layout)?
+                    .append_null();
+            }
+            builder.append(false);
+        } else if let Some(builder) =
+            builder.downcast_mut::<arrow_array::builder::ListBuilder<Box<dyn ArrayBuilder>>>()
+        {
+            builder.append(false);
+        } else {
+            return Err(catalog_layout());
+        }
+        Ok(())
+    }
+
+    fn temporal_value(metadata: &rtdb_format::trie::proto::TemporalMetadata, name: &str) -> Result<i64> {
+        Ok(match name {
+            "min_valid_from" => catalog_relation_step::temporal_min(metadata.min_valid_from),
+            "max_valid_from" => catalog_relation_step::temporal_max(metadata.max_valid_from),
+            "min_valid_to" => catalog_relation_step::temporal_min(metadata.min_valid_to),
+            "max_valid_to" => catalog_relation_step::temporal_max(metadata.max_valid_to),
+            "min_system_from" => catalog_relation_step::temporal_min(metadata.min_system_from),
+            "max_system_from" => catalog_relation_step::temporal_max(metadata.max_system_from),
+            _ => return Err(catalog_layout()),
+        })
+    }
+
+    fn append_temporal(builder: &mut dyn std::any::Any, field: &ArrowField,
+        metadata: &rtdb_format::trie::proto::TemporalMetadata) -> Result<()> {
+        let structure = builder.downcast_mut::<StructBuilder>().ok_or_else(catalog_layout)?;
+        let arrow_schema::DataType::Struct(fields) = field.data_type() else {
+            return Err(catalog_layout());
+        };
+        for (index, child) in fields.iter().enumerate() {
+            let value = Self::temporal_value(metadata, child.name())?;
+            structure
+                .field_builder::<TimestampMicrosecondBuilder>(index)
+                .ok_or_else(catalog_layout)?
+                .append_value(value);
+        }
+        structure.append(true);
+        Ok(())
+    }
+
+    fn append_strings(builder: &mut dyn std::any::Any, values: &[String]) -> Result<()> {
+        let list = builder
+            .downcast_mut::<arrow_array::builder::ListBuilder<Box<dyn ArrayBuilder>>>()
+            .ok_or_else(catalog_layout)?;
+        let items = list
+            .values()
+            .as_any_mut()
+            .downcast_mut::<StringBuilder>()
+            .ok_or_else(catalog_layout)?;
+        for item in values {
+            items.append_value(item);
+        }
+        list.append(true);
+        Ok(())
+    }
+
+    fn append_tags(builder: &mut dyn std::any::Any, tags: &BTreeMap<String, String>) -> Result<()> {
+        let map = builder.downcast_mut::<TagsBuilder>().ok_or_else(catalog_layout)?;
+        for (key, value) in tags {
+            map.keys().append_value(key);
+            map.values().append_value(value);
+        }
+        map.append(true).map_err(catalog_arrow)?;
+        Ok(())
+    }
+
+    fn append_cell(builder: &mut dyn std::any::Any, field: &ArrowField, value: Cell<'_>) -> Result<()> {
+        match value {
+            Cell::Str(value) => builder.downcast_mut::<StringBuilder>().ok_or_else(catalog_layout)?.append_value(value),
+            Cell::Char(value) => builder.downcast_mut::<StringBuilder>().ok_or_else(catalog_layout)?.append_value(value.encode_utf8(&mut [0; 4])),
+            Cell::Strings(values) => Self::append_strings(builder, values)?,
+            Cell::Tags(tags) => Self::append_tags(builder, tags)?,
+            Cell::Temporal(metadata) => Self::append_temporal(builder, field, metadata)?,
+            Cell::Null => Self::append_null(builder)?,
+            other => Self::append_primitive(builder, other)?,
+        }
+        Ok(())
+    }
+
+    fn render_cell(value: &Cell<'_>) -> Result<Option<String>> {
+        match value {
+            Cell::Type(ty) => ty.to_edn().map(Some),
+            Cell::TrieKey(key) => Ok(Some(key.to_string())),
+            _ => Ok(None),
+        }
+    }
+
     pub fn push<'a>(&mut self, mut cell: impl FnMut(&str) -> Result<Cell<'a>>) -> Result<()> {
         for (field, _, builder) in &mut self.fields {
             let Some(builder) = builder else { continue; };
@@ -116,134 +278,19 @@ impl CatalogColumns {
             let _text_scratch = match &value {
                 Cell::Type(ty) => Some(self.reservation.budget().reserve(type_scratch_bound(ty)?)?),
                 Cell::TrieKey(key) => {
-                    Some(self.reservation.budget().reserve(checked(512, scale(key.part().len(), 4)?)?)?)
+                    Some(self.reservation.budget().reserve(catalog_relation_step::trie_scratch(key.part().len()).ok_or_else(size_error)?)?)
                 }
                 _ => None,
             };
-            let rendered = match &value {
-                Cell::Type(ty) => Some(ty.to_edn()?),
-                Cell::TrieKey(key) => Some(key.to_string()),
-                _ => None,
-            };
+            let rendered = Self::render_cell(&value)?;
             let value = match rendered.as_deref() {
                 Some(text) => Cell::Str(text),
                 None => value,
             };
-            let buffer_bytes = match &value {
-                Cell::Str(value) => checked(5, value.len())?,
-                Cell::Strings(values) => {
-                    values.iter().try_fold(5, |bytes, item| checked(bytes, checked(5, item.len())?))?
-                }
-                Cell::Char(value) => 5 + value.len_utf8(),
-                Cell::I32(_) | Cell::Date(_) => 5,
-                Cell::I64(_) | Cell::F64(_) | Cell::Duration(_) => 9,
-                Cell::Bool(_) => 2,
-                Cell::Tags(tags) => tags.iter().try_fold(5, |bytes, (key, value)| {
-                    checked(bytes, checked(10, checked(key.len(), value.len())?)?)
-                })?,
-                Cell::Temporal(_) => 55,
-                Cell::Null => match field.data_type() {
-                    arrow_schema::DataType::Struct(children) => checked(1, scale(children.len(), 9)?)?,
-                    _ => 9,
-                },
-                Cell::Type(_) | Cell::TrieKey(_) => return Err(catalog_layout()),
-            };
-            self.bound = checked(self.bound, scale(buffer_bytes, 4)?)?;
+            let buffer_bytes = Self::buffer_size(&value, field)?;
+            self.bound = catalog_relation_step::buffer_bound(self.bound, buffer_bytes).ok_or_else(size_error)?;
             owned_charge(&mut self.reservation)?.cover(self.bound)?;
-            let builder = builder.as_any_mut();
-            macro_rules! primitive {
-                ($builder:ty, $value:expr) => {{
-                    builder.downcast_mut::<$builder>().ok_or_else(catalog_layout)?.append_value($value);
-                }};
-            }
-            match value {
-                Cell::Str(value) => primitive!(StringBuilder, value),
-                Cell::Strings(values) => {
-                    let list = builder
-                        .downcast_mut::<arrow_array::builder::ListBuilder<Box<dyn ArrayBuilder>>>()
-                        .ok_or_else(catalog_layout)?;
-                    let items = list
-                        .values()
-                        .as_any_mut()
-                        .downcast_mut::<StringBuilder>()
-                        .ok_or_else(catalog_layout)?;
-                    for item in values {
-                        items.append_value(item);
-                    }
-                    list.append(true);
-                }
-                Cell::Char(value) => primitive!(StringBuilder, value.encode_utf8(&mut [0; 4])),
-                Cell::I32(value) => primitive!(Int32Builder, value),
-                Cell::I64(value) => primitive!(Int64Builder, value),
-                Cell::F64(value) => primitive!(Float64Builder, value),
-                Cell::Bool(value) => primitive!(BooleanBuilder, value),
-                Cell::Date(value) => primitive!(Date32Builder, value),
-                Cell::Duration(value) => primitive!(DurationNanosecondBuilder, value),
-                Cell::Tags(tags) => {
-                    let map = builder.downcast_mut::<TagsBuilder>().ok_or_else(catalog_layout)?;
-                    for (key, value) in tags {
-                        map.keys().append_value(key);
-                        map.values().append_value(value);
-                    }
-                    map.append(true).map_err(catalog_arrow)?;
-                }
-                Cell::Temporal(metadata) => {
-                    let structure = builder.downcast_mut::<StructBuilder>().ok_or_else(catalog_layout)?;
-                    let arrow_schema::DataType::Struct(fields) = field.data_type() else {
-                        return Err(catalog_layout());
-                    };
-                    for (index, child) in fields.iter().enumerate() {
-                        let value = match child.name().as_str() {
-                            "min_valid_from" => metadata.min_valid_from.unwrap_or(i64::MAX),
-                            "max_valid_from" => metadata.max_valid_from.unwrap_or(i64::MIN),
-                            "min_valid_to" => metadata.min_valid_to.unwrap_or(i64::MAX),
-                            "max_valid_to" => metadata.max_valid_to.unwrap_or(i64::MIN),
-                            "min_system_from" => metadata.min_system_from.unwrap_or(i64::MAX),
-                            "max_system_from" => metadata.max_system_from.unwrap_or(i64::MIN),
-                            _ => return Err(catalog_layout()),
-                        };
-                        structure
-                            .field_builder::<TimestampMicrosecondBuilder>(index)
-                            .ok_or_else(catalog_layout)?
-                            .append_value(value);
-                    }
-                    structure.append(true);
-                }
-                Cell::Null => {
-                    if let Some(builder) = builder.downcast_mut::<StringBuilder>() {
-                        builder.append_null();
-                    } else if let Some(builder) = builder.downcast_mut::<Int32Builder>() {
-                        builder.append_null();
-                    } else if let Some(builder) = builder.downcast_mut::<Int64Builder>() {
-                        builder.append_null();
-                    } else if let Some(builder) = builder.downcast_mut::<Float64Builder>() {
-                        builder.append_null();
-                    } else if let Some(builder) = builder.downcast_mut::<BooleanBuilder>() {
-                        builder.append_null();
-                    } else if let Some(builder) = builder.downcast_mut::<Date32Builder>() {
-                        builder.append_null();
-                    } else if let Some(builder) = builder.downcast_mut::<DurationNanosecondBuilder>() {
-                        builder.append_null();
-                    } else if let Some(builder) = builder.downcast_mut::<TimestampMicrosecondBuilder>() {
-                        builder.append_null();
-                    } else if let Some(builder) = builder.downcast_mut::<StructBuilder>() {
-                        for index in 0..builder.num_fields() {
-                            builder
-                                .field_builder::<TimestampMicrosecondBuilder>(index)
-                                .ok_or_else(catalog_layout)?
-                                .append_null();
-                        }
-                        builder.append(false);
-                    } else if let Some(builder) =
-                        builder.downcast_mut::<arrow_array::builder::ListBuilder<Box<dyn ArrayBuilder>>>()
-                    {
-                        builder.append(false);
-                    } else {
-                        return Err(catalog_layout());
-                    }
-                }
-                Cell::Type(_) | Cell::TrieKey(_) => return Err(catalog_layout()),
-            }
+            Self::append_cell(builder.as_any_mut(), field, value)?;
         }
         self.rows += 1;
         Ok(())
@@ -267,15 +314,15 @@ impl CatalogColumns {
                     .as_ref()
                     .clone()
                     .with_data_type(array.data_type().clone())
-                    .with_nullable(field.is_nullable() || array.null_count() != 0),
+                    .with_nullable(catalog_relation_step::actual_nullable(field.is_nullable(), array.null_count())),
             );
-            let logical = (field.data_type() == actual.data_type() && logical != LogicalType::Nothing)
-                .then(|| if actual.is_nullable() && !field.is_nullable() { logical.maybe() } else { logical });
+            let logical = catalog_relation_step::keep_logical(field.data_type() == actual.data_type(), logical == LogicalType::Nothing)
+                .then(|| if catalog_relation_step::widen_logical(actual.is_nullable(), field.is_nullable()) { logical.maybe() } else { logical });
             retained = checked(retained, checked(array.get_array_memory_size(), actual.size())?)?;
             retained = checked(retained, logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?)?;
             columns.push(Column::Arrow { array, field: actual, logical });
         }
-        if retained > reservation.bytes() {
+        if !catalog_relation_step::fits_reservation(retained, reservation.bytes()) {
             return Err(Anomaly::from_code(crate::errors::CATALOG_ALLOCATION_BOUND, "System catalog rows exceed their reserved allocation"));
         }
         owned_charge(&mut reservation)?.settle_to(retained)?;
@@ -299,7 +346,7 @@ pub fn size_error() -> Anomaly {
     Anomaly::from_code(crate::errors::CATALOG_SIZE, "Catalog allocation size exceeds usize")
 }
 pub fn type_scratch_bound(ty: &LogicalType) -> Result<usize> {
-    checked(512, scale(ty.retained_bytes()?, 32)?)
+    catalog_relation_step::type_scratch(ty.retained_bytes()?).ok_or_else(size_error)
 }
 pub fn runtime_scan_type(table: &TableBinding, field: &rtdb_plan::Field) -> LogicalType {
     if table.source().is_system() && !table.columns.contains_key(&field.name) {
@@ -335,7 +382,7 @@ impl CatalogPages<'_> {
             slot @ None => slot.insert(CatalogColumns::new(self.scan, &self.context.memory)?),
         };
         page.push(cell)?;
-        if page.row_count() == self.context.options.batch_rows {
+        if catalog_relation_step::page_full(page.row_count(), self.context.options.batch_rows) {
             self.finish()
         } else {
             Ok(None)
@@ -911,19 +958,25 @@ fn temporal_defaults() -> [(&'static str, LogicalType); 4] {
     ]
 }
 
+fn exposed_column(name: &str, stored: bool) -> bool {
+    !stored || SystemColumn::from_name(name).is_none_or(|column| column.addressability() != Addressability::Internal)
+}
+
+fn explicit_columns(binding: &TableBinding) -> impl Iterator<Item = CatalogField<'_>> {
+    let by_prefix = |system| {
+        binding.columns.iter()
+            .filter(move |(name, _)| name.starts_with('_') == system)
+            .map(|(name, ty)| (name.as_str(), ty))
+    };
+    by_prefix(true).chain(by_prefix(false))
+}
+
 fn ordered_columns<'a>(
     binding: &'a TableBinding,
     defaults: &'a [(&'static str, LogicalType); 4],
     order: Option<&'a CatalogRows<CatalogField<'a>>>,
 ) -> impl Iterator<Item = CatalogField<'a>> {
-    let by_prefix = |system| {
-        binding
-            .columns
-            .iter()
-            .filter(move |(name, _)| name.starts_with('_') == system)
-            .map(|(name, ty)| (name.as_str(), ty))
-    };
-    let mut explicit = by_prefix(true).chain(by_prefix(false));
+    let mut explicit = explicit_columns(binding);
     let mut sorted = order.into_iter().flat_map(|order| order.rows().iter().copied());
     let has_defaults = binding.source().is_stored();
     let mut fields = std::iter::from_fn(move || {
@@ -933,15 +986,11 @@ fn ordered_columns<'a>(
             explicit.next()
         }
     })
-    .filter(move |(name, _)| {
-        !has_defaults || SystemColumn::from_name(name).is_none_or(|column| {
-            column.addressability() != Addressability::Internal
-        })
-    })
+    .filter(move |(name, _)| exposed_column(name, has_defaults))
     .peekable();
     let mut defaults = defaults
         .iter()
-        .filter(move |(name, _)| has_defaults && !binding.columns.contains_key(*name))
+        .filter(move |(name, _)| catalog_relation_step::supply_default(has_defaults, binding.columns.contains_key(*name)))
         .map(|(name, ty)| (*name, ty))
         .peekable();
     std::iter::from_fn(move || match (fields.peek(), defaults.peek()) {
@@ -952,7 +1001,7 @@ fn ordered_columns<'a>(
 }
 
 fn ordinal(index: usize) -> Result<i32> {
-    i32::try_from(checked(index, 1)?).map_err(|_| size_error())
+    catalog_relation_step::ordinal_number(index).ok_or_else(size_error)
 }
 
 fn column_pg_type(ty: &LogicalType) -> Result<PgType> {
@@ -986,6 +1035,30 @@ fn validate_pg_type(ty: &LogicalType) -> Result<()> {
 
 type ArtefactFiles<'a> = BTreeMap<(&'a TableRef, String), (bool, String, &'a ArtefactRecord)>;
 
+fn record_artefact<'a>(files: &mut ArtefactFiles<'a>, inventory: &mut Arc<MemoryReservation>, table: &'a TableRef,
+    object: String, owner: String, historical: bool, artefact: &'a ArtefactRecord) -> Result<()> {
+    if artefact.file_size.is_some_and(|size| size < 0) {
+        return Err(invalid(crate::errors::ARTEFACT_SIZE, "A published artefact has a negative file size"));
+    }
+    let key_bytes = checked(object.capacity(), owner.capacity())?;
+    match files.entry((table, object)) {
+        Entry::Vacant(file) => {
+            owned_charge(inventory)?.extend(checked(256, key_bytes)?)?;
+            file.insert((historical, owner, artefact));
+        }
+        Entry::Occupied(mut file) => match (file.get().2.file_size, artefact.file_size) {
+            (Some(first), Some(next)) if catalog_relation_step::size_conflict(first, next) => {
+                return Err(invalid(crate::errors::ARTEFACT_SIZE, "Published sizes disagree for one artefact"));
+            }
+            (None, Some(_)) => {
+                file.insert((historical, owner, artefact));
+            }
+            _ => {}
+        },
+    }
+    Ok(())
+}
+
 fn artefact_inventory<'a>(
     context: &QueryContext,
     snapshots: impl Iterator<Item = &'a Snapshot>,
@@ -1011,28 +1084,10 @@ fn artefact_inventory<'a>(
                     .into_iter()
                     .try_fold(0, checked)?;
                     let names = artefact.pack_members.iter().try_fold(names, |n, member| checked(n, member.len()))?;
-                    let _key_scratch = context.memory.reserve(checked(1024, scale(names, 16)?)?)?;
+                    let _key_scratch = context.memory.reserve(catalog_relation_step::key_scratch(names).ok_or_else(size_error)?)?;
                     let object = published.key.as_str().to_owned();
                     let owner = rtdb_format::table_keys::artefact_owner(&trie.key, artefact)?.to_string();
-                    if artefact.file_size.is_some_and(|size| size < 0) {
-                        return Err(invalid(crate::errors::ARTEFACT_SIZE, "A published artefact has a negative file size"));
-                    }
-                    let key_bytes = checked(object.capacity(), owner.capacity())?;
-                    match files.entry((table, object)) {
-                        Entry::Vacant(file) => {
-                            owned_charge(&mut inventory)?.extend(checked(256, key_bytes)?)?;
-                            file.insert((historical, owner, artefact));
-                        }
-                        Entry::Occupied(mut file) => match (file.get().2.file_size, artefact.file_size) {
-                            (Some(first), Some(next)) if first != next => {
-                                return Err(invalid(crate::errors::ARTEFACT_SIZE, "Published sizes disagree for one artefact"));
-                            }
-                            (None, Some(_)) => {
-                                file.insert((historical, owner, artefact));
-                            }
-                            _ => {}
-                        },
-                    }
+                    record_artefact(&mut files, &mut inventory, table, object, owner, historical, artefact)?;
                 }
             }
         }

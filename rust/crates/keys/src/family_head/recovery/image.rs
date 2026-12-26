@@ -21,6 +21,9 @@
 //! family head after them is applied to the checked image as the family erase its effect encodes
 //! ([`super::family_state::FamilyEraseEffect`]), and the replacement owes each a resolution of its own history.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod image_step;
+
 use std::{collections::BTreeMap, num::NonZeroU64};
 
 use rtdb_crypto::cbor::{Reader, Writer};
@@ -379,40 +382,50 @@ fn write_selector(out: &mut Writer, selector: &TenantSelector) {
     };
 }
 
-fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
-    array(input, 5)?;
-    let realm = CellName::try_from(input.str()?.to_owned()).ok()?;
-    let class = match input.u8()? {
+fn read_class(input: &mut Reader<'_>) -> Option<ImageClass> {
+    Some(match input.u8()? {
         CLASS_DATA => ImageClass::Data,
         CLASS_LEDGER => ImageClass::Ledger,
         _ => return None,
-    };
+    })
+}
+
+fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
+    array(input, 5)?;
+    let realm = CellName::try_from(input.str()?.to_owned()).ok()?;
+    let class = read_class(input)?;
     let statement = BirthStatement::from_slice(input.bytes()?)?;
     let audience_seed = AudienceSeed::new(input.bytes()?.try_into().ok()?);
+    let access = read_access(input)?;
+    Some(ImageBirth { realm, class, access, statement, audience_seed })
+}
+
+fn read_access(input: &mut Reader<'_>) -> Option<ImageAccess> {
     let fields = input.array()?;
-    let access = match (input.u8()?, fields) {
+    Some(match (input.u8()?, fields) {
         (ACCESS_CLOSED, 1) => ImageAccess::Closed,
         (ACCESS_HIDDEN, 1) => ImageAccess::Hidden,
         (ACCESS_OPEN, 1) => ImageAccess::Open,
-        (ACCESS_RESTRICTED, 3) => {
-            let selectors = list(input, read_selector)?;
-            let ceilings = list(input, |input| {
-                array(input, 3)?;
-                let identity = read_selector(input)?;
-                Some(ExplicitCeiling { identity, rights: ExtendedRights { erase: input.bool()?, export: input.bool()? } })
-            })?;
-            // Canonical: both lists strictly in the order their sets keep.
-            if !selectors.is_sorted_by(|a, b| a < b) || !ceilings.is_sorted_by(|a, b| a < b) {
-                return None;
-            }
-            ImageAccess::Restricted {
-                identities: TenantSelectors::try_from(selectors.into_iter().collect::<std::collections::BTreeSet<_>>()).ok()?,
-                ceilings: ExplicitCeilings::try_from(ceilings).ok()?,
-            }
-        }
+        (ACCESS_RESTRICTED, 3) => read_restricted(input)?,
         _ => return None,
-    };
-    Some(ImageBirth { realm, class, access, statement, audience_seed })
+    })
+}
+
+fn read_restricted(input: &mut Reader<'_>) -> Option<ImageAccess> {
+    let selectors = list(input, read_selector)?;
+    let ceilings = list(input, |input| {
+        array(input, 3)?;
+        let identity = read_selector(input)?;
+        Some(ExplicitCeiling { identity, rights: ExtendedRights { erase: input.bool()?, export: input.bool()? } })
+    })?;
+    // Canonical: both lists strictly in the order their sets keep.
+    if !image_step::ordered_audience(selectors.is_sorted_by(|a, b| a < b), ceilings.is_sorted_by(|a, b| a < b)) {
+        return None;
+    }
+    Some(ImageAccess::Restricted {
+        identities: TenantSelectors::try_from(selectors.into_iter().collect::<std::collections::BTreeSet<_>>()).ok()?,
+        ceilings: ExplicitCeilings::try_from(ceilings).ok()?,
+    })
 }
 
 fn read_selector(input: &mut Reader<'_>) -> Option<TenantSelector> {
@@ -440,7 +453,7 @@ impl ImageSuffix {
     }
 
     pub fn encode(&self, salt: &ImageSalt) -> Result<Zeroizing<Vec<u8>>> {
-        if self.database.is_nil() || self.records.is_empty() {
+        if !image_step::suffix_valid(self.database.is_nil(), self.records.len()) {
             return Err(fault("Recovery image suffix needs its database and at least one batch"));
         }
         let mut out = Writer::new();
@@ -451,7 +464,7 @@ impl ImageSuffix {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut input = Reader::new(bytes);
         Self::read(&mut input)
-            .filter(|suffix| input.finished() && !suffix.database.is_nil() && !suffix.records.is_empty())
+            .filter(|suffix| image_step::suffix_complete(input.finished(), image_step::suffix_valid(suffix.database.is_nil(), suffix.records.len())))
             .ok_or_else(|| fault("Recovery image suffix is not canonical"))
     }
 
@@ -561,12 +574,13 @@ impl CertifiedImage {
     /// Refuse an image whose database, keeper position or cut time disagrees with the certified database cut, and
     /// otherwise name what a replacement born from it is bound to.
     pub fn check_certified(&self, cut: &DatabaseCut) -> Result<ImageBinding> {
-        if self.base.database != cut.bucket.database
-            || self.physical != Lsn(cut.covered_position)
-            || self.logical.basis.database_id() != *cut.bucket.database.as_bytes()
-            || self.logical.basis.version().0 != cut.covered_version
-            || self.logical.system_time != cut.covered_time
-        {
+        if !image_step::certified_source(
+            self.base.database == cut.bucket.database,
+            self.logical.basis.database_id() == *cut.bucket.database.as_bytes(),
+            self.logical.system_time == cut.covered_time,
+        ) || !image_step::certified_positions(
+            self.physical.0, cut.covered_position, self.logical.basis.version().0, cut.covered_version,
+        ) {
             return Err(fault("The recovery image disagrees with its certified database cut"));
         }
         Ok(self.binding(cut.certificate_digest))
@@ -641,6 +655,14 @@ impl RecoveryImage for CertifiedImage {
     }
 }
 
+fn open_base(bucket: &Bucket, base: &Object, bytes: Option<Zeroizing<Vec<u8>>>) -> Result<ImageBase> {
+    let opened = ImageBase::decode(&bytes.ok_or_else(|| fault("Recovery image has no base"))?)?;
+    if !image_step::base_entry(opened.database == bucket.database, opened.position, base.first, base.last) {
+        return Err(fault("Recovery image base disagrees with its certified inventory entry"));
+    }
+    Ok(opened)
+}
+
 /// The production builder: decodes the base and suffix objects and checks their coordinates against the inventory.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CertifiedImageBuilder;
@@ -652,30 +674,26 @@ impl RecoveryImageBuilder for CertifiedImageBuilder {
     async fn build(
         &self, bucket: &Bucket, base: &Object, suffix: &[Object], objects: Vec<Zeroizing<Vec<u8>>>,
     ) -> Result<CertifiedImage> {
-        if objects.len() != suffix.len() + 1 {
+        if !image_step::inventory_size(objects.len(), suffix.len()) {
             return Err(fault("Recovery image objects disagree with the certified inventory"));
         }
         let mut objects = objects.into_iter();
-        let opened = ImageBase::decode(&objects.next().ok_or_else(|| fault("Recovery image has no base"))?)?;
-        if opened.database != bucket.database || opened.position != base.first || base.first != base.last {
-            return Err(fault("Recovery image base disagrees with its certified inventory entry"));
-        }
+        let opened = open_base(bucket, base, objects.next())?;
         let mut physical = opened.position;
         let mut logical = opened.cut;
         let mut records = Vec::new();
         for (object, bytes) in suffix.iter().zip(objects) {
             let extent = ImageSuffix::decode(&bytes)?;
-            if extent.database != bucket.database
-                || extent.first() != Some(object.first)
-                || extent.last() != Some(object.last)
-            {
+            if !image_step::suffix_entry(
+                extent.database == bucket.database, extent.first(), extent.last(), object.first, object.last,
+            ) {
                 return Err(fault("Recovery image suffix disagrees with its certified inventory entry"));
             }
             for record in extent.records {
-                if !follows(record.position, physical)
-                    || record.version <= logical.basis.version().0
-                    || record.system_time < logical.system_time
-                {
+                if !image_step::record_advances(
+                    follows(record.position, physical), record.version, logical.basis.version().0,
+                    record.system_time.0, logical.system_time.0,
+                ) {
                     return Err(fault("Recovery image suffix is not contiguous above its base"));
                 }
                 physical = record.position;
@@ -699,7 +717,7 @@ pub struct ImageLayout {
 
 impl ImageLayout {
     pub fn new(prefix: &str, database: Uuid, through: u64, attempt: Uuid) -> Result<Self> {
-        if prefix.is_empty() || prefix.ends_with('/') || database.is_nil() || attempt.is_nil() {
+        if !image_step::layout_valid(prefix.len(), prefix.ends_with('/'), database.is_nil(), attempt.is_nil()) {
             return Err(fault("Invalid recovery image layout"));
         }
         Ok(Self { scope: format!("{prefix}/{}/{through:016x}-{}", database.simple(), attempt.simple()) })
@@ -743,8 +761,8 @@ impl ImageCapture {
 
     /// The source's logical version at the cut the capture reaches.
     pub fn through_version(&self) -> u64 {
-        self.suffix.iter().flat_map(|extent| extent.records.last()).last()
-            .map_or(self.base.cut.basis.version().0, |record| record.version)
+        let tail = self.suffix.iter().flat_map(|extent| extent.records.last()).last();
+        image_step::capture_version(self.base.cut.basis.version().0, tail.map(|record| record.version))
     }
 }
 

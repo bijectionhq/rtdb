@@ -8,6 +8,10 @@
 //! A framed peer connection carries one process request, answered once.
 //! Client traffic never comes this way: the edge splices it to the node's client front (`front`).
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "The label contracts and loop invariant bound every index.")]
+mod peer_step;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -98,24 +102,23 @@ pub fn own_cell(scope: &PoolAddress) -> rtdb_store::register::Cell {
     rtdb_store::register::Cell::new(scope.cell.as_str())
 }
 
+fn advertised_host(host: &str, port: u16) -> Option<String> {
+    if let Ok(address) = host.parse::<std::net::IpAddr>() {
+        return Some(SocketAddr::new(address, port).to_string());
+    }
+    if peer_step::host_length(host.len()) && host.split('.').all(|part| peer_step::valid_label(part.as_bytes())) {
+        return Some(format!("{}:{port}", host.to_ascii_lowercase()));
+    }
+    None
+}
+
 pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
     bound.require_member_family()?;
     let NetAddress::Tcp(bound) = bound else { return Ok(bound.to_string()) };
     let invalid = || Anomaly::from_code(rtdb_cell_records::errors::ADVERTISE, "A wildcard listener needs a routable advertised IP or DNS name");
     let endpoint = match host {
         None if !bound.ip().is_unspecified() => bound.to_string(),
-        Some(host) => {
-            if let Ok(address) = host.parse::<std::net::IpAddr>() {
-                SocketAddr::new(address, bound.port()).to_string()
-            } else if !host.is_empty() && host.len() <= 253 && host.split('.').all(|part| {
-                !part.is_empty() && part.len() <= 63 && !part.starts_with('-') && !part.ends_with('-')
-                    && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            }) {
-                format!("{}:{}", host.to_ascii_lowercase(), bound.port())
-            } else {
-                return Err(invalid());
-            }
-        }
+        Some(host) => advertised_host(host, bound.port()).ok_or_else(invalid)?,
         None => return Err(invalid()),
     };
     rtdb_net::check_member_endpoint(&endpoint)?;
@@ -456,8 +459,16 @@ impl Dialer {
         self.exchange(channel, addr, request).await
     }
 
+    fn exchange_timeout(&self) -> Duration {
+        if peer_step::use_request_floor(self.timeout.as_nanos(), REQUEST_WITHIN.as_nanos()) {
+            REQUEST_WITHIN
+        } else {
+            self.timeout
+        }
+    }
+
     async fn exchange(&self, mut channel: CellChannel, addr: &str, request: &Request) -> Result<Answer> {
-        timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
+        timeout(self.network.monotonic().as_ref(), self.exchange_timeout(), async {
             write_frame(&mut channel, request).await?;
             read_frame(&mut channel).await
         }).await.ok_or_else(|| unreachable(addr))?
@@ -528,7 +539,7 @@ impl Dialer {
         alpn: &str,
         opening: &(impl Serialize + Sync),
     ) -> Result<CellChannel> {
-        timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
+        timeout(self.network.monotonic().as_ref(), self.exchange_timeout(), async {
             rtdb_cell_membership::peer_protocol::write_frame(&mut channel, alpn, opening).await?;
             rtdb_cell_membership::peer_protocol::read_frame::<Result<()>>(&mut channel, alpn).await?
         }).await.ok_or_else(|| unreachable(addr))??;

@@ -1,6 +1,10 @@
 //! Keeper-witnessed decision time (`Witnessed`), persisted deadlines (`WitnessedDeadline`, `Due`; verdicts are Logkeeper's `DeadlineVerdict`),
 //! and the sole producer (`KeeperTime`), built infallibly from a [`DatabaseLog`].
 
+#[allow(clippy::indexing_slicing, reason = "The challenge scan proves its index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod time_step;
+
 use std::{
     sync::{Arc, Weak},
     time::Duration,
@@ -63,7 +67,9 @@ impl Witnessed {
         effective_bounds: ClockBounds,
         origin: EvidenceOrigin,
     ) -> Result<Self> {
-        if lower > upper || !policy_floor.is_valid() || !effective_bounds.covers(policy_floor) {
+        if !time_step::interval_ordered(lower.0, upper.0)
+            || !time_step::policy_admitted(policy_floor.is_valid(), effective_bounds.covers(policy_floor))
+        {
             return Err(unwitnessed("the witnessed lower bound exceeds its upper bound or has invalid policy/effective bounds"));
         }
         Ok(Self { lower, upper, policy_floor, bounds: effective_bounds, origin })
@@ -80,7 +86,7 @@ impl Witnessed {
     /// Whether `at` lies further ahead of this answer than a commit time may be when it is taken ([`crate::wall_gap::TIME_LIMIT_US`]).
     /// A commit with such a time was signed under wrong clocks.
     pub fn is_far_behind(self, at: Timestamp) -> bool {
-        i128::from(at.0) > i128::from(self.upper.0) + i128::from(crate::wall_gap::TIME_LIMIT_US)
+        time_step::past_limit(at.0, self.upper.0, crate::wall_gap::TIME_LIMIT_US)
     }
 
     /// Already-widened Tier 2 [`SafeLowerBound`] (`<= t_end`).
@@ -193,7 +199,7 @@ impl WitnessedDeadline {
 
     /// Pacing hint in milliseconds for timer wakeups; never used to decide expiry.
     pub const fn pacing_millis(self) -> i64 {
-        self.0.0.div_euclid(1_000)
+        time_step::pacing_millis(self.0.0)
     }
 
     /// Logkeeper's one time judgement ([`logkeeper_contract::judge_witness`]):
@@ -557,16 +563,16 @@ impl crate::DatabaseLog {
     /// Whether a time that this host's clock proposes may be stored. A process that measures its wall clock holds it to the
     /// limit of a round.
     pub(crate) fn reaches(&self, at_us: i64) -> bool {
-        self.wall_gap.as_deref().is_none_or(|gap| {
+        time_step::wall_in_reach(self.wall_gap.as_deref().map(|gap| {
             gap.reaches(at_us, self.monotonic.through_suspend(), self.clock_bounds().max_rate_ppm)
-        })
+        }))
     }
 
     /// The time that ends a turn, where this host's wall clock reads `wall_us` ([`crate::wall_gap::WallGap::vouched`]).
     pub(crate) fn vouched(&self, wall_us: i64) -> i64 {
-        self.wall_gap.as_deref().map_or(wall_us, |gap| {
+        time_step::vouched_wall(wall_us, self.wall_gap.as_deref().map(|gap| {
             gap.vouched(wall_us, self.monotonic.through_suspend(), self.clock_bounds().max_rate_ppm)
-        })
+        }))
     }
 
     /// Keeper-witnessed time from the round a live settlement of `segment` answered `Undecided` with
@@ -574,10 +580,10 @@ impl crate::DatabaseLog {
     /// round only widens the interval. The round's nonce was drawn for it, so it is online evidence like a stamp round's.
     pub(crate) fn witness_settle_round(&self, segment: &SegmentRef, round: &Stamps, timer: RoundTimer<'_>) -> Result<Witnessed> {
         let round_time = timer.elapsed_us().map_err(unwitnessed)?;
-        if round.segment != segment.id {
+        if !time_step::same_segment(round.segment.0, segment.id.0) {
             return Err(unwitnessed("the settlement round names another segment"));
         }
-        let nonce = round.nonce.as_ref().filter(|nonce| **nonce != [0; 32])
+        let nonce = round.nonce.as_ref().filter(|nonce| time_step::has_challenge(*nonce))
             .ok_or_else(|| unwitnessed("a settlement round has no challenge"))?;
         let verified = self.take_round(round.verify_online_round(
             &segment.genesis.header(),
@@ -594,9 +600,10 @@ impl crate::DatabaseLog {
     pub(crate) async fn fresh_stamps(&self, segment: &SegmentRef) -> Result<Stamps> {
         let stamps = self.segments.stamp(segment).await.map_err(unwitnessed)?;
         let distinct = stamps.keepers();
-        let nonce = stamps.nonce.as_ref().filter(|nonce| **nonce != [0; 32])
+        let nonce = stamps.nonce.as_ref().filter(|nonce| time_step::has_challenge(*nonce))
             .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
-        if distinct < self.verifier.now().replication().quorum() || distinct != stamps.stamps.len()
+        if !time_step::quorum_met(distinct, self.verifier.now().replication().quorum())
+            || !time_step::all_distinct(distinct, stamps.stamps.len())
             || !stamps.check(&segment.genesis.header(), Some(nonce), self.verifier.now())
         {
             return Err(unwitnessed("the stamp round does not name a quorum of this segment"));

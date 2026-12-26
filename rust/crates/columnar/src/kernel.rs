@@ -21,6 +21,10 @@ use crate::funded::{
     visit_data_buffers,
 };
 
+#[allow(clippy::indexing_slicing, reason = "The index is bounded by the loop guard.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod kernel_step;
+
 /// Maps live non-zero-capacity input buffer allocation bases (`Buffer::data_ptr`) to their
 /// owning [`FundedAllocation`] handles so pass-through buffers inherit input ownership without
 /// charging twice. Zero-capacity buffers share Arrow's dangling base and are never indexed.
@@ -124,17 +128,14 @@ fn collect_new_allocations(
     let mut new_allocs: BTreeMap<usize, (Buffer, usize)> = BTreeMap::new();
     for array in arrays {
         visit_data_buffers(&array.to_data(), &mut |buffer| {
-            if buffer.capacity() == 0 {
-                return;
-            }
             let base = buffer.data_ptr().as_ptr() as usize;
-            if inputs.contains(base) {
+            if !kernel_step::charge_buffer(buffer.capacity(), inputs.contains(base)) {
                 return;
             }
             let cap = buffer.capacity();
             new_allocs
                 .entry(base)
-                .and_modify(|(_, existing_cap)| *existing_cap = (*existing_cap).max(cap))
+                .and_modify(|(_, existing_cap)| *existing_cap = kernel_step::backing_bound(*existing_cap, cap))
                 .or_insert_with(|| (buffer.clone(), cap));
         });
     }
@@ -151,7 +152,7 @@ fn freeze_new_allocations(
     new_total: usize,
     draw: &mut Arc<MemoryReservation>,
 ) -> Result<BTreeMap<usize, Arc<FundedAllocation>>> {
-    if new_total > draw.bytes() {
+    if !kernel_step::within_reservation(new_total, draw.bytes()) {
         return Err(Anomaly::from_code(crate::errors::SELECTION_ALLOCATION_BOUND, format!(
                 "Arrow kernel output ({new_total} bytes) exceeded pre-computed bound ({} bytes)",
                 draw.bytes()
@@ -216,24 +217,30 @@ pub fn take_array_bound(array: &dyn Array, indices: &[u32]) -> Result<usize> {
         .filter(|union| union.offsets().is_some());
     for &index in indices {
         let row = index as usize;
-        if row >= array.len() {
-            return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds column length"));
-        }
-        let (target, row, union_bytes) = match dense_union {
-            Some(union) => {
-                let (id, row) = crate::parts::union_row(union, row)?;
-                (union.child(id).as_ref(), row, std::mem::size_of::<i8>() + std::mem::size_of::<i32>())
-            }
-            None => (array, row, 0),
-        };
-        let slice = target.slice(row, 1).to_data();
-        let bytes = slice.get_slice_memory_size().map_err(super::arrow_error)?;
-        bound = sum_bound(sum_bound(bound, sum_bound(bytes, union_bytes)?)?, overhead)?;
+        bound = add_take_row(array, dense_union, row, bound, overhead)?;
     }
     // Account for Arrow's 64-byte alignment rounding and `MutableBuffer` growth slack.
-    let null_bytes = indices.len().div_ceil(8).saturating_add(64);
-    let offset_bytes = indices.len().saturating_add(1).saturating_mul(std::mem::size_of::<i64>()).saturating_add(64);
+    let null_bytes = kernel_step::bitmap_bytes(indices.len()).saturating_add(64);
+    let offset_bytes = kernel_step::take_offsets(indices.len());
     mul_bound(sum_bound(sum_bound(bound, null_bytes)?, offset_bytes)?, 2)
+}
+
+fn add_take_row(
+    array: &dyn Array, dense_union: Option<&UnionArray>, row: usize, bound: usize, overhead: usize,
+) -> Result<usize> {
+    if !kernel_step::row_held(row, array.len()) {
+        return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds column length"));
+    }
+    let (target, row, union_bytes) = match dense_union {
+        Some(union) => {
+            let (id, row) = crate::parts::union_row(union, row)?;
+            (union.child(id).as_ref(), row, std::mem::size_of::<i8>() + std::mem::size_of::<i32>())
+        }
+        None => (array, row, 0),
+    };
+    let slice = target.slice(row, 1).to_data();
+    let bytes = slice.get_slice_memory_size().map_err(super::arrow_error)?;
+    sum_bound(sum_bound(bound, sum_bound(bytes, union_bytes)?)?, overhead)
 }
 
 /// Computes a pre-call allocation bound for `arrow_select::take::take_record_batch`.
@@ -248,11 +255,11 @@ fn take_batch_bound(batch: &RecordBatch, indices: &[u32]) -> Result<usize> {
 /// Gathers columns of a caller-owned Arrow batch, allowing null indices for missing rows.
 /// The caller supplies the output schema, including any required nullability changes.
 pub fn gather_columns(batch: &RecordBatch, indices: &UInt32Array) -> Result<Vec<ArrayRef>> {
-    if indices.iter().flatten().any(|i| i as usize >= batch.num_rows()) {
+    if indices.iter().flatten().any(|i| !kernel_step::row_held(i as usize, batch.num_rows())) {
         return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds batch length"));
     }
     batch.columns().iter().map(|column| {
-        if indices.null_count() == indices.len() {
+        if kernel_step::all_missing(indices.null_count(), indices.len()) {
             return Ok(arrow_array::new_null_array(column.data_type(), indices.len()));
         }
         arrow_select::take::take(column.as_ref(), indices, None).map_err(super::arrow_error)
@@ -282,9 +289,7 @@ pub fn take_any_indices_bound(array: &dyn Array, indices: &dyn Array) -> Result<
     let overhead = buffer_alignment_overhead(&data)?;
     let mut bound = overhead;
     if matches!(data.data_type(), DataType::RunEndEncoded(..)) {
-        let ree_scratch = indices
-            .len()
-            .checked_mul(2 * std::mem::size_of::<usize>())
+        let ree_scratch = kernel_step::run_scratch(indices.len(), 2 * std::mem::size_of::<usize>())
             .ok_or_else(builder_overflow)?;
         bound = sum_bound(bound, ree_scratch)?;
     }
@@ -297,21 +302,16 @@ pub fn take_any_indices_bound(array: &dyn Array, indices: &dyn Array) -> Result<
             bound = sum_bound(bound, overhead)?;
             return Ok(());
         };
-        if row >= array.len() {
-            return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds column length"));
-        }
-        let (target, row, union_bytes) = match dense_union {
-            Some(union) => {
-                let (id, row) = crate::parts::union_row(union, row)?;
-                (union.child(id).as_ref(), row, std::mem::size_of::<i8>() + std::mem::size_of::<i32>())
-            }
-            None => (array, row, 0),
-        };
-        let slice = target.slice(row, 1).to_data();
-        let bytes = slice.get_slice_memory_size().map_err(super::arrow_error)?;
-        bound = sum_bound(sum_bound(bound, sum_bound(bytes, union_bytes)?)?, overhead)?;
+        bound = add_take_row(array, dense_union, row, bound, overhead)?;
         Ok(())
     };
+    visit_take_indices(indices, &mut visit_index)?;
+    let null_bytes = kernel_step::bitmap_bytes(indices.len()).saturating_add(64);
+    let offset_bytes = kernel_step::take_offsets(indices.len());
+    mul_bound(sum_bound(sum_bound(bound, null_bytes)?, offset_bytes)?, 2)
+}
+
+fn visit_take_indices(indices: &dyn Array, visit_index: &mut impl FnMut(Option<usize>) -> Result<()>) -> Result<()> {
     arrow_array::downcast_integer_array!(
         indices => {
             for opt in indices.iter() {
@@ -328,13 +328,7 @@ pub fn take_any_indices_bound(array: &dyn Array, indices: &dyn Array) -> Result<
             return Err(Anomaly::from_code(crate::errors::ROW_INDEX, format!("Unsupported take index type {other}")));
         }
     );
-    let null_bytes = indices.len().div_ceil(8).saturating_add(64);
-    let offset_bytes = indices
-        .len()
-        .saturating_add(1)
-        .saturating_mul(std::mem::size_of::<i64>())
-        .saturating_add(64);
-    mul_bound(sum_bound(sum_bound(bound, null_bytes)?, offset_bytes)?, 2)
+    Ok(())
 }
 
 /// Takes rows from a borrowed Arrow array using any integer index array (nullable or non-nullable).
@@ -357,10 +351,8 @@ fn take_batch(
     budget: &Arc<MemoryBudget>,
 ) -> Result<FundedBatch> {
     if batch.num_columns() == 0 {
-        for &index in indices.values() {
-            if (index as usize) >= batch.num_rows() {
-                return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Selection index exceeds batch length"));
-            }
+        if !kernel_step::indices_held(indices.values(), batch.num_rows()) {
+            return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Selection index exceeds batch length"));
         }
         return FundedBatch::zero_columns(Arc::clone(batch.schema()), indices.len());
     }
@@ -416,9 +408,9 @@ pub fn concat_arrays_bound(arrays: &[&dyn Array]) -> Result<usize> {
         let slice_bytes = data.get_slice_memory_size().map_err(super::arrow_error)?;
         let buf_bytes = array.get_buffer_memory_size();
         let overhead = buffer_alignment_overhead(&data)?;
-        bound = sum_bound(bound, sum_bound(slice_bytes.max(buf_bytes), overhead)?)?;
+        bound = sum_bound(bound, sum_bound(kernel_step::backing_bound(slice_bytes, buf_bytes), overhead)?)?;
     }
-    let bitmap_slack = sum_bound(total_rows.div_ceil(8), 64)?;
+    let bitmap_slack = sum_bound(kernel_step::bitmap_bytes(total_rows), 64)?;
     let offset_slack = sum_bound(
         sum_bound(total_rows, 1)?.checked_mul(std::mem::size_of::<i64>()).ok_or_else(builder_overflow)?,
         64,
@@ -519,14 +511,14 @@ pub fn interleave_arrays_bound(arrays: &[&dyn Array], indices: &[(usize, usize)]
         let array = arrays.get(source).ok_or_else(|| {
             Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave source index out of range")
         })?;
-        if row >= array.len() {
+        if !kernel_step::row_held(row, array.len()) {
             return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave row index out of range"));
         }
         let slice = array.slice(row, 1).to_data();
         let bytes = slice.get_slice_memory_size().map_err(super::arrow_error)?;
         bound = sum_bound(sum_bound(bound, bytes)?, overhead)?;
     }
-    let null_bytes = sum_bound(indices.len().div_ceil(8), 64)?;
+    let null_bytes = sum_bound(kernel_step::bitmap_bytes(indices.len()), 64)?;
     let offset_bytes = sum_bound(
         sum_bound(indices.len(), 1)?.checked_mul(std::mem::size_of::<i64>()).ok_or_else(builder_overflow)?,
         64,
@@ -599,7 +591,7 @@ pub fn interleave_batches(
 /// Computes a pre-call allocation bound for `arrow_select::filter::prep_null_mask_filter`.
 /// Allocates at most one boolean bitmap covering `mask.len()` bits plus 64-byte Arrow alignment.
 pub fn prep_null_mask_filter_bound(mask: &BooleanArray) -> Result<usize> {
-    mul_bound(sum_bound(mask.len().div_ceil(8), 64)?, 2)
+    mul_bound(sum_bound(kernel_step::bitmap_bytes(mask.len()), 64)?, 2)
 }
 
 /// Bounded wrapper around `arrow_select::filter::prep_null_mask_filter` for a borrowed mask.
@@ -621,19 +613,17 @@ fn run_take_bound<R: RunEndIndexType>(
     crate::interleave::run_selection_end::<R>(indices.len())?;
     let values = array.values();
     let data_type = values.data_type();
-    if data_type == &DataType::Null || !crate::scalar_layout(data_type) { return Ok(None); }
-    let mut bound = indices
-        .len()
-        .checked_mul(2 * std::mem::size_of::<usize>())
+    if !kernel_step::scalar_run_bound(data_type == &DataType::Null, crate::scalar_layout(data_type)) { return Ok(None); }
+    let mut bound = kernel_step::run_scratch(indices.len(), 2 * std::mem::size_of::<usize>())
         .ok_or_else(builder_overflow)?;
     let run_overhead = sum_bound(overhead, std::mem::size_of::<R::Native>() + std::mem::size_of::<u32>())?;
     let mut previous = None;
     for &index in indices {
-        if (index as usize) >= array.len() {
+        if !kernel_step::row_held(index as usize, array.len()) {
             return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds run-end array length"));
         }
         let physical = array.get_physical_index(index as usize);
-        if previous != Some(physical) {
+        if kernel_step::starts_run(previous, physical) {
             let bytes = values
                 .slice(physical, 1)
                 .to_data()

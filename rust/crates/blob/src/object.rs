@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod object_step;
+
 use std::{collections::BTreeSet, fs::File, io::Read, num::NonZeroUsize, path::{Path, PathBuf}};
 
 use bytes::Bytes;
@@ -123,7 +126,8 @@ impl ChildRequest {
             Some(ChildCursor::Provider(token)) => Some(token),
             Some(ChildCursor::Local(_)) => return Err(Error::InvalidKey(key.to_string())),
         };
-        Ok((self.limit.min(max), token))
+        let limit = if object_step::requested_page_fits(self.limit.get(), max.get()) { self.limit } else { max };
+        Ok((limit, token))
     }
 }
 
@@ -168,6 +172,25 @@ pub enum ProviderChild<'a> {
     Prefix(Option<&'a str>),
 }
 
+fn listed_entry(twice: bool, named: bool) -> Entry {
+    match object_step::entry_kind(twice, named) {
+        object_step::Seen::Duplicate => Entry::Twice,
+        object_step::Seen::Child => Entry::Named,
+        object_step::Seen::Unreadable => Entry::Unreadable,
+    }
+}
+
+fn listed_child(raw: Option<&str>, base: Option<&ObjectKey>, physical_prefix: &str, prefix: &ObjectKey, directory: &str) -> Option<ObjectKey> {
+    ObjectKey::from_provider_listing(raw, base, Some(physical_prefix), prefix).ok().flatten()
+        .filter(|key| key.as_str().strip_prefix(directory).is_some_and(|name| !name.contains('/')))
+}
+
+fn listed_directory<'a>(raw: Option<&'a str>, physical_prefix: &str, observed: &mut BTreeSet<&'a str>) -> Entry {
+    let name = raw.and_then(|name| name.strip_prefix(physical_prefix))
+        .and_then(|name| name.strip_suffix('/')).filter(|name| ObjectKey::valid_component(name));
+    listed_entry(name.is_some_and(|name| !observed.insert(name)), name.is_some())
+}
+
 impl ChildPage {
     pub fn from_provider_entries<'a>(
         entries: impl IntoIterator<Item = ProviderChild<'a>>,
@@ -184,22 +207,16 @@ impl ChildPage {
         let mut observed_objects = BTreeSet::new();
         let mut observed_prefixes = BTreeSet::new();
         for (index, entry) in entries.into_iter().enumerate() {
-            let beyond = index >= limit.get();
+            let beyond = object_step::beyond_page(index, limit.get());
             match entry {
                 ProviderChild::Object(raw) => {
                     let twice = raw.is_some_and(|raw| !observed_objects.insert(raw));
-                    let child = ObjectKey::from_provider_listing(raw, base, Some(physical_prefix), prefix).ok().flatten()
-                        .filter(|key| key.as_str().strip_prefix(&directory).is_some_and(|name| !name.contains('/')));
-                    let seen = if twice { Entry::Twice } else if child.is_some() { Entry::Named } else { Entry::Unreadable };
+                    let child = listed_child(raw, base, physical_prefix, prefix, &directory);
+                    let seen = listed_entry(twice, child.is_some());
                     if unsaid.object(seen, beyond) { keys.extend(child); }
                 }
                 ProviderChild::Prefix(raw) => {
-                    let name = raw.and_then(|name| name.strip_prefix(physical_prefix))
-                        .and_then(|name| name.strip_suffix('/')).filter(|name| ObjectKey::valid_component(name));
-                    let seen = match name {
-                        None => Entry::Unreadable,
-                        Some(name) => if observed_prefixes.insert(name) { Entry::Named } else { Entry::Twice },
-                    };
+                    let seen = listed_directory(raw, physical_prefix, &mut observed_prefixes);
                     unsaid.directory(seen, beyond);
                 }
             }
@@ -439,36 +456,21 @@ impl Crc32c {
 
     pub fn update(&mut self, bytes: &[u8]) {
         for &byte in bytes {
-            self.crc ^= u32::from(byte);
+            self.crc = object_step::crc_inject(self.crc, byte);
             for _ in 0..8 {
-                let mask = (self.crc & 1).wrapping_neg();
-                self.crc = (self.crc >> 1) ^ (0x82F6_3B78 & mask);
+                self.crc = object_step::crc_round(self.crc);
             }
         }
     }
 
     pub fn finalize(self) -> u32 {
-        !self.crc
+        object_step::crc_finish(self.crc)
     }
 
     pub fn finalize_base64(self) -> String {
         let [b0, b1, b2, b3] = self.finalize().to_be_bytes();
-        let sextets = [
-            b0 >> 2,
-            ((b0 & 0x03) << 4) | (b1 >> 4),
-            ((b1 & 0x0F) << 2) | (b2 >> 6),
-            b2 & 0x3F,
-            b3 >> 2,
-            (b3 & 0x03) << 4,
-        ];
-        let digits = sextets.into_iter().map(|sextet| char::from(match sextet {
-            0..=25 => b'A' + sextet,
-            26..=51 => b'a' + (sextet - 26),
-            52..=61 => b'0' + (sextet - 52),
-            62 => b'+',
-            // Six bits hold no more than 63.
-            _ => b'/',
-        }));
+        let sextets = object_step::crc_sextets(b0, b1, b2, b3);
+        let digits = sextets.into_iter().map(object_step::base64_digit).map(char::from);
         digits.chain(['=', '=']).collect()
     }
 }
@@ -524,7 +526,7 @@ pub fn strong_entity_tag(tag: Option<&str>) -> Option<String> {
 /// Whether an HTTP/1.1 response says where its body ends, by its length or by its last chunk. The client then fails a body
 /// that was cut. A response without either ends where its connection does, and a cut one looks whole.
 pub fn names_its_end(content_length: Option<&[u8]>, transfer_encoding: Option<&[u8]>) -> bool {
-    content_length.is_some() || transfer_encoding.is_some_and(is_chunked)
+    object_step::framed(content_length.is_some(), transfer_encoding.is_some_and(is_chunked))
 }
 
 /// A whole response has no Content-Range. A single range must cover the exact
@@ -533,14 +535,13 @@ pub fn names_its_end(content_length: Option<&[u8]>, transfer_encoding: Option<&[
 pub fn matches_read_response<'a>(
     requested: Option<&std::ops::Range<u64>>, status: u16, mut content_ranges: impl Iterator<Item = &'a [u8]>, names_end: bool,
 ) -> bool {
+    if !object_step::status_matches(status, requested.is_some()) { return false; }
     let Some(range) = requested else {
-        return status == 200 && content_ranges.next().is_none() && names_end;
+        return object_step::whole_response(content_ranges.next().is_some(), names_end);
     };
-    if status != 206 {
-        return false;
-    }
     let Some(stated) = content_ranges.next().and_then(stated_range) else { return false };
-    content_ranges.next().is_none() && answers_range(range.start, range.end, stated.first, stated.last, stated.total)
+    object_step::range_response(content_ranges.next().is_some(),
+        answers_range(range.start, range.end, stated.first, stated.last, stated.total))
 }
 
 #[cfg(test)]

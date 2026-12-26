@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_filters_step;
+
 use std::{collections::BTreeSet, sync::Arc};
 use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
 use rtdb_columnar::ArrowCell;
@@ -33,9 +36,9 @@ impl IidEntries {
     fn insert(&mut self, iid: Iid, memory: &Arc<MemoryBudget>) -> Result<bool> {
         if self.values.contains(&iid) { return Ok(true); }
         let len = self.values.len();
-        if len == self.limit { return Ok(false); }
-        if len == 0 || len.is_power_of_two() {
-            let bytes = (len * 2).max(1).min(self.limit) * (256 + size_of::<Iid>());
+        if join_filters_step::candidate_full(len, self.limit) { return Ok(false); }
+        if join_filters_step::grow_entries(len, len.is_power_of_two()) {
+            let bytes = join_filters_step::candidate_capacity(len, self.limit) * (256 + size_of::<Iid>());
             if let Some(reservation) = &mut self.reservation {
                 crate::sole(reservation)?.cover(bytes)?;
             } else {
@@ -109,7 +112,7 @@ impl IidCandidates<IidEntries> {
                 (Iid(bytes), entries)
             }
             Self::Entity(domain, iids, entries) if domain.contains(value) => {
-                scope.reserve(value.retained_bytes()?.checked_mul(3).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?)?;
+                scope.reserve(join_filters_step::entity_bytes(value.retained_bytes()?).ok_or_else(size_error)?)?;
                 (iids.of(&value.entity_id()?), entries)
             }
             _ => return Ok(false),
@@ -120,19 +123,20 @@ impl IidCandidates<IidEntries> {
         Ok(true)
     }
 
-    fn insert_scalar(&mut self, key: ScalarKey<'_>, memory: &Arc<MemoryBudget>) -> Result<bool> {
-        let (iid, entries) = match (&mut *self, key) {
-            (Self::LimitExceeded(_), _) => return Ok(true),
+    fn scalar_entry(&mut self, key: ScalarKey<'_>) -> Option<(Iid, &mut IidEntries)> {
+        Some(match (self, key) {
             (Self::Entity(EntityIdDomain::Integer, iids, entries), ScalarKey::Signed(value)) => (EntityIdRef::Integer(value).iid_in(iids), entries),
             (Self::Entity(EntityIdDomain::String, iids, entries), ScalarKey::Text(value)) => (EntityIdRef::String(value).iid_in(iids), entries),
             (Self::Entity(EntityIdDomain::Keyword, iids, entries), ScalarKey::Keyword(value)) => (EntityIdRef::Keyword(value).iid_in(iids), entries),
             (Self::Entity(EntityIdDomain::Uuid, iids, entries), ScalarKey::Uuid(value)) => (EntityIdRef::Uuid(*value).iid_in(iids), entries),
-            (Self::Raw(entries), ScalarKey::FixedBytes(value)) => {
-                let Ok(bytes) = value.try_into() else { return Ok(false); };
-                (Iid(bytes), entries)
-            }
-            _ => return Ok(false),
-        };
+            (Self::Raw(entries), ScalarKey::FixedBytes(value)) => (Iid(value.try_into().ok()?), entries),
+            _ => return None,
+        })
+    }
+
+    fn insert_scalar(&mut self, key: ScalarKey<'_>, memory: &Arc<MemoryBudget>) -> Result<bool> {
+        if matches!(self, Self::LimitExceeded(_)) { return Ok(true); }
+        let Some((iid, entries)) = self.scalar_entry(key) else { return Ok(false); };
         if !entries.insert(iid, memory)? {
             *self = Self::LimitExceeded(entries.limit + 1);
         }
@@ -154,14 +158,14 @@ impl IidCandidates<ExactIids> {
         match self {
             Self::Raw(entries) if field.name == "_iid" => Some(&entries.values),
             Self::Entity(domain, _, entries) if field.name == "_id"
-                && (canonical_entity_iids || entries.values.is_empty())
+                && join_filters_step::entity_eligible(canonical_entity_iids, entries.values.len())
                 && EntityIdDomain::of_type(&field.data_type) == Some(*domain) => Some(&entries.values),
             _ => None,
         }
     }
 
     fn count_for(&self, field: &Field, canonical_entity_iids: bool) -> Option<usize> {
-        if matches!(self, Self::UnresolvedEntity) && field.name == "_id" {
+        if join_filters_step::unresolved_empty(matches!(self, Self::UnresolvedEntity), field.name == "_id") {
             Some(0)
         } else {
             self.entries_for(field, canonical_entity_iids).map(<[Iid]>::len)
@@ -205,11 +209,15 @@ impl Pushdowns {
         let reservation = memory.reserve(map_bound(inherited.columns.len().checked_add(own.columns.len()).ok_or_else(size_error)?)?)?;
         let mut columns = inherited.columns.clone();
         for (id, filter) in &own.columns {
-            if let Some(existing) = columns.iter_mut().find(|(key, _)| key == id) { existing.1 = Arc::clone(filter); }
-            else { columns.push((*id, Arc::clone(filter))); }
+            Self::put_column(&mut columns, *id, Arc::clone(filter));
         }
         Ok(Some(Arc::new(Self { columns, _reservation: reservation })))
     }
+    fn put_column(columns: &mut Vec<(ColumnId, Arc<ColumnFilter>)>, id: ColumnId, filter: Arc<ColumnFilter>) {
+        if let Some(existing) = columns.iter_mut().find(|(key, _)| *key == id) { existing.1 = filter; }
+        else { columns.push((id, filter)); }
+    }
+
     /// The filters that an operator passes to one of its inputs, whose columns are `input`'s.
     pub fn carried(self: &Arc<Self>, carry: &FilterCarry<'_>, input: &Schema, memory: &Arc<MemoryBudget>) -> Result<Option<Arc<Self>>> {
         if self.columns.iter().all(|(id, _)| carry.column(*id, input) == Some(*id)) { return Ok(Some(Arc::clone(self))); }
@@ -217,8 +225,7 @@ impl Pushdowns {
         let mut columns: Vec<(ColumnId, Arc<ColumnFilter>)> = Vec::with_capacity(self.columns.len());
         for (id, filter) in &self.columns {
             let Some(id) = carry.column(*id, input) else { continue; };
-            if let Some(existing) = columns.iter_mut().find(|(key, _)| *key == id) { existing.1 = Arc::clone(filter); }
-            else { columns.push((id, Arc::clone(filter))); }
+            Self::put_column(&mut columns, id, Arc::clone(filter));
         }
         if columns.is_empty() { return Ok(None); }
         Ok(Some(Arc::new(Self { columns, _reservation: reservation })))
@@ -251,14 +258,22 @@ impl Pushdowns {
             self.columns.iter().find(|(id, _)| *id == field.id)?.1.iids.as_ref()?.entries_for(field, canonical_entity_iids)
         })
     }
+    fn add_evidence(evidence: &mut JoinIidEvidence, filter: &ColumnFilter) {
+        let (count, complete) = filter.iids.as_ref().map_or((0, false), IidCandidates::distinct_keys);
+        evidence.build_distinct = join_filters_step::distinct_total(evidence.build_distinct, count as u64);
+        evidence.complete = join_filters_step::complete_evidence(evidence.complete, complete);
+    }
+
+    fn evidence_filter(&self, field: &Field) -> Option<&ColumnFilter> {
+        self.columns.iter().find(|(id, _)| *id == field.id).map(|(_, filter)| filter.as_ref())
+    }
+
     pub fn iid_evidence(&self, schema: &[Field], canonical_entity_iids: bool, fixed_iids: bool) -> Option<JoinIidEvidence> {
         let mut evidence = None;
         for field in schema.iter().filter(|field| matches!(field.name.as_str(), "_iid" | "_id")) {
-            let Some((_, filter)) = self.columns.iter().find(|(id, _)| *id == field.id) else { continue; };
+            let Some(filter) = self.evidence_filter(field) else { continue; };
             let evidence = evidence.get_or_insert(JoinIidEvidence { build_distinct: 0, complete: true, admitted: 0 });
-            let (count, complete) = filter.iids.as_ref().map_or((0, false), IidCandidates::distinct_keys);
-            evidence.build_distinct = evidence.build_distinct.saturating_add(count as u64);
-            evidence.complete &= complete;
+            Self::add_evidence(evidence, filter);
         }
         if !fixed_iids && let Some(evidence) = &mut evidence {
             evidence.admitted = self.iid_candidates(schema, canonical_entity_iids).map_or(0, |iids| iids.len() as u64);
@@ -286,7 +301,7 @@ impl Pushdowns {
     }
     pub fn description_bound(&self, schema: &[Field]) -> Result<usize> {
         schema.iter().filter(|field| self.columns.iter().any(|(id, _)| *id == field.id)).try_fold(256usize, |bytes, field| {
-            bytes.checked_add(field.name.len().checked_mul(8).and_then(|n| n.checked_add(4096)).ok_or_else(size_error)?).ok_or_else(size_error)
+            bytes.checked_add(join_filters_step::description_bytes(field.name.len()).ok_or_else(size_error)?).ok_or_else(size_error)
         })
     }
     pub fn describe(&self, schema: &[Field], canonical_entity_iids: bool) -> Result<Value> {
@@ -336,7 +351,7 @@ impl Key {
         match &mut self.pending {
             Pending::Sorted(pending) => {
                 pending.extend(positions);
-                if pending.len() + rtdb_format::bloom::BLOOM_K as usize > PENDING_POSITIONS { self.flush(); }
+                if join_filters_step::flush_needed(pending.len(), rtdb_format::bloom::BLOOM_K as usize, PENDING_POSITIONS) { self.flush(); }
             }
             Pending::Dense(words) => for position in positions { words[position as usize / 64] |= 1 << (position % 64); },
         }
@@ -397,6 +412,50 @@ impl PushdownBuilder {
         }
         Ok(Self { keys, _reservation: reservation })
     }
+    fn add_direct(key: &mut Key, direct: BloomKey<'_>, seed: StatsSeed, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let BloomKey { hashes: (xxhash, murmur3), scalar, retain_iid_limit } = direct;
+        if let Some(ScalarKey::Signed(value)) = scalar && !key.recorded.record((value, xxhash, murmur3), memory)? { return Ok(()); }
+        key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
+        let other_zero = match scalar {
+            Some(ScalarKey::Signed(0)) => Some(-0.0),
+            Some(ScalarKey::Float(value)) if value == 0.0 => Some(-value),
+            _ => None,
+        };
+        if let Some(zero) = other_zero {
+            let (xxhash, murmur3) = ScalarKey::Float(zero).bloom_hashes(seed);
+            key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
+        }
+        Self::retain_candidates(key, scalar, retain_iid_limit, memory)
+    }
+
+    fn retain_candidates(key: &mut Key, scalar: Option<ScalarKey<'_>>, retain_iid_limit: bool, memory: &Arc<MemoryBudget>) -> Result<()> {
+        if let Some(iids) = &mut key.filter.iids {
+            let supported = match scalar {
+                Some(ScalarKey::Null) => true,
+                Some(scalar) => iids.insert_scalar(scalar, memory)?,
+                None => join_filters_step::keep_lower_bound(retain_iid_limit, matches!(iids, IidCandidates::LimitExceeded(_))),
+            };
+            if !supported { key.filter.iids = None; }
+        }
+        Ok(())
+    }
+
+    fn add_indirect(key: &mut Key, column: &Column, row: usize, seed: StatsSeed, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let scope = rtdb_budget::allocation::AllocationScope::new(memory)?;
+        if let Some((xxhash, murmur3)) = decimal_bloom_hashes(column, row, seed, &scope)? {
+            key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
+            key.filter.iids = key.filter.iids.take().filter(|iids| matches!(iids, IidCandidates::LimitExceeded(_)));
+            return Ok(());
+        }
+        let value = rtdb_columnar::expression_value(column, row, true, Some(&scope))?;
+        key.add(BloomFilter::value_positions(&value, seed)?);
+        if !matches!(value, Value::Null | Value::Undefined)
+            && let Some(iids) = &mut key.filter.iids && !iids.insert(&value, &scope, memory)? {
+            key.filter.iids = None;
+        }
+        Ok(())
+    }
+
     pub fn insert_arrow(&mut self, schema: &Schema, batch: &ColumnBatch, row: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         for key in &mut self.keys {
             let Some(seed) = key.filter.bloom.as_ref().map(|bloom| bloom.seed) else { continue; };
@@ -405,39 +464,10 @@ impl PushdownBuilder {
             };
             let column = schema.position(*id).and_then(|position| batch.columns.get(position))
                 .ok_or_else(|| invalid(crate::errors::PUSHDOWN_KEY, "Build key column is outside its batch"))?;
-            if let Some(BloomKey { hashes: (xxhash, murmur3), scalar, retain_iid_limit }) = direct_bloom_hashes(column, row, seed) {
-                if let Some(ScalarKey::Signed(value)) = scalar && !key.recorded.record((value, xxhash, murmur3), memory)? { continue; }
-                key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
-                let other_zero = match scalar {
-                    Some(ScalarKey::Signed(0)) => Some(-0.0),
-                    Some(ScalarKey::Float(value)) if value == 0.0 => Some(-value),
-                    _ => None,
-                };
-                if let Some(zero) = other_zero {
-                    let (xxhash, murmur3) = ScalarKey::Float(zero).bloom_hashes(seed);
-                    key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
-                }
-                if let Some(iids) = &mut key.filter.iids {
-                    let supported = match scalar {
-                        Some(ScalarKey::Null) => true,
-                        Some(scalar) => iids.insert_scalar(scalar, memory)?,
-                        None => retain_iid_limit && matches!(iids, IidCandidates::LimitExceeded(_)),
-                    };
-                    if !supported { key.filter.iids = None; }
-                }
-                continue;
-            }
-            let scope = rtdb_budget::allocation::AllocationScope::new(memory)?;
-            if let Some((xxhash, murmur3)) = decimal_bloom_hashes(column, row, seed, &scope)? {
-                key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
-                key.filter.iids = key.filter.iids.take().filter(|iids| matches!(iids, IidCandidates::LimitExceeded(_)));
-                continue;
-            }
-            let value = rtdb_columnar::expression_value(column, row, true, Some(&scope))?;
-            key.add(BloomFilter::value_positions(&value, seed)?);
-            if !matches!(value, Value::Null | Value::Undefined)
-                && let Some(iids) = &mut key.filter.iids && !iids.insert(&value, &scope, memory)? {
-                key.filter.iids = None;
+            if let Some(direct) = direct_bloom_hashes(column, row, seed) {
+                Self::add_direct(key, direct, seed, memory)?;
+            } else {
+                Self::add_indirect(key, column, row, seed, memory)?;
             }
         }
         Ok(())
@@ -453,44 +483,51 @@ impl PushdownBuilder {
                 iids: key.filter.iids.map(IidCandidates::finish).transpose()?,
                 _reservation: key.filter._reservation,
             });
-            if let Some(existing) = columns.iter_mut().find(|(id, _)| *id == key.probe) { existing.1 = filter; }
-            else { columns.push((key.probe, filter)); }
+            Pushdowns::put_column(&mut columns, key.probe, filter);
         }
         Ok(Some(Arc::new(Pushdowns { columns, _reservation: reservation })))
     }
 }
 
-fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Option<(i32, i32)>> {
-    let Some(Some((array, field, logical, offset))) = column.arrow_cell(row) else { return Ok(None); };
-    if !field.data_type().is_decimal() || field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) {
-        return Ok(None);
-    }
-    let Ok((cell, logical)) = (ArrowCell { array, field, row: offset }).logical_position(logical) else { return Ok(None); };
-    let LogicalType::Scalar(scalar @ ScalarType::Decimal { bit_width, scale, .. }) = nonnull(&logical) else { return Ok(None); };
-    if !cell.has_scalar_storage(scalar) { return Ok(None); }
+fn concrete_decimal(cell: &ArrowCell<'_>, bit_width: u16) -> bool {
     let array = cell.array.as_any();
-    let concrete_storage = match bit_width {
+    match bit_width {
         32 => array.is::<Decimal32Array>(),
         64 => array.is::<Decimal64Array>(),
         128 => array.is::<Decimal128Array>(),
         256 => array.is::<Decimal256Array>(),
         _ => false,
-    };
-    if !concrete_storage { return Ok(None); }
+    }
+}
+
+fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Option<(i32, i32)>> {
+    let Some(Some((array, field, logical, offset))) = column.arrow_cell(row) else { return Ok(None); };
+    if !join_filters_step::plain_decimal(field.data_type().is_decimal(), field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)) {
+        return Ok(None);
+    }
+    let Ok((cell, logical)) = (ArrowCell { array, field, row: offset }).logical_position(logical) else { return Ok(None); };
+    let LogicalType::Scalar(scalar @ ScalarType::Decimal { bit_width, scale, .. }) = nonnull(&logical) else { return Ok(None); };
+    if !cell.has_scalar_storage(scalar) { return Ok(None); }
+    if !concrete_decimal(&cell, *bit_width) { return Ok(None); }
+    decimal_hash_value(column, row, seed, scope, cell, *bit_width, *scale)
+}
+
+fn decimal_hash_value(column: &Column, row: usize, seed: StatsSeed, scope: &rtdb_budget::allocation::AllocationScope,
+    cell: ArrowCell<'_>, bit_width: u16, scale: i32) -> Result<Option<(i32, i32)>> {
     let Ok(Some((_, bytes))) = cell.decimal_coefficient() else { return Ok(None); };
     scope.reserve(column.bound(row)?)?;
-    let width = usize::from(*bit_width / 8);
+    let width = usize::from(bit_width / 8);
     let Some(stored) = bytes.len().checked_sub(width).and_then(|start| bytes.get(start..)) else { return Ok(None) };
-    let key = ScalarKey::Float(rtdb_value::decimal_float::decimal_bytes_to_f64(stored, *scale));
+    let key = ScalarKey::Float(rtdb_value::decimal_float::decimal_bytes_to_f64(stored, scale));
     Ok(Some(key.bloom_hashes(seed)))
 }
 
 fn iid_candidate_limit(probe_rows: Option<u64>) -> usize {
     let cap = IidEntries::MAX_CANDIDATES as u64;
-    probe_rows.map_or(cap, |rows| rows.saturating_sub(1).clamp(1, cap)) as usize
+    join_filters_step::candidate_limit(probe_rows, cap) as usize
 }
 
-fn map_bound(count: usize) -> Result<usize> { count.checked_mul(512).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error) }
+fn map_bound(count: usize) -> Result<usize> { join_filters_step::map_bytes(count).ok_or_else(size_error) }
 fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::PUSHDOWN_SIZE, "Join filter allocation exceeds addressable memory") }
 
 #[cfg(test)]

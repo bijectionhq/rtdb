@@ -19,6 +19,9 @@
 //!   [`ScalarError::TypeInexact`]. `Int64` division is SQL's: it truncates toward zero and refuses a zero divisor as
 //!   [`ScalarError::ByZero`] (verified `rtdb_value::division::quotient`, Lean `RTDB.Query.Arithmetic`), as every
 //!   integer division in RTDB does.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tuple_step;
+
 mod alike;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod connective;
@@ -147,95 +150,41 @@ impl<C> ScalarExpr<C> {
         self.check_within(&mut nodes, start_depth)
     }
 
+    fn check_branches(branches: &[CaseBranch<C>], nodes: &mut usize, next_depth: usize) -> Result<(), ScalarError> {
+        if !tuple_step::case_width(branches.len(), MAX_CASE_BRANCHES) {
+            return Err(ScalarError::Invalid(format!(
+                "A conditional holds 1 to {MAX_CASE_BRANCHES} branches"
+            )));
+        }
+        for branch in branches {
+            branch.condition.check_within(nodes, next_depth)?;
+            branch.value.check_within(nodes, next_depth)?;
+        }
+        Ok(())
+    }
+
     fn check_within(&self, nodes: &mut usize, depth: usize) -> Result<(), ScalarError> {
-        if depth > MAX_EXPR_DEPTH {
-            return Err(ScalarError::Invalid(format!(
-                "A scalar expression exceeds maximum nesting depth {MAX_EXPR_DEPTH}"
-            )));
-        }
-        *nodes = nodes.saturating_add(1);
-        if *nodes > MAX_EXPR_NODES {
-            return Err(ScalarError::Invalid(format!(
-                "A scalar expression holds more than {MAX_EXPR_NODES} nodes"
-            )));
-        }
-        let next_depth = depth.saturating_add(1);
+        let next_depth = enter_expression(nodes, depth)?;
         match self {
             Self::Column(_) | Self::Literal(_) => Ok(()),
             Self::Apply { op, args } => {
-                let valid_arity = match op {
-                    ScalarOp::Not | ScalarOp::IsNull => args.len() == 1,
-                    ScalarOp::Eq
-                    | ScalarOp::Ne
-                    | ScalarOp::Lt
-                    | ScalarOp::Le
-                    | ScalarOp::Gt
-                    | ScalarOp::Ge
-                    | ScalarOp::Add
-                    | ScalarOp::Subtract
-                    | ScalarOp::Multiply
-                    | ScalarOp::Divide
-                    | ScalarOp::AddMicros => args.len() == 2,
-                    ScalarOp::And | ScalarOp::Or | ScalarOp::Coalesce => !args.is_empty(),
-                };
-                if !valid_arity {
-                    return Err(ScalarError::Invalid(format!(
-                        "Scalar operation {op:?} has invalid arity {}",
-                        args.len()
-                    )));
-                }
+                check_arity(*op, args.len())?;
                 for arg in args {
                     arg.check_within(nodes, next_depth)?;
                 }
                 Ok(())
             }
             Self::Membership { value, members } => {
-                *nodes = nodes.saturating_add(members.len());
-                if *nodes > MAX_EXPR_NODES {
-                    return Err(ScalarError::Invalid(format!(
-                        "A scalar expression holds more than {MAX_EXPR_NODES} nodes"
-                    )));
-                }
-                let mut domain: Option<&Value> = None;
-                for member in members {
-                    if !is_comparable_scalar(member) {
-                        return Err(ScalarError::Invalid(format!(
-                            "Membership member is not a comparable scalar: {member:?}"
-                        )));
-                    }
-                    if !member.is_null() {
-                        if let Some(prev) = domain {
-                            if !same_value_domain(prev, member) {
-                                return Err(ScalarError::Invalid(format!(
-                                    "Membership members mix incompatible domains: {prev:?} and {member:?}"
-                                )));
-                            }
-                        } else {
-                            domain = Some(member);
-                        }
-                    }
-                }
+                charge_nodes(nodes, members.len())?;
+                check_members(members)?;
                 value.check_within(nodes, next_depth)
             }
             Self::Case { branches, otherwise } => {
-                if branches.is_empty() || branches.len() > MAX_CASE_BRANCHES {
-                    return Err(ScalarError::Invalid(format!(
-                        "A conditional holds 1 to {MAX_CASE_BRANCHES} branches"
-                    )));
-                }
-                for branch in branches {
-                    branch.condition.check_within(nodes, next_depth)?;
-                    branch.value.check_within(nodes, next_depth)?;
-                }
+                Self::check_branches(branches, nodes, next_depth)?;
                 otherwise.check_within(nodes, next_depth)
             }
             Self::CastDecimal { value, target } => {
-                if !(1..=MAX_DECIMAL_PRECISION).contains(&target.precision) || target.scale > target.precision {
-                    return Err(ScalarError::Invalid(format!(
-                        "Invalid decimal cast target DECIMAL({}, {})",
-                        target.precision, target.scale
-                    )));
-                }
+                check_target(*target)?;
                 value.check_within(nodes, next_depth)
             }
         }
@@ -250,7 +199,7 @@ impl<C> ScalarExpr<C> {
     /// Whether the expression can fail as a condition, which has to be true, false or unknown.
     pub(super) fn can_fail_as_truth(&self, kinds: &impl Fn(&C) -> Kind) -> bool {
         let (fails, kind) = self.outcome(kinds);
-        fails || !kind.is_truth()
+        tuple_step::truth_failure(fails, kind.is_truth())
     }
 
     /// What the value of one of several expressions can be, where each of them can be asked.
@@ -261,7 +210,7 @@ impl<C> ScalarExpr<C> {
         let mut either = (false, Kind::Null);
         for value in values {
             let (fails, kind) = value.outcome(kinds);
-            either = (either.0 || fails, either.1.or(kind));
+            either = (tuple_step::branch_failure(either.0, fails), either.1.or(kind));
         }
         either
     }
@@ -272,28 +221,36 @@ impl<C> ScalarExpr<C> {
             Self::Column(column) => (false, kinds(column)),
             Self::Literal(value) => (false, Kind::of_value(value)),
             Self::Membership { value, members } => {
-                let (fails, kind) = value.outcome(kinds);
-                let compares = kind.compares(Kind::Null) && members.iter().all(|member| kind.compares(Kind::of_value(member)));
-                (fails || !compares, Kind::Bool)
+                value.membership_outcome(members, kinds)
             }
             Self::Case { branches, otherwise } => {
                 let asked = branches.iter().any(|branch| branch.condition.can_fail_as_truth(kinds));
                 let (fails, kind) = Self::one_of(branches.iter().map(|branch| &branch.value).chain([otherwise.as_ref()]), kinds);
-                (asked || fails, kind)
+                (tuple_step::branch_failure(asked, fails), kind)
             }
             Self::CastDecimal { .. } => (true, Kind::Exact),
-            Self::Apply { op, args } => match (op, args.as_slice()) {
-                (ScalarOp::Eq | ScalarOp::Ne | ScalarOp::Lt | ScalarOp::Le | ScalarOp::Gt | ScalarOp::Ge, [left, right]) => {
-                    let ((left_fails, left), (right_fails, right)) = (left.outcome(kinds), right.outcome(kinds));
-                    (left_fails || right_fails || !left.compares(right), Kind::Bool)
-                }
-                (ScalarOp::And | ScalarOp::Or, [_, ..]) | (ScalarOp::Not, [_]) =>
-                    (args.iter().any(|arg| arg.can_fail_as_truth(kinds)), Kind::Bool),
-                (ScalarOp::IsNull, [arg]) => (arg.can_fail(kinds), Kind::Bool),
-                (ScalarOp::Coalesce, [_, ..]) => Self::one_of(args.iter(), kinds),
-                // Arithmetic can overflow. Any other form is refused for its number of operands.
-                _ => (true, Kind::Open),
-            },
+            Self::Apply { op, args } => Self::apply_outcome(*op, args, kinds),
+        }
+    }
+
+    fn membership_outcome(&self, members: &[Value], kinds: &impl Fn(&C) -> Kind) -> (bool, Kind) {
+        let (fails, kind) = self.outcome(kinds);
+        let compares = kind.compares(Kind::Null) && members.iter().all(|member| kind.compares(Kind::of_value(member)));
+        (tuple_step::comparison_failure(fails, false, compares), Kind::Bool)
+    }
+
+    fn apply_outcome(op: ScalarOp, args: &[Self], kinds: &impl Fn(&C) -> Kind) -> (bool, Kind) {
+        match (op, args) {
+            (ScalarOp::Eq | ScalarOp::Ne | ScalarOp::Lt | ScalarOp::Le | ScalarOp::Gt | ScalarOp::Ge, [left, right]) => {
+                let ((left_fails, left), (right_fails, right)) = (left.outcome(kinds), right.outcome(kinds));
+                (tuple_step::comparison_failure(left_fails, right_fails, left.compares(right)), Kind::Bool)
+            }
+            (ScalarOp::And | ScalarOp::Or, [_, ..]) | (ScalarOp::Not, [_]) =>
+                (args.iter().any(|arg| arg.can_fail_as_truth(kinds)), Kind::Bool),
+            (ScalarOp::IsNull, [arg]) => (arg.can_fail(kinds), Kind::Bool),
+            (ScalarOp::Coalesce, [_, ..]) => Self::one_of(args.iter(), kinds),
+            // Arithmetic can overflow. Any other form is refused for its number of operands.
+            _ => (true, Kind::Open),
         }
     }
 
@@ -360,23 +317,7 @@ impl<C> ScalarExpr<C> {
         match self {
             Self::Column(column) => Ok(read(column).clone()),
             Self::Literal(value) => Ok(value.clone()),
-            Self::Membership { value, members } => {
-                // Always evaluate the tested expression first, even when `members` is empty,
-                // so checked arithmetic overflows, inexact casts, and non-comparable values
-                // surface identically to non-empty membership and the reference interpreter.
-                let tested = value.eval(read)?;
-                if !is_comparable_scalar(&tested) {
-                    return Err(ScalarError::Invalid(format!(
-                        "Membership does not apply to non-comparable value {tested:?}"
-                    )));
-                }
-                // Every member is compared, so a member of another domain refuses whatever matched before it.
-                let mut held = Some(false);
-                for member in members {
-                    held = truth::or(held, compare_truth(Compare::Eq, &tested, member)?);
-                }
-                Ok(from_truth(held))
-            }
+            Self::Membership { value, members } => eval_membership(value.eval(read)?, members),
             Self::Case { branches, otherwise } => {
                 for branch in branches {
                     if branch.condition.holds(read)? {
@@ -404,7 +345,7 @@ impl<C> ScalarExpr<C> {
 
     /// Whether the expression is true. An unknown condition does not hold.
     pub fn holds<'v>(&self, read: &impl Fn(&C) -> &'v Value) -> Result<bool, ScalarError> {
-        Ok(self.truth(read)? == Some(true))
+        Ok(tuple_step::holds_truth(self.truth(read)?))
     }
 }
 
@@ -418,7 +359,7 @@ impl<C> ScalarExpr<C> {
                 for arg in args {
                     if held.take(arg.keeps(read).map(Some)) { break; }
                 }
-                Ok(held.finish()? == Some(true))
+                Ok(tuple_step::holds_truth(held.finish()?))
             }
             condition => condition.holds(read),
         }
@@ -440,7 +381,7 @@ fn pow10(exp: u8) -> Option<i128> {
 
 /// Whether `unscaled` fits within `precision` signed decimal digits (`1..=38`).
 fn fits_decimal(unscaled: i128, precision: u8) -> bool {
-    if !(1..=MAX_DECIMAL_PRECISION).contains(&precision) {
+    if !tuple_step::precision_valid(precision, MAX_DECIMAL_PRECISION) {
         return false;
     }
     unscaled.unsigned_abs() < 10u128.pow(u32::from(precision))
@@ -507,7 +448,7 @@ pub fn try_compare_values(left: &Value, right: &Value) -> Result<Ordering, Scala
 /// Refuses what [`try_compare_values`] refuses, so a null operand hides no operand of a domain that has no order.
 pub fn compare_truth(op: Compare, left: &Value, right: &Value) -> Result<Option<bool>, ScalarError> {
     let order = try_compare_values(left, right)?;
-    Ok(truth::compared(op.relation(), (!left.is_null() && !right.is_null()).then(|| order.into())))
+    Ok(truth::compared(op.relation(), tuple_step::operands_present(left.is_null(), right.is_null()).then(|| order.into())))
 }
 
 /// Compare two composite key tuples componentwise under [`compare_values`]. An answer lists its groups in this order.
@@ -522,104 +463,226 @@ pub(crate) fn in_key_order<T>(mut held: Vec<T>, key: impl Fn(&T) -> &[Value]) ->
     held
 }
 
+fn charge_nodes(nodes: &mut usize, count: usize) -> Result<(), ScalarError> {
+    *nodes = tuple_step::node_count(*nodes, count);
+    if *nodes > MAX_EXPR_NODES {
+        return Err(ScalarError::Invalid(format!(
+            "A scalar expression holds more than {MAX_EXPR_NODES} nodes"
+        )));
+    }
+    Ok(())
+}
+
+fn enter_expression(nodes: &mut usize, depth: usize) -> Result<usize, ScalarError> {
+    if depth > MAX_EXPR_DEPTH {
+        return Err(ScalarError::Invalid(format!(
+            "A scalar expression exceeds maximum nesting depth {MAX_EXPR_DEPTH}"
+        )));
+    }
+    charge_nodes(nodes, 1)?;
+    Ok(tuple_step::child_depth(depth))
+}
+
+fn check_target(target: CheckedDecimalCast) -> Result<(), ScalarError> {
+    if !tuple_step::cast_target(target.precision, target.scale, MAX_DECIMAL_PRECISION) {
+        return Err(ScalarError::Invalid(format!(
+            "Invalid decimal cast target DECIMAL({}, {})",
+            target.precision, target.scale
+        )));
+    }
+    Ok(())
+}
+
+fn check_members(members: &[Value]) -> Result<(), ScalarError> {
+    let mut domain: Option<&Value> = None;
+    for member in members {
+        if !is_comparable_scalar(member) {
+            return Err(ScalarError::Invalid(format!(
+                "Membership member is not a comparable scalar: {member:?}"
+            )));
+        }
+        if !member.is_null() {
+            if let Some(prev) = domain {
+                if !same_value_domain(prev, member) {
+                    return Err(ScalarError::Invalid(format!(
+                        "Membership members mix incompatible domains: {prev:?} and {member:?}"
+                    )));
+                }
+            } else {
+                domain = Some(member);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_arity(op: ScalarOp, count: usize) -> Result<(), ScalarError> {
+    let valid_arity = match op {
+        ScalarOp::Not | ScalarOp::IsNull => tuple_step::arity(count, Some(1)),
+        ScalarOp::Eq
+        | ScalarOp::Ne
+        | ScalarOp::Lt
+        | ScalarOp::Le
+        | ScalarOp::Gt
+        | ScalarOp::Ge
+        | ScalarOp::Add
+        | ScalarOp::Subtract
+        | ScalarOp::Multiply
+        | ScalarOp::Divide
+        | ScalarOp::AddMicros => tuple_step::arity(count, Some(2)),
+        ScalarOp::And | ScalarOp::Or | ScalarOp::Coalesce => tuple_step::arity(count, None),
+    };
+    if !valid_arity {
+        return Err(ScalarError::Invalid(format!(
+            "Scalar operation {op:?} has invalid arity {}",
+            count
+        )));
+    }
+    Ok(())
+}
+
+fn eval_membership(tested: Value, members: &[Value]) -> Result<Value, ScalarError> {
+    if !is_comparable_scalar(&tested) {
+        return Err(ScalarError::Invalid(format!(
+            "Membership does not apply to non-comparable value {tested:?}"
+        )));
+    }
+    // Every member is compared, so a member of another domain refuses whatever matched before it.
+    let mut held = Some(false);
+    for member in members {
+        held = truth::or(held, compare_truth(Compare::Eq, &tested, member)?);
+    }
+    Ok(from_truth(held))
+}
+
 fn eval_apply<'v, C>(
     op: ScalarOp,
     args: &[ScalarExpr<C>],
     read: &impl Fn(&C) -> &'v Value,
 ) -> Result<Value, ScalarError> {
     match op {
-        ScalarOp::Eq | ScalarOp::Ne | ScalarOp::Lt | ScalarOp::Le | ScalarOp::Gt | ScalarOp::Ge => {
-            let [left, right] = args else {
-                return Err(ScalarError::Invalid(format!("Comparison {op:?} expects 2 operands")));
-            };
-            let left = left.eval(read)?;
-            let right = right.eval(read)?;
-            let compare = match op {
-                ScalarOp::Eq => Compare::Eq,
-                ScalarOp::Ne => Compare::Ne,
-                ScalarOp::Lt => Compare::Lt,
-                ScalarOp::Le => Compare::Le,
-                ScalarOp::Gt => Compare::Gt,
-                ScalarOp::Ge => Compare::Ge,
-                _ => return Err(ScalarError::Invalid(format!("{op:?} is not a comparison"))),
-            };
-            Ok(from_truth(compare_truth(compare, &left, &right)?))
-        }
-        ScalarOp::And | ScalarOp::Or => {
-            if args.is_empty() {
-                return Err(ScalarError::Invalid(format!("Logical {op:?} expects at least 1 operand")));
-            }
-            let mut held = if op == ScalarOp::Or { Connective::or() } else { Connective::and() };
-            for arg in args {
-                if held.take(arg.truth(read)) { break; }
-            }
-            Ok(from_truth(held.finish()?))
-        }
-        ScalarOp::Not => {
-            let [arg] = args else {
-                return Err(ScalarError::Invalid("Logical Not expects 1 operand".into()));
-            };
-            match arg.eval(read)? {
-                Value::Null => Ok(Value::Null),
-                Value::Bool(value) => Ok(Value::Bool(!value)),
-                other => Err(ScalarError::Invalid(format!("Logical Not expects boolean or null, got {other:?}"))),
-            }
-        }
+        ScalarOp::Eq | ScalarOp::Ne | ScalarOp::Lt | ScalarOp::Le | ScalarOp::Gt | ScalarOp::Ge =>
+            eval_comparison(op, args, read),
+        ScalarOp::And | ScalarOp::Or => eval_connective(op, args, read),
+        ScalarOp::Not => eval_not(args, read),
         ScalarOp::IsNull => {
             let [arg] = args else {
                 return Err(ScalarError::Invalid("IsNull expects 1 operand".into()));
             };
             Ok(Value::Bool(arg.eval(read)?.is_null()))
         }
-        ScalarOp::Coalesce => {
-            if args.is_empty() {
-                return Err(ScalarError::Invalid("Coalesce expects at least 1 operand".into()));
-            }
-            for arg in args {
-                let value = arg.eval(read)?;
-                if !value.is_null() {
-                    return Ok(value);
-                }
-            }
-            Ok(Value::Null)
+        ScalarOp::Coalesce => eval_coalesce(args, read),
+        ScalarOp::Add | ScalarOp::Subtract | ScalarOp::Multiply | ScalarOp::Divide | ScalarOp::AddMicros =>
+            eval_numeric(op, args, read),
+    }
+}
+
+fn comparison(op: ScalarOp) -> Result<Compare, ScalarError> {
+    Ok(match op {
+        ScalarOp::Eq => Compare::Eq,
+        ScalarOp::Ne => Compare::Ne,
+        ScalarOp::Lt => Compare::Lt,
+        ScalarOp::Le => Compare::Le,
+        ScalarOp::Gt => Compare::Gt,
+        ScalarOp::Ge => Compare::Ge,
+        _ => return Err(ScalarError::Invalid(format!("{op:?} is not a comparison"))),
+    })
+}
+
+fn eval_comparison<'v, C>(
+    op: ScalarOp,
+    args: &[ScalarExpr<C>],
+    read: &impl Fn(&C) -> &'v Value,
+) -> Result<Value, ScalarError> {
+    let [left, right] = args else {
+        return Err(ScalarError::Invalid(format!("Comparison {op:?} expects 2 operands")));
+    };
+    let left = left.eval(read)?;
+    let right = right.eval(read)?;
+    let compare = comparison(op)?;
+    Ok(from_truth(compare_truth(compare, &left, &right)?))
+}
+
+fn eval_connective<'v, C>(
+    op: ScalarOp,
+    args: &[ScalarExpr<C>],
+    read: &impl Fn(&C) -> &'v Value,
+) -> Result<Value, ScalarError> {
+    if args.is_empty() {
+        return Err(ScalarError::Invalid(format!("Logical {op:?} expects at least 1 operand")));
+    }
+    let mut held = if op == ScalarOp::Or { Connective::or() } else { Connective::and() };
+    for arg in args {
+        if held.take(arg.truth(read)) { break; }
+    }
+    Ok(from_truth(held.finish()?))
+}
+
+fn eval_not<'v, C>(
+    args: &[ScalarExpr<C>],
+    read: &impl Fn(&C) -> &'v Value,
+) -> Result<Value, ScalarError> {
+    let [arg] = args else {
+        return Err(ScalarError::Invalid("Logical Not expects 1 operand".into()));
+    };
+    match arg.eval(read)? {
+        Value::Null => Ok(Value::Null),
+        Value::Bool(value) => Ok(Value::Bool(!value)),
+        other => Err(ScalarError::Invalid(format!("Logical Not expects boolean or null, got {other:?}"))),
+    }
+}
+
+fn eval_coalesce<'v, C>(
+    args: &[ScalarExpr<C>],
+    read: &impl Fn(&C) -> &'v Value,
+) -> Result<Value, ScalarError> {
+    if args.is_empty() {
+        return Err(ScalarError::Invalid("Coalesce expects at least 1 operand".into()));
+    }
+    for arg in args {
+        let value = arg.eval(read)?;
+        if !value.is_null() {
+            return Ok(value);
         }
-        ScalarOp::Add | ScalarOp::Subtract | ScalarOp::Multiply | ScalarOp::Divide => {
-            let [left, right] = args else {
-                return Err(ScalarError::Invalid(format!("Arithmetic {op:?} expects 2 operands")));
-            };
-            let a = left.eval(read)?;
-            let b = right.eval(read)?;
-            if a.is_null() || b.is_null() {
-                return Ok(Value::Null);
-            }
-            eval_arithmetic(op, a, b)
+    }
+    Ok(Value::Null)
+}
+
+fn eval_numeric<'v, C>(
+    op: ScalarOp,
+    args: &[ScalarExpr<C>],
+    read: &impl Fn(&C) -> &'v Value,
+) -> Result<Value, ScalarError> {
+    let [left, right] = args else {
+        if op == ScalarOp::AddMicros {
+            return Err(ScalarError::Invalid("AddMicros expects 2 operands".into()));
         }
-        ScalarOp::AddMicros => {
-            let [left, right] = args else {
-                return Err(ScalarError::Invalid("AddMicros expects 2 operands".into()));
-            };
-            let a = left.eval(read)?;
-            let b = right.eval(read)?;
-            if a.is_null() || b.is_null() {
-                return Ok(Value::Null);
+        return Err(ScalarError::Invalid(format!("Arithmetic {op:?} expects 2 operands")));
+    };
+    let a = left.eval(read)?;
+    let b = right.eval(read)?;
+    if !tuple_step::operands_present(a.is_null(), b.is_null()) {
+        return Ok(Value::Null);
+    }
+    if op == ScalarOp::AddMicros { add_micros(a, b) } else { eval_arithmetic(op, a, b) }
+}
+
+fn add_micros(a: Value, b: Value) -> Result<Value, ScalarError> {
+    match (a, b) {
+        (Value::Timestamp(instant), Value::Int64(micros)) => {
+            let next = instant
+                .checked_add(micros)
+                .ok_or_else(|| ScalarError::OutOfRange("An instant addition leaves Int64 microseconds".into()))?;
+            if !tuple_step::instant_valid(next, MIN_TIMESTAMP_MICROS, MAX_TIMESTAMP_MICROS) {
+                return Err(ScalarError::OutOfRange(
+                    "An instant addition leaves UTC years 0001 through 9999".into(),
+                ));
             }
-            match (a, b) {
-                (Value::Timestamp(instant), Value::Int64(micros)) => {
-                    let next = instant
-                        .checked_add(micros)
-                        .ok_or_else(|| ScalarError::OutOfRange("An instant addition leaves Int64 microseconds".into()))?;
-                    if !(MIN_TIMESTAMP_MICROS..=MAX_TIMESTAMP_MICROS).contains(&next) {
-                        return Err(ScalarError::OutOfRange(
-                            "An instant addition leaves UTC years 0001 through 9999".into(),
-                        ));
-                    }
-                    Ok(Value::Timestamp(next))
-                }
-                (a, b) => Err(ScalarError::Invalid(format!(
-                    "AddMicros expects (Timestamp, Int64), got ({a:?}, {b:?})"
-                ))),
-            }
+            Ok(Value::Timestamp(next))
         }
+        (a, b) => Err(ScalarError::Invalid(format!(
+            "AddMicros expects (Timestamp, Int64), got ({a:?}, {b:?})"
+        ))),
     }
 }
 
@@ -643,11 +706,11 @@ fn normalize_decimal(mut unscaled: i128, mut scale: u8) -> (i128, u8) {
 }
 
 fn decimal_checked(unscaled: i128, scale: u8) -> Result<Value, ScalarError> {
-    if scale <= MAX_DECIMAL_PRECISION && fits_decimal(unscaled, MAX_DECIMAL_PRECISION) {
+    if tuple_step::decimal_fits(scale, MAX_DECIMAL_PRECISION, fits_decimal(unscaled, MAX_DECIMAL_PRECISION)) {
         return Ok(Value::Decimal { scale, unscaled });
     }
     let (norm_unscaled, norm_scale) = normalize_decimal(unscaled, scale);
-    if norm_scale > MAX_DECIMAL_PRECISION || !fits_decimal(norm_unscaled, MAX_DECIMAL_PRECISION) {
+    if !tuple_step::decimal_fits(norm_scale, MAX_DECIMAL_PRECISION, fits_decimal(norm_unscaled, MAX_DECIMAL_PRECISION)) {
         return Err(ScalarError::OutOfRange(format!(
             "A decimal result exceeds {MAX_DECIMAL_PRECISION} digits"
         )));
@@ -657,88 +720,102 @@ fn decimal_checked(unscaled: i128, scale: u8) -> Result<Value, ScalarError> {
 
 fn not_arithmetic(op: ScalarOp) -> ScalarError { ScalarError::Invalid(format!("{op:?} is not arithmetic")) }
 
+fn decimal_product(x_n: i128, x_s: u8, y_n: i128, y_s: u8) -> Result<Value, ScalarError> {
+    if let Some(scale) = x_s.checked_add(y_s)
+        && scale <= MAX_DECIMAL_PRECISION
+        && let Some(product) = x_n.checked_mul(y_n)
+        && fits_decimal(product, MAX_DECIMAL_PRECISION)
+    {
+        return Ok(Value::Decimal { scale, unscaled: product });
+    }
+    let (nx, sx) = normalize_decimal(x_n, x_s);
+    let (ny, sy) = normalize_decimal(y_n, y_s);
+    let scale = sx.checked_add(sy).ok_or_else(|| {
+        ScalarError::OutOfRange("A decimal multiply scale exceeds 38".into())
+    })?;
+    let product = nx
+        .checked_mul(ny)
+        .ok_or_else(|| ScalarError::OutOfRange("A decimal multiply leaves 38 digits".into()))?;
+    decimal_checked(product, scale)
+}
+
+fn decimal_sum(op: ScalarOp, x_n: i128, x_s: u8, y_n: i128, y_s: u8) -> Result<Value, ScalarError> {
+    let combine = |lx: i128, sx: u8, ry: i128, sy: u8| -> Option<(i128, u8)> {
+        let scale = tuple_step::common_scale(sx, sy);
+        let left = lx.checked_mul(pow10(scale - sx)?)?;
+        let right = ry.checked_mul(pow10(scale - sy)?)?;
+        let combined = match op {
+            ScalarOp::Add => left.checked_add(right)?,
+            ScalarOp::Subtract => left.checked_sub(right)?,
+            _ => return None,
+        };
+        Some((combined, scale))
+    };
+    if let Some((combined, scale)) = combine(x_n, x_s, y_n, y_s)
+        && scale <= MAX_DECIMAL_PRECISION
+        && fits_decimal(combined, MAX_DECIMAL_PRECISION)
+    {
+        return Ok(Value::Decimal { scale, unscaled: combined });
+    }
+    let (nx, sx) = normalize_decimal(x_n, x_s);
+    let (ny, sy) = normalize_decimal(y_n, y_s);
+    let (combined, scale) = combine(nx, sx, ny, sy)
+        .ok_or_else(|| ScalarError::OutOfRange("A decimal sum leaves 38 digits".into()))?;
+    decimal_checked(combined, scale)
+}
+
+fn integer_arithmetic(op: ScalarOp, x: i64, y: i64) -> Result<Value, ScalarError> {
+    match op {
+        ScalarOp::Add => x
+            .checked_add(y)
+            .map(Value::Int64)
+            .ok_or_else(|| ScalarError::OutOfRange("An Int64 add leaves 64 bits".into())),
+        ScalarOp::Subtract => x
+            .checked_sub(y)
+            .map(Value::Int64)
+            .ok_or_else(|| ScalarError::OutOfRange("An Int64 subtract leaves 64 bits".into())),
+        ScalarOp::Multiply => x
+            .checked_mul(y)
+            .map(Value::Int64)
+            .ok_or_else(|| ScalarError::OutOfRange("An Int64 multiply leaves 64 bits".into())),
+        ScalarOp::Divide => int64_quotient(x, y),
+        _ => Err(not_arithmetic(op)),
+    }
+}
+
+fn float_arithmetic(op: ScalarOp, x: f64, y: f64) -> Result<Value, ScalarError> {
+    let result = match op {
+        ScalarOp::Add => x + y,
+        ScalarOp::Subtract => x - y,
+        ScalarOp::Multiply => x * y,
+        ScalarOp::Divide => x / y,
+        _ => return Err(not_arithmetic(op)),
+    };
+    Ok(if result.is_finite() { Value::Float64(F64(result)) } else { Value::Null })
+}
+
+fn decimal_arithmetic(op: ScalarOp, a: &Value, b: &Value) -> Result<Value, ScalarError> {
+    let Some((x_n, x_s)) = exact_of(a) else {
+        return Err(ScalarError::Invalid(format!("{op:?} over {a:?} and {b:?} with a decimal")));
+    };
+    let Some((y_n, y_s)) = exact_of(b) else {
+        return Err(ScalarError::Invalid(format!("{op:?} over {a:?} and {b:?} with a decimal")));
+    };
+    match op {
+        ScalarOp::Multiply => decimal_product(x_n, x_s, y_n, y_s),
+        ScalarOp::Add | ScalarOp::Subtract => decimal_sum(op, x_n, x_s, y_n, y_s),
+        ScalarOp::Divide => Err(ScalarError::Invalid("Decimal division is unsupported".into())),
+        _ => Err(not_arithmetic(op)),
+    }
+}
+
 fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarError> {
     if matches!(a, Value::Decimal { .. }) || matches!(b, Value::Decimal { .. }) {
-        let Some((x_n, x_s)) = exact_of(&a) else {
-            return Err(ScalarError::Invalid(format!("{op:?} over {a:?} and {b:?} with a decimal")));
-        };
-        let Some((y_n, y_s)) = exact_of(&b) else {
-            return Err(ScalarError::Invalid(format!("{op:?} over {a:?} and {b:?} with a decimal")));
-        };
-        return match op {
-            ScalarOp::Multiply => {
-                if let Some(scale) = x_s.checked_add(y_s)
-                    && scale <= MAX_DECIMAL_PRECISION
-                    && let Some(product) = x_n.checked_mul(y_n)
-                    && fits_decimal(product, MAX_DECIMAL_PRECISION)
-                {
-                    return Ok(Value::Decimal { scale, unscaled: product });
-                }
-                let (nx, sx) = normalize_decimal(x_n, x_s);
-                let (ny, sy) = normalize_decimal(y_n, y_s);
-                let scale = sx.checked_add(sy).ok_or_else(|| {
-                    ScalarError::OutOfRange("A decimal multiply scale exceeds 38".into())
-                })?;
-                let product = nx
-                    .checked_mul(ny)
-                    .ok_or_else(|| ScalarError::OutOfRange("A decimal multiply leaves 38 digits".into()))?;
-                decimal_checked(product, scale)
-            }
-            ScalarOp::Add | ScalarOp::Subtract => {
-                let combine = |lx: i128, sx: u8, ry: i128, sy: u8| -> Option<(i128, u8)> {
-                    let scale = sx.max(sy);
-                    let left = lx.checked_mul(pow10(scale - sx)?)?;
-                    let right = ry.checked_mul(pow10(scale - sy)?)?;
-                    let combined = match op {
-                        ScalarOp::Add => left.checked_add(right)?,
-                        ScalarOp::Subtract => left.checked_sub(right)?,
-                        _ => return None,
-                    };
-                    Some((combined, scale))
-                };
-                if let Some((combined, scale)) = combine(x_n, x_s, y_n, y_s)
-                    && scale <= MAX_DECIMAL_PRECISION
-                    && fits_decimal(combined, MAX_DECIMAL_PRECISION)
-                {
-                    return Ok(Value::Decimal { scale, unscaled: combined });
-                }
-                let (nx, sx) = normalize_decimal(x_n, x_s);
-                let (ny, sy) = normalize_decimal(y_n, y_s);
-                let (combined, scale) = combine(nx, sx, ny, sy)
-                    .ok_or_else(|| ScalarError::OutOfRange("A decimal sum leaves 38 digits".into()))?;
-                decimal_checked(combined, scale)
-            }
-            ScalarOp::Divide => Err(ScalarError::Invalid("Decimal division is unsupported".into())),
-            _ => Err(not_arithmetic(op)),
-        };
+        return decimal_arithmetic(op, &a, &b);
     }
     match (a, b) {
-        (Value::Int64(x), Value::Int64(y)) => match op {
-            ScalarOp::Add => x
-                .checked_add(y)
-                .map(Value::Int64)
-                .ok_or_else(|| ScalarError::OutOfRange("An Int64 add leaves 64 bits".into())),
-            ScalarOp::Subtract => x
-                .checked_sub(y)
-                .map(Value::Int64)
-                .ok_or_else(|| ScalarError::OutOfRange("An Int64 subtract leaves 64 bits".into())),
-            ScalarOp::Multiply => x
-                .checked_mul(y)
-                .map(Value::Int64)
-                .ok_or_else(|| ScalarError::OutOfRange("An Int64 multiply leaves 64 bits".into())),
-            ScalarOp::Divide => int64_quotient(x, y),
-            _ => Err(not_arithmetic(op)),
-        },
-        (Value::Float64(F64(x)), Value::Float64(F64(y))) => {
-            let result = match op {
-                ScalarOp::Add => x + y,
-                ScalarOp::Subtract => x - y,
-                ScalarOp::Multiply => x * y,
-                ScalarOp::Divide => x / y,
-                _ => return Err(not_arithmetic(op)),
-            };
-            Ok(if result.is_finite() { Value::Float64(F64(result)) } else { Value::Null })
-        }
+        (Value::Int64(x), Value::Int64(y)) => integer_arithmetic(op, x, y),
+        (Value::Float64(F64(x)), Value::Float64(F64(y))) => float_arithmetic(op, x, y),
         (a, b) => Err(ScalarError::Invalid(format!("{op:?} over incompatible values {a:?} and {b:?}"))),
     }
 }
@@ -758,12 +835,7 @@ fn cast_decimal(value: Value, target: CheckedDecimalCast) -> Result<Value, Scala
     if value.is_null() {
         return Ok(Value::Null);
     }
-    if !(1..=MAX_DECIMAL_PRECISION).contains(&target.precision) || target.scale > target.precision {
-        return Err(ScalarError::Invalid(format!(
-            "Invalid decimal cast target DECIMAL({}, {})",
-            target.precision, target.scale
-        )));
-    }
+    check_target(target)?;
     let Some((n, s)) = exact_of(&value) else {
         return Err(ScalarError::Invalid(format!("A decimal cast does not apply to {value:?}")));
     };

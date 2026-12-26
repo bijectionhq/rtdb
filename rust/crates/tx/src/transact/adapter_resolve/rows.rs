@@ -1,5 +1,8 @@
 //! Visible, selected and changed typed rows at retained cuts.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rows_step;
+
 use rtdb_fold_core::erasure::{ErasedIids, LedgerTarget, RowBoundaries};
 use rtdb_index::derive::row_changes::{Left, told};
 use rtdb_typed::filter::ErasedAddresses;
@@ -13,7 +16,7 @@ use rtdb_value::{id::Iid, walks};
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
 /// erase by unit named exactly read as a tombstone over its own valid-time slice.
 pub(super) fn unmasked<'e>(view: &View<'_>, table: &TableRef, events: &'e [StoredEvent]) -> Vec<Cow<'e, StoredEvent>> {
-    let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
+    let generation = rows_step::table_generation(view.meta().table(table).map(|definition| definition.generation));
     unmasked_generation(view, table, generation, events)
 }
 
@@ -123,10 +126,7 @@ pub(super) fn family_members(view: &View<'_>, table: &TableName, selection: &Pla
 }
 
 fn family_place(key: &[u8]) -> Result<Vec<u8>> {
-    match split_ordered_place(key) {
-        Some((place, [])) => Ok(place),
-        _ => Err(invalid_record()),
-    }
+    rows_step::family_member(split_ordered_place(key).map(|(place, rest)| (place, rest.len()))).ok_or_else(invalid_record)
 }
 
 #[test]
@@ -182,7 +182,7 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
 
 pub(super) fn expiry_address(key: &[u8]) -> Result<Vec<u8>> {
     let (place, _, id) = index::split_expires_key(key).ok_or_else(invalid_record)?;
-    if id.is_empty() || u16::try_from(place.len()).is_err() { return Err(invalid_record()); }
+    if !rows_step::row_address_valid(place.len(), id.len()) { return Err(invalid_record()); }
     Ok(rtdb_value::place::row_key(&place, id))
 }
 
@@ -194,11 +194,8 @@ pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predi
     let mut keys = BTreeSet::new();
     for (key, events) in entries.into_iter().flatten() {
         let (position, row) = change_address(key, view.cut.basis.position())?;
-        if position <= since.0 { continue; }
-        if !events.iter().any(|event| matches!(&event.operation, StoredOperation::Put(stored)
-            if cells::written_position(stored) == Some(position)
-                && matches!(stored.get(index::ROW_CELL), Some(Value::Binary(address)) if address == &row)))
-        {
+        if !rows_step::in_suffix(position, since.0) { continue; }
+        if !events.iter().any(|event| witnesses_change(event, position, &row)) {
             return Err(invalid_record());
         }
         keys.insert(row);
@@ -206,10 +203,20 @@ pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predi
     Ok(keys)
 }
 
+fn witnesses_change(event: &StoredEvent, position: u64, row: &[u8]) -> bool {
+    let StoredOperation::Put(stored) = &event.operation else { return false; };
+    if !rows_step::written_here(cells::written_position(stored), position) { return false; }
+    let address = match stored.get(index::ROW_CELL) {
+        Some(Value::Binary(bytes)) => Some(bytes.as_slice()),
+        _ => None,
+    };
+    rows_step::index_witness(address, row)
+}
+
 fn change_address(key: &[u8], through: u64) -> Result<(u64, Vec<u8>)> {
     let (place, position, id) = index::split_changes_key(key).ok_or_else(invalid_record)?;
-    if position == 0 || position > through || u16::try_from(place.len()).is_err()
-        || id.is_empty() || index::changes_key(&place, position, id) != key
+    if !rows_step::change_valid(position, through, place.len(), id.len())
+        || index::changes_key(&place, position, id) != key
     {
         return Err(invalid_record());
     }
@@ -226,15 +233,16 @@ fn change_lookup_requires_a_committed_coordinate_and_complete_place() {
 }
 
 pub(super) fn prefix_eligible(view: &View<'_>, definition: &Defined) -> bool {
-    !rtdb_typed::bound::is_bound_table(&definition.def.table)
-        && !definition.def.instant_series()
-        && !definition.def.expires
-        && view.meta().visibility(&definition.def.table.table_ref()).is_none()
+    rows_step::prefix_safe(
+        rtdb_typed::bound::is_bound_table(&definition.def.table),
+        definition.def.instant_series(), definition.def.expires,
+        view.meta().visibility(&definition.def.table.table_ref()).is_some(),
+    )
 }
 
 pub(super) fn definition_at_or_before(view: &View<'_>, table: &TableRef, through: u64) -> bool {
     view.meta().defined_at(table).is_some_and(|basis| {
-        basis.database_id() == view.cut.basis.database_id() && basis.position() <= through
+        rows_step::definition_visible(basis.database_id() == view.cut.basis.database_id(), basis.position(), through)
     })
 }
 

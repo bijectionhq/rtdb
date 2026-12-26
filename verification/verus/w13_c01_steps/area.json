@@ -1,0 +1,1124 @@
+{
+  "summary": "Pure decisions for Flight SQL admission, mutation batching, lineage recovery, join planning and seal archive searches.",
+  "caller_sources": [
+    "rust/crates/flight-sql/src/execute.rs",
+    "rust/crates/resolve/src/resolver/mutation_encoding.rs",
+    "rust/crates/lineage/src/lineage_secrets.rs",
+    "rust/crates/plan/src/optimize.rs",
+    "rust/crates/reclaim-ledger/src/seal_archive.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::execute_step::slice_count": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::slice_scan": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::ticket_fits": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::cut_compatible": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::partition_answer": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::location_slot": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::stateless_cut": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::inline_inspection": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::stateless_fallback": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::has_arguments": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::database_matches": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::scope_allowed": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::mutation_encoding_step::single_document": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::gather_run": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::scalar_field": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::whole_page": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::total_rows": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::copy_charge": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::declaration_charge": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::layout_charge": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::header_charge": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::interleave_source": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::direct_intervals": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::mutation_encoding_step::same_layout_run": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+    "proof::lineage_secrets_step::starts_family": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::needs_region_record": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::foreign_candidate": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::birth_conflicts": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::root_founder": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::imported_root": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::recovery_format": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::release_lease": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::retain_cached_founder": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::create_local_key": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::lineage_secrets_step::commission_matches": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::optimize_step::input_rank": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::build_left": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::build_estimates": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::record_evidence": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::outer_join_run": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::order_run": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::selection_passes": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::literal_total": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::scan_estimate": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::equality_divisor": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::opposing_keys": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::small_literal": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::reorder_without_stats": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::keep_order": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::joins_sides": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::consume_condition": "rust/crates/plan/src/optimize_step.rs",
+    "proof::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::debt_overdue": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::accumulate_bytes": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::same_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::search_in_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::previous_position": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::include_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::search_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::manifest_start": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::canonical_spelling": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::laws::unconfined_answer_needs_an_explicit_cut": "verification/verus/w13_c01_steps/laws.rs",
+    "proof::laws::document_run_routes_are_disjoint": "verification/verus/w13_c01_steps/laws.rs",
+    "proof::laws::local_birth_has_no_founder_lease": "verification/verus/w13_c01_steps/laws.rs",
+    "proof::laws::direct_build_follows_rank": "verification/verus/w13_c01_steps/laws.rs",
+    "proof::laws::included_pack_has_a_searchable_end": "verification/verus/w13_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w13_c01_execute_slice_count": {
+      "defect": "Serializes a confinable parallel query.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    if confinable { parallelism }",
+          "replace": "    if confinable { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "slice_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_slice_scan": {
+      "defect": "Allows an unrestricted scan on a multi-slice answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    } else if count == 1 {\n        Some(false)",
+          "replace": "    } else if count != 1 {\n        Some(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "slice_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_ticket_fits": {
+      "defect": "Refuses a ticket exactly at the request limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    framed <= limit",
+          "replace": "    framed < limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "ticket_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_cut_compatible": {
+      "defect": "Accepts a resume token along with a requested cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    Some(same) => same && !resume,",
+          "replace": "    Some(same) => same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "cut_compatible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_partition_answer": {
+      "defect": "Drops erasure binding on a one-slice exact read.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    (requested || count > 1) && !resume",
+          "replace": "    count > 1 && !resume"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "partition_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_location_slot": {
+      "defect": "Routes every slice to the first location.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    if locations == 0 { 0 } else { index % locations }",
+          "replace": "    if locations == 0 { 0 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "location_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_stateless_cut": {
+      "defect": "Rejects valid exact partition redemptions.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    !partition || exact",
+          "replace": "    !partition && exact"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "stateless_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_inline_inspection": {
+      "defect": "Allows a reserved inspection on an ordinary ticket.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    !params && show && !reads && !reserved",
+          "replace": "    !params && show && !reads"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "inline_inspection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_stateless_fallback": {
+      "defect": "Bypasses a database held by the catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    analytical && absent && available",
+          "replace": "    analytical && available"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "stateless_fallback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_has_arguments": {
+      "defect": "Discards a single query argument.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    columns > 0",
+          "replace": "    columns > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "has_arguments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_database_matches": {
+      "defect": "Accepts a read from another session database.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    Some(id) => id == actual,",
+          "replace": "    Some(id) => id != actual,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "database_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_scope_allowed": {
+      "defect": "Accepts a mismatch with the reader scope committed by the ticket.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    Some(equal) => equal,",
+          "replace": "    Some(equal) => !equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "scope_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_single_document": {
+      "defect": "Skips the alternating-source search for a singleton.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    end == start + 1",
+          "replace": "    end <= start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "single_document",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_gather_run": {
+      "defect": "Gathers a single row instead of staging it individually.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    end > start + 1",
+          "replace": "    end >= start + 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "gather_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_scalar_field": {
+      "defect": "Admits an unsigned scalar on the plain put path.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    plain && !unsigned",
+          "replace": "    plain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "scalar_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_whole_page": {
+      "defect": "Accepts a null document for whole-page encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    rows != 0 && nulls == 0",
+          "replace": "    rows != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "whole_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_total_rows": {
+      "defect": "Ignores rows after the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    rows.checked_add(additional)",
+          "replace": "    Some(rows)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "total_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_copy_charge": {
+      "defect": "Halves the per-item reservation for copy storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    match size.checked_mul(4)",
+          "replace": "    match size.checked_mul(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "copy_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_declaration_charge": {
+      "defect": "Halves the per-item reservation for declaration storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    match size.checked_mul(16)",
+          "replace": "    match size.checked_mul(8)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "declaration_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_layout_charge": {
+      "defect": "Halves the per-item reservation for layout storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    match size.checked_mul(256)",
+          "replace": "    match size.checked_mul(128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "layout_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_header_charge": {
+      "defect": "Halves the per-item reservation for header storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    match size.checked_mul(64)",
+          "replace": "    match size.checked_mul(32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "header_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_interleave_source": {
+      "defect": "Rejects an array exactly at the interleave threshold.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    retained <= 4096",
+          "replace": "    retained < 4096"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "interleave_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_direct_intervals": {
+      "defect": "Accepts a tombstone with only one direct time column.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    from_times && to_times",
+          "replace": "    from_times || to_times"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "direct_intervals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_mutation_encoding_same_layout_run": {
+      "defect": "Extends an alternating run into a repeated source.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    same_fields && !repeats",
+          "replace": "    same_fields"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "function": "same_layout_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_starts_family": {
+      "defect": "Treats a descendant as a new founder.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "    database == parent\n}",
+          "replace": "    database != parent\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "starts_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_needs_region_record": {
+      "defect": "Accepts an import without a source region.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "    imported && !recorded",
+          "replace": "    imported && recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "needs_region_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_foreign_candidate": {
+      "defect": "Permits importing a family into its own founder.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "    database != founder\n}",
+          "replace": "    database == founder\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "foreign_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_birth_conflicts": {
+      "defect": "Rejects an idempotent family import.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "Some(id) => id != founder",
+          "replace": "Some(id) => id == founder"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "birth_conflicts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_root_founder": {
+      "defect": "Exposes a member as a family root.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "    if root { Some(founder) }",
+          "replace": "    if !root { Some(founder) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "root_founder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_imported_root": {
+      "defect": "Labels a local root as imported.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "    database != root\n}",
+          "replace": "    database == root\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "imported_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_recovery_format": {
+      "defect": "Accepts an unnamed recovery bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "    Some(0) => None,",
+          "replace": "    Some(0) => Some(1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "recovery_format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_release_lease": {
+      "defect": "Releases a founder lease instead of a descendant lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "    founder != database\n}",
+          "replace": "    founder == database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "release_lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_retain_cached_founder": {
+      "defect": "Retains the destroyed family in the founder cache.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "    cached != destroyed",
+          "replace": "    cached == destroyed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "retain_cached_founder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_create_local_key": {
+      "defect": "Creates a key for a family that must reopen its imported key.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "    !has_replacements",
+          "replace": "    has_replacements"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "create_local_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_lineage_secrets_commission_matches": {
+      "defect": "Accepts a recovery commission of a different length.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "find": "    if stored.len() != mounted.len() {\n        return false;",
+          "replace": "    if stored.len() != mounted.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "commission_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_input_rank": {
+      "defect": "Sorts an unknown estimate as a known zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    None => (true, 0),\n        Some(n)",
+          "replace": "    None => (false, 0),\n        Some(n)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "input_rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_build_left": {
+      "defect": "Reverses the stable build-side tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    (Some(a), Some(b)) => a <= b,\n        (Some(_), None)",
+          "replace": "    (Some(a), Some(b)) => a < b,\n        (Some(_), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "build_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_build_estimates": {
+      "defect": "Reports probe rows for the left build.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    if left_first { (left, right) }",
+          "replace": "    if left_first { (right, left) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "build_estimates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_record_evidence": {
+      "defect": "Reports build evidence even for a cross join.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    estimated && inner",
+          "replace": "    estimated || inner"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "record_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_outer_join_run": {
+      "defect": "Suppresses rewrites on a non-join child.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    !(parent && child)",
+          "replace": "    !parent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "outer_join_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_order_run": {
+      "defect": "Reorders a nested join twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    outermost && reorderable",
+          "replace": "    reorderable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "order_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_selection_passes": {
+      "defect": "Lets a deciding selection bypass another deciding selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    upper_decides && !lower_decides",
+          "replace": "    upper_decides"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "selection_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_literal_total": {
+      "defect": "Forgets previous literal pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    total.saturating_add(rows)",
+          "replace": "    rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "literal_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_scan_estimate": {
+      "defect": "Loses the known zero of an empty point scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    if empty { Some(0) }",
+          "replace": "    if empty { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "scan_estimate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_equality_divisor": {
+      "defect": "Uses range selectivity for equality without a sketch.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    None => 4,",
+          "replace": "    None => 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "equality_divisor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_opposing_keys": {
+      "defect": "Loses equality written in reverse order.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    (a_left && b_right) || (b_left && a_right)",
+          "replace": "    a_left && b_right"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "opposing_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_small_literal": {
+      "defect": "Rejects exact counting at the literal limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    rows <= 16",
+          "replace": "    rows < 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "small_literal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_reorder_without_stats": {
+      "defect": "Skips a three-input join run.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    leaves >= 3",
+          "replace": "    leaves > 3"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "reorder_without_stats",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_keep_order": {
+      "defect": "Ignores build selection on sorted inputs.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    unknown || (!consider_builds && sorted)",
+          "replace": "    unknown || sorted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "keep_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_joins_sides": {
+      "defect": "Consumes predicates that also need a third input.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    planned && candidate && covered",
+          "replace": "    planned && candidate"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "joins_sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_consume_condition": {
+      "defect": "Consumes a constant as a join key.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    !empty && covered",
+          "replace": "    covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "consume_condition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_valid_pack_name": {
+      "defect": "Admits the reserved zero start position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    canonical && first > 0 && first <= last",
+          "replace": "    canonical && first <= last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "valid_pack_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_debt_overdue": {
+      "defect": "Defers a debt without a commit timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    None => true,",
+          "replace": "    None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "debt_overdue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_accumulate_bytes": {
+      "defect": "Drops the last pack from the byte total.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    sum.saturating_add(bytes)",
+          "replace": "    sum"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "accumulate_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_same_pack": {
+      "defect": "Confuses distinct segments sharing the same endpoints.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    first == a && last == b && segment == id",
+          "replace": "    first == a && last == b"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "same_pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_search_in_pack": {
+      "defect": "Skips the first batch of a pack.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    at >= first",
+          "replace": "    at > first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "search_in_pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_previous_position": {
+      "defect": "Permits a non-progressing backward search.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if before < at",
+          "replace": "    if before <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "previous_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_include_pack": {
+      "defect": "Excludes a pack starting exactly at the requested floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    first <= through\n}",
+          "replace": "    first < through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "include_pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_search_end": {
+      "defect": "Extends a signed floor search past the selected pack.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if last <= through { last }",
+          "replace": "    if last <= through { through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "search_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_manifest_start": {
+      "defect": "Accepts a bare manifest magic without its format byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if prefix_matches && total > prefix_len",
+          "replace": "    if prefix_matches && total >= prefix_len"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "manifest_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_canonical_spelling": {
+      "defect": "Accepts a noncanonical pack name with extra digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    if name.len() != canonical.len() {\n        return false;",
+          "replace": "    if name.len() != canonical.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "canonical_spelling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

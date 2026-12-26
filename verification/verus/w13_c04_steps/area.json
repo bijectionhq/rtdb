@@ -1,0 +1,1291 @@
+{
+  "summary": "Columnar allocation bounds, document shaping, interleaving, float vectors, read checks and physical relayout.",
+  "caller_sources": [
+    "rust/crates/columnar/src/kernel.rs",
+    "rust/crates/columnar/src/documents/shape.rs",
+    "rust/crates/columnar/src/interleave.rs",
+    "rust/crates/columnar/src/float_vector.rs",
+    "rust/crates/columnar/src/read_check.rs",
+    "rust/crates/columnar/src/conform/physical.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::kernel_step::charge_buffer": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::backing_bound": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::within_reservation": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::row_held": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::indices_held": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::all_missing": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::bitmap_bytes": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::take_offsets": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::run_scratch": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::scalar_run_bound": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::kernel_step::starts_run": "rust/crates/columnar/src/kernel/kernel_step.rs",
+    "proof::shape_step::needs_nulls": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::shape_step::same_layout": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::shape_step::nullable_field": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::shape_step::null_placeholder": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::shape_step::rewrite_union": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::shape_step::relayout_source": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::shape_step::selection_funded": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::shape_step::leg_supported": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::shape_step::pack_null_bytes": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::shape_step::backfill_null": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::shape_step::widen_child": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+    "proof::interleave_step::slice_fits": "rust/crates/columnar/src/interleave/interleave_step.rs",
+    "proof::interleave_step::null_gap": "rust/crates/columnar/src/interleave/interleave_step.rs",
+    "proof::interleave_step::null_leg": "rust/crates/columnar/src/interleave/interleave_step.rs",
+    "proof::interleave_step::fixed_extent": "rust/crates/columnar/src/interleave/interleave_step.rs",
+    "proof::interleave_step::range_end": "rust/crates/columnar/src/interleave/interleave_step.rs",
+    "proof::interleave_step::sparse_pick": "rust/crates/columnar/src/interleave/interleave_step.rs",
+    "proof::interleave_step::offset_count": "rust/crates/columnar/src/interleave/interleave_step.rs",
+    "proof::interleave_step::byte_span": "rust/crates/columnar/src/interleave/interleave_step.rs",
+    "proof::interleave_step::alignment": "rust/crates/columnar/src/interleave/interleave_step.rs",
+    "proof::interleave_step::map_keys_valid": "rust/crates/columnar/src/interleave/interleave_step.rs",
+    "proof::float_vector_step::empty_storage": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::component_null": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::float_null_leg": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::supports_relayout": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::null_target_leg": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::missing_row": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::component_bytes": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::sequence_matches": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::valid_entries": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::padding_width": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::native_vectors": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::float_vector_step::mask_leg": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+    "proof::read_check_step::parent_validity": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::read_check_step::cell_admitted": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::read_check_step::stored_alias": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::read_check_step::bottom_storage": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::read_check_step::cell_present": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::read_check_step::map_entry": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::read_check_step::plain_sequence": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::read_check_step::decimal_width": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::read_check_step::sequence_progress": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::read_check_step::plan_bytes": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::read_check_step::absent_layout": "rust/crates/columnar/src/read_check/read_check_step.rs",
+    "proof::physical_step::empty_bottom": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::split_validity": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::bottom_storage": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::undefined_union": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::empty_only_conversion": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::gather_plain": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::expand_null": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::result_nullable": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::exact_leg": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::typed_null": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::redistribute_nulls": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::uses_null_leg": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::inline_nulls": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::eligible_leg": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::physical_step::accepts_inline": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+    "proof::laws::held_prefix": "verification/verus/w13_c04_steps/laws.rs",
+    "proof::laws::absent_field_widens": "verification/verus/w13_c04_steps/laws.rs",
+    "proof::laws::gap_fits_source": "verification/verus/w13_c04_steps/laws.rs",
+    "proof::laws::routed_null_is_writable": "verification/verus/w13_c04_steps/laws.rs",
+    "proof::laws::bottom_never_present": "verification/verus/w13_c04_steps/laws.rs",
+    "proof::laws::event_padding_excludes_empty_only": "verification/verus/w13_c04_steps/laws.rs",
+    "proof::laws::held_in_slice": "verification/verus/w13_c04_steps/laws.rs",
+    "proof::laws::missing_document_null_is_writable": "verification/verus/w13_c04_steps/laws.rs",
+    "proof::laws::undefined_event_has_no_readable_cell": "verification/verus/w13_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w13_c04_kernel_charge_buffer": {
+      "defect": "Charges inherited buffers twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "    capacity != 0 && !inherited\n}",
+          "replace": "    capacity != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "charge_buffer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_kernel_backing_bound": {
+      "defect": "Drops the larger second capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "    if left > right { left } else { right }\n}",
+          "replace": "    left\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "backing_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_kernel_within_reservation": {
+      "defect": "Rejects exact settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "    used <= reserved\n}",
+          "replace": "    used < reserved\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "within_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_kernel_row_held": {
+      "defect": "Admits the first row beyond the column.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "    row < length\n}",
+          "replace": "    row <= length\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "row_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_kernel_indices_held": {
+      "defect": "Accepts an out-of-range batch index.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "if !row_held(indices[at] as usize, length) { return false; }",
+          "replace": "if !row_held(indices[at] as usize, length) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "indices_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_kernel_all_missing": {
+      "defect": "Replaces present rows with nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "    nulls == rows\n}",
+          "replace": "    nulls != rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "all_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_kernel_bitmap_bytes": {
+      "defect": "Truncates the final partial byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "    if rows % 8 == 0 { rows / 8 } else { rows / 8 + 1 }\n}",
+          "replace": "    rows / 8\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "bitmap_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_kernel_take_offsets": {
+      "defect": "Omits the terminal offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "    rows.saturating_add(1).saturating_mul(8).saturating_add(64)\n}",
+          "replace": "    rows.saturating_mul(8).saturating_add(64)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "take_offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_kernel_run_scratch": {
+      "defect": "Ignores the size of a run pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "    rows.checked_mul(pair_bytes)\n}",
+          "replace": "    Some(rows)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "run_scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_kernel_scalar_run_bound": {
+      "defect": "Permits the null layout on the scalar path.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "    !is_null && scalar\n}",
+          "replace": "    scalar\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "scalar_run_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_kernel_starts_run": {
+      "defect": "Merges distinct consecutive runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "Some(last) => last != current",
+          "replace": "Some(last) => last == current"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "function": "starts_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_needs_nulls": {
+      "defect": "Skips empty columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    present < length || present == 0\n}",
+          "replace": "    present < length\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "needs_nulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_same_layout": {
+      "defect": "Ignores logical metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    same_type && same_metadata\n}",
+          "replace": "    same_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "same_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_nullable_field": {
+      "defect": "Forgets absent pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    nullable || missing\n}",
+          "replace": "    nullable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "nullable_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_null_placeholder": {
+      "defect": "Treats undefined as a null placeholder.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    null_type && nullable\n}",
+          "replace": "    null_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "null_placeholder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_rewrite_union": {
+      "defect": "Rewrites required unions.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    nullable && union\n}",
+          "replace": "    union\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "rewrite_union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_relayout_source": {
+      "defect": "Skips null relayout for unions.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    !null_type || union\n}",
+          "replace": "    !null_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "relayout_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_selection_funded": {
+      "defect": "Charges identical null selections twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    selected && (!null_type || same_type)\n}",
+          "replace": "    selected && !null_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "selection_funded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_leg_supported": {
+      "defect": "Rejects nullable null legs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    !nullable || null_type\n}",
+          "replace": "    !nullable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "leg_supported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_pack_null_bytes": {
+      "defect": "Omits the last packed size.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    rows <= 128\n}",
+          "replace": "    rows < 128\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "pack_null_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_backfill_null": {
+      "defect": "Backfills the first observed row.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    row < first && !parent_nullable\n}",
+          "replace": "    row <= first && !parent_nullable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "backfill_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_shape_widen_child": {
+      "defect": "Widens a required child without missing cells.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    has_null && !already_optional\n}",
+          "replace": "    has_null || !already_optional\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "function": "widen_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_interleave_slice_fits": {
+      "defect": "Rejects slices ending at the last boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "pub(crate) fn slice_fits(end: usize, length: usize) -> bool {\n    end <= length\n}",
+          "replace": "pub(crate) fn slice_fits(end: usize, length: usize) -> bool {\n    end < length\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "function": "slice_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_interleave_null_gap": {
+      "defect": "Drops masked rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "    end.saturating_sub(start)\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "function": "null_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_interleave_null_leg": {
+      "defect": "Allows undefined in place of null.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "    null_type && nullable\n}",
+          "replace": "    null_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "function": "null_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_interleave_fixed_extent": {
+      "defect": "Ignores fixed child width.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "    count.checked_mul(width)\n}",
+          "replace": "    Some(count)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "function": "fixed_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_interleave_range_end": {
+      "defect": "Discards the length of a selected span.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "    start.checked_add(length)\n}",
+          "replace": "    Some(start)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "function": "range_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_interleave_sparse_pick": {
+      "defect": "Copies inactive sparse union legs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "    named == leg\n}",
+          "replace": "    named != leg\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "function": "sparse_pick",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_interleave_offset_count": {
+      "defect": "Omits the terminal offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "    rows.checked_add(1)\n}",
+          "replace": "    Some(rows)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "function": "offset_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_interleave_byte_span": {
+      "defect": "Counts hidden prefix bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "    end.checked_sub(start)\n}",
+          "replace": "    Some(end)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "function": "byte_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_interleave_alignment": {
+      "defect": "Removes the minimum buffer alignment.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "    if native < 64 { 64 } else { native }\n}",
+          "replace": "    native\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "function": "alignment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_interleave_map_keys_valid": {
+      "defect": "Admits one null map key.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "    nulls == 0\n}",
+          "replace": "    nulls <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "function": "map_keys_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_empty_storage": {
+      "defect": "Rejects a zero-length bottom vector.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    nullable || empty\n}",
+          "replace": "    nullable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "empty_storage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_component_null": {
+      "defect": "Reads masked numeric components.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    masked || logical_null\n}",
+          "replace": "    logical_null\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "component_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_float_null_leg": {
+      "defect": "Admits extended null components.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    nullable && !extended\n}",
+          "replace": "    nullable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "float_null_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_supports_relayout": {
+      "defect": "Rejects nested output layouts.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    scalar || nested\n}",
+          "replace": "    scalar\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "supports_relayout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_null_target_leg": {
+      "defect": "Routes nulls to nullable numeric legs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "pub(crate) fn null_target_leg(null_type: bool, nullable: bool) -> bool {\n    null_type && nullable\n}",
+          "replace": "pub(crate) fn null_target_leg(null_type: bool, nullable: bool) -> bool {\n    nullable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "null_target_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_missing_row": {
+      "defect": "Accepts nulls in a required field.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "pub(crate) fn missing_row(padding: bool, null_row: bool, nullable: bool) -> bool {\n    padding || (null_row && nullable)\n}",
+          "replace": "pub(crate) fn missing_row(padding: bool, null_row: bool, nullable: bool) -> bool {\n    padding || null_row\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "missing_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_component_bytes": {
+      "defect": "Undercharges converted components.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    if native { 32 } else { 512 }\n}",
+          "replace": "    32\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "component_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_sequence_matches": {
+      "defect": "Accepts a fixed-width mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    same_kind && match width { Some(n) => n == length, None => true }\n}",
+          "replace": "    same_kind\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "sequence_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_valid_entries": {
+      "defect": "Permits a missing map key.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    nulls == 0 && null_keys == 0\n}",
+          "replace": "    nulls == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "valid_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_padding_width": {
+      "defect": "Omits fixed-width padding.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    match width { Some(n) => n as usize, None => 0 }\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "padding_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_native_vectors": {
+      "defect": "Routes nested rows to packed vectors.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    vector_layout && !nested\n}",
+          "replace": "    vector_layout\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "native_vectors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_float_vector_mask_leg": {
+      "defect": "Rejects nullable null legs in masked vectors.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    null_type || !nullable\n}",
+          "replace": "    !nullable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "function": "mask_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_parent_validity": {
+      "defect": "Trusts parent validity for encoded layouts.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    !planned && !checked && !special\n}",
+          "replace": "    !planned && !checked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "parent_validity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_cell_admitted": {
+      "defect": "Reads the end sentinel.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    row < length && same_type\n}",
+          "replace": "    row <= length && same_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "cell_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_stored_alias": {
+      "defect": "Returns an alias for identical metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    same_type && !same_metadata\n}",
+          "replace": "    same_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "stored_alias",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_bottom_storage": {
+      "defect": "Treats a nullable null as bottom.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "pub(crate) fn bottom_storage(null_type: bool, nullable: bool) -> bool {\n    null_type && !nullable\n}",
+          "replace": "pub(crate) fn bottom_storage(null_type: bool, nullable: bool) -> bool {\n    null_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "bottom_storage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_cell_present": {
+      "defect": "Counts a null-typed cell as present.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "pub(crate) fn cell_present(null_type: bool, valid: bool) -> bool {\n    !null_type && valid\n}",
+          "replace": "pub(crate) fn cell_present(null_type: bool, valid: bool) -> bool {\n    valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "cell_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_map_entry": {
+      "defect": "Admits a map entry without a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    key && value\n}",
+          "replace": "    key\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "map_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_plain_sequence": {
+      "defect": "Skips fallible child reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    ordinary && infallible\n}",
+          "replace": "    ordinary\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "plain_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_decimal_width": {
+      "defect": "Rejects decimal256.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    width == 32 || width == 64 || width == 128 || width == 256\n}",
+          "replace": "    width == 32 || width == 64 || width == 128\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "decimal_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_sequence_progress": {
+      "defect": "Forgets earlier invalid timestamps.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    (timestamps && timestamp, entries && entry)\n}",
+          "replace": "    (timestamp, entries && entry)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "sequence_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_plan_bytes": {
+      "defect": "Omits the plan expansion factor.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    size.checked_mul(8)\n}",
+          "replace": "    Some(size)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "plan_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_read_check_absent_layout": {
+      "defect": "Reverses the null layout verdict.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "        Some(nullable)",
+          "replace": "        Some(!nullable)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "function": "absent_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_empty_bottom": {
+      "defect": "Ignores nonempty bottom storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    empty && bottom\n}",
+          "replace": "    bottom\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "empty_bottom",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_split_validity": {
+      "defect": "Strips inline nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    value_leg && !inline && nulls > 0\n}",
+          "replace": "    value_leg && nulls > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "split_validity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_bottom_storage": {
+      "defect": "Confuses null and undefined.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    null_type && !nullable\n}",
+          "replace": "    null_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "bottom_storage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_undefined_union": {
+      "defect": "Introduces undefined padding for ordinary rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "pub(crate) fn undefined_union(event: bool, bottom: bool, dense: bool) -> bool {\n    event && bottom && dense\n}",
+          "replace": "pub(crate) fn undefined_union(event: bool, bottom: bool, dense: bool) -> bool {\n    bottom && dense\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "undefined_union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_empty_only_conversion": {
+      "defect": "Rejects event padding.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "pub(crate) fn empty_only_conversion(bottom: bool, target_bottom: bool, event: bool) -> bool {\n    bottom && !target_bottom && !event\n}",
+          "replace": "pub(crate) fn empty_only_conversion(bottom: bool, target_bottom: bool, event: bool) -> bool {\n    bottom && !target_bottom\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "empty_only_conversion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_gather_plain": {
+      "defect": "Gathers into encoded targets.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    dense_source && !encoded_target\n}",
+          "replace": "    dense_source\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "gather_plain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_expand_null": {
+      "defect": "Expands identical null storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    null_source && !null_target\n}",
+          "replace": "    null_source\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "expand_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_result_nullable": {
+      "defect": "Loses source nullability.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    target || source\n}",
+          "replace": "    target\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "result_nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_exact_leg": {
+      "defect": "Assigns an absent row to a required leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    same_kind && same_name && (!absent || nullable)\n}",
+          "replace": "    same_kind && same_name\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "exact_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_typed_null": {
+      "defect": "Charges for an unchanged null layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    absent && union && !null_target && !same_layout\n}",
+          "replace": "    absent && union && !null_target\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "typed_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_redistribute_nulls": {
+      "defect": "Redistributes inline nullable legs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    result && takes_nulls && !nullable && nulls != 0\n}",
+          "replace": "    result && takes_nulls && nulls != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "redistribute_nulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_uses_null_leg": {
+      "defect": "Routes inline nulls to a separate leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    null_type || (!inline && masked)\n}",
+          "replace": "    null_type || masked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "uses_null_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_inline_nulls": {
+      "defect": "Ignores a dedicated null leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    has_nulls && !dedicated\n}",
+          "replace": "    has_nulls\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "inline_nulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_eligible_leg": {
+      "defect": "Skips name preference.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    !used && (!by_name || same_name)\n}",
+          "replace": "    !used\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "eligible_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c04_physical_accepts_inline": {
+      "defect": "Rejects a required leg with no inline nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    !inline || nullable\n}",
+          "replace": "    nullable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "function": "accepts_inline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

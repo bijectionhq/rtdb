@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod aggregate_step;
+
 use crate::{BatchInput, BatchShape};
 use std::{collections::BTreeSet, mem::size_of, sync::Arc};
 
@@ -73,20 +76,25 @@ struct GroupSpill {
 }
 
 impl<W: AggregateWork> AggregateCursor<W> {
+    fn resolve_fraction(fraction: &mut PercentileFraction, execution: &W) -> Result<()> {
+        if let PercentileFraction::Integer(value) = *fraction { *fraction = PercentileFraction::Literal(value as f64); }
+        if let PercentileFraction::Parameter { index } = *fraction {
+            let _scratch = execution.memory().reserve(4096)?;
+            let value = execution.parameter(index)?.unwrap_or(&Value::Null);
+            let resolved = number(value).ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::EXPECTED_NUMBER, "Percentile fraction parameter must be a number").with_context("param", serde_json::json!(format!("?_{}", index))))?;
+            *fraction = PercentileFraction::Literal(resolved);
+        }
+        if let PercentileFraction::Literal(value) = *fraction && !(0.0..=1.0).contains(&value) {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::PERCENTILE_FRACTION_OUT_OF_RANGE, format!("percentile fraction must be between 0 and 1, got: {}", rtdb_value::float_text::java_f64_text(value))).with_context("fraction", serde_json::json!(value)));
+        }
+        Ok(())
+    }
+
     pub fn from_batches(input: BatchInput, schema: Schema, groups: Vec<NamedExpr>, mut aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
-        if runtime.aggregates()?.len() != aggregates.len() { return Err(invalid(crate::errors::RUNTIME_PLAN, "Aggregate factories disagree with their expressions")); }
+        if !aggregate_step::factory_count_matches(runtime.aggregates()?.len(), aggregates.len()) { return Err(invalid(crate::errors::RUNTIME_PLAN, "Aggregate factories disagree with their expressions")); }
         for aggregate in &mut aggregates {
             if let AggregateFunction::Percentile { fraction, .. } = &mut aggregate.function {
-                if let PercentileFraction::Integer(value) = *fraction { *fraction = PercentileFraction::Literal(value as f64); }
-                if let PercentileFraction::Parameter { index } = *fraction {
-                    let _scratch = execution.memory().reserve(4096)?;
-                    let value = execution.parameter(index)?.unwrap_or(&Value::Null);
-                    let resolved = number(value).ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::EXPECTED_NUMBER, "Percentile fraction parameter must be a number").with_context("param", serde_json::json!(format!("?_{}", index))))?;
-                    *fraction = PercentileFraction::Literal(resolved);
-                }
-                if let PercentileFraction::Literal(value) = *fraction && !(0.0..=1.0).contains(&value) {
-                    return Err(rtdb_value::error::Anomaly::from_code(crate::errors::PERCENTILE_FRACTION_OUT_OF_RANGE, format!("percentile fraction must be between 0 and 1, got: {}", rtdb_value::float_text::java_f64_text(value))).with_context("fraction", serde_json::json!(value)));
-                }
+                Self::resolve_fraction(fraction, &execution)?;
             }
         }
         let filters = aggregates.iter()
@@ -101,12 +109,17 @@ impl<W: AggregateWork> AggregateCursor<W> {
         self.morsel_config = config;
         self
     }
-    fn positions(schema: &Schema, groups: &[NamedExpr], aggregates: &[AggregateExpr]) -> Option<Vec<usize>> {
+    fn group_positions(schema: &Schema, groups: &[NamedExpr]) -> Option<Vec<usize>> {
         let mut positions = Vec::new();
         for group in groups {
             let rtdb_plan::Expr::Column { id, .. } = &group.expr else { return None };
             positions.push(schema.position(*id)?);
         }
+        Some(positions)
+    }
+
+    fn positions(schema: &Schema, groups: &[NamedExpr], aggregates: &[AggregateExpr]) -> Option<Vec<usize>> {
+        let mut positions = Self::group_positions(schema, groups)?;
         let mut arguments = BTreeSet::new();
         let mut add_argument = |argument: &rtdb_plan::Expr| {
             let position = argument_position(argument, schema).ok()?;
@@ -124,6 +137,13 @@ impl<W: AggregateWork> AggregateCursor<W> {
         Some(positions)
     }
 
+    fn validate_inputs(&self) -> Result<()> {
+        for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
+            validate_aggregate_input(aggregate, types)?;
+        }
+        Ok(())
+    }
+
     async fn reduce_global(&mut self, input: BatchInput) -> Result<(Vec<AggregateColumn>, Arc<rtdb_budget::memory::MemoryReservation>)> {
         let BatchInput { mut batches, shape } = input;
         let (mut columns, reservation) = self.accumulators()?;
@@ -133,13 +153,10 @@ impl<W: AggregateWork> AggregateCursor<W> {
             let positions = positions.as_ref().ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "A batch input reached an aggregate that reads whole rows"))?;
             let rows = Rows::columns(&batch, positions, shape, &self.execution)?;
             self.execution.check_cancelled()?;
-            if self.morsel_config.should_parallelize(batch.len)
-                && !columns.is_empty()
+            if aggregate_step::global_parallel(self.morsel_config.should_parallelize(batch.len), columns.len())
                 && let Some(mut targets) = parallel_targets(&mut columns, &self.aggregates, &self.filters, &self.schema)
             {
-                for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
-                    validate_aggregate_input(aggregate, types)?;
-                }
+                self.validate_inputs()?;
                 if try_accumulate_global_parallel(&batch, &mut targets, &self.execution, self.morsel_config)? { continue; }
             }
             for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
@@ -160,6 +177,52 @@ impl<W: AggregateWork> AggregateCursor<W> {
         Ok((columns, reservation))
     }
 
+    async fn select_admitted(batch: ColumnBatch, admitted: &[bool], mapped: usize,
+        spill: Option<&mut GroupSpill>, context: &W) -> Result<Option<ColumnBatch>> {
+        if aggregate_step::whole_batch(mapped, batch.len) { return Ok(Some(batch)); }
+        let memory = context.memory();
+        let spill = spill.ok_or_else(|| crate::broken("A grouping without a spill deferred a key"))?;
+        let deferred = PredicateSelection::build(batch.len, memory, |bits| {
+            for &keep in admitted { bits.append(!keep); }
+            Ok(())
+        })?;
+        let deferred = batch.try_clone(memory)?.select_predicate(&deferred, memory)?;
+        let writer = match &mut spill.writer {
+            Some(writer) => writer,
+            empty => empty.insert(HashWriter::new(spill.layout.clone(), &spill.access, memory).await?),
+        };
+        writer.append(deferred, context).await?;
+        if mapped == 0 { return Ok(None); }
+        let selection = PredicateSelection::build(batch.len, memory, |bits| {
+            for &keep in admitted { bits.append(keep); }
+            Ok(())
+        })?;
+        batch.select_predicate(&selection, memory).map(Some)
+    }
+
+    async fn finish_spill(spill: Option<GroupSpill>, context: &W) -> Result<Option<HashPartitions<1>>> {
+        let memory = context.memory();
+        let partitions = match spill {
+            Some(GroupSpill { layout, access, limit, writer: Some(writer), .. }) => {
+                let file = writer.finish(context).await?;
+                Some(HashPartitions::new([file], [layout], access, limit, memory)?)
+            }
+            _ => None,
+        };
+        Ok(partitions)
+    }
+
+    fn initial_admission(spill: Option<&GroupSpill>) -> Admission {
+        if spill.is_some() { Admission::Room(0) } else { Admission::Free }
+    }
+
+    fn measure_admission(admission: Admission, spill: Option<&GroupSpill>, context: &W) -> Admission {
+        match spill {
+            Some(spill) => admission.measured(aggregate_step::spill_room(spill.limit, context.memory().used_bytes(), spill.baseline)),
+            None => admission,
+        }
+    }
+
     async fn reduce_grouped(
         &mut self, input: BatchInput, mut spill: Option<GroupSpill>,
     ) -> Result<(Option<ReducedGroups>, Option<HashPartitions<1>>)> {
@@ -175,6 +238,95 @@ impl<W: AggregateWork> AggregateCursor<W> {
                     Self::General(index) => index.len(),
                 }
             }
+
+            fn start(schema: &Schema, context: &impl AggregateWork) -> Result<Self> {
+                Ok(match GroupTable::try_new(schema, context.memory())? {
+                    Some(table) => Self::Vectorized(table),
+                    None => Self::General(BatchKeyIndex::groups(context)?),
+                })
+            }
+
+            fn admit(self, batch: &ColumnBatch, group_positions: &[usize], key_schema: &Schema,
+                shape: BatchShape, context: &impl AggregateWork,
+                mut admit_row: impl FnMut(usize, usize, bool) -> Result<bool>) -> Result<Self> {
+                let mut index = self;
+                let used_vectorized = match &mut index {
+                    GroupIndex::Vectorized(table) => {
+                        table.try_admit_batch(batch, group_positions, context, &mut admit_row)?
+                    }
+                    GroupIndex::General(_) => false,
+                };
+                index = match index {
+                    GroupIndex::Vectorized(table) if !used_vectorized => {
+                        let mut general = BatchKeyIndex::groups(context)?;
+                        if let Some(existing_keys) = table.into_group_keys(key_schema)? {
+                            general.admit_groups(
+                                KeyColumns::from(&existing_keys),
+                                BatchShape::Native,
+                                context,
+                                key_schema,
+                                |_, _, _| Ok(true),
+                            )?;
+                        }
+                        GroupIndex::General(general)
+                    }
+                    index => index,
+                };
+                if let GroupIndex::General(general) = &mut index {
+                    let keys = KeyColumns::projection(batch, group_positions);
+                    general.admit_groups(keys, shape, context, key_schema, admit_row)?;
+                }
+                Ok(index)
+            }
+
+            fn finish(self, schema: &Schema, width: usize, context: &impl AggregateWork) -> Result<Option<ColumnBatch>> {
+                match self {
+                    Self::Vectorized(table) => table.into_group_keys(schema),
+                    Self::General(index) => index.into_group_keys(width, context),
+                }
+            }
+        }
+
+        fn batch_complete<W: AggregateWork>(cursor: &AggregateCursor<W>, batch: &ColumnBatch, index: &mut GroupIndex,
+            columns: &mut [AggregateColumn], admission: Admission, group_positions: &[usize],
+            arguments: &[usize], shape: BatchShape) -> Result<bool> {
+            if batch.len == 0 { return Ok(true); }
+            if aggregate_step::group_parallel(cursor.morsel_config.should_parallelize(batch.len), admission.is_closed())
+                && let GroupIndex::Vectorized(table) = index
+                && let Some(mut targets) = parallel_targets(columns, &cursor.aggregates, &cursor.filters, &cursor.schema)
+            {
+                Rows::columns(batch, arguments, shape, &cursor.execution)?;
+                cursor.validate_inputs()?;
+                return try_accumulate_grouped_parallel(
+                    batch, group_positions, table, &mut targets, admission.room(), &cursor.execution, cursor.morsel_config,
+                );
+            }
+            Ok(false)
+        }
+
+        fn map_rows(index: GroupIndex, batch: &ColumnBatch, shape: BatchShape, context: &impl AggregateWork,
+            key_schema: &Schema, group_positions: &[usize], num_aggs: usize, admission: &mut Admission,
+            mapping: &mut Vec<i32>, admitted: &mut Vec<bool>) -> Result<GroupIndex> {
+            index.admit(batch, group_positions, key_schema, shape, context, |row, ordinal, first| {
+                let bytes = if first {
+                    match *admission {
+                        Admission::Room(_) => group_positions.iter().try_fold(192 + 64 * num_aggs, |bytes, &position| {
+                            Ok::<_, rtdb_value::error::Anomaly>(bytes.saturating_add(2usize.saturating_mul(crate::column_at(batch, position)?.bound(row)?)))
+                        })?,
+                        Admission::Free | Admission::Closed => 0,
+                    }
+                } else { 0 };
+                let (behind, keep) = admission.takes(first, ordinal == 0, bytes);
+                *admission = behind;
+                admitted.push(keep);
+                if keep {
+                    if !aggregate_step::ordinal_fits(ordinal) {
+                        return Err(invalid(crate::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"));
+                    }
+                    mapping.push(ordinal as i32);
+                }
+                Ok(keep)
+            })
         }
 
         let BatchInput { mut batches, shape } = input;
@@ -185,106 +337,24 @@ impl<W: AggregateWork> AggregateCursor<W> {
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "An aggregate schema is narrower than its keys"))?.to_vec())?;
         let positions = Self::positions(&self.schema, &self.groups, &self.aggregates).ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?;
         let (group_positions, arguments) = positions.split_at(group_width);
-        let mut index = match GroupTable::try_new(&key_schema, memory)? {
-            Some(table) => GroupIndex::Vectorized(table),
-            None => GroupIndex::General(BatchKeyIndex::groups(context)?),
-        };
+        let mut index = GroupIndex::start(&key_schema, context)?;
         let (mut columns, reservation) = self.accumulators()?;
-        let mut admission = if spill.is_some() { Admission::Room(0) } else { Admission::Free };
+        let mut admission = Self::initial_admission(spill.as_ref());
         loop {
-            if let Some(spill) = &spill {
-                admission = admission.measured(spill.limit.saturating_sub(memory.used_bytes().saturating_sub(spill.baseline)));
-            }
+            admission = Self::measure_admission(admission, spill.as_ref(), context);
             let Some(batch) = rtdb_columnar::poll_nested_batch(batches.as_mut()).await? else { break; };
             context.check_cancelled()?;
             crate::keys::validate_distinct_types(&key_schema)?;
-            if batch.len == 0 { continue; }
-            if self.morsel_config.should_parallelize(batch.len)
-                && !admission.is_closed()
-                && let GroupIndex::Vectorized(table) = &mut index
-                && let Some(mut targets) = parallel_targets(&mut columns, &self.aggregates, &self.filters, &self.schema)
-            {
-                // Validate argument columns (O(1) for flat Arrow columns) and aggregate input types.
-                let _ = Rows::columns(&batch, arguments, shape, context)?;
-                for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
-                    validate_aggregate_input(aggregate, types)?;
-                }
-                if try_accumulate_grouped_parallel(
-                    &batch, group_positions, table, &mut targets, admission.room(), context, self.morsel_config,
-                )? {
-                    continue;
-                }
+            if batch_complete(self, &batch, &mut index, &mut columns, admission, group_positions, arguments, shape)? {
+                continue;
             }
             let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>() + size_of::<bool>())
                 .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Group mapping exceeds addressable memory"))?)?;
             let mut mapping = Vec::with_capacity(batch.len);
             let mut admitted = Vec::with_capacity(batch.len);
-            let num_aggs = self.aggregates.len();
-            let mut admit_row = |row: usize, ordinal: usize, first: bool| -> Result<bool> {
-                let bytes = if first {
-                    match admission {
-                        Admission::Room(_) => group_positions.iter().try_fold(192 + 64 * num_aggs, |bytes, &position| {
-                            Ok::<_, rtdb_value::error::Anomaly>(bytes.saturating_add(2usize.saturating_mul(crate::column_at(&batch, position)?.bound(row)?)))
-                        })?,
-                        Admission::Free | Admission::Closed => 0,
-                    }
-                } else { 0 };
-                let (behind, keep) = admission.takes(first, ordinal == 0, bytes);
-                admission = behind;
-                admitted.push(keep);
-                if keep {
-                    if ordinal >= i32::MAX as usize {
-                        return Err(invalid(crate::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"));
-                    }
-                    mapping.push(ordinal as i32);
-                }
-                Ok(keep)
-            };
-            let used_vectorized = match &mut index {
-                GroupIndex::Vectorized(table) => {
-                    table.try_admit_batch(&batch, group_positions, context, &mut admit_row)?
-                }
-                GroupIndex::General(_) => false,
-            };
-            index = match index {
-                GroupIndex::Vectorized(table) if !used_vectorized => {
-                    let mut general = BatchKeyIndex::groups(context)?;
-                    if let Some(existing_keys) = table.into_group_keys(&key_schema)? {
-                        general.admit_groups(
-                            KeyColumns::from(&existing_keys),
-                            BatchShape::Native,
-                            context,
-                            &key_schema,
-                            |_, _, _| Ok(true),
-                        )?;
-                    }
-                    GroupIndex::General(general)
-                }
-                index => index,
-            };
-            if let GroupIndex::General(general) = &mut index {
-                let keys = KeyColumns::projection(&batch, group_positions);
-                general.admit_groups(keys, shape, context, &key_schema, admit_row)?;
-            }
-            let batch = if mapping.len() == batch.len { batch } else {
-                let spill = spill.as_mut().ok_or_else(|| crate::broken("A grouping without a spill deferred a key"))?;
-                let deferred = PredicateSelection::build(batch.len, memory, |bits| {
-                    for &keep in &admitted { bits.append(!keep); }
-                    Ok(())
-                })?;
-                let deferred = batch.try_clone(memory)?.select_predicate(&deferred, memory)?;
-                let writer = match &mut spill.writer {
-                    Some(writer) => writer,
-                    empty => empty.insert(HashWriter::new(spill.layout.clone(), &spill.access, memory).await?),
-                };
-                writer.append(deferred, context).await?;
-                if mapping.is_empty() { continue; }
-                let selection = PredicateSelection::build(batch.len, memory, |bits| {
-                    for &keep in &admitted { bits.append(keep); }
-                    Ok(())
-                })?;
-                batch.select_predicate(&selection, memory)?
-            };
+            index = map_rows(index, &batch, shape, context, &key_schema, group_positions,
+                self.aggregates.len(), &mut admission, &mut mapping, &mut admitted)?;
+            let Some(batch) = Self::select_admitted(batch, &admitted, mapping.len(), spill.as_mut(), context).await? else { continue; };
             let mapping = GroupMapping::Grouped(&mapping);
             let rows = Rows::columns(&batch, arguments, shape, context)?;
             for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
@@ -292,17 +362,8 @@ impl<W: AggregateWork> AggregateCursor<W> {
             }
         }
         drop(batches);
-        let partitions = match spill {
-            Some(GroupSpill { layout, access, limit, writer: Some(writer), .. }) => {
-                let file = writer.finish(context).await?;
-                Some(HashPartitions::new([file], [layout], access, limit, memory)?)
-            }
-            _ => None,
-        };
-        let keys = match index {
-            GroupIndex::Vectorized(table) => table.into_group_keys(&key_schema)?,
-            GroupIndex::General(index) => index.into_group_keys(group_width, context)?,
-        };
+        let partitions = Self::finish_spill(spill, context).await?;
+        let keys = index.finish(&key_schema, group_width, context)?;
         let groups = keys.map(|keys| ReducedGroups { keys, columns, _reservation: reservation });
         Ok((groups, partitions))
     }
@@ -318,20 +379,7 @@ impl<W: AggregateWork> BatchCursor for AggregateCursor<W> {
                 let keys = ColumnBatch::settled(vec![], 1, self.execution.memory().reserve(256)?)?;
                 return self.finish_groups(Some(ReducedGroups { keys, columns, _reservation })).await;
             }
-            let positions = Self::positions(&self.schema, &self.groups, &self.aggregates)
-                .ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?;
-            let shape = input.shape;
-            let memory = self.execution.memory();
-            let spill = GroupSpill {
-                layout: HashLayout::groups(Arc::new(self.schema.clone()), positions.get(..self.groups.len())
-                    .ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?.into(),
-                    shape, self.aggregates.len()),
-                access: self.execution.spill_access(), limit: hash_spill::hash_memory(memory), baseline: memory.used_bytes(),
-                writer: None,
-            };
-            let (groups, partitions) = self.reduce_grouped(input, Some(spill)).await?;
-            self.partitions = partitions.map(|partitions| (partitions, shape));
-            if let Some(output) = self.finish_groups(groups).await? { return Ok(Some(output)); }
+            if let Some(output) = self.start_grouped(input).await? { return Ok(Some(output)); }
         }
         while let Some((partitions, shape)) = &mut self.partitions {
             let Some([batches]) = partitions.next(&self.execution).await? else { self.partitions = None; break; };
@@ -344,6 +392,82 @@ impl<W: AggregateWork> BatchCursor for AggregateCursor<W> {
 }
 
 impl<W: AggregateWork> AggregateCursor<W> {
+    async fn start_grouped(&mut self, input: BatchInput) -> Result<Option<ColumnBatch>> {
+        let positions = Self::positions(&self.schema, &self.groups, &self.aggregates)
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?;
+        let shape = input.shape;
+        let memory = self.execution.memory();
+        let spill = GroupSpill {
+            layout: HashLayout::groups(Arc::new(self.schema.clone()), positions.get(..self.groups.len())
+                .ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?.into(),
+                shape, self.aggregates.len()),
+            access: self.execution.spill_access(), limit: hash_spill::hash_memory(memory), baseline: memory.used_bytes(),
+            writer: None,
+        };
+        let (groups, partitions) = self.reduce_grouped(input, Some(spill)).await?;
+        self.partitions = partitions.map(|partitions| (partitions, shape));
+        self.finish_groups(groups).await
+    }
+
+    async fn append_result(context: &W, schema: &Schema, batch: &mut ColumnBatch, column: AggregateColumn, aggregate: &AggregateExpr,
+        field: &rtdb_plan::Field, types: &AggregateTypes) -> Result<()> {
+        context.check_cancelled()?;
+        let mut states = match column.accumulation {
+            Accumulation::Counts(mut counts) => {
+                counts.ensure(batch.len)?;
+                for _ in (0..batch.len).step_by(1024) {
+                    context.check_cancelled()?;
+                }
+                let logical = field.data_type.clone();
+                let field = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
+                let (counts, charge) = counts.into_parts();
+                let array = Arc::new(arrow_array::Int64Array::from(counts));
+                batch.append_column(Column::Arrow { array, field, logical: Some(logical) }, charge, context.memory())?;
+                return Ok(());
+            }
+            Accumulation::Vectorized(vectorized) => {
+                let (column, charge) = vectorized.finish(batch.len, field, context)?;
+                batch.append_column(column, charge, context.memory())?;
+                return Ok(());
+            }
+            Accumulation::Scalar(states) => states,
+            Accumulation::Vectors(vectors) => {
+                validate_collection_order(aggregate, types, schema, context)?;
+                let (column, charge) = vectors.finish(batch.len, aggregate, field, context).await?;
+                if charge.backing().is_empty() {
+                    batch.append_column(column, charge, context.memory())?;
+                } else {
+                    batch.append_funded_column(column, charge, context.memory())?;
+                }
+                return Ok(());
+            }
+        };
+        Self::append_scalar(context, batch, &mut states, aggregate, field, types)
+    }
+
+    fn append_scalar(context: &W, batch: &mut ColumnBatch, states: &mut ScalarGroups, aggregate: &AggregateExpr,
+        field: &rtdb_plan::Field, types: &AggregateTypes) -> Result<()> {
+        states.ensure(batch.len)?;
+        let bytes = batch.len.checked_mul(std::mem::size_of::<Value>().max(40)).and_then(|bytes| bytes.checked_add(field.name.len()))
+            .and_then(|bytes| bytes.checked_add(512)).ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate output exceeds addressable memory"))?;
+        let reservation = context.memory().reserve(bytes)?;
+        let scope = context.scope()?;
+        let mut reservation = reservation;
+        let lease = crate::sole(&mut reservation)?;
+        let mut values = Vec::with_capacity(batch.len);
+        for (row, state) in states.values.iter().enumerate() {
+            context.check_cancelled_at(row)?;
+            let value = state.finish(aggregate, types.output_type(), &scope)?;
+            lease.extend(value.retained_bytes()?)?;
+            values.push(value);
+            scope.reset()?;
+        }
+        let (column, scratch) = pack_scalar_results(&values, field, context.memory())?;
+        drop((values, reservation));
+        batch.append_column(column, scratch, context.memory())?;
+        Ok(())
+    }
+
     async fn finish_groups(&mut self, groups: Option<ReducedGroups>) -> Result<Option<ColumnBatch>> {
         let Some(ReducedGroups { keys: mut batch, columns, _reservation }) = groups else {
             for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
@@ -351,63 +475,29 @@ impl<W: AggregateWork> AggregateCursor<W> {
             }
             return Ok(None);
         };
-        let context = &self.execution;
         let schema = self.runtime.schema();
         let fields = schema.fields().get(self.groups.len()..)
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "An aggregate schema is narrower than its keys"))?;
         for (((column, aggregate), field), types) in columns.into_iter().zip(&self.aggregates).zip(fields).zip(self.runtime.aggregates()?) {
-            context.check_cancelled()?;
-            let mut states = match column.accumulation {
-                Accumulation::Counts(mut counts) => {
-                    counts.ensure(batch.len)?;
-                    for _ in (0..batch.len).step_by(1024) {
-                        context.check_cancelled()?;
-                    }
-                    let logical = field.data_type.clone();
-                    let field = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
-                    let (counts, charge) = counts.into_parts();
-                    let array = Arc::new(arrow_array::Int64Array::from(counts));
-                    batch.append_column(Column::Arrow { array, field, logical: Some(logical) }, charge, context.memory())?;
-                    continue;
-                }
-                Accumulation::Vectorized(vectorized) => {
-                    let (column, charge) = vectorized.finish(batch.len, field, context)?;
-                    batch.append_column(column, charge, context.memory())?;
-                    continue;
-                }
-                Accumulation::Scalar(states) => states,
-                Accumulation::Vectors(vectors) => {
-                    validate_collection_order(aggregate, types, &self.schema, &self.execution)?;
-                    let (column, charge) = vectors.finish(batch.len, aggregate, field, &self.execution).await?;
-                    if charge.backing().is_empty() {
-                        batch.append_column(column, charge, context.memory())?;
-                    } else {
-                        batch.append_funded_column(column, charge, context.memory())?;
-                    }
-                    continue;
-                }
-            };
-            states.ensure(batch.len)?;
-            let bytes = batch.len.checked_mul(std::mem::size_of::<Value>().max(40)).and_then(|bytes| bytes.checked_add(field.name.len()))
-                .and_then(|bytes| bytes.checked_add(512)).ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate output exceeds addressable memory"))?;
-            let reservation = context.memory().reserve(bytes)?;
-            let scope = self.execution.scope()?;
-            let mut reservation = reservation;
-            let lease = crate::sole(&mut reservation)?;
-            let mut values = Vec::with_capacity(batch.len);
-            for (row, state) in states.values.iter().enumerate() {
-                context.check_cancelled_at(row)?;
-                let value = state.finish(aggregate, types.output_type(), &scope)?;
-                lease.extend(value.retained_bytes()?)?;
-                values.push(value);
-                scope.reset()?;
-            }
-            let (column, scratch) = pack_scalar_results(&values, field, context.memory())?;
-            drop((values, reservation));
-            batch.append_column(column, scratch, context.memory())?;
+            Self::append_result(&self.execution, &self.schema, &mut batch, column, aggregate, field, types).await?;
         }
         Ok(Some(batch))
     }
+}
+
+fn nullable_result(values: &[Value], logical: LogicalType) -> LogicalType {
+    if values.iter().any(Value::is_null) { logical.maybe() } else { logical }
+}
+
+fn uri_results(values: &[Value]) -> bool {
+    let present = values.iter().filter(|value| !value.is_null());
+    present.clone().count() > 0 && present.into_iter().all(|value| matches!(value, Value::Uri(_)))
+}
+
+fn matches_declared_scalar(values: &[Value], declared: Option<&ScalarType>) -> bool {
+    values.iter().filter(|value| !value.is_null()).all(|value| {
+        rtdb_columnar::plain_scalar(&value.logical_type()) == declared && !value.has_calendar_object()
+    })
 }
 
 fn pack_scalar_results(
@@ -416,20 +506,17 @@ fn pack_scalar_results(
     use ScalarType as S;
 
     let declared = rtdb_columnar::plain_scalar(&field.data_type);
-    let nonnull = values.iter().filter(|value| !value.is_null());
     let mut name = field.name.as_str();
     let logical = match declared {
-        Some(S::Uri) if nonnull.clone().count() > 0 && nonnull.clone().all(|value| matches!(value, Value::Uri(_))) => {
+        Some(S::Uri) if uri_results(values) => {
             name = "value";
             let uri = LogicalType::Scalar(S::Uri);
-            if values.iter().any(Value::is_null) { uri.maybe() } else { uri }
+            nullable_result(values, uri)
         }
         Some(S::Bool | S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64
             | S::F32 | S::F64 | S::Time { .. } | S::Timestamp { .. } | S::Duration(_) | S::Decimal { .. }
-            | S::DateDay | S::DateMilli) if nonnull.clone().all(|value| {
-                rtdb_columnar::plain_scalar(&value.logical_type()) == declared && !value.has_calendar_object()
-            }) => {
-                if values.iter().any(Value::is_null) { field.data_type.clone().maybe() } else { field.data_type.clone() }
+            | S::DateDay | S::DateMilli) if matches_declared_scalar(values, declared) => {
+                nullable_result(values, field.data_type.clone())
             }
         _ => return rtdb_columnar::pack_evaluated_column(values, memory),
     };
@@ -529,8 +616,8 @@ enum Accumulation {
 impl AggregateColumn {
     fn new(aggregate: &AggregateExpr, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork) -> Result<Self> {
         // A second equal value changes no MIN or MAX, and without an argument there is nothing to compare.
-        let distinct = if aggregate.distinct && aggregate.argument.is_some()
-            && !matches!(aggregate.function, AggregateFunction::Min | AggregateFunction::Max)
+        let distinct = if aggregate_step::distinct_needed(aggregate.distinct, aggregate.argument.is_some(),
+            matches!(aggregate.function, AggregateFunction::Min | AggregateFunction::Max))
         {
             Some(Box::new(BatchKeyIndex::groups(execution)?))
         } else {
@@ -555,9 +642,54 @@ impl AggregateColumn {
         };
         Ok(Self { accumulation, distinct })
     }
-    #[allow(clippy::too_many_arguments)]
-    async fn aggregate(&mut self,input: Rows<'_>,mapping: GroupMapping<'_>,group_count: usize,aggregate: &AggregateExpr,filter: Option<&rtdb_eval::Program>,types: &AggregateTypes,schema: &Schema,execution: &impl AggregateWork) -> Result<()> {
-        let scope = execution.scope()?;
+    fn try_counts(counts: &mut GroupStates<i64>, input: Rows<'_>, mapping: GroupMapping<'_>, all: bool,
+        argument: Option<usize>, mask: &AggregateMask, execution: &impl AggregateWork) -> Result<bool> {
+        Ok(match mask {
+            AggregateMask::All => {
+                try_accumulate_counts(&mut counts.values, input.batch, mapping, all, argument, None, execution)?
+            }
+            AggregateMask::Bitmap(selection) => {
+                try_accumulate_counts(&mut counts.values, input.batch, mapping, all, argument, Some(selection), execution)?
+            }
+            AggregateMask::Flags(_) => false,
+        })
+    }
+
+    fn count_rows(counts: &mut GroupStates<i64>, input: Rows<'_>, mapping: GroupMapping<'_>, group_count: usize,
+        aggregate: &AggregateExpr, argument: Option<usize>, mask: &AggregateMask, execution: &impl AggregateWork) -> Result<()> {
+        counts.ensure(group_count)?;
+        let all = aggregate.function == AggregateFunction::CountStar;
+        let fast_done = Self::try_counts(counts, input, mapping, all, argument, mask, execution)?;
+        if !fast_done {
+            for (row, group) in mapping.iter().enumerate() {
+                execution.check_cancelled_at(row)?;
+                if mask.contains(row) && (all || count_is_present(input, row, argument)?) {
+                    let count = state_at(&mut counts.values, group)?;
+                    *count = count.wrapping_add(1);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn append_vectors(vectors: &mut CollectionVectors, input: Rows<'_>, mapping: GroupMapping<'_>, group_count: usize,
+        aggregate: &AggregateExpr, argument: Option<usize>, mask: &mut AggregateMask,
+        scope: &rtdb_budget::allocation::AllocationScope, execution: &impl AggregateWork) -> Result<()> {
+        let Rows { batch, shape, .. } = input;
+        let argument = argument.ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "Collected aggregate argument is absent"))?;
+        if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
+            for (row, selected) in mask.flags(input.len(), scope)?.iter_mut().enumerate() {
+                execution.check_cancelled_at(row)?;
+                if *selected { *selected = count_is_present(input, row, Some(argument))?; }
+            }
+        }
+        vectors.append(batch, argument, mapping, |row| mask.contains(row), group_count, shape, execution)?;
+        Ok(())
+    }
+
+    fn select_rows(&mut self, input: Rows<'_>, mapping: GroupMapping<'_>, aggregate: &AggregateExpr,
+        filter: Option<&rtdb_eval::Program>, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork,
+        scope: &rtdb_budget::allocation::AllocationScope) -> Result<(AggregateMask, Option<usize>)> {
         let mut mask = AggregateMask::All;
         if let Some(filter) = filter {
             execution.check_cancelled()?;
@@ -565,42 +697,35 @@ impl AggregateColumn {
         }
         let argument = aggregate.argument.as_ref().map(|argument|argument_position(argument,schema)).transpose()?;
         if let (Some(seen), Some(argument)) = (&mut self.distinct, argument) {
-            select_distinct(seen, input, mapping, mask.flags(input.len(), &scope)?, argument, types, execution)?;
+            select_distinct(seen, input, mapping, mask.flags(input.len(), scope)?, argument, types, execution)?;
         }
         validate_aggregate_input(aggregate,types)?;
+        Ok((mask, argument))
+    }
+
+    fn try_vectorized(vectorized: &mut VectorizedAccumulator, input: Rows<'_>, mapping: GroupMapping<'_>,
+        group_count: usize, argument: Option<usize>, mask: &AggregateMask, execution: &impl AggregateWork) -> Result<bool> {
+        Ok(match mask {
+            AggregateMask::All => {
+                vectorized.try_accumulate(input.batch, argument, mapping, None, group_count, execution)?
+            }
+            AggregateMask::Bitmap(selection) => {
+                vectorized.try_accumulate(input.batch, argument, mapping, Some(selection), group_count, execution)?
+            }
+            AggregateMask::Flags(_) => false,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn aggregate(&mut self,input: Rows<'_>,mapping: GroupMapping<'_>,group_count: usize,aggregate: &AggregateExpr,filter: Option<&rtdb_eval::Program>,types: &AggregateTypes,schema: &Schema,execution: &impl AggregateWork) -> Result<()> {
+        let scope = execution.scope()?;
+        let (mut mask, argument) = self.select_rows(input, mapping, aggregate, filter, types, schema, execution, &scope)?;
         match &mut self.accumulation {
             Accumulation::Counts(counts) => {
-                counts.ensure(group_count)?;
-                let all = aggregate.function == AggregateFunction::CountStar;
-                let fast_done = match &mask {
-                    AggregateMask::All => {
-                        try_accumulate_counts(&mut counts.values, input.batch, mapping, all, argument, None, execution)?
-                    }
-                    AggregateMask::Bitmap(selection) => {
-                        try_accumulate_counts(&mut counts.values, input.batch, mapping, all, argument, Some(selection), execution)?
-                    }
-                    AggregateMask::Flags(_) => false,
-                };
-                if !fast_done {
-                    for (row, group) in mapping.iter().enumerate() {
-                        execution.check_cancelled_at(row)?;
-                        if mask.contains(row) && (all || count_is_present(input, row, argument)?) {
-                            let count = state_at(&mut counts.values, group)?;
-                            *count = count.wrapping_add(1);
-                        }
-                    }
-                }
+                Self::count_rows(counts, input, mapping, group_count, aggregate, argument, &mask, execution)?;
             }
             Accumulation::Vectorized(vectorized) => {
-                let fast_done = match &mask {
-                    AggregateMask::All => {
-                        vectorized.try_accumulate(input.batch, argument, mapping, None, group_count, execution)?
-                    }
-                    AggregateMask::Bitmap(selection) => {
-                        vectorized.try_accumulate(input.batch, argument, mapping, Some(selection), group_count, execution)?
-                    }
-                    AggregateMask::Flags(_) => false,
-                };
+                let fast_done = Self::try_vectorized(vectorized, input, mapping, group_count, argument, &mask, execution)?;
                 if !fast_done {
                     let placeholder = Accumulation::Scalar(ScalarGroups::new(execution.memory())?);
                     let Accumulation::Vectorized(vectorized) = std::mem::replace(&mut self.accumulation, placeholder) else {
@@ -615,15 +740,7 @@ impl AggregateColumn {
                 states.aggregate(input,mapping,|row| mask.contains(row),group_count,argument,aggregate,types,&scope,execution,execution.timezone())?;
             }
             Accumulation::Vectors(vectors) => {
-                let Rows { batch, shape, .. } = input;
-                let argument = argument.ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "Collected aggregate argument is absent"))?;
-                if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
-                    for (row, selected) in mask.flags(input.len(), &scope)?.iter_mut().enumerate() {
-                        execution.check_cancelled_at(row)?;
-                        if *selected { *selected = count_is_present(input, row, Some(argument))?; }
-                    }
-                }
-                vectors.append(batch, argument, mapping, |row| mask.contains(row), group_count, shape, execution)?;
+                Self::append_vectors(vectors, input, mapping, group_count, aggregate, argument, &mut mask, &scope, execution)?;
             }
         }
         Ok(())
@@ -687,7 +804,7 @@ impl CollectionVectors {
     }
 
     fn admit_positions(&mut self, count: usize, groups: usize) -> Result<()> {
-        self.selected = self.selected.checked_add(count).filter(|count| *count <= i32::MAX as usize)
+        self.selected = aggregate_step::selected_total(self.selected, count)
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "List aggregate result exceeds signed Arrow offsets"))?;
         self.account_pages(self.selected, groups)?;
         self.groups.resize_with(groups, Vec::new);
@@ -718,7 +835,7 @@ impl CollectionVectors {
         }
         let context = execution;
         let memory = context.memory();
-        let base = groups.checked_mul(64).and_then(|bytes| bytes.checked_add(4096))
+        let base = aggregate_step::list_bytes(groups)
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "List aggregate allocation overflow"))?;
         let _scratch = memory.reserve(base)?;
         let mut offsets = Vec::with_capacity(groups + 1);
@@ -736,24 +853,121 @@ impl CollectionVectors {
         crate::list_collection::collect_lists_from_rows(&self.batches, picks, self.selected, offsets, valid, output, memory)
     }
 
+    fn borrow_winners(continuous: bool, output: &rtdb_plan::Field) -> bool {
+        aggregate_step::borrow_winner(continuous, match rtdb_columnar::plain_scalar(&output.data_type) {
+            None | Some(ScalarType::Keyword | ScalarType::Uri | ScalarType::Utf8 | ScalarType::Binary
+                | ScalarType::Interval(IntervalUnit::MonthDayNano) | ScalarType::IntervalMonthDayMicro) => true,
+            _ => false,
+        })
+    }
+
+    async fn ranked_rows(rows: Vec<(usize, usize)>, batches: &Arc<Vec<ColumnBatch>>, shape: BatchShape,
+        ranking: Option<PercentileRanking>, descending: bool, low: u64, high: u64,
+        input_type: &LogicalType, zone: rtdb_value::zone::ZoneId, reservation: &Arc<MemoryReservation>,
+        execution: &impl AggregateWork) -> Result<((usize, usize), (usize, usize))> {
+        let context = execution;
+        let memory = context.memory();
+        let read = |(batch, row): (usize, usize)| {
+            Rows { batch: percentile_page(batches, batch)?, shape, memory }.value(row, Some(0))
+        };
+        Ok(if let [only] = rows.as_slice() {
+            (*only, *only)
+        } else if rows.len().saturating_mul(std::mem::size_of::<usize>()) > context.sort_options().memory_bytes {
+            let input = PercentileInput {
+                batches: Arc::clone(batches),
+                rows: Arc::new(rows),
+                work: execution.clone(),
+                start: 0,
+                ranking,
+                shape,
+                _reservation: Arc::clone(reservation),
+            };
+            Self::spilled_ranks(input, low, high, descending, input_type).await?
+        } else {
+            let row_at = |ordinal: usize| rows.get(ordinal).copied()
+                .ok_or_else(|| invalid(crate::errors::PERCENTILE_STATE, "Sorted percentile position is outside its group"));
+            let indices = crate::sort::sort_ordinals(rows.len(), context, |left, right| {
+                let (left, right) = aggregate_step::ordered_pair(left, right, descending);
+                let left = read(row_at(left)?)?;
+                let right = read(row_at(right)?)?;
+                let (left_key, right_key);
+                let (left, right) = if let Some(ranking) = ranking {
+                    left_key = ranking.key(left.as_ref())?;
+                    right_key = ranking.key(right.as_ref())?;
+                    (&left_key, &right_key)
+                } else {
+                    (left.as_ref(), right.as_ref())
+                };
+                rtdb_value::order::compare_values(left, right, rtdb_value::order::Direction::ASC_NULLS_LAST, zone)
+            })?;
+            let ranked = |rank: u64| indices.values.get(rank as usize).copied()
+                .ok_or_else(|| invalid(crate::errors::PERCENTILE_STATE, "A percentile rank is outside its group")).and_then(row_at);
+            (ranked(low)?, ranked(high)?)
+        })
+    }
+
+    fn interpolate(low: u64, high: u64, weight: f64, lower: (usize, usize), upper: (usize, usize),
+        read_number: impl Fn((usize, usize)) -> Result<f64>) -> Result<Value> {
+        let lower = read_number(lower)?;
+        let value = if low == high {
+            lower
+        } else {
+            let upper = read_number(upper)?;
+            lower + weight * (upper - lower)
+        };
+        Ok(Value::F64(value))
+    }
+
+    fn record_winner(batches: &[ColumnBatch], shape: BatchShape, lower: (usize, usize), borrow_winners: bool,
+        winners: &mut Vec<Option<(usize, usize)>>, values: &mut Vec<Value>, reservation: &mut Arc<MemoryReservation>,
+        memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+        let (batch, row) = lower;
+        if let Some(Some((array, field, _, row))) = crate::column_at(percentile_page(batches, batch)?, 0)?.arrow_cell(row) {
+            rtdb_columnar::ArrowCell { array, field, row }.physical()?.validate_decimal_precision()?;
+        }
+        if borrow_winners {
+            winners.push(Some(lower));
+        } else {
+            let selected = Rows { batch: percentile_page(batches, batch)?, shape, memory }.value(row, Some(0))?;
+            let value = selected.as_ref();
+            let lease = crate::sole(reservation)?;
+            lease.extend(value.retained_bytes()?)?;
+            values.push(value.clone());
+        }
+        Ok(())
+    }
+
+    fn reserve_percentiles(groups: usize, borrow_winners: bool, memory: &Arc<rtdb_budget::memory::MemoryBudget>)
+        -> Result<Arc<MemoryReservation>> {
+        let item_bytes = if borrow_winners { std::mem::size_of::<Option<(usize, usize)>>() } else { std::mem::size_of::<Value>() };
+        let bytes = groups.checked_mul(item_bytes).and_then(|bytes| bytes.checked_add(512))
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Percentile results exceed addressable memory"))?;
+        memory.reserve(bytes)
+    }
+
+    fn pack_percentiles(borrow_winners: bool, batches: &[ColumnBatch], winners: &[Option<(usize, usize)>],
+        values: &[Value], memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
+        if borrow_winners {
+            #[allow(clippy::indexing_slicing, reason = "The rows of a group name only pages of `batches`.")]
+            let source = |batch: usize| &batches[batch];
+            rtdb_columnar::gather_nullable_column(source, winners, 0, memory)
+        } else {
+            rtdb_columnar::pack_evaluated_column(values, memory)
+        }
+    }
+
     async fn percentiles(self, groups: usize, kind: PercentileKind, fraction: f64, descending: bool, input_type: LogicalType,
         output: &rtdb_plan::Field, execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_budget::memory::MemoryReservation>)> {
         let context = execution;
         let memory = context.memory();
         let continuous = kind == PercentileKind::Continuous;
-        let borrow_winners = !continuous && match rtdb_columnar::plain_scalar(&output.data_type) {
-            None | Some(ScalarType::Keyword | ScalarType::Uri | ScalarType::Utf8 | ScalarType::Binary
-                | ScalarType::Interval(IntervalUnit::MonthDayNano) | ScalarType::IntervalMonthDayMicro) => true,
-            _ => false,
-        };
-        let item_bytes = if borrow_winners { std::mem::size_of::<Option<(usize, usize)>>() } else { std::mem::size_of::<Value>() };
-        let bytes = groups.checked_mul(item_bytes).and_then(|bytes| bytes.checked_add(512))
-            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Percentile results exceed addressable memory"))?;
-        let mut reservation = memory.reserve(bytes)?;
-        let mut values = Vec::with_capacity(if borrow_winners { 0 } else { groups });
-        let mut winners = Vec::with_capacity(if borrow_winners { groups } else { 0 });
+        let borrow_winners = Self::borrow_winners(continuous, output);
+        let mut reservation = Self::reserve_percentiles(groups, borrow_winners, memory)?;
+        let (owned, borrowed) = aggregate_step::result_capacities(borrow_winners, groups);
+        let mut values = Vec::with_capacity(owned);
+        let mut winners = Vec::with_capacity(borrowed);
         let batches = Arc::new(self.batches);
-        let mut positions = self.groups.into_iter();
+        let positions = self.groups.into_iter().chain(std::iter::repeat_with(Vec::new));
         let read = |(batch, row): (usize, usize)| {
             Rows { batch: percentile_page(&batches, batch)?, shape: self.shape, memory }.value(row, Some(0))
         };
@@ -763,80 +977,23 @@ impl CollectionVectors {
         };
         let zone = rtdb_value::zone::ZoneId::parse(context.timezone())?;
         let ranking = PercentileRanking::for_input(&input_type);
-        for group in 0..groups {
+        for (group, rows) in positions.take(groups).enumerate() {
             context.check_cancelled_at(group)?;
-            let rows = positions.next().unwrap_or_default();
             if rows.is_empty() {
                 if borrow_winners { winners.push(None); } else { values.push(Value::Null); }
                 continue;
             }
             let (low, high, weight) = percentile_ranks(kind, fraction, rows.len())?;
-            let (lower, upper) = if let [only] = rows.as_slice() {
-                (*only, *only)
-            } else if rows.len().saturating_mul(std::mem::size_of::<usize>()) > context.sort_options().memory_bytes {
-                let input = PercentileInput {
-                    batches: Arc::clone(&batches),
-                    rows: Arc::new(rows),
-                    work: execution.clone(),
-                    start: 0,
-                    ranking,
-                    shape: self.shape,
-                    _reservation: Arc::clone(&self.reservation),
-                };
-                Self::spilled_ranks(input, low, high, descending, &input_type).await?
-            } else {
-                let row_at = |ordinal: usize| rows.get(ordinal).copied()
-                    .ok_or_else(|| invalid(crate::errors::PERCENTILE_STATE, "Sorted percentile position is outside its group"));
-                let indices = crate::sort::sort_ordinals(rows.len(), context, |left, right| {
-                    let (left, right) = if descending { (right, left) } else { (left, right) };
-                    let left = read(row_at(left)?)?;
-                    let right = read(row_at(right)?)?;
-                    let (left_key, right_key);
-                    let (left, right) = if let Some(ranking) = ranking {
-                        left_key = ranking.key(left.as_ref())?;
-                        right_key = ranking.key(right.as_ref())?;
-                        (&left_key, &right_key)
-                    } else {
-                        (left.as_ref(), right.as_ref())
-                    };
-                    rtdb_value::order::compare_values(left, right, rtdb_value::order::Direction::ASC_NULLS_LAST, zone)
-                })?;
-                let ranked = |rank: u64| indices.values.get(rank as usize).copied()
-                    .ok_or_else(|| invalid(crate::errors::PERCENTILE_STATE, "A percentile rank is outside its group")).and_then(row_at);
-                (ranked(low)?, ranked(high)?)
-            };
+            let (lower, upper) = Self::ranked_rows(rows, &batches, self.shape, ranking, descending, low, high,
+                &input_type, zone, &self.reservation, execution).await?;
             if continuous {
-                let lower = read_number(lower)?;
-                let value = if low == high {
-                    lower
-                } else {
-                    let upper = read_number(upper)?;
-                    lower + weight * (upper - lower)
-                };
-                values.push(Value::F64(value));
-                continue;
-            }
-            let (batch, row) = lower;
-            if let Some(Some((array, field, _, row))) = crate::column_at(percentile_page(&batches, batch)?, 0)?.arrow_cell(row) {
-                rtdb_columnar::ArrowCell { array, field, row }.physical()?.validate_decimal_precision()?;
-            }
-            if borrow_winners {
-                winners.push(Some(lower));
+                values.push(Self::interpolate(low, high, weight, lower, upper, &read_number)?);
             } else {
-                let selected = read(lower)?;
-                let value = selected.as_ref();
-                let lease = crate::sole(&mut reservation)?;
-                lease.extend(value.retained_bytes()?)?;
-                values.push(value.clone());
+                Self::record_winner(&batches, self.shape, lower, borrow_winners,
+                    &mut winners, &mut values, &mut reservation, memory)?;
             }
         }
-        let result = if borrow_winners {
-            #[allow(clippy::indexing_slicing, reason = "The rows of a group name only pages of `batches`.")]
-            let source = |batch: usize| &batches[batch];
-            rtdb_columnar::gather_nullable_column(source, &winners, 0, memory)
-        } else {
-            rtdb_columnar::pack_evaluated_column(&values, memory)
-        };
+        let result = Self::pack_percentiles(borrow_winners, &batches, &winners, &values, memory);
         drop(reservation);
         result
     }
@@ -893,6 +1050,10 @@ impl PercentileRanking {
         {
             return Some(Self::MonthDay);
         }
+        Self::timestamp_ranking(present)
+    }
+
+    fn timestamp_ranking<'a, I: Iterator<Item = &'a LogicalType>>(present: impl Fn() -> I) -> Option<Self> {
         let LogicalType::Scalar(ScalarType::Timestamp { timezone, .. }) = present().next()? else { return None; };
         let units = || present().map(|ty| match ty {
             LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: zone }) if timezone.is_some() == zone.is_some() => Some(*unit),
@@ -945,7 +1106,7 @@ impl<W: AggregateWork> BatchCursor for PercentileInput<W> {
             return Ok(None);
         }
         let bytes_per_row = size_of::<(usize, usize)>() + size_of::<i64>();
-        let run_rows = (self.work.sort_options().memory_bytes / bytes_per_row).clamp(1, 4096);
+        let run_rows = aggregate_step::run_size(self.work.sort_options().memory_bytes / bytes_per_row);
         let end = (self.start + run_rows).min(self.rows.len());
         let memory = self.work.memory();
         let rows = self.rows.get(self.start..end)
@@ -978,7 +1139,7 @@ struct CollectionOrder {
 
 impl CollectionOrder {
     fn new(aggregate: &AggregateExpr, input: &Schema) -> Result<Option<Self>> {
-        if aggregate.order_by.is_empty() || aggregate.function != AggregateFunction::ArrayAgg { return Ok(None); }
+        if !aggregate_step::ordered_collection(!aggregate.order_by.is_empty(), aggregate.function == AggregateFunction::ArrayAgg) { return Ok(None); }
         let argument = aggregate.argument.as_ref().ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "Ordered aggregate argument is absent"))?;
         let argument = argument_position(argument, input)?;
         let mut positions = vec![argument];
@@ -995,7 +1156,7 @@ impl CollectionOrder {
     fn page(&self, batch: &ColumnBatch, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool, context: &impl AggregateWork) -> Result<ColumnBatch> {
         let memory = context.memory();
         let mut output = project_columns(batch, &self.positions, SelectionCustody::Copy, memory)?;
-        let bytes = batch.len.checked_mul(16).and_then(|bytes| bytes.checked_add(512))
+        let bytes = aggregate_step::order_page_bytes(batch.len)
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Ordered list aggregate group vector overflow"))?;
         let reservation = memory.reserve(bytes)?;
         let mut groups = arrow_array::builder::Int64Builder::with_capacity(batch.len);
@@ -1009,9 +1170,79 @@ impl CollectionOrder {
         Ok(output)
     }
 
+    fn group_at(numbers: &Column, row: usize) -> Result<Option<usize>> {
+        use crate::ScalarKey;
+        Ok(match numbers.arrow_cell(row).and_then(ScalarKey::read) {
+            Some(ScalarKey::Signed(value)) => Some(value as usize),
+            Some(ScalarKey::Null) => None,
+            _ => match numbers.value(row)? {
+                Value::I64(value) => Some(value as usize),
+                Value::Null | Value::Undefined => None,
+                _ => return Err(invalid(crate::errors::AGGREGATE_GROUP, "Expected a group index for an ordered aggregate")),
+            },
+        })
+    }
+
+    fn group_span(numbers: &Column, len: usize, context: &impl AggregateWork) -> Result<(std::ops::Range<usize>, usize)> {
+        let (span, count) = if let Column::Arrow { array, .. } = numbers
+            && aggregate_step::dense_groups(array.data_type() == &arrow_schema::DataType::Int64, array.null_count())
+        {
+            context.check_cancelled()?;
+            (0..len, len)
+        } else {
+            let mut span = 0..0;
+            let mut count = 0;
+            for row in 0..len {
+                context.check_cancelled_at(row)?;
+                if Self::group_at(numbers, row)?.is_some() {
+                    if count == 0 { span.start = row; }
+                    span.end = row + 1;
+                    count += 1;
+                }
+            }
+            (span, count)
+        };
+        Ok((span, count))
+    }
+
+    fn ordered_rows(numbers: &Column, span: std::ops::Range<usize>, count: usize, compact: bool,
+        output: &mut CollectionVectors, page: usize, context: &impl AggregateWork) -> Result<Vec<(usize, usize)>> {
+        let mut rows = if compact { Vec::with_capacity(count) } else { Vec::new() };
+        let mut offset = 0;
+        for row in span {
+            context.check_cancelled_at(row)?;
+            if let Some(group) = Self::group_at(numbers, row)? {
+                output.push_position(group, page, offset)?;
+                if compact { rows.push((0, row)); }
+                offset += 1;
+            }
+        }
+        Ok(rows)
+    }
+
+    fn append_ordered(batch: &ColumnBatch, numbers: &Column, span: std::ops::Range<usize>, count: usize,
+        output: &mut CollectionVectors, groups: usize, context: &impl AggregateWork) -> Result<()> {
+        let memory = context.memory();
+        output.admit_positions(count, groups)?;
+        let page = output.batches.len();
+        let retained = if span.len() == count { crate::list_collection::retain_ordered_list_span(batch, span.clone(), memory)? } else { None };
+        let _positions = if retained.is_none() {
+            Some(memory.reserve(count.checked_mul(size_of::<(usize, usize)>())
+                .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Ordered list positions overflow"))?)?)
+        } else {
+            None
+        };
+        let rows = Self::ordered_rows(numbers, span, count, retained.is_none(), output, page, context)?;
+        let arguments = match retained {
+            Some(arguments) => arguments,
+            None => compact_group_key_columns(batch, &rows, Some(&[0]), memory)?,
+        };
+        output.batches.push(arguments);
+        Ok(())
+    }
+
     async fn sort(self, input: CollectionVectors, groups: usize, order: &[rtdb_plan::SortExpr], execution: &impl AggregateWork) -> Result<CollectionVectors> {
         use crate::sort::BatchSort;
-        use crate::ScalarKey;
         let context = execution;
         let memory = context.memory();
         let group = self.positions.len();
@@ -1021,60 +1252,10 @@ impl CollectionOrder {
         let mut sorted = BatchSort::new(BatchInput { batches: source, shape: input.shape }, self.schema, order.to_vec(), execution.sort_work(), 0, i64::MAX as u64)?.in_memory();
         while let Some(batch) = sorted.next_batch().await? {
             let numbers = crate::column_at(&batch, group)?;
-            let group_at = |row| -> Result<Option<usize>> {
-                Ok(match numbers.arrow_cell(row).and_then(ScalarKey::read) {
-                    Some(ScalarKey::Signed(value)) => Some(value as usize),
-                    Some(ScalarKey::Null) => None,
-                    _ => match numbers.value(row)? {
-                        Value::I64(value) => Some(value as usize),
-                        Value::Null | Value::Undefined => None,
-                        _ => return Err(invalid(crate::errors::AGGREGATE_GROUP, "Expected a group index for an ordered aggregate")),
-                    },
-                })
-            };
-            let (span, count) = if let Column::Arrow { array, .. } = numbers
-                && array.data_type() == &arrow_schema::DataType::Int64 && array.null_count() == 0
-            {
-                context.check_cancelled()?;
-                (0..batch.len, batch.len)
-            } else {
-                let mut span = 0..0;
-                let mut count = 0;
-                for row in 0..batch.len {
-                    context.check_cancelled_at(row)?;
-                    if group_at(row)?.is_some() {
-                        if count == 0 { span.start = row; }
-                        span.end = row + 1;
-                        count += 1;
-                    }
-                }
-                (span, count)
-            };
-            if count == 0 { continue; }
-            output.admit_positions(count, groups)?;
-            let page = output.batches.len();
-            let retained = if span.len() == count { crate::list_collection::retain_ordered_list_span(&batch, span.clone(), memory)? } else { None };
-            let _positions = if retained.is_none() {
-                Some(memory.reserve(count.checked_mul(size_of::<(usize, usize)>())
-                    .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Ordered list positions overflow"))?)?)
-            } else {
-                None
-            };
-            let mut rows = if retained.is_none() { Vec::with_capacity(count) } else { Vec::new() };
-            let mut offset = 0;
-            for row in span {
-                context.check_cancelled_at(row)?;
-                if let Some(group) = group_at(row)? {
-                    output.push_position(group, page, offset)?;
-                    if retained.is_none() { rows.push((0, row)); }
-                    offset += 1;
-                }
+            let (span, count) = Self::group_span(numbers, batch.len, context)?;
+            if count != 0 {
+                Self::append_ordered(&batch, numbers, span, count, &mut output, groups, context)?;
             }
-            let arguments = match retained {
-                Some(arguments) => arguments,
-                None => compact_group_key_columns(&batch, &rows, Some(&[0]), memory)?,
-            };
-            output.batches.push(arguments);
         }
         Ok(output)
     }

@@ -1,6 +1,9 @@
 //! Typed rows on the `rtdb.data.v1` wire: one self-describing Arrow IPC stream per table (`TableRows.arrow_ipc`),
 //! read and written under the table's definition, as `rtdb.data.v1.proto` lays the columns out.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rows_step;
+
 use std::{collections::BTreeMap, io::Cursor, sync::Arc};
 
 use arrow_array::{
@@ -78,146 +81,198 @@ pub enum ReadExtras<'a> {
     Ranked(&'a [ReadExtra]),
 }
 
+fn mismatch() -> Status { invalid("a typed value does not fit its column") }
+
 pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
-    let mismatch = || invalid("a typed value does not fit its column");
-    Ok(match ty {
-        ColumnType::Bool => Arc::new(values.iter().map(|value| match value {
-            Value::Bool(value) => Ok(Some(*value)),
-            Value::Null => Ok(None),
-            _ => Err(mismatch()),
-        }).collect::<Result<BooleanArray, _>>()?),
-        ColumnType::Int64 => Arc::new(values.iter().map(|value| match value {
-            Value::Int64(value) => Ok(Some(*value)),
-            Value::Null => Ok(None),
-            _ => Err(mismatch()),
-        }).collect::<Result<Int64Array, _>>()?),
-        ColumnType::Float64 => Arc::new(values.iter().map(|value| match value {
-            Value::Float64(F64(value)) => Ok(Some(*value)),
-            Value::Null => Ok(None),
-            _ => Err(mismatch()),
-        }).collect::<Result<Float64Array, _>>()?),
-        ColumnType::Decimal { precision, scale } => {
-            let coefficients = values.iter().map(|value| match value {
-                Value::Null => Ok(None),
-                Value::Decimal { unscaled, .. } if ty.admits(value) => Ok(Some(*unscaled)),
-                _ => Err(mismatch()),
-            }).collect::<Result<Decimal128Array, _>>()?;
-            Arc::new(coefficients.with_precision_and_scale(*precision, *scale as i8).map_err(|_| mismatch())?)
-        }
-        ColumnType::Utf8 => Arc::new(values.iter().map(|value| match value {
-            Value::Utf8(value) => Ok(Some(value.as_str())),
-            Value::Null => Ok(None),
-            _ => Err(mismatch()),
-        }).collect::<Result<StringArray, _>>()?),
-        ColumnType::Geometry => Arc::new(values.iter().map(|value| match value {
-            Value::Geometry(wkb) => Ok(Some(wkb.as_slice())),
-            Value::Null => Ok(None),
-            _ => Err(mismatch()),
-        }).collect::<Result<BinaryArray, _>>()?),
-        ColumnType::Binary | ColumnType::Id => Arc::new(values.iter().map(|value| match value {
-            Value::Binary(value) | Value::Id(value) => Ok(Some(value.as_slice())),
-            Value::Null => Ok(None),
-            _ => Err(mismatch()),
-        }).collect::<Result<BinaryArray, _>>()?),
-        ColumnType::Timestamp => Arc::new(values.iter().map(|value| match value {
-            Value::Timestamp(value) => Ok(Some(*value)),
-            Value::Null => Ok(None),
-            _ => Err(mismatch()),
-        }).collect::<Result<TimestampMicrosecondArray, _>>()?.with_timezone("UTC")),
-        ColumnType::Vector { dims } => {
-            let width = usize::from(*dims);
-            let mut items = Vec::with_capacity(values.len() * width);
-            let mut valid = Vec::with_capacity(values.len());
-            for value in values {
-                match value {
-                    Value::Vector(vector) if vector.len() == width => {
-                        items.extend(vector.iter().map(|F32(item)| *item));
-                        valid.push(true);
-                    }
-                    Value::Null => {
-                        items.extend(std::iter::repeat_n(0.0, width));
-                        valid.push(false);
-                    }
-                    _ => return Err(mismatch()),
-                }
+    match ty {
+        ColumnType::Vector { dims } => build_vector(*dims, values),
+        ColumnType::Point => build_points(values),
+        ColumnType::List(element) => build_list(ty, element, values),
+        ColumnType::Struct(fields) => build_struct(ty, fields, values),
+        ColumnType::Decimal { precision, scale } => build_decimal(ty, *precision, *scale, values),
+        scalar => build_scalar(scalar, values),
+    }
+}
+
+fn build_decimal(ty: &ColumnType, precision: u8, scale: u8, values: &[&Value]) -> Result<ArrayRef, Status> {
+    let coefficients = values.iter().map(|value| match value {
+        Value::Null => Ok(None),
+        Value::Decimal { unscaled, .. } if ty.admits(value) => Ok(Some(*unscaled)),
+        _ => Err(mismatch()),
+    }).collect::<Result<Decimal128Array, _>>()?;
+    Ok(Arc::new(coefficients.with_precision_and_scale(precision, scale as i8).map_err(|_| mismatch())?))
+}
+
+fn build_scalar(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
+    match ty {
+        ColumnType::Bool => booleans(values),
+        ColumnType::Int64 => integers(values),
+        ColumnType::Float64 => floats(values),
+        ColumnType::Utf8 => strings(values),
+        ColumnType::Geometry => geometries(values),
+        ColumnType::Binary | ColumnType::Id => binaries(values),
+        ColumnType::Timestamp => timestamp_values(values),
+        ColumnType::Vector { .. } | ColumnType::Point | ColumnType::List(_) | ColumnType::Struct(_)
+        | ColumnType::Decimal { .. } => Err(mismatch()),
+    }
+}
+
+fn booleans(values: &[&Value]) -> Result<ArrayRef, Status> {
+    Ok(Arc::new(values.iter().map(|value| match value {
+        Value::Bool(value) => Ok(Some(*value)),
+        Value::Null => Ok(None),
+        _ => Err(mismatch()),
+    }).collect::<Result<BooleanArray, _>>()?))
+}
+
+fn integers(values: &[&Value]) -> Result<ArrayRef, Status> {
+    Ok(Arc::new(values.iter().map(|value| match value {
+        Value::Int64(value) => Ok(Some(*value)),
+        Value::Null => Ok(None),
+        _ => Err(mismatch()),
+    }).collect::<Result<Int64Array, _>>()?))
+}
+
+fn floats(values: &[&Value]) -> Result<ArrayRef, Status> {
+    Ok(Arc::new(values.iter().map(|value| match value {
+        Value::Float64(F64(value)) => Ok(Some(*value)),
+        Value::Null => Ok(None),
+        _ => Err(mismatch()),
+    }).collect::<Result<Float64Array, _>>()?))
+}
+
+fn strings(values: &[&Value]) -> Result<ArrayRef, Status> {
+    Ok(Arc::new(values.iter().map(|value| match value {
+        Value::Utf8(value) => Ok(Some(value.as_str())),
+        Value::Null => Ok(None),
+        _ => Err(mismatch()),
+    }).collect::<Result<StringArray, _>>()?))
+}
+
+fn geometries(values: &[&Value]) -> Result<ArrayRef, Status> {
+    Ok(Arc::new(values.iter().map(|value| match value {
+        Value::Geometry(wkb) => Ok(Some(wkb.as_slice())),
+        Value::Null => Ok(None),
+        _ => Err(mismatch()),
+    }).collect::<Result<BinaryArray, _>>()?))
+}
+
+fn binaries(values: &[&Value]) -> Result<ArrayRef, Status> {
+    Ok(Arc::new(values.iter().map(|value| match value {
+        Value::Binary(value) | Value::Id(value) => Ok(Some(value.as_slice())),
+        Value::Null => Ok(None),
+        _ => Err(mismatch()),
+    }).collect::<Result<BinaryArray, _>>()?))
+}
+
+fn timestamp_values(values: &[&Value]) -> Result<ArrayRef, Status> {
+    Ok(Arc::new(values.iter().map(|value| match value {
+        Value::Timestamp(value) => Ok(Some(*value)),
+        Value::Null => Ok(None),
+        _ => Err(mismatch()),
+    }).collect::<Result<TimestampMicrosecondArray, _>>()?.with_timezone("UTC")))
+}
+
+fn build_vector(dims: u16, values: &[&Value]) -> Result<ArrayRef, Status> {
+    let width = usize::from(dims);
+    let mut items = Vec::with_capacity(values.len() * width);
+    let mut valid = Vec::with_capacity(values.len());
+    for value in values {
+        match value {
+            Value::Vector(vector) if rows_step::vector_width(vector.len(), width) => {
+                items.extend(vector.iter().map(|F32(item)| *item));
+                valid.push(true);
             }
-            let valid = NullBuffer::from(valid);
-            let items = Float32Array::new(items.into(), marks_below(&valid).map(|marks| marks.expand(width)));
-            let item = Arc::new(Field::new("item", DataType::Float32, false));
-            Arc::new(FixedSizeListArray::try_new(item, i32::from(*dims), Arc::new(items), Some(valid))
-                .map_err(|_| mismatch())?)
-        }
-        ColumnType::Point => {
-            let (mut lons, mut lats, mut valid) = (Vec::new(), Vec::new(), Vec::new());
-            for value in values {
-                match value {
-                    Value::Point { lon: F64(lon), lat: F64(lat) } => {
-                        lons.push(*lon);
-                        lats.push(*lat);
-                        valid.push(true);
-                    }
-                    Value::Null => {
-                        lons.push(0.0);
-                        lats.push(0.0);
-                        valid.push(false);
-                    }
-                    _ => return Err(mismatch()),
-                }
+            Value::Null => {
+                items.extend(std::iter::repeat_n(0.0, width));
+                valid.push(false);
             }
-            let valid = NullBuffer::from(valid);
-            let axis = |degrees: Vec<f64>| Arc::new(Float64Array::new(degrees.into(), marks_below(&valid).cloned())) as ArrayRef;
-            let columns = vec![axis(lons), axis(lats)];
-            Arc::new(StructArray::try_new(point_fields(), columns, Some(valid)).map_err(|_| mismatch())?)
+            _ => return Err(mismatch()),
         }
-        ColumnType::List(element) => {
-            let mut lengths = Vec::with_capacity(values.len());
-            let mut items = Vec::new();
-            let mut valid = Vec::with_capacity(values.len());
-            for value in values {
-                let start = items.len();
-                match value {
-                    Value::List(list) if ty.holds(value) => {
-                        items.extend(list.iter());
-                        valid.push(true);
-                    }
-                    Value::Null => valid.push(false),
-                    _ => return Err(mismatch()),
-                }
-                lengths.push(items.len() - start);
+    }
+    let valid = NullBuffer::from(valid);
+    let items = Float32Array::new(items.into(), marks_below(&valid).map(|marks| marks.expand(width)));
+    let item = Arc::new(Field::new("item", DataType::Float32, false));
+    Ok(Arc::new(FixedSizeListArray::try_new(item, i32::from(dims), Arc::new(items), Some(valid))
+        .map_err(|_| mismatch())?))
+}
+
+fn build_points(values: &[&Value]) -> Result<ArrayRef, Status> {
+    let (mut lons, mut lats, mut valid) = (Vec::new(), Vec::new(), Vec::new());
+    for value in values {
+        match value {
+            Value::Point { lon: F64(lon), lat: F64(lat) } => {
+                lons.push(*lon);
+                lats.push(*lat);
+                valid.push(true);
             }
-            let child = build(element, &items)?;
-            Arc::new(ListArray::try_new(
-                Arc::new(field("item", element, true)), OffsetBuffer::from_lengths(lengths),
-                child, Some(NullBuffer::from(valid)),
-            ).map_err(|_| mismatch())?)
+            Value::Null => {
+                lons.push(0.0);
+                lats.push(0.0);
+                valid.push(false);
+            }
+            _ => return Err(mismatch()),
         }
-        ColumnType::Struct(fields) => {
-            let null = Value::Null;
-            let mut valid = Vec::with_capacity(values.len());
-            for value in values {
-                match value {
-                    Value::Struct(_) if ty.holds(value) => valid.push(true),
-                    Value::Null => valid.push(false),
-                    _ => return Err(mismatch()),
-                }
+    }
+    let valid = NullBuffer::from(valid);
+    let axis = |degrees: Vec<f64>| Arc::new(Float64Array::new(degrees.into(), marks_below(&valid).cloned())) as ArrayRef;
+    let columns = vec![axis(lons), axis(lats)];
+    Ok(Arc::new(StructArray::try_new(point_fields(), columns, Some(valid)).map_err(|_| mismatch())?))
+}
+
+fn build_list(ty: &ColumnType, element: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
+    let mut lengths = Vec::with_capacity(values.len());
+    let mut items = Vec::new();
+    let mut valid = Vec::with_capacity(values.len());
+    for value in values {
+        let start = items.len();
+        match value {
+            Value::List(list) if ty.holds(value) => {
+                items.extend(list.iter());
+                valid.push(true);
             }
-            if fields.is_empty() {
-                return Ok(Arc::new(StructArray::new_empty_fields(values.len(), Some(NullBuffer::from(valid)))));
-            }
-            let columns = fields.iter().map(|field_type| {
-                let children: Vec<&Value> = values.iter().map(|value| match value {
-                    Value::Struct(members) => members.get(&field_type.name).unwrap_or(&null),
-                    _ => &null,
-                }).collect();
-                build(&field_type.ty, &children)
-            }).collect::<Result<Vec<_>, _>>()?;
-            Arc::new(StructArray::try_new(struct_fields(fields), columns, Some(NullBuffer::from(valid))).map_err(|_| mismatch())?)
+            Value::Null => valid.push(false),
+            _ => return Err(mismatch()),
         }
-    })
+        lengths.push(rows_step::list_length(start, items.len()));
+    }
+    let child = build(element, &items)?;
+    Ok(Arc::new(ListArray::try_new(
+        Arc::new(field("item", element, true)), OffsetBuffer::from_lengths(lengths),
+        child, Some(NullBuffer::from(valid)),
+    ).map_err(|_| mismatch())?))
+}
+
+fn struct_validity(ty: &ColumnType, values: &[&Value]) -> Result<Vec<bool>, Status> {
+    let mut valid = Vec::with_capacity(values.len());
+    for value in values {
+        match value {
+            Value::Struct(_) if ty.holds(value) => valid.push(true),
+            Value::Null => valid.push(false),
+            _ => return Err(mismatch()),
+        }
+    }
+    Ok(valid)
+}
+
+fn build_struct(ty: &ColumnType, fields: &[FieldType], values: &[&Value]) -> Result<ArrayRef, Status> {
+    let valid = struct_validity(ty, values)?;
+    let null = Value::Null;
+    if fields.is_empty() {
+        return Ok(Arc::new(StructArray::new_empty_fields(values.len(), Some(NullBuffer::from(valid)))));
+    }
+    let columns = fields.iter().map(|field_type| {
+        let children: Vec<&Value> = values.iter().map(|value| match value {
+            Value::Struct(members) => members.get(&field_type.name).unwrap_or(&null),
+            _ => &null,
+        }).collect();
+        build(&field_type.ty, &children)
+    }).collect::<Result<Vec<_>, _>>()?;
+    Ok(Arc::new(StructArray::try_new(struct_fields(fields), columns, Some(NullBuffer::from(valid))).map_err(|_| mismatch())?))
 }
 
 /// What the children of a column say of its rows. They are null where the column is, as in a page that is cleared.
-fn marks_below(valid: &NullBuffer) -> Option<&NullBuffer> { (valid.null_count() != 0).then_some(valid) }
+fn marks_below(valid: &NullBuffer) -> Option<&NullBuffer> { rows_step::propagate_nulls(valid.null_count()).then_some(valid) }
 
 pub(super) fn timestamps(values: impl Iterator<Item = Option<i64>>) -> ArrayRef {
     Arc::new(TimestampMicrosecondArray::from_iter(values).with_timezone("UTC"))
@@ -233,7 +288,7 @@ pub(super) fn encode_columns<'d, 'r>(
     declared: impl Iterator<Item = &'d typed::ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
     extras: Option<ReadExtras<'_>>, memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<Bytes, Status> {
-    let valid_from = rows.clone().map(|row| (row.valid != ValidTime::ALWAYS).then_some(row.valid.from));
+    let valid_from = rows.clone().map(|row| rows_step::encoded_from(row.valid == ValidTime::ALWAYS, row.valid.from));
     encode_with_valid_from(declared, rows, valid_from, extras, memory)
 }
 
@@ -261,28 +316,32 @@ fn encode_with_valid_from<'d, 'r>(
         columns.push(build(&column.ty, &values)?);
     }
     if let Some(extras) = extras {
-        let ranked = matches!(extras, ReadExtras::Ranked(_));
-        let with_system_from = matches!(extras, ReadExtras::RowsWithSystemFrom(_));
-        let (ReadExtras::Rows(extras) | ReadExtras::RowsWithSystemFrom(extras) | ReadExtras::Ranked(extras)) = extras;
-        fields.push(Field::new(ORIGIN, DataType::UInt64, false));
-        columns.push(Arc::new(extras.iter().map(|extra| extra.origin).collect::<UInt64Array>()));
-        fields.push(Field::new(ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true));
-        columns.push(Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size(
-            extras.iter().map(|extra| extra.origin_database), 16,
-        ).map_err(|_| invalid("an origin database is not sixteen bytes"))?));
-        if with_system_from {
-            fields.push(Field::new(SYSTEM_FROM, timestamp_type(), true));
-            columns.push(timestamps(extras.iter().map(|extra| extra.system_from)));
-        }
-        if ranked {
-            fields.push(Field::new(SCORE, DataType::Float64, true));
-            columns.push(Arc::new(extras.iter().map(|extra| extra.score).collect::<Float64Array>()));
-        }
-
+        append_extras(extras, &mut fields, &mut columns)?;
     }
     let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(Arc::clone(&schema), columns).map_err(|_| invalid("typed rows do not form a batch"))?;
     encode_built(&batch, memory)
+}
+
+fn append_extras(extras: ReadExtras<'_>, fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>) -> Result<(), Status> {
+    let ranked = matches!(extras, ReadExtras::Ranked(_));
+    let with_system_from = matches!(extras, ReadExtras::RowsWithSystemFrom(_));
+    let (ReadExtras::Rows(extras) | ReadExtras::RowsWithSystemFrom(extras) | ReadExtras::Ranked(extras)) = extras;
+    fields.push(Field::new(ORIGIN, DataType::UInt64, false));
+    columns.push(Arc::new(extras.iter().map(|extra| extra.origin).collect::<UInt64Array>()));
+    fields.push(Field::new(ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true));
+    columns.push(Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size(
+        extras.iter().map(|extra| extra.origin_database), 16,
+    ).map_err(|_| invalid("an origin database is not sixteen bytes"))?));
+    if with_system_from {
+        fields.push(Field::new(SYSTEM_FROM, timestamp_type(), true));
+        columns.push(timestamps(extras.iter().map(|extra| extra.system_from)));
+    }
+    if ranked {
+        fields.push(Field::new(SCORE, DataType::Float64, true));
+        columns.push(Arc::new(extras.iter().map(|extra| extra.score).collect::<Float64Array>()));
+    }
+    Ok(())
 }
 
 /// Stream an already-projected wire-schema `RecordBatch` directly into an Arrow IPC stream,
@@ -352,39 +411,58 @@ pub(super) fn decode_read_with_system_from(
     let mut saw_system_from = false;
     let rows = decode_with(def, bytes, Some(layout), |batch, index, has_system_from| {
         saw_system_from |= has_system_from;
-        let origin = read_column::<UInt64Array>(batch, ORIGIN)?;
-        if origin.is_null(index) { return Err(invalid("a read row lacks its origin")); }
-        let origin = origin.value(index);
-        let origin_database = read_column::<FixedSizeBinaryArray>(batch, ORIGIN_DATABASE)?;
-        let origin_database = if origin_database.is_null(index) {
-            None
-        } else {
-            Some(origin_database.value(index).try_into().map_err(|_| invalid("a read origin database must hold sixteen bytes"))?)
-        };
-        if origin == 0 && origin_database.is_some() {
-            return Err(invalid("a staged read row cannot name an origin database"));
-        }
-        let mut extra = ReadExtra { origin, origin_database, ..Default::default() };
-        if has_system_from {
-            let system_from = micros(batch, SYSTEM_FROM, index)?;
-            if origin == 0 && system_from.is_some() {
-                return Err(invalid("a staged read row cannot name a system_from timestamp"));
-            }
-            if origin > 0 && system_from.is_none() {
-                return Err(invalid("a committed read row lacks its system_from timestamp"));
-            }
-            extra.system_from = system_from;
-        }
-        if matches!(layout, ReadLayout::Ranked) {
-            let score = read_column::<Float64Array>(batch, SCORE)?;
-            if score.is_null(index) || !score.value(index).is_finite() || score.value(index) < 0.0 {
-                return Err(invalid("a ranked row must carry a finite nonnegative score"));
-            }
-            extra.score = Some(score.value(index));
-        }
-        Ok(extra)
+        read_extra(batch, index, layout, has_system_from)
     })?;
-    Ok((rows.0, saw_system_from || rows.1))
+    Ok((rows.0, rows_step::read_has_time(saw_system_from, rows.1)))
+}
+
+fn read_origin(batch: &RecordBatch, index: usize) -> Result<(u64, Option<[u8; 16]>), Status> {
+    let origin = read_column::<UInt64Array>(batch, ORIGIN)?;
+    if origin.is_null(index) { return Err(invalid("a read row lacks its origin")); }
+    let origin = origin.value(index);
+    let origin_database = read_column::<FixedSizeBinaryArray>(batch, ORIGIN_DATABASE)?;
+    let origin_database = if origin_database.is_null(index) {
+        None
+    } else {
+        Some(origin_database.value(index).try_into().map_err(|_| invalid("a read origin database must hold sixteen bytes"))?)
+    };
+    if !rows_step::database_allowed(origin, origin_database.is_some()) {
+        return Err(invalid("a staged read row cannot name an origin database"));
+    }
+    Ok((origin, origin_database))
+}
+
+fn read_extra(batch: &RecordBatch, index: usize, layout: ReadLayout, has_system_from: bool) -> Result<ReadExtra, Status> {
+    let (origin, origin_database) = read_origin(batch, index)?;
+    let mut extra = ReadExtra { origin, origin_database, ..Default::default() };
+    if has_system_from {
+        extra.system_from = read_system_from(batch, index, origin)?;
+    }
+    if matches!(layout, ReadLayout::Ranked) {
+        extra.score = Some(read_score(batch, index)?);
+    }
+    Ok(extra)
+}
+
+fn read_system_from(batch: &RecordBatch, index: usize, origin: u64) -> Result<Option<i64>, Status> {
+    let system_from = micros(batch, SYSTEM_FROM, index)?;
+    if rows_step::staged_time(origin, system_from.is_some()) {
+        return Err(invalid("a staged read row cannot name a system_from timestamp"));
+    }
+    if rows_step::missing_time(origin, system_from.is_some()) {
+        return Err(invalid("a committed read row lacks its system_from timestamp"));
+    }
+    Ok(system_from)
+}
+
+fn read_score(batch: &RecordBatch, index: usize) -> Result<f64, Status> {
+    let score = read_column::<Float64Array>(batch, SCORE)?;
+    let null = score.is_null(index);
+    let value = if null { 0.0 } else { score.value(index) };
+    if !rows_step::score_valid(null, value.is_finite(), value < 0.0) {
+        return Err(invalid("a ranked row must carry a finite nonnegative score"));
+    }
+    Ok(value)
 }
 
 fn read_column<'a, A: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a A, Status> {
@@ -393,7 +471,7 @@ fn read_column<'a, A: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Re
 }
 
 pub(super) fn require_end(remaining: &[u8]) -> Result<(), Status> {
-    if !remaining.is_empty() { return Err(invalid("trailing typed Arrow IPC bytes")); }
+    if !rows_step::stream_ended(remaining.len()) { return Err(invalid("trailing typed Arrow IPC bytes")); }
     Ok(())
 }
 
@@ -410,35 +488,7 @@ fn decode_with<T>(
 ) -> Result<(Vec<(Row, T)>, bool), Status> {
     let mut remaining = bytes;
     let reader = open(&mut remaining, "typed rows are not an Arrow IPC stream")?;
-    let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
-    let schema = reader.schema();
-    let has_system_from = matches!(layout, Some(ReadLayout::Rows))
-        && schema.fields().last().is_some_and(|field| field.name() == SYSTEM_FROM);
-    if let Some(layout) = layout {
-        let native = if has_system_from {
-            rtdb_typed::read::arrow_read_schema_with_system_from(def)
-        } else {
-            rtdb_typed::read::arrow_read_schema(def)
-        };
-        let score = matches!(layout, ReadLayout::Ranked).then(|| Field::new(SCORE, DataType::Float64, true));
-        if !schema.fields().iter().map(AsRef::as_ref).eq(native.fields().iter().map(AsRef::as_ref).chain(score.iter())) {
-            return Err(invalid("read fields disagree with the answering definition"));
-        }
-    } else {
-        let mut names = std::collections::BTreeSet::new();
-        for field in schema.fields() {
-            if !names.insert(field.name()) {
-                return Err(invalid("typed rows repeat a column"));
-            }
-            let name = field.name().as_str();
-            if !system.contains(&name) {
-                let declared = def.column(name).ok_or_else(|| invalid("typed rows carry a column their table does not declare"))?;
-                if column_type(field)? != declared.ty {
-                    return Err(invalid("typed rows disagree with the declared column type"));
-                }
-            }
-        }
-    }
+    let has_system_from = check_schema(def, &reader.schema(), layout)?;
     let mut rows = Vec::new();
     for batch in reader {
         let batch = batch.map_err(|error| unread("typed rows are not an Arrow IPC stream", &error))?;
@@ -446,36 +496,92 @@ fn decode_with<T>(
         let units = batch.column_by_name(UNITS).and_then(|column| column.as_any().downcast_ref::<ListArray>())
             .ok_or_else(|| invalid("typed rows lack their units"))?;
         for index in 0..batch.num_rows() {
-            if ids.is_null(index) || places.is_null(index) {
-                return Err(invalid("a typed row lacks its id or place"));
-            }
-            let valid = match (micros(&batch, VALID_FROM, index)?, micros(&batch, VALID_TO, index)?) {
-                (None, None) => ValidTime::ALWAYS,
-                (from, to) => ValidTime::new(from.unwrap_or(i64::MIN), to).ok_or_else(|| invalid("a typed row's valid time is empty"))?,
-            };
-            let expires = micros(&batch, EXPIRES, index)?;
-            if layout.is_some() {
-                def.check_row_times(valid, expires).map_err(|_| invalid("read times disagree with the answering definition"))?;
-            }
-            let mut columns = BTreeMap::new();
-            for column in &def.columns {
-                if let Some(array) = batch.column_by_name(&column.name) {
-                    let value = value_at(&column.ty, array.as_ref(), index)?;
-                    if !value.is_null() { columns.insert(column.name.clone(), value); }
-                }
-            }
-            rows.push((Row {
-                id: ids.value(index).to_vec(),
-                place: places.value(index).to_vec(),
-                units: rtdb_typed::submit::columnar::row_units(units, index).map_err(invalid)?,
-                valid,
-                expires,
-                columns,
-            }, read_extra(&batch, index, has_system_from)?));
+            let row = decode_row(def, &batch, ids, places, units, index, layout.is_some())?;
+            rows.push((row, read_extra(&batch, index, has_system_from)?));
         }
     }
     require_end(remaining)?;
     Ok((rows, has_system_from))
+}
+
+fn check_schema(def: &TableDef, schema: &Schema, layout: Option<ReadLayout>) -> Result<bool, Status> {
+    let has_system_from = rows_step::system_column(
+        matches!(layout, Some(ReadLayout::Rows)), schema.fields().last().is_some_and(|field| field.name() == SYSTEM_FROM),
+    );
+    if let Some(layout) = layout {
+        check_read_fields(def, schema, layout, has_system_from)?;
+    } else {
+        check_columns(def, schema)?;
+    }
+    Ok(has_system_from)
+}
+
+fn check_read_fields(def: &TableDef, schema: &Schema, layout: ReadLayout, has_system_from: bool) -> Result<(), Status> {
+    let native = if has_system_from {
+        rtdb_typed::read::arrow_read_schema_with_system_from(def)
+    } else {
+        rtdb_typed::read::arrow_read_schema(def)
+    };
+    let score = matches!(layout, ReadLayout::Ranked).then(|| Field::new(SCORE, DataType::Float64, true));
+    if !schema.fields().iter().map(AsRef::as_ref).eq(native.fields().iter().map(AsRef::as_ref).chain(score.iter())) {
+        return Err(invalid("read fields disagree with the answering definition"));
+    }
+    Ok(())
+}
+
+fn check_columns(def: &TableDef, schema: &Schema) -> Result<(), Status> {
+    let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
+    let mut names = std::collections::BTreeSet::new();
+    for field in schema.fields() {
+        if !names.insert(field.name()) {
+            return Err(invalid("typed rows repeat a column"));
+        }
+        let name = field.name().as_str();
+        if !system.contains(&name) {
+            let declared = def.column(name).ok_or_else(|| invalid("typed rows carry a column their table does not declare"))?;
+            if column_type(field)? != declared.ty {
+                return Err(invalid("typed rows disagree with the declared column type"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn decode_row(
+    def: &TableDef, batch: &RecordBatch, ids: &BinaryArray, places: &BinaryArray,
+    units: &ListArray, index: usize, read: bool,
+) -> Result<Row, Status> {
+    if !rows_step::row_address(ids.is_null(index), places.is_null(index)) {
+        return Err(invalid("a typed row lacks its id or place"));
+    }
+    let valid = match (micros(batch, VALID_FROM, index)?, micros(batch, VALID_TO, index)?) {
+        (None, None) => ValidTime::ALWAYS,
+        (from, to) => ValidTime::new(rows_step::lower_bound(from), to).ok_or_else(|| invalid("a typed row's valid time is empty"))?,
+    };
+    let expires = micros(batch, EXPIRES, index)?;
+    if read {
+        def.check_row_times(valid, expires).map_err(|_| invalid("read times disagree with the answering definition"))?;
+    }
+    let columns = decode_columns(def, batch, index)?;
+    Ok(Row {
+        id: ids.value(index).to_vec(),
+        place: places.value(index).to_vec(),
+        units: rtdb_typed::submit::columnar::row_units(units, index).map_err(invalid)?,
+        valid,
+        expires,
+        columns,
+    })
+}
+
+fn decode_columns(def: &TableDef, batch: &RecordBatch, index: usize) -> Result<BTreeMap<String, Value>, Status> {
+    let mut columns = BTreeMap::new();
+    for column in &def.columns {
+        if let Some(array) = batch.column_by_name(&column.name) {
+            let value = value_at(&column.ty, array.as_ref(), index)?;
+            if !value.is_null() { columns.insert(column.name.clone(), value); }
+        }
+    }
+    Ok(columns)
 }
 
 /// Read a table's row images without a definition, typing each column from its Arrow type.
@@ -550,7 +656,7 @@ pub(super) fn change_layout(bytes: &[u8]) -> Result<TableDef, Status> {
     let schema = reader.schema();
     let system = system_fields();
     let mut names = std::collections::BTreeSet::new();
-    if schema.fields().len() < system.len()
+    if !rows_step::system_prefix(schema.fields().len(), system.len())
         || schema.fields().iter().zip(&system).any(|(actual, expected)| actual.as_ref() != expected)
         || schema.fields().iter().skip(system.len()).any(|field| {
             !typed::declared_identifier(field.name()) || !names.insert(field.name())

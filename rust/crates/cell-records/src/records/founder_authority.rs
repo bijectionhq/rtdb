@@ -1,5 +1,9 @@
 //! The signed per-founder authority, outside the replayable database roots.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "The loop invariant bounds each trust anchor index.")]
+mod founder_authority_step;
+
 use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
@@ -119,7 +123,8 @@ impl FounderTrust {
     }
 
     fn current(&self) -> Result<&TrustRevision> {
-        self.revisions.last().ok_or_else(|| integrity("The founder trust history is empty"))
+        founder_authority_step::current_index(self.revisions.len()).and_then(|index| self.revisions.get(index))
+            .ok_or_else(|| integrity("The founder trust history is empty"))
     }
 
     /// The key of a signer that `revision` certified as a Control of `cell`.
@@ -139,7 +144,7 @@ impl FounderTrust {
     }
 
     fn at(&self, revision: NonZeroU64) -> Result<&TrustRevision> {
-        usize::try_from(revision.get() - 1).ok().and_then(|index| self.revisions.get(index))
+        founder_authority_step::trust_index(revision.get(), self.revisions.len()).and_then(|index| self.revisions.get(index))
             .ok_or_else(|| integrity("The signature names an unrecorded trust revision"))
     }
 }
@@ -224,7 +229,8 @@ impl OpenedFounder {
     }
 
     pub fn require_birth(&self, cell: &Cell, db: Db, pool: &Pool) -> Result<()> {
-        if self.authority.cell().as_str() != cell.as_str() || self.authority.founder() != *db.0.as_bytes() || &self.pool != pool {
+        let founder = founder_authority_step::same_founder(self.authority.cell().as_str() == cell.as_str(), self.authority.founder() == *db.0.as_bytes());
+        if !founder_authority_step::same_birth(founder, &self.pool == pool) {
             return Err(integrity("The opened founder entry belongs to a different birth"));
         }
         Ok(())
@@ -280,7 +286,7 @@ impl ControlRecords {
         }
         let mut roots: Vec<_> = control.trust().anchors().iter().map(|root| root.as_ref().to_vec()).collect();
         roots.sort_unstable();
-        roots.dedup();
+        roots.dedup_by(|left, right| founder_authority_step::same_anchor(left, right));
         let genesis = TrustRevision { revision: NonZeroU64::MIN, predecessor: None, roots };
         genesis.require_signer(cell, control)?;
         let fresh = FounderTrust { revisions: vec![genesis] };
@@ -429,46 +435,60 @@ impl ControlRecords {
     pub async fn inherit_founder_authority(
         &self, cell: &Cell, founder: Db, pool: &Pool, certified: StaleWorkBound, control: &NodeIdentity,
     ) -> Result<FounderAuthority> {
+        use founder_authority_step::Inheritance;
         self.require_founder_target(cell, founder).await?;
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&founder.to_string()])?;
         for _ in 0..DEFAULT_CAS_BUDGET {
-            let Some(record) = register.read(&key).await.map_err(register_error)? else {
-                let trust = self.commission_founder_trust(cell, control).await?;
-                let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *founder.0.as_bytes(), certified)?;
-                let fresh = FounderRegister {
-                    authority: SignedFounder::sign(&value, trust.current()?, control)?,
-                    settled: false,
-                    receipt_pool: pool.clone(),
-                    birth_seed: None,
-                    decisions: Vec::new(),
-                };
-                if let CasOutcome::Applied(_) = register.create(&key, &fresh).await? {
-                    self.settle_founder(cell, founder, control).await?;
-                    return Ok(value);
+            let observed = register.read(&key).await.map_err(register_error)?;
+            let written = match inherited_state(observed) {
+                Inheritance::Commission => {
+                    let (value, fresh) = self.inherited_entry(cell, founder, pool, certified, control).await?;
+                    founder_authority_step::installed(matches!(register.create(&key, &fresh).await?, CasOutcome::Applied(_)), value)
                 }
-                continue;
+                Inheritance::Settle => {
+                    self.settle_founder(cell, founder, control).await?;
+                    continue;
+                }
+                Inheritance::Open(record) => {
+                    let trust = self.require_founder_trust(cell).await?;
+                    let held = record.value.authority.verify(cell, founder, &trust)?;
+                    let Some(raised) = inherited_edit(certified, &held)? else { return Ok(held) };
+                    self.write_inherited(cell, record, &trust, control, raised).await?
+                }
             };
-            if !record.value.settled {
+            if let Some(value) = written {
                 self.settle_founder(cell, founder, control).await?;
-                continue;
-            }
-            let trust = self.require_founder_trust(cell).await?;
-            let held = record.value.authority.verify(cell, founder, &trust)?;
-            let StaleWorkBound::Declared(bound) = certified else { return Ok(held) };
-            let FounderEditOutcome::Raised(raised) = FounderEdit::RaiseStaleWorkBound(bound).apply(&held)? else {
-                return Ok(held);
-            };
-            trust.current()?.require_signer(cell, control)?;
-            let mut next = record.value;
-            next.authority = SignedFounder::sign(&raised, trust.current()?, control)?;
-            next.settled = false;
-            if let CasOutcome::Applied(_) = register.cas(Expected::held(&record.tag), &next).await? {
-                self.settle_founder(cell, founder, control).await?;
-                return Ok(raised);
+                return Ok(value);
             }
         }
         Err(unavailable("Unable to settle the inherited founder entry"))
+    }
+
+    async fn inherited_entry(
+        &self, cell: &Cell, founder: Db, pool: &Pool, certified: StaleWorkBound, control: &NodeIdentity,
+    ) -> Result<(FounderAuthority, FounderRegister)> {
+        let trust = self.commission_founder_trust(cell, control).await?;
+        let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *founder.0.as_bytes(), certified)?;
+        let fresh = FounderRegister {
+            authority: SignedFounder::sign(&value, trust.current()?, control)?,
+            settled: false,
+            receipt_pool: pool.clone(),
+            birth_seed: None,
+            decisions: Vec::new(),
+        };
+        Ok((value, fresh))
+    }
+
+    async fn write_inherited(
+        &self, cell: &Cell, record: Tagged<FounderRegister>, trust: &FounderTrust, control: &NodeIdentity, raised: FounderAuthority,
+    ) -> Result<Option<FounderAuthority>> {
+        trust.current()?.require_signer(cell, control)?;
+        let mut next = record.value;
+        next.authority = SignedFounder::sign(&raised, trust.current()?, control)?;
+        next.settled = false;
+        let outcome = self.founders().cas(Expected::held(&record.tag), &next).await?;
+        Ok(founder_authority_step::installed(matches!(outcome, CasOutcome::Applied(_)), raised))
     }
 
     async fn require_founder_target(&self, cell: &Cell, db: Db) -> Result<()> {
@@ -514,8 +534,11 @@ impl ControlRecords {
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
         for _ in 0..DEFAULT_CAS_BUDGET {
-            let Some(record) = register.read(&key).await.map_err(register_error)? else { return Ok(()) };
-            if record.value.birth_seed.is_none() { return Ok(()); }
+            let observed = register.read(&key).await.map_err(register_error)?.map(|record| {
+                let present = record.value.birth_seed.is_some();
+                (record, present)
+            });
+            let Some(record) = founder_authority_step::seed_to_remove(observed) else { return Ok(()) };
             let next = FounderRegister { birth_seed: None, ..record.value };
             if let CasOutcome::Applied(_) = register.cas(Expected::held(&record.tag), &next).await? { return Ok(()); }
         }
@@ -588,9 +611,32 @@ impl ControlRecords {
     }
 
     async fn founder_receipt_watermark(&self, pool: &Pool) -> Result<i64> {
-        Ok(self.receipt_watermarks().read(&self.receipt_watermark_key(pool)?).await?
-            .map_or(i64::MIN, |record| record.value))
+        let recorded = self.receipt_watermarks().read(&self.receipt_watermark_key(pool)?).await?;
+        Ok(founder_authority_step::effective_watermark(recorded.map(|record| record.value)))
     }
+}
+
+fn inherited_state(
+    observed: Option<Tagged<FounderRegister>>,
+) -> founder_authority_step::Inheritance<Tagged<FounderRegister>> {
+    founder_authority_step::inheritance(observed.map(|record| {
+        let settled = record.value.settled;
+        (record, settled)
+    }))
+}
+
+fn inherited_edit(certified: StaleWorkBound, held: &FounderAuthority) -> Result<Option<FounderAuthority>> {
+    let declared = |bound| match bound {
+        StaleWorkBound::Undeclared => None,
+        StaleWorkBound::Declared(micros) => Some(micros),
+    };
+    let Some(bound) = founder_authority_step::inherited_raise(declared(certified), declared(held.stale_work_bound())) else {
+        return Ok(None);
+    };
+    Ok(match FounderEdit::RaiseStaleWorkBound(bound).apply(held)? {
+        FounderEditOutcome::Raised(raised) => Some(raised),
+        FounderEditOutcome::Lowered | FounderEditOutcome::Unchanged => None,
+    })
 }
 
 fn founder_undeclared() -> Anomaly {

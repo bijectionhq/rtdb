@@ -1,6 +1,9 @@
 //! The bounded catalog fold (3-storage-engine §2.8): per table, the live files, the lifetime of every file not yet
 //! `Removed`, and scalars in place of the applied-publication and erasure lists.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publish_step;
+
 use std::sync::Arc;
 
 use imbl::OrdMap;
@@ -87,7 +90,9 @@ impl Life {
     pub fn admitted_in(&self, own: SpaceId) -> Version { if self.producer == own { self.admitted } else { Version(0) } }
 
     /// The position that the caps `own` inherited are compared with for `file`, whose life this is.
-    pub fn capped_at(&self, own: SpaceId, file: &LiveFile) -> Version { if self.producer == own { self.admitted } else { file.through() } }
+    pub fn capped_at(&self, own: SpaceId, file: &LiveFile) -> Version {
+        Version(publish_step::input_cap(self.producer == own, self.admitted.0, file.through().0))
+    }
 }
 
 /// A live file: the descriptor it was published with, and the catalog's view of it, projected from that descriptor.
@@ -118,7 +123,7 @@ pub struct Leaf {
 }
 
 impl Leaf {
-    pub fn is_empty(&self) -> bool { self.live.is_empty() && self.life.is_empty() }
+    pub fn is_empty(&self) -> bool { publish_step::empty_leaf(self.live.len(), self.life.len()) }
 }
 
 /// A table's partition pages and the location of each file whose lifetime they hold.
@@ -230,7 +235,7 @@ impl TableCat {
     pub fn live_entry(&self, name: &ObjectName) -> Option<&LiveFile> { self.leaves.of(name)?.live.get(name) }
     pub fn life_of(&self, name: &ObjectName) -> Option<&Life> { self.leaves.of(name)?.life.get(name) }
     pub fn l0_count(&self) -> u32 {
-        self.live().filter(|file| file.class == FileClass::L0).count().try_into().unwrap_or(u32::MAX)
+        publish_step::level_zero_count(self.live().filter(|file| file.class == FileClass::L0).count())
     }
 
     /// Files consumed by a publication but not yet `Removed`: the second term of CB-4's bound.
@@ -330,16 +335,15 @@ impl TableCat {
 
     fn matches_cold_input(&self, name: ObjectName, own: SpaceId, cold: &crate::ColdReplacement) -> bool {
         let (Some(file), Some(life)) = (self.live_entry(&name), self.life_of(&name)) else { return false; };
-        if file.meta().class != FileClass::Historical || file.meta().level == 0
-            || cold.summary.erase_settled_through != self.last_erase.unwrap_or(Version(0))
-        {
+        if !publish_step::cold_eligible(file.meta().class == FileClass::Historical, file.meta().level,
+            cold.summary.erase_settled_through.0, self.last_erase.unwrap_or(Version(0)).0) {
             return false;
         }
         let descriptor = file.descriptor().descriptor_body();
         cold.manifest.entries.iter().any(|entry| entry.first == Some(life.first)
-            && entry.source.as_ref().is_some_and(|source| source.descriptor == descriptor
-                && source.source_catalog == life.source_catalog && source.producer == life.producer
-                && source.admitted == life.admitted_in(own)))
+            && entry.source.as_ref().is_some_and(|source| publish_step::source_matches(
+                source.descriptor == descriptor, source.source_catalog == life.source_catalog,
+                source.producer == life.producer, source.admitted == life.admitted_in(own))))
     }
 
     /// The decision on a publication that is no derived one. A cold manifest's successor changes no live file. Whether the
@@ -441,36 +445,8 @@ impl TableCat {
     /// the catalog no longer.
     fn derive(&self, record: &PublishRecord) -> Self {
         let mut next = self.clone();
-        let retired = |file: &publication::DerivedFile| record.retirements().iter().any(|retirement| retirement.matches(file));
-        let retire_section = |section: &publication::IndexSection| record.retirements().iter().any(|retirement| retirement.matches_section(section));
-        let retire_object = |object: &publication::PhysicalObject| record.retirements().iter().any(|retirement| retirement.matches_object(object));
-        let retiring = |file: &publication::File| record.retirements().iter().any(|retirement| retires(file, retirement));
         if !record.retirements().is_empty() {
-            for (prefix, leaf) in &self.leaves.by_prefix {
-                if !leaf.live.values().any(|live| retiring(&live.descriptor)) { continue; }
-                let mut updated = Leaf::clone(leaf);
-                for (name, entry) in &leaf.live {
-                    if retiring(&entry.descriptor) {
-                        let mut live = entry.clone();
-                        let descriptor = Arc::make_mut(&mut live.descriptor);
-                        descriptor.artefacts.retain(|file| !retired(file));
-                        descriptor.sections.retain(|section| !retire_section(section));
-                        descriptor.index_backfills.retain_mut(|backfill| {
-                            use publication::index_backfill::Outcome;
-                            match &mut backfill.outcome {
-                                Some(Outcome::Runs(runs)) => {
-                                    runs.objects.retain(|object| !retire_object(object));
-                                    !runs.objects.is_empty()
-                                }
-                                Some(Outcome::Failure(failure)) => !failure.marker.as_ref().is_some_and(retire_object),
-                                None => false,
-                            }
-                        });
-                        updated.live.insert(*name, live);
-                    }
-                }
-                next.leaves.by_prefix.insert(prefix.clone(), Arc::new(updated));
-            }
+            next.retire_from(self, record);
         }
         for derivation in record.derivations() {
             next.leaves.edit(&derivation.trie(), |leaf| {
@@ -480,16 +456,27 @@ impl TableCat {
                     descriptor.record_backfill(backfill);
                 }
                 for (name, artefact) in derivation.artefacts() {
-                    let slot = derived_slot(artefact);
-                    let held = descriptor.object_names().any(|held| held == *name)
-                        || descriptor.artefacts.iter().any(|held| slot.is_some() && derived_slot(held) == slot);
-                    if !held {
-                        descriptor.artefacts.push(artefact.clone());
-                    }
+                    append_derived(descriptor, *name, artefact);
                 }
             });
         }
         next
+    }
+
+    fn retire_from(&mut self, original: &Self, record: &PublishRecord) {
+        let retiring = |file: &publication::File| record.retirements().iter().any(|retirement| retires(file, retirement));
+        for (prefix, leaf) in &original.leaves.by_prefix {
+            if !leaf.live.values().any(|live| retiring(&live.descriptor)) { continue; }
+            let mut updated = Leaf::clone(leaf);
+            for (name, entry) in &leaf.live {
+                if retiring(&entry.descriptor) {
+                    let mut live = entry.clone();
+                    retire_files(Arc::make_mut(&mut live.descriptor), record);
+                    updated.live.insert(*name, live);
+                }
+            }
+            self.leaves.by_prefix.insert(prefix.clone(), Arc::new(updated));
+        }
     }
 
     /// CB-1: refuses `RemovedLive` if any name is live; otherwise forgets the lifetimes of `names`.
@@ -511,6 +498,35 @@ impl TableCat {
     }
 }
 
+fn append_derived(descriptor: &mut publication::File, name: ObjectName, artefact: &publication::DerivedFile) {
+    let slot = derived_slot(artefact);
+    let name_held = descriptor.object_names().any(|held| held == name);
+    let slot_held = descriptor.artefacts.iter().any(|held| publish_step::same_slot(slot.is_some(), derived_slot(held) == slot));
+    if publish_step::append_artefact(name_held, slot_held) {
+        descriptor.artefacts.push(artefact.clone());
+    }
+}
+
+fn retire_files(descriptor: &mut publication::File, record: &PublishRecord) {
+    let retirements = record.retirements();
+    descriptor.artefacts.retain(|file| !retirements.iter().any(|r| r.matches(file)));
+    descriptor.sections.retain(|section| !retirements.iter().any(|r| r.matches_section(section)));
+    descriptor.index_backfills.retain_mut(|backfill| retain_backfill(backfill, record));
+}
+
+fn retain_backfill(backfill: &mut publication::IndexBackfill, record: &PublishRecord) -> bool {
+    use publication::index_backfill::Outcome;
+    let retired = |object: &publication::PhysicalObject| record.retirements().iter().any(|r| r.matches_object(object));
+    match &mut backfill.outcome {
+        Some(Outcome::Runs(runs)) => {
+            runs.objects.retain(|object| !retired(object));
+            publish_step::retain_runs(runs.objects.len())
+        }
+        Some(Outcome::Failure(failure)) => publish_step::retain_failure(failure.marker.as_ref().map(retired)),
+        None => false,
+    }
+}
+
 fn derived_slot(file: &publication::DerivedFile) -> Option<(&str, u32, &str, i64, Option<u32>, Option<&str>)> {
     let record = file.metadata.as_ref()?;
     Some((
@@ -519,7 +535,7 @@ fn derived_slot(file: &publication::DerivedFile) -> Option<(&str, u32, &str, i64
         record.encoding(),
         record.definition_version(),
         record.format_generation,
-        record.owner_view.as_deref().filter(|view| !view.is_empty()),
+        record.owner_view.as_deref().filter(|view| publish_step::has_owner_view(view.len())),
     ))
 }
 

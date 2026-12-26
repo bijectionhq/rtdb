@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod entity_history_step;
+
 use std::{collections::BTreeSet, io::{self, Write}, sync::{Arc, LazyLock}};
 
 use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, cast::AsArray, types::{Int64Type, UInt8Type, UInt32Type}};
@@ -60,7 +63,7 @@ impl HistoryRoot {
 impl HistoryRange {
     pub fn read(self, bytes: Buffer) -> Result<HistoryPage> {
         let batch = self.read_batch(bytes, schema())?;
-        if batch.columns().iter().take(6).any(|array| array.null_count() != 0) {
+        if batch.columns().iter().take(6).any(|array| !entity_history_step::header_present(array.null_count())) {
             return Err(damaged("Entity history contains a null header"));
         }
         Ok(HistoryPage {
@@ -94,7 +97,9 @@ impl HistoryRange {
 
     fn check_rows(self, batch: &RecordBatch) -> Result<()> {
         let iids = binary(batch, 0)?;
-        if iids.null_count() != 0 || !is_fenced(ids(iids), self.rows as usize, &self.first.0, &self.last.0) {
+        let nulls = iids.null_count();
+        let fenced = entity_history_step::header_present(nulls) && is_fenced(ids(iids), self.rows as usize, &self.first.0, &self.last.0);
+        if !entity_history_step::fenced_rows(nulls, fenced) {
             return Err(damaged("History range has other rows or IID fences than its directory states"));
         }
         Ok(())
@@ -111,7 +116,7 @@ fn footer_schema<'a>(footer: arrow_ipc::Footer<'a>) -> Result<arrow_ipc::Schema<
 
 fn batch_block<'a>(footer: arrow_ipc::Footer<'a>) -> Result<&'a arrow_ipc::Block> {
     let blocks = footer.recordBatches().ok_or_else(|| damaged("Unable to get record batches from IPC Footer"))?;
-    if blocks.len() != 1 { return Err(wrong_layout()); }
+    if !entity_history_step::single_batch(blocks.len()) { return Err(wrong_layout()); }
     Ok(blocks.get(0))
 }
 
@@ -133,7 +138,8 @@ fn block_slice(bytes: &Buffer, block: &arrow_ipc::Block) -> Result<Buffer> {
     let (metadata, body) = file_block(block, 0..bytes.len() as u64).map_err(|error| damaged(error.to_string()))?.within(bytes.len())
         .ok_or_else(|| damaged("Arrow block exceeds its file"))?;
     let (start, length) = (metadata.start, body.end - metadata.start);
-    if length < 4 || (length < 8 && bytes.get(start..start + 4) == Some(&[0xff; 4][..])) {
+    let continuation = (4..8).contains(&length) && bytes.get(start..start + 4) == Some(&[0xff; 4][..]);
+    if !entity_history_step::prefix_complete(length, continuation) {
         return Err(damaged("Arrow block has a truncated prefix"));
     }
     Ok(bytes.slice_with_length(start, length))
@@ -205,6 +211,58 @@ pub fn ranges_matching(bytes: &[u8], root: HistoryRoot, owner: [u8; 32], keep: i
     Ok((0..count).filter_map(|index| HistoryRange::at(bytes, index)).filter(|range| keep(range.first, range.last)).collect())
 }
 
+fn operation_code(op: EventOp) -> u8 {
+    match op {
+        EventOp::Put => 0, EventOp::Delete => 1, EventOp::Erase => 2, EventOp::Redacted => 3,
+    }
+}
+
+fn range_batch(credit: &Credit, events: &EventBatch, first: usize, end: usize) -> Result<(RecordBatch, Option<Iid>, Option<Iid>)> {
+    let len = end - first;
+    let mut iids = FundedFixedSizeBinaryBuilder::with_capacity(credit, len, 16)?;
+    let mut system_from = FundedInt64Builder::with_capacity(credit, len)?;
+    let mut valid_from = FundedInt64Builder::with_capacity(credit, len)?;
+    let mut valid_to = FundedInt64Builder::with_capacity(credit, len)?;
+    let mut ops = FundedUInt8Builder::with_capacity(credit, len)?;
+    let mut commit_positions = FundedUInt32Builder::with_capacity(credit, len)?;
+    let mut origins = FundedFixedSizeBinaryBuilder::with_capacity(credit, len, EventOrigin::WIDTH)?;
+    let mut keys = FundedBinaryBuilder::with_capacity(credit, len, 0)?;
+    let mut positions = FundedFixedSizeBinaryBuilder::with_capacity(credit, len, EventPosition::WIDTH)?;
+    let mut low = None;
+    let mut high = None;
+    for row in first..end {
+        let header = events.header(row)?;
+        if high.is_some_and(|previous| previous > header.iid) {
+            return Err(invalid("Primary page must be sorted by IID"));
+        }
+        low.get_or_insert(header.iid);
+        high = Some(header.iid);
+        iids.append_value(&header.iid.0)?;
+        system_from.append_value(header.system_from.0)?;
+        valid_from.append_value(header.valid_time.lower().0)?;
+        valid_to.append_value(header.valid_time.upper().0)?;
+        ops.append_value(operation_code(header.op))?;
+        commit_positions.append_value(header.commit_position)?;
+        origins.append_option(events.origin(row)?.as_ref().map(|origin| origin.0.as_slice()))?;
+        keys.append_option(events.entity_key(row)?)?;
+        let position = header.position.map(|position| position.to_bytes());
+        positions.append_option(position.as_ref().map(|bytes| bytes.as_slice()))?;
+    }
+    let columns = vec![
+        Arc::clone(iids.finish()?.array()),
+        Arc::clone(system_from.finish()?.array()),
+        Arc::clone(valid_from.finish()?.array()),
+        Arc::clone(valid_to.finish()?.array()),
+        Arc::clone(ops.finish()?.array()),
+        Arc::clone(commit_positions.finish()?.array()),
+        Arc::clone(origins.finish()?.array()),
+        Arc::clone(keys.finish()?.array()),
+        Arc::clone(positions.finish()?.array()),
+    ];
+    let batch = RecordBatch::try_new(Arc::clone(schema()), columns).map_err(invalid)?;
+    Ok((batch, low, high))
+}
+
 pub struct HistoryWriter<W> {
     sink: W,
     offset: u64,
@@ -223,13 +281,13 @@ struct RangeSink<'a, W> {
 
 impl<W: Write> Write for RangeSink<'_, W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > MAX_RANGE_BYTES - self.length {
+        if !entity_history_step::range_fits(self.length, bytes.len(), MAX_RANGE_BYTES) {
             self.exceeded = true;
             return Err(io::Error::other("History exceeds its page or directory allowance"));
         }
         let written = self.sink.write(bytes)?;
         self.digest.update(bytes.get(..written).ok_or_else(|| io::Error::other("History output took more bytes than it was given"))?);
-        self.length += written;
+        self.length = entity_history_step::written_length(self.length, written);
         Ok(written)
     }
 
@@ -248,58 +306,10 @@ impl<W: Write> HistoryWriter<W> {
 
     pub fn append(&mut self, page: u32, events: &EventBatch) -> Result<()> {
         for first in (0..events.len()).step_by(ROWS_PER_RANGE) {
-            let end = (first + ROWS_PER_RANGE).min(events.len());
-            let len = end - first;
+            let end = entity_history_step::range_end(first, ROWS_PER_RANGE, events.len());
             let credit = Credit::with_chunk(self.directory.budget(), 0);
-            let mut iids = FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, 16)?;
-            let mut system_from = FundedInt64Builder::with_capacity(&credit, len)?;
-            let mut valid_from = FundedInt64Builder::with_capacity(&credit, len)?;
-            let mut valid_to = FundedInt64Builder::with_capacity(&credit, len)?;
-            let mut ops = FundedUInt8Builder::with_capacity(&credit, len)?;
-            let mut commit_positions = FundedUInt32Builder::with_capacity(&credit, len)?;
-            let mut origins = FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, EventOrigin::WIDTH)?;
-            let mut keys = FundedBinaryBuilder::with_capacity(&credit, len, 0)?;
-            let mut positions = FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, EventPosition::WIDTH)?;
-            let mut low = None;
-            let mut high = None;
-            for row in first..end {
-                let header = events.header(row)?;
-                if high.is_some_and(|previous| previous > header.iid) {
-                    return Err(invalid("Primary page must be sorted by IID"));
-                }
-                if low.is_none() { low = Some(header.iid); }
-                high = Some(header.iid);
-                iids.append_value(&header.iid.0)?;
-                system_from.append_value(header.system_from.0)?;
-                valid_from.append_value(header.valid_time.lower().0)?;
-                valid_to.append_value(header.valid_time.upper().0)?;
-                ops.append_value(match header.op {
-                    EventOp::Put => 0, EventOp::Delete => 1, EventOp::Erase => 2, EventOp::Redacted => 3,
-                })?;
-                commit_positions.append_value(header.commit_position)?;
-                match events.origin(row)? {
-                    Some(origin) => origins.append_value(&origin.0)?,
-                    None => origins.append_null()?,
-                }
-                keys.append_option(events.entity_key(row)?)?;
-                match header.position {
-                    Some(position) => positions.append_value(&position.to_bytes())?,
-                    None => positions.append_null()?,
-                }
-            }
-            let columns = vec![
-                Arc::clone(iids.finish()?.array()),
-                Arc::clone(system_from.finish()?.array()),
-                Arc::clone(valid_from.finish()?.array()),
-                Arc::clone(valid_to.finish()?.array()),
-                Arc::clone(ops.finish()?.array()),
-                Arc::clone(commit_positions.finish()?.array()),
-                Arc::clone(origins.finish()?.array()),
-                Arc::clone(keys.finish()?.array()),
-                Arc::clone(positions.finish()?.array()),
-            ];
-            let batch = RecordBatch::try_new(Arc::clone(schema()), columns).map_err(invalid)?;
-            let encode_bound = batch.get_array_memory_size().checked_add(4096)
+            let (batch, low, high) = range_batch(&credit, events, first, end)?;
+            let encode_bound = entity_history_step::encode_reservation(batch.get_array_memory_size())
                 .ok_or_else(|| invalid("Entity history page size overflow"))?;
             let _encode = self.directory.budget().reserve(encode_bound)?;
             let (Some(low), Some(high)) = (low, high) else { return Err(invalid("History range has no rows")) };
@@ -345,7 +355,7 @@ impl<W: Write> HistoryWriter<W> {
 
     pub fn finish(mut self) -> Result<(W, HistoryRoot)> {
         if self.failed_range { return Err(invalid("History contains an incomplete range")); }
-        let count = ((self.directory.len() - HEADER_BYTES) / ENTRY_BYTES) as u32;
+        let count = entity_history_step::entry_count(self.directory.len(), HEADER_BYTES, ENTRY_BYTES);
         self.directory.get_mut(HEADER_BYTES - 4..HEADER_BYTES).ok_or_else(|| invalid("Entity history directory has no header"))?
             .copy_from_slice(&count.to_le_bytes());
         let root = HistoryRoot { offset: self.offset, length: self.directory.len() as u32, digest: Sha256::digest(&self.directory[..]).into() };
@@ -356,7 +366,7 @@ impl<W: Write> HistoryWriter<W> {
 }
 
 fn verify(bytes: &[u8], length: u32, digest: [u8; 32]) -> Result<()> {
-    if bytes.len() != length as usize || <[u8; 32]>::from(Sha256::digest(bytes)) != digest {
+    if !entity_history_step::authenticated_length(bytes.len(), length) || <[u8; 32]>::from(Sha256::digest(bytes)) != digest {
         return Err(damaged("Entity history range failed authentication"));
     }
     Ok(())

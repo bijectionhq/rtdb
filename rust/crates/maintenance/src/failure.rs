@@ -7,6 +7,10 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, object
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+#[allow(clippy::indexing_slicing, reason = "The label scan proves its index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod failure_step;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct CompactionFailure {
@@ -30,7 +34,7 @@ impl CompactionFailure {
     /// Only nonempty operation names containing lowercase ASCII letters, underscores or hyphens and validated object keys are retained.
     pub fn new(table: &TableRef, output: &TrieKey, error: &Anomaly) -> Self {
         let operation = error.context.get("operation").and_then(serde_json::Value::as_str)
-            .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_' || byte == b'-'))
+            .filter(|value| failure_step::operation_label(value.as_bytes()))
             .map(str::to_owned);
         let object_key = error.context.get("key").and_then(serde_json::Value::as_str)
             .and_then(|key| ObjectKey::new(key).ok()).map(|key| key.to_string());
@@ -63,7 +67,7 @@ pub struct UnjudgedRow {
 
 impl UnjudgedRow {
     pub(crate) fn new(page: usize, iid: rtdb_value::id::Iid, column: Option<String>) -> Self {
-        Self { page: page as u64, iid: iid.to_string(), column, elsewhere: None }
+        Self { page: failure_step::page_number(page), iid: iid.to_string(), column, elsewhere: None }
     }
 }
 
@@ -97,7 +101,10 @@ impl UnaccountedFile {
     /// What the refusal says of the units of the file's rows. A file that is refused for another reason can be judged by
     /// another build or a later try.
     pub(crate) const fn evidence(&self) -> Evidence {
-        if self.unjudged.is_some() { Evidence::Aside } else { Evidence::Again }
+        match failure_step::file_evidence(self.unjudged.is_some()) {
+            failure_step::FileEvidence::Aside => Evidence::Aside,
+            failure_step::FileEvidence::Again => Evidence::Again,
+        }
     }
 
     /// Where an anomaly carries the files it refuses. A kind's own code replaces the declared code on the wire, so the
@@ -124,8 +131,11 @@ impl UnaccountedFile {
     /// alone, under the types it has. An error that passes, or that says itself what to do, stands.
     pub(crate) fn blamed(error: Anomaly, unread: &[Self]) -> Anomaly {
         let passes = matches!(error.category(), AnomalyCategory::Busy | AnomalyCategory::Unavailable | AnomalyCategory::Interrupted);
-        if unread.is_empty() || passes || error.is_memory_exhausted() || error.code == rtdb_unit_store::errors::MAINTENANCE_CLOSED
-            || !Self::refused_by(&error).is_empty() || RefusedGraduation::refused_by(&error) { return error; }
+        if !failure_step::can_blame(unread.len(), passes, error.is_memory_exhausted(), error.code == rtdb_unit_store::errors::MAINTENANCE_CLOSED)
+            || failure_step::specific_refusal(Self::refused_by(&error).len(), RefusedGraduation::refused_by(&error))
+        {
+            return error;
+        }
         Self::refuse(format!("A rewrite of files with a cell that no reader decodes ended with {}: {}",
             error.code.name, error.message.as_deref().unwrap_or("no message")), unread)
     }
@@ -531,8 +541,9 @@ impl std::fmt::Display for MissedUnits {
                     erase on record closes",
             ),
         };
-        if !self.closed.is_empty() { write!(formatter, "{closed}: {}. ", named(&self.closed))?; }
-        if !self.open.is_empty() { write!(formatter, "{open}, at most {} of them named: {}. ", Self::MOST_OPEN, named(&self.open))?; }
+        let (show_closed, show_open) = failure_step::unit_details(self.closed.len(), self.open.len());
+        if show_closed { write!(formatter, "{closed}: {}. ", named(&self.closed))?; }
+        if show_open { write!(formatter, "{open}, at most {} of them named: {}. ", Self::MOST_OPEN, named(&self.open))?; }
         formatter.write_str(end)
     }
 }
@@ -572,11 +583,22 @@ pub struct RemovalBehind {
 
 impl std::fmt::Display for RemovalBehind {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if matches!(self.state, RemovalState::Unread | RemovalState::TablesRefused) {
-            write!(formatter, "The removal of erased rows cannot be judged")?;
+        self.describe_projection(formatter)?;
+        self.describe_state(formatter)?;
+        self.describe_files(formatter)
+    }
+}
+
+impl RemovalBehind {
+    fn describe_projection(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if failure_step::unjudged_removal(matches!(self.state, RemovalState::Unread), matches!(self.state, RemovalState::TablesRefused)) {
+            write!(formatter, "The removal of erased rows cannot be judged")
         } else {
-            write!(formatter, "The removal of erased rows from {} files of {} bytes is projected past a legal deadline. ", self.files, self.bytes)?;
+            write!(formatter, "The removal of erased rows from {} files of {} bytes is projected past a legal deadline. ", self.files, self.bytes)
         }
+    }
+
+    fn describe_state(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.state {
             RemovalState::Unread => {}
             RemovalState::TablesRefused => write!(formatter, ". The database takes writes again, but none to {} until a pass has read them",
@@ -586,12 +608,16 @@ impl std::fmt::Display for RemovalBehind {
             RemovalState::WritesRefused => write!(formatter, "Its rewrites ran first and that did not help, so the database refuses writes. \
                 It takes them again once a pass projects the rewrite of every file that it can read in time")?,
         }
-        if !self.unread.is_empty() {
+        Ok(())
+    }
+
+    fn describe_files(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(deadline) = failure_step::unread_details(self.unread.len(), self.erase_by.map(|at| at.0)) {
             write!(formatter, ". These tables could not be read, and rows in them may have to be gone")?;
-            if let Some(at) = self.erase_by { write!(formatter, " by {} microseconds after 1970", at.0)?; }
+            if let Some(at) = deadline { write!(formatter, " by {at} microseconds after 1970")?; }
             write!(formatter, ": {}", self.unread.join(", "))?;
         }
-        if self.refused.is_empty() { return Ok(()); }
+        if !failure_step::report_refusals(self.refused.len()) { return Ok(()); }
         write!(formatter, ". These files need a build that can rewrite them: {}", self.refused.join(", "))
     }
 }

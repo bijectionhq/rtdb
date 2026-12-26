@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rows_step;
+
 use std::sync::{Arc, OnceLock};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
@@ -55,6 +58,69 @@ pub struct IndexBatch {
 #[derive(Clone, Copy)]
 enum EventBuild { Write, CopyInferred, CopyCaptured }
 
+fn reserve_iid(charge: &mut MemoryReservation, cell: &ArrowCell<'_>) -> Option<()> {
+    let estimate = estimate_read_value_bytes(cell.field, cell.array, cell.row).ok()?;
+    charge.cover(rows_step::iid_reservation(estimate)?).ok()
+}
+
+fn cell_iid(cell: ArrowCell<'_>, typed: bool, iids: &TableIids) -> Option<rtdb_value::id::Iid> {
+    if typed {
+        let cell = cell.physical().ok()?;
+        let id = cell.signed_integer().map(rtdb_columnar::EntityIdRef::Integer)
+            .or_else(|| read_entity_id(cell.field, cell.array, cell.row).ok())?;
+        Some(id.iid_in(iids))
+    } else {
+        execution_iid(cell, iids).ok()
+    }
+}
+
+fn execution_iid(cell: ArrowCell<'_>, iids: &TableIids) -> Result<rtdb_value::id::Iid> {
+    let value = read_execution_value(cell.field, cell.array, cell.row)?;
+    Ok(iids.of(&value.entity_id()?))
+}
+
+fn physical_put_types(op: &arrow_schema::Field) -> Result<Arc<[LogicalType]>> {
+    let arrow_schema::DataType::Union(legs, _) = op.data_type() else { return Ok(Arc::from([])) };
+    let Some((_, leg)) = legs.iter().find(|(_, leg)| leg.name() == "put") else { return Ok(Arc::from([])) };
+    let arrow_schema::DataType::Struct(fields) = leg.data_type() else { return Ok(Arc::from([])) };
+    Ok(fields.iter().map(|field| from_field(field)).collect::<Result<Vec<_>>>()?.into())
+}
+
+fn same_operation_layout<'a>(funded: &FundedBatch, mut parts: impl Iterator<Item = &'a IndexBatch>) -> bool {
+    let schema = funded.schema();
+    schema.index_of("op").is_ok_and(|index| {
+        let op = schema.field(index);
+        parts.all(|part| {
+            let schema = part.arrow().schema_ref();
+            schema.index_of("op").is_ok_and(|index| schema.field(index) == op)
+        })
+    })
+}
+
+fn header_times(headers: &[EventHeader]) -> Option<(Timestamp, Timestamp)> {
+    headers.iter().fold(None, |times, header| Some(extend_times(times, header.system_from, header.system_from)))
+}
+
+fn extend_times(times: Option<(Timestamp, Timestamp)>, low: Timestamp, high: Timestamp) -> (Timestamp, Timestamp) {
+    let Some((first, last)) = times else { return (low, high) };
+    let (start, end) = rows_step::time_span(first.0, last.0, low.0, high.0);
+    (Timestamp(start), Timestamp(end))
+}
+
+fn schema_charge(events: &[StoredEvent], declared: &StructFields<LogicalType>) -> Result<usize> {
+    let overflow = || invalid("Put schema allocation size overflow");
+    let mut schema_bytes = ByteSum::of(4096);
+    for (name, ty) in declared {
+        schema_bytes = schema_bytes.plus(name.len()).plus(ty.retained_bytes().map_err(|_| overflow())?);
+    }
+    for event in events {
+        if let StoredOperation::Put(document) = &event.operation {
+            schema_bytes = schema_bytes.plus(Value::document_retained_bytes(document)?);
+        }
+    }
+    schema_bytes.times(4).get().ok_or_else(overflow)
+}
+
 impl IndexBatch {
     pub fn new(batch: RecordBatch, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         Self::from_funded(FundedBatch::admit_raw(batch, budget)?, budget)
@@ -93,14 +159,13 @@ impl IndexBatch {
         {
             return Self::from_written_headers(funded, headers, budget);
         }
-        if headers.len() != funded.num_rows() {
+        if !rows_step::headers_match(headers.len(), funded.num_rows()) {
             return Err(invalid("Event headers and rows disagree"));
         }
         let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
         let events = original.events.with_same_schema(funded.as_record_batch().clone())?;
-        let system_times = headers.iter().map(|header| header.system_from)
-            .fold(None, |times: Option<(Timestamp, Timestamp)>, time| Some(times.map_or((time, time), |(first, last)| (first.min(time), last.max(time)))));
-        let retained_bytes = (funded.retained_bytes() as u64).saturating_add(header_reservation.bytes() as u64);
+        let system_times = header_times(&headers);
+        let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
             funded,
             events,
@@ -116,21 +181,14 @@ impl IndexBatch {
     fn with_decoded_headers(
         funded: FundedBatch, events: EventBatch, headers: Vec<EventHeader>, header_reservation: Arc<MemoryReservation>,
     ) -> Result<Arc<Self>> {
-        if headers.len() != events.len() { return Err(invalid("Event headers and rows disagree")); }
+        if !rows_step::headers_match(headers.len(), events.len()) { return Err(invalid("Event headers and rows disagree")); }
         let schema = funded.schema();
         let index = schema.index_of("op").map_err(invalid)?;
         let ty = from_field(schema.field(index))?;
         let put_types = Arc::new(ty.legs().into_iter().find_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields), _ => None }).unwrap_or_default());
-        let put_field_types: Arc<[LogicalType]> = match schema.field(index).data_type() {
-            arrow_schema::DataType::Union(legs, _) => match legs.iter().find(|(_, leg)| leg.name() == "put").map(|(_, leg)| leg.data_type()) {
-                Some(arrow_schema::DataType::Struct(fields)) => fields.iter().map(|field| from_field(field)).collect::<Result<Vec<_>>>()?.into(),
-                _ => Arc::from([]),
-            },
-            _ => Arc::from([]),
-        };
-        let system_times = headers.iter().map(|header| header.system_from)
-            .fold(None, |times: Option<(Timestamp, Timestamp)>, time| Some(times.map_or((time, time), |(first, last)| (first.min(time), last.max(time)))));
-        let retained_bytes = (funded.retained_bytes() as u64).saturating_add(header_reservation.bytes() as u64);
+        let put_field_types = physical_put_types(schema.field(index))?;
+        let system_times = header_times(&headers);
+        let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self { funded, events, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
     }
     /// As `from_funded`, for `funded` holding the rows of `parts` in order with their event columns unchanged, such as their
@@ -139,17 +197,8 @@ impl IndexBatch {
     pub fn from_funded_rows_of<'a>(funded: FundedBatch, parts: impl Iterator<Item = &'a IndexBatch> + Clone, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let rows = funded.num_rows();
         let same_rows = parts.clone().try_fold(0usize, |count, part| count.checked_add(part.len())) == Some(rows);
-        let same_layout = {
-            let schema = funded.schema();
-            schema.index_of("op").is_ok_and(|index| {
-                let op = schema.field(index);
-                parts.clone().all(|part| {
-                    let schema = part.arrow().schema_ref();
-                    schema.index_of("op").is_ok_and(|index| schema.field(index) == op)
-                })
-            })
-        };
-        let Some(first) = parts.clone().next().filter(|_| same_rows && same_layout) else { return Self::from_funded(funded, budget); };
+        let same_layout = same_operation_layout(&funded, parts.clone());
+        let Some(first) = parts.clone().next().filter(|_| rows_step::reuse_headers(same_rows, same_layout)) else { return Self::from_funded(funded, budget); };
         let header_reservation = budget.reserve(Self::header_bytes(rows)?)?;
         let events = EventBatch::new(funded.as_record_batch().clone())?;
         let mut system_times: Option<(Timestamp, Timestamp)> = None;
@@ -157,10 +206,10 @@ impl IndexBatch {
         for part in parts {
             headers.extend_from_slice(&part.headers.0);
             if let Some((low, high)) = part.system_times {
-                system_times = Some(system_times.map_or((low, high), |(first, last)| (first.min(low), last.max(high))));
+                system_times = Some(extend_times(system_times, low, high));
             }
         }
-        let retained_bytes = (funded.retained_bytes() as u64).saturating_add(header_reservation.bytes() as u64);
+        let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
             funded, events, put_types: Arc::clone(&first.put_types), put_field_types: Arc::clone(&first.put_field_types), system_times,
             retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation),
@@ -187,12 +236,13 @@ impl IndexBatch {
     }
     /// Attaches bounded retry horizons to this batch when any row carries one or the column is already present.
     pub fn with_retry_horizons(self: &Arc<Self>, horizons: &[Option<Timestamp>], budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        if horizons.len() != self.len() {
+        if !rows_step::headers_match(horizons.len(), self.len()) {
             return Err(invalid("Retry horizon count disagrees with event batch length"));
         }
-        if !horizons.iter().any(Option::is_some)
-            && self.arrow().column_by_name(rtdb_format::event::RETRY_HORIZON_FIELD).is_none()
-        {
+        if rows_step::retry_column_unchanged(
+            horizons.iter().any(Option::is_some),
+            self.arrow().column_by_name(rtdb_format::event::RETRY_HORIZON_FIELD).is_some(),
+        ) {
             return Ok(Arc::clone(self));
         }
         let funded = rtdb_format::batch::append_retry_horizons(self.funded(), horizons.iter().copied(), budget)?;
@@ -218,27 +268,17 @@ impl IndexBatch {
         row_column_types(documents)
     }
     fn build_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, mode: EventBuild, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let overflow = || invalid("Put schema allocation size overflow");
-        let mut schema_bytes = ByteSum::of(4096);
-        for (name, ty) in declared {
-            schema_bytes = schema_bytes.plus(name.len()).plus(ty.retained_bytes().map_err(|_| overflow())?);
-        }
-        for event in events {
-            if let StoredOperation::Put(document) = &event.operation {
-                schema_bytes = schema_bytes.plus(Value::document_retained_bytes(document)?);
-            }
-        }
-        let _schema_scratch = budget.reserve(schema_bytes.times(4).get().ok_or_else(overflow)?)?;
+        let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
         let captured = matches!(mode, EventBuild::CopyCaptured);
         let rows = if captured { None } else { Self::inferred_event_put_types(events) };
-        let has_put = captured || rows.is_some() || !declared.is_empty();
+        let has_put = rows_step::include_put(captured, rows.is_some(), !declared.is_empty());
         let fields = match rows { Some(rows) => declare_column_types(&rows, declared), None => declared.clone() };
         let copy = !matches!(mode, EventBuild::Write);
         let funded = owned_event_batch(events, has_put.then_some(fields), copy, budget)?;
         Self::from_written_headers(funded, events.iter().map(StoredEvent::header).collect(), budget)
     }
     pub fn has_system_time(&self, system_time: Timestamp) -> bool {
-        self.system_times.is_none_or(|times| times == (system_time, system_time))
+        self.system_times.is_none_or(|(first, last)| rows_step::uniform_time(first.0, last.0, system_time.0))
     }
     /// Whether every put's iid is the one `iids` derives from its document ID; the answer is kept for those `iids`.
     pub fn has_canonical_iids(&self, iids: &TableIids) -> Option<bool> {
@@ -249,53 +289,71 @@ impl IndexBatch {
     ) -> Option<bool> {
         if let Some((proven, proof)) = self.canonical_iids.get() && proven == iids { return Some(*proof); }
         let mut puts = self.headers.0.iter().enumerate().filter(|(_, header)| header.op == EventOp::Put);
-        if let Some(first) = puts.next() {
-            let operations = self.arrow().column_by_name("op")?.as_any().downcast_ref::<UnionArray>()?;
-            let arrow_schema::DataType::Union(legs, _) = operations.data_type() else { return None; };
-            let (put_tag, _) = legs.iter().find(|(_, leg)| leg.name() == "put")?;
-            let put = operations.child(put_tag).as_any().downcast_ref::<StructArray>()?;
-            let (index, field) = put.fields().iter().enumerate().find(|(_, field)| field.name() == "_id")?;
-            let array = put.column(index).as_ref();
-            if scratch.is_none() { *scratch = Some(budget.reserve(0).ok()?); }
-            let charge = Arc::get_mut(scratch.as_mut()?)?;
-            let mut typed = None;
-            for (row, header) in std::iter::once(first).chain(puts) {
-                let offset = operations.value_offset(row);
-                let bound = ByteSum::of(estimate_read_value_bytes(field, array, offset).ok()?).times(3).plus(1024).get()?;
-                charge.cover(bound).ok()?;
-                let typed = *typed.get_or_insert_with(|| self.put_field_types.get(index)
-                    .and_then(|logical| to_field(field.name(), logical).ok())
-                    .is_some_and(|canonical| canonical.data_type() == field.data_type() && canonical.metadata() == field.metadata()));
-                let iid = if typed {
-                    let cell = ArrowCell { field, array, row: offset }.physical().ok()?;
-                    cell.signed_integer().map(rtdb_columnar::EntityIdRef::Integer)
-                        .or_else(|| read_entity_id(cell.field, cell.array, cell.row).ok())?.iid_in(iids)
-                } else {
-                    iids.of(&read_execution_value(field, array, offset).ok()?.entity_id().ok()?)
-                };
-                if iid != header.iid {
-                    let _ = self.canonical_iids.set((iids.clone(), false));
-                    return Some(false);
-                }
-            }
+        let proof = match puts.next() {
+            Some(first) => self.check_puts(iids, budget, scratch, std::iter::once(first).chain(puts))?,
+            None => true,
+        };
+        let _ = self.canonical_iids.set((iids.clone(), proof));
+        Some(proof)
+    }
+
+    fn check_puts<'a>(
+        &self, iids: &TableIids, budget: &Arc<MemoryBudget>, scratch: &mut Option<Arc<MemoryReservation>>,
+        puts: impl Iterator<Item = (usize, &'a EventHeader)>,
+    ) -> Option<bool> {
+        let (operations, put) = self.put_arrays()?;
+        let (index, field) = put.fields().iter().enumerate().find(|(_, field)| field.name() == "_id")?;
+        let array = put.column(index).as_ref();
+        if scratch.is_none() { *scratch = Some(budget.reserve(0).ok()?); }
+        let charge = Arc::get_mut(scratch.as_mut()?)?;
+        let mut typed = None;
+        for (row, header) in puts {
+            let cell = ArrowCell { field, array, row: operations.value_offset(row) };
+            reserve_iid(charge, &cell)?;
+            let typed = *typed.get_or_insert_with(|| self.canonical_id_field(index, field));
+            if cell_iid(cell, typed, iids)? != header.iid { return Some(false); }
         }
-        let _ = self.canonical_iids.set((iids.clone(), true));
         Some(true)
+    }
+
+    fn put_arrays(&self) -> Option<(&UnionArray, &StructArray)> {
+        let operations = self.arrow().column_by_name("op")?.as_any().downcast_ref::<UnionArray>()?;
+        let arrow_schema::DataType::Union(legs, _) = operations.data_type() else { return None; };
+        let (put_tag, _) = legs.iter().find(|(_, leg)| leg.name() == "put")?;
+        let put = operations.child(put_tag).as_any().downcast_ref::<StructArray>()?;
+        Some((operations, put))
+    }
+
+    fn canonical_id_field(&self, index: usize, field: &arrow_schema::Field) -> bool {
+        self.put_field_types.get(index)
+            .and_then(|logical| to_field(field.name(), logical).ok())
+            .is_some_and(|canonical| rows_step::canonical_field(
+                canonical.data_type() == field.data_type(), canonical.metadata() == field.metadata(),
+            ))
     }
     /// Optional physical put-column acceleration. The batch owns both the
     /// compressed bytes and their budget lease, independently of query lifetime.
     pub fn compressed_text(&self, name: &str) -> Option<&rtdb_format::fsst::FsstStringColumn> {
-        use rtdb_value::logical::ScalarType;
         let put = self.events.put_document().ok()??;
         let index = put.fields().iter().position(|field| field.name() == name)?;
         if let Some((cached, column, _)) = self.text.get() {
-            return (*cached == index).then_some(column.as_ref());
+            return rows_step::cached_column(*cached, index).then_some(column.as_ref());
         }
+        let strings = self.text_input(put, index)?;
+        self.train_column(index, strings)
+    }
+
+    fn text_input<'a>(&self, put: &'a StructArray, index: usize) -> Option<&'a arrow_array::StringArray> {
+        use rtdb_value::logical::ScalarType;
+
         let ty = self.put_field_type(index)?;
         let scalar = match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
         if *scalar != LogicalType::Scalar(ScalarType::Utf8) { return None; }
         let strings = put.column(index).as_any().downcast_ref::<arrow_array::StringArray>()?;
-        if strings.null_count() != 0 || strings.len() < 128 { return None; }
+        rows_step::compressible(strings.null_count(), strings.len()).then_some(strings)
+    }
+
+    fn train_column(&self, index: usize, strings: &arrow_array::StringArray) -> Option<&rtdb_format::fsst::FsstStringColumn> {
         // Cover the bounded training map and ranking vector, borrowed slices,
         // offsets, and worst-case escaped payload including Vec growth.
         let bytes = ByteSum::of(strings.value_data().len()).times(4)
@@ -306,7 +364,7 @@ impl IndexBatch {
         drop(rows);
         Arc::get_mut(&mut lease)?.settle_to(column.retained_bound()).ok()?;
         let (cached, column, _) = self.text.get_or_init(|| (index, Box::new(column), lease));
-        (*cached == index).then_some(column.as_ref())
+        rows_step::cached_column(*cached, index).then_some(column.as_ref())
     }
 
     pub fn view(&self) -> &EventBatch { &self.events }
@@ -330,9 +388,11 @@ impl IndexBatch {
             rows: batch.len(),
             level: batch.packing_level,
             bytes: batch.arrow().get_array_memory_size(),
-            plain: !batch.events.has_entity_keys() && !batch.events.has_commit_positions() && !batch.events.has_origin_column(),
-            alike: batch.arrow().schema_ref() == first.arrow().schema_ref()
-                && batch.arrow_reservation().budget().snapshot_budget().is_some_and(|other| Arc::ptr_eq(budget, other)),
+            plain: rows_step::plain_batch(batch.events.has_entity_keys(), batch.events.has_commit_positions(), batch.events.has_origin_column()),
+            alike: rows_step::joinable(
+                batch.arrow().schema_ref() == first.arrow().schema_ref(),
+                batch.arrow_reservation().budget().snapshot_budget().is_some_and(|other| Arc::ptr_eq(budget, other)),
+            ),
         }).collect();
         let level = relation::joined_level(&parts)?;
         let mut packed = Self::concat_rows_of(run.iter().copied(), budget).ok()?;

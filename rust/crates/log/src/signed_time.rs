@@ -4,6 +4,10 @@ use logkeeper_contract::{
 };
 use rtdb_value::lapse::WitnessedLower;
 
+#[allow(clippy::indexing_slicing, reason = "The mark scan proves its index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod signed_time_step;
+
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carried_marks;
@@ -100,10 +104,7 @@ impl FoldedWitness {
     /// Wire pair `(safe_lower_us, safe_upper_us)` persisted in `RTE\x04` or `RTZ\x04`. `None` where no upper bound is known,
     /// which the entry format cannot say.
     pub const fn wire_bounds(&self) -> Option<(i64, i64)> {
-        match self.stored_upper_us {
-            Some(hi) => Some((self.fact.safe_lower_us(), hi)),
-            None => None,
-        }
+        signed_time_step::wire_bounds(self.fact.safe_lower_us(), self.stored_upper_us)
     }
 
     /// Widens raw pre-sync or fresh keeper `stamps` ONCE using each stamp's
@@ -146,7 +147,7 @@ impl FoldedWitness {
 
     /// Restores a previously widened `RTE\x04` or `RTZ\x04` persisted entry without re-widening.
     pub(crate) fn from_persisted(through: Lsn, safe_lower_us: i64, safe_upper_us: i64) -> Option<Self> {
-        if safe_upper_us < safe_lower_us { return None; }
+        if !signed_time_step::persisted_interval(safe_lower_us, safe_upper_us) { return None; }
         let fact = DurableTimeFact::from_persisted(safe_lower_us, None, ClockBounds::DEFAULT)?;
         Some(Self { through, fact, stored_upper_us: Some(safe_upper_us) })
     }
@@ -182,7 +183,7 @@ impl State {
 fn replayed_floor(fact: Option<DurableTimeFact>, head: Option<WitnessedLower>) -> Option<DurableTimeFact> {
     let lower = replayed::floor(fact.map(DurableTimeFact::safe_lower_us), head.map(WitnessedLower::as_micros))?;
     match fact {
-        Some(fact) if fact.safe_lower_us() == lower => Some(fact),
+        Some(fact) if signed_time_step::reuse_fact(fact.safe_lower_us(), lower) => Some(fact),
         _ => DurableTimeFact::from_persisted(lower, None, ClockBounds::DEFAULT),
     }
 }
@@ -201,7 +202,7 @@ struct Unfolded {
 
 impl Unfolded {
     fn carry(&mut self, at: Lsn) {
-        if !self.carried_at.contains(&at.0) { self.carried_at.push(at.0); }
+        if signed_time_step::new_mark(&self.carried_at, at.0) { self.carried_at.push(at.0); }
     }
 
     /// Returns `folded` strengthened under `self.policy_floor ∪ required_floor` if a stricter
@@ -270,7 +271,9 @@ impl WitnessedTime {
     /// The verified entries at `from..=through` committed: the witnesses carried by any entry in that range are folded.
     pub fn committed(&self, from: Lsn, through: Lsn) {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.unfolded.retain(|unfolded| !carried_marks::covers(&unfolded.carried_at, from.0, through.0));
+        state.unfolded.retain(|unfolded| {
+            signed_time_step::pending_after_commit(carried_marks::covers(&unfolded.carried_at, from.0, through.0))
+        });
     }
 
     /// Clears `at` as a carrying position when a frame sealed at `at` does not fold pending witnesses
@@ -278,7 +281,7 @@ impl WitnessedTime {
     pub fn uncarry(&self, at: Lsn) {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for unfolded in &mut state.unfolded {
-            unfolded.carried_at.retain(|&mark| mark != at.0);
+            unfolded.carried_at.retain(|&mark| signed_time_step::keep_after_uncarry(mark, at.0));
         }
     }
 
@@ -287,13 +290,13 @@ impl WitnessedTime {
     pub fn discard_carried_above(&self, head: Lsn) {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for unfolded in &mut state.unfolded {
-            unfolded.carried_at.retain(|&mark| mark <= head.0);
+            unfolded.carried_at.retain(|&mark| signed_time_step::keep_at_head(mark, head.0));
         }
     }
 
     /// Whether any verified append witness has not yet been confirmed folded into a committed entry.
     pub fn has_unfolded(&self) -> bool {
-        !self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unfolded.is_empty()
+        signed_time_step::has_pending(self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unfolded.len())
     }
 
     /// Reconciles pending witness state after authoritative fenced recovery has replayed the committed log.
@@ -309,7 +312,9 @@ impl WitnessedTime {
         head: Option<WitnessedLower>,
     ) {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.unfolded.retain(|unfolded| !confirmed_folded_through.contains(&unfolded.folded.through));
+        state.unfolded.retain(|unfolded| {
+            signed_time_step::pending_after_recovery(confirmed_folded_through.contains(&unfolded.folded.through))
+        });
         for unfolded in &mut state.unfolded {
             unfolded.carried_at.clear();
         }
@@ -341,7 +346,7 @@ impl WitnessedTime {
     }
 
     pub(crate) fn mark_unfolded_carried(&self, at: Lsn, throughs: &[Lsn]) {
-        if throughs.is_empty() {
+        if !signed_time_step::has_carry_targets(throughs.len()) {
             return;
         }
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

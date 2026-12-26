@@ -1,5 +1,8 @@
 //! Keyless openings under a writer's position-bound plaintext batch root.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sealed_frame_step;
+
 pub use logkeeper_contract::Lsn;
 use logkeeper_contract::{PlainBatch, PlainCommitmentPath, Replication};
 
@@ -27,8 +30,7 @@ impl FrameProof {
 
     /// Canonical opening after the path index and its bounded sequence of sibling hashes.
     pub fn encode(&self) -> Result<Vec<u8>> {
-        let count = u8::try_from(self.path.siblings.len()).map_err(|_| malformed())?;
-        if count > 64 { return Err(malformed()); }
+        let count = sealed_frame_step::wire_depth(self.path.siblings.len()).ok_or_else(malformed)?;
         let mut bytes = self.path.index.to_be_bytes().to_vec();
         bytes.push(count);
         for sibling in &self.path.siblings {
@@ -42,8 +44,8 @@ impl FrameProof {
         let mut reader = Reader::new(bytes);
         let index = reader.u64_be().map_err(|_| malformed())?;
         let count = reader.u8().map_err(|_| malformed())?;
-        if count > 64 { return Err(malformed()); }
-        let hashes = reader.take(usize::from(count) * 32).map_err(|_| malformed())?;
+        if !sealed_frame_step::depth_allowed(count) { return Err(malformed()); }
+        let hashes = reader.take(sealed_frame_step::hash_bytes(count)).map_err(|_| malformed())?;
         let siblings = hashes.as_chunks::<32>().0.to_vec();
         Ok(Self {
             opening: FrameOpening::decode(reader.left())?,
@@ -122,7 +124,7 @@ impl SealedFrames {
         let Self { witness, mut frames } = self;
         let seal = witness.seal.as_ref().ok_or_else(malformed)?;
         if !seal.holds(at) { return Err(malformed()); }
-        let index = usize::try_from(at.0 - seal.previous_last.0 - 1).map_err(|_| malformed())?;
+        let index = usize::try_from(sealed_frame_step::point_index(at.0, seal.previous_last.0)).map_err(|_| malformed())?;
         Ok(SealedFrame { frame: frames.swap_remove(index), witness, commit: CommitProof::default() })
     }
 }
@@ -179,8 +181,11 @@ impl SealedFrame {
     /// Whether this frame carries a signed commit at or above it, or the votes of a quorum that held it.
     /// [`CommitProof::commits`] checks them.
     pub fn shows_commit(&self) -> bool {
-        self.position().is_ok_and(|at| self.witness.seal.is_some_and(|seal| seal.commit >= at)
-            || self.commit.successor.is_some() || self.commit.held.is_some() || self.commit.links.iter().any(|link| link.commit >= at))
+        self.position().is_ok_and(|at| {
+            self.witness.seal.is_some_and(|seal| sealed_frame_step::commit_covers(at.0, seal.commit.0))
+                || sealed_frame_step::indirect_commit(self.commit.successor.is_some(), self.commit.held.is_some())
+                || self.commit.links.iter().any(|link| sealed_frame_step::commit_covers(at.0, link.commit.0))
+        })
     }
 
     /// Whether the header commits to a typed decision.
@@ -194,7 +199,7 @@ impl SealedFrame {
 
     /// Binds the opening to the database and physical position nominated by its reader.
     fn checked_opening(&self, database: DatabaseId, at: Lsn) -> Result<VerifiedOpening> {
-        if self.position()? != at || self.witness.genesis.db.db.0.to_be_bytes() != database.0 {
+        if !sealed_frame_step::opening_matches(self.position()?.0, at.0, self.witness.genesis.db.db.0.to_be_bytes() == database.0) {
             return Err(malformed());
         }
         self.frame.verify(&self.witness, at)
@@ -276,7 +281,7 @@ impl SealedBirth {
     /// Whether `proof` is the signed birth of `child` as a filtered branch, which holds a range of its parent and not all of it.
     pub fn births_range(proof: &[u8], child: [u8; 16], facts: &dyn FrameFacts) -> Result<bool> {
         Ok(Self::decode(proof)?.forked(facts)?.is_some_and(|fork| {
-            fork.child().0 == child && fork.branch().is_some_and(|point| point.filter.is_some())
+            sealed_frame_step::range_birth(fork.child().0 == child, fork.branch().is_some_and(|point| point.filter.is_some()))
         }))
     }
 
@@ -320,7 +325,7 @@ impl SealedBirth {
     }
 
     pub fn is_forked(&self) -> bool {
-        self.frame.opening.header.is_genesis() && !self.is_created()
+        sealed_frame_step::fork_genesis(self.frame.opening.header.is_genesis(), self.is_created())
     }
 
     fn verified(&self) -> Result<VerifiedOpening> {
@@ -333,7 +338,7 @@ impl SealedBirth {
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.verify()?;
         let witness = self.witness.bytes().ok_or_else(malformed)?;
-        let len = u32::try_from(witness.len()).map_err(|_| malformed())?;
+        let len = sealed_frame_step::witness_length(witness.len()).ok_or_else(malformed)?;
         let mut bytes = Vec::new();
         bytes.extend(len.to_be_bytes());
         bytes.extend(witness);

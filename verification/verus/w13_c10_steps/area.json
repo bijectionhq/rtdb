@@ -1,0 +1,1307 @@
+{
+  "summary": "Pure decisions for pool watch, change feed, native submission, typed Arrow rows, polygon topology and certified recovery images.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
+    "rust/crates/adapter-server/src/data/adapter/change_feed.rs",
+    "rust/crates/adapter-server/src/protocol/native.rs",
+    "rust/crates/adapter-api/src/typed/rows.rs",
+    "rust/crates/geometry/src/topology.rs",
+    "rust/crates/keys/src/family_head/recovery/image.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::rows_step::vector_width": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::propagate_nulls": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::encoded_from": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::database_allowed": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::staged_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::missing_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::score_valid": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::system_column": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::row_address": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::lower_bound": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::stream_ended": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::system_prefix": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::read_has_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::rows_step::list_length": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::pool_watch_step::counter_scope": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::transport_fits": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::transport_failure": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::read_grant": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::lifecycle": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::seal_failure": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::genesis_failure": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::resume_allowed": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::ranges_present": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::database_bytes": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::change_feed_step::principal_source": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::pool_permitted": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::lane_matches": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::witness_stamp": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::cursor_failure": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::held_failure": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::lapse_redefined": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::floor_advanced": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::seal_plan": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::change_feed_step::needs_opening": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+    "proof::native_step::lease_absent": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::ordered_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::ordered_transaction": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::awaiting_claim": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::has_bindings": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::unit_limit": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::distinct_entries": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::commit_target": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::debit_policy": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::refusal_settled": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::topology_step::next_vertex": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::is_hole": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::trim_closing_vertex": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::bounds_region": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::collect_points": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::ring_pair": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::new_contact": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::check_holes": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::shares_edge": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::no_pole_edges": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::planar_area": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::candidate": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::needs_middle": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::oriented_neighbor": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::drawn_before": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::topology_step::interior_cut": "rust/crates/geometry/src/topology/topology_step.rs",
+    "proof::image_step::ordered_audience": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::suffix_valid": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::suffix_complete": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::certified_positions": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::certified_source": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::inventory_size": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::base_entry": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::suffix_entry": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::record_advances": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::layout_valid": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::capture_version": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::laws::oversize_item_is_attributed": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::chain_cannot_inherit_or_cross_pools": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::opening_requires_a_position": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::unordered_submit_has_no_control_inputs": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::read_provenance_agrees": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::earlier_duplicate_is_a_distinct_candidate": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::suffix_round_trip": "verification/verus/w13_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w13_c10_rows_vector_width": {
+      "defect": "vector_width returns `actual <= width` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    actual == width\n}",
+          "replace": "    actual <= width\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "vector_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_propagate_nulls": {
+      "defect": "propagate_nulls returns `nulls > 1` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    nulls != 0\n}",
+          "replace": "    nulls > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "propagate_nulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_encoded_from": {
+      "defect": "encoded_from returns `Some(from)` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    if always { None } else { Some(from) }\n}",
+          "replace": "    Some(from)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "encoded_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_database_allowed": {
+      "defect": "database_allowed returns `!named` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    origin != 0 || !named\n}",
+          "replace": "    !named\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "database_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_staged_time": {
+      "defect": "staged_time returns `origin == 0` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    origin == 0 && present\n}",
+          "replace": "    origin == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "staged_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_missing_time": {
+      "defect": "missing_time returns `origin > 1 && !present` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    origin > 0 && !present\n}",
+          "replace": "    origin > 1 && !present\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "missing_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_score_valid": {
+      "defect": "score_valid returns `!null && finite` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    !null && finite && !negative\n}",
+          "replace": "    !null && finite\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "score_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_system_column": {
+      "defect": "system_column returns `trailing` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    rows && trailing\n}",
+          "replace": "    trailing\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "system_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_row_address": {
+      "defect": "row_address returns `!id_null` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    !id_null && !place_null\n}",
+          "replace": "    !id_null\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "row_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_lower_bound": {
+      "defect": "lower_bound returns `i64::MIN` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    match from { Some(t) => t, None => i64::MIN }\n}",
+          "replace": "    i64::MIN\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "lower_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_stream_ended": {
+      "defect": "stream_ended returns `remaining <= 1` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    remaining == 0\n}",
+          "replace": "    remaining <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "stream_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_system_prefix": {
+      "defect": "system_prefix returns `actual > required` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    actual >= required\n}",
+          "replace": "    actual > required\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "system_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_read_has_time": {
+      "defect": "read_has_time returns `observed` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    observed || declared\n}",
+          "replace": "    observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "read_has_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_rows_list_length": {
+      "defect": "list_length returns `after` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "find": "    after - before\n}",
+          "replace": "    after\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "function": "list_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_pool_watch_counter_scope": {
+      "defect": "counter_scope returns `None` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    if committed { scope } else { None }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "counter_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_pool_watch_transport_fits": {
+      "defect": "transport_fits returns `length < limit` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    length <= limit\n}",
+          "replace": "    length < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "transport_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_pool_watch_transport_failure": {
+      "defect": "transport_failure returns `TransportFailure::Internal` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    match first { Some(item) => TransportFailure::Item(item), None => TransportFailure::Internal }\n}",
+          "replace": "    TransportFailure::Internal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "transport_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_pool_watch_read_grant": {
+      "defect": "read_grant returns `None` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    match result { Ok(allowed) => Some(*allowed), Err(_) => None }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "read_grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_pool_watch_lifecycle": {
+      "defect": "lifecycle returns `ordinary` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    if forked { fork } else { ordinary }\n}",
+          "replace": "    ordinary\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "lifecycle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_pool_watch_seal_failure": {
+      "defect": "seal_failure returns `EvidenceFailure::Forward` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    if corrupt || equivocated { EvidenceFailure::Incomplete } else { EvidenceFailure::Forward }\n}",
+          "replace": "    EvidenceFailure::Forward\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "seal_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_pool_watch_genesis_failure": {
+      "defect": "genesis_failure returns `EvidenceFailure::Incomplete` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    if other_replication { EvidenceFailure::Forward } else { EvidenceFailure::Incomplete }\n}",
+          "replace": "    EvidenceFailure::Incomplete\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "genesis_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_pool_watch_resume_allowed": {
+      "defect": "resume_allowed returns `covered` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    same_cell && covered\n}",
+          "replace": "    covered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "resume_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_pool_watch_ranges_present": {
+      "defect": "ranges_present returns `count > 1` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    count > 0\n}",
+          "replace": "    count > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "ranges_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_pool_watch_database_bytes": {
+      "defect": "database_bytes returns `None` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    Some(id)\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "database_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_change_feed_principal_source": {
+      "defect": "principal_source returns `PrincipalSource::Opener` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    if length != 0 { PrincipalSource::Chain }\n    else if capability { PrincipalSource::Deny }\n    else { PrincipalSource::Opener }\n}",
+          "replace": "    PrincipalSource::Opener\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "function": "principal_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_change_feed_pool_permitted": {
+      "defect": "pool_permitted returns `false` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    match same { Some(matches_pool) => matches_pool, None => true }\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "function": "pool_permitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_change_feed_lane_matches": {
+      "defect": "lane_matches returns `same_key` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    same_key && same_range\n}",
+          "replace": "    same_key\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "function": "lane_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_change_feed_witness_stamp": {
+      "defect": "witness_stamp returns `cut` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    if lower > cut { lower } else { cut }\n}",
+          "replace": "    cut\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "function": "witness_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_change_feed_cursor_failure": {
+      "defect": "cursor_failure returns `CursorFailure::Forward` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    if retired { CursorFailure::Expired } else { CursorFailure::Forward }\n}",
+          "replace": "    CursorFailure::Forward\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "function": "cursor_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_change_feed_held_failure": {
+      "defect": "held_failure returns `HeldFailure::Forward` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    if over_memory { HeldFailure::Bytes } else { HeldFailure::Forward }\n}",
+          "replace": "    HeldFailure::Forward\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "function": "held_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_change_feed_lapse_redefined": {
+      "defect": "lapse_redefined returns `ended > 1` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    ended > 0\n}",
+          "replace": "    ended > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "function": "lapse_redefined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_change_feed_floor_advanced": {
+      "defect": "floor_advanced returns `collected >= observed` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    collected > observed\n}",
+          "replace": "    collected >= observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "function": "floor_advanced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_change_feed_seal_plan": {
+      "defect": "seal_plan returns `SealPlan::Skip` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    if !evidence { SealPlan::Skip }\n    else {\n        match through {\n            Some(cut) => SealPlan::Inspect(cut),\n            None => SealPlan::Incomplete,\n        }\n    }\n}",
+          "replace": "    SealPlan::Skip\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "function": "seal_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_change_feed_needs_opening": {
+      "defect": "needs_opening returns `position > 1` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    position > 0\n}",
+          "replace": "    position > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
+          "function": "needs_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_native_lease_absent": {
+      "defect": "lease_absent returns `length <= 1` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    length == 0\n}",
+          "replace": "    length <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "lease_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_native_ordered_frame": {
+      "defect": "ordered_frame returns `tag || epochs` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    tag || lease || epochs\n}",
+          "replace": "    tag || epochs\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "ordered_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_native_ordered_transaction": {
+      "defect": "ordered_transaction returns `fences` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    fences || custody\n}",
+          "replace": "    fences\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "ordered_transaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_native_awaiting_claim": {
+      "defect": "awaiting_claim returns `log_bytes == 0 && tuples == 0` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    log_bytes == 0 && through == 0 && tuples == 0\n}",
+          "replace": "    log_bytes == 0 && tuples == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "awaiting_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_native_has_bindings": {
+      "defect": "has_bindings returns `count > 1` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    count != 0\n}",
+          "replace": "    count > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "has_bindings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_native_unit_limit": {
+      "defect": "unit_limit returns `units < limit` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    units <= limit\n}",
+          "replace": "    units < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "unit_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_native_distinct_entries": {
+      "defect": "distinct_entries returns `unique <= supplied` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    unique == supplied\n}",
+          "replace": "    unique <= supplied\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "distinct_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_native_commit_target": {
+      "defect": "commit_target returns `CommitTarget::Column` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    if from { CommitTarget::From }\n    else if to { CommitTarget::To }\n    else if expires { CommitTarget::Expires }\n    else if reserved { CommitTarget::Invalid }\n    else { CommitTarget::Column }\n}",
+          "replace": "    CommitTarget::Column\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "commit_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_native_debit_policy": {
+      "defect": "debit_policy returns `Debit::Refuse` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    if wire == refuse { Debit::Refuse }\n    else if wire == owe { Debit::Owe }\n    else { Debit::Invalid }\n}",
+          "replace": "    Debit::Refuse\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "debit_policy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_native_refusal_settled": {
+      "defect": "refusal_settled returns `prior_unknown` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    !prior_unknown\n}",
+          "replace": "    prior_unknown\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "refusal_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_next_vertex": {
+      "defect": "next_vertex returns `index` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    if index + 1 == count { 0 } else { index + 1 }\n}",
+          "replace": "    index\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "next_vertex",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_is_hole": {
+      "defect": "is_hole returns `index > 1` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    index != 0\n}",
+          "replace": "    index > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "is_hole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_trim_closing_vertex": {
+      "defect": "trim_closing_vertex returns `equal` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    count > 1 && equal\n}",
+          "replace": "    equal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "trim_closing_vertex",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_bounds_region": {
+      "defect": "bounds_region returns `vertices > 3` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    vertices >= 3\n}",
+          "replace": "    vertices > 3\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "bounds_region",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_collect_points": {
+      "defect": "collect_points returns `enabled` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    enabled && point_kind\n}",
+          "replace": "    enabled\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "collect_points",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_ring_pair": {
+      "defect": "ring_pair returns `(a, b)` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    if a <= b { (a, b) } else { (b, a) }\n}",
+          "replace": "    (a, b)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "ring_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_new_contact": {
+      "defect": "new_contact returns `a != b` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    a != b && !known\n}",
+          "replace": "    a != b\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "new_contact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_check_holes": {
+      "defect": "check_holes returns `rings > 2` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    rings > 1\n}",
+          "replace": "    rings > 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "check_holes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_shares_edge": {
+      "defect": "shares_edge returns `meetings > 2` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    meetings >= 2\n}",
+          "replace": "    meetings > 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "shares_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_no_pole_edges": {
+      "defect": "no_pole_edges returns `east == 0` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    east == 0 && west == 0\n}",
+          "replace": "    east == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "no_pole_edges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_planar_area": {
+      "defect": "planar_area returns `areas_only` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    areas_only && !geographic\n}",
+          "replace": "    areas_only\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "planar_area",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_candidate": {
+      "defect": "candidate returns `other != id` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    other != id && !collapsed\n}",
+          "replace": "    other != id\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_needs_middle": {
+      "defect": "needs_middle returns `overlaps` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    overlaps || areas\n}",
+          "replace": "    overlaps\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "needs_middle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_oriented_neighbor": {
+      "defect": "oriented_neighbor returns `area` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    area && !point\n}",
+          "replace": "    area\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "oriented_neighbor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_drawn_before": {
+      "defect": "drawn_before returns `other < id` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    other_area == area && other < id\n}",
+          "replace": "    other < id\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "drawn_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_topology_interior_cut": {
+      "defect": "interior_cut returns `!at_start` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "find": "    !at_start && !at_end\n}",
+          "replace": "    !at_start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/topology_step.rs",
+          "function": "interior_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_ordered_audience": {
+      "defect": "ordered_audience returns `selectors` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    selectors && ceilings\n}",
+          "replace": "    selectors\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "ordered_audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_suffix_valid": {
+      "defect": "suffix_valid returns `!nil` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    !nil && count > 0\n}",
+          "replace": "    !nil\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "suffix_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_suffix_complete": {
+      "defect": "suffix_complete returns `valid` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    finished && valid\n}",
+          "replace": "    valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "suffix_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_certified_positions": {
+      "defect": "certified_positions returns `physical == covered` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    physical == covered && logical == version\n}",
+          "replace": "    physical == covered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "certified_positions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_certified_source": {
+      "defect": "certified_source returns `base_matches && cut_matches` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    base_matches && cut_matches && time_matches\n}",
+          "replace": "    base_matches && cut_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "certified_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_inventory_size": {
+      "defect": "inventory_size returns `objects == suffixes` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    objects > 0 && objects - 1 == suffixes\n}",
+          "replace": "    objects == suffixes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "inventory_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_base_entry": {
+      "defect": "base_entry returns `same_database && position == first` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    same_database && position == first && first == last\n}",
+          "replace": "    same_database && position == first\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "base_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_suffix_entry": {
+      "defect": "suffix_entry returns `match first { Some(start) => same_database && start == low, None => false }` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    match (first, last) {\n        (Some(start), Some(end)) => same_database && start == low && end == high,\n        _ => false,\n    }\n}",
+          "replace": "    match first { Some(start) => same_database && start == low, None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "suffix_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_record_advances": {
+      "defect": "record_advances returns `contiguous && version >= previous && time >= prior` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    contiguous && version > previous && time >= prior\n}",
+          "replace": "    contiguous && version >= previous && time >= prior\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "record_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_layout_valid": {
+      "defect": "layout_valid returns `length > 0 && !slash && !nil_database` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    length > 0 && !slash && !nil_database && !nil_attempt\n}",
+          "replace": "    length > 0 && !slash && !nil_database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "layout_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_capture_version": {
+      "defect": "capture_version returns `base` instead of enforcing its decision rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "    match tail { Some(version) => version, None => base }\n}",
+          "replace": "    base\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "capture_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

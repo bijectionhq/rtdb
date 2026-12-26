@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod disposal_step;
+
 use std::{collections::HashMap, sync::Arc};
 
 use logkeeper_contract::{EndCause, Head, Versioned};
@@ -67,7 +70,7 @@ impl rtdb_erasure::OwedErases for EndedPublisher {
     fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: LogEnded) -> logkeeper_contract::BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let head = log.head().await.map_err(log_error)?;
-            if !matches!(&head.value, Head::End { .. }) || head.value.recorded() != ended.end() {
+            if !disposal_step::selected_end(matches!(&head.value, Head::End { .. }), head.value.recorded().0, ended.end().0) {
                 return Err(rtdb_value::error::Anomaly::from_code(
                     rtdb_cell_records::errors::REGISTER_DISPOSAL_PENDING, "The selected disposal head changed",
                 ));
@@ -376,7 +379,7 @@ impl DisposalRunner {
         }
         let count = deferred.entry(db).or_insert(0);
         let before = *count;
-        *count = count.saturating_add(1);
+        *count = disposal_step::increment_deferrals(before);
         before
     }
 
@@ -396,13 +399,13 @@ impl DisposalRunner {
         let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended, order).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         // It has more to delete and waits for nothing, so it is no deferral.
-        if step != DisposalStep::Gone && rtdb_effects::act::stopped_short() { return Ok(Some(now)); }
+        if disposal_step::resume_now(step == DisposalStep::Gone, rtdb_effects::act::stopped_short()) { return Ok(Some(now)); }
         let next = disposal_retry(step, self.deferrals(ended.db(), step), now);
         // A whole-database destroy can lift the hold before the expiry in the terminal register.
         if let DisposalStep::Remaining { until } = step
             && ended.retain_until() == Some(until)
         {
-            return Ok(next.map(|next| next.min(now + DISPOSAL_RETRY_MS)));
+            return Ok(next.map(|at| disposal_step::retention_retry(at, now + DISPOSAL_RETRY_MS)));
         }
         Ok(next)
     }
@@ -444,9 +447,9 @@ pub(super) async fn collect_drop_record(
     }
     let retain_through = rtdb_cell_due::due_runner::drop_deadline_retained_through(&record);
     let next = rtdb_cell_due::due_runner::drop_expiry_at(&record);
-    if now < next { return Ok(Some(next)); }
+    if let Some(at) = disposal_step::expiry_wait(now, next) { return Ok(Some(at)); }
     let witnessed = time.witness().await?;
-    if !matches!(WitnessedDeadline::from_micros(retain_through.saturating_add(1)).judge(witnessed), DeadlineVerdict::Past) {
+    if !matches!(WitnessedDeadline::from_micros(disposal_step::after_retention(retain_through)).judge(witnessed), DeadlineVerdict::Past) {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
@@ -459,8 +462,11 @@ pub(super) async fn collect_drop_record(
 pub(crate) fn disposal_retry(step: DisposalStep, deferrals: u32, now: Millis) -> Option<Millis> {
     match step {
         DisposalStep::Gone => None,
-        DisposalStep::Deferred => Some(now + (DISPOSAL_RETRY_MS << deferrals.min(5)).min(DEFERRED_RETRY_MAX_MS)),
-        DisposalStep::Remaining { until } => Some(until.0.div_euclid(1_000).max(now + 1_000)),
+        DisposalStep::Deferred => {
+            let delay = DISPOSAL_RETRY_MS * disposal_step::backoff_factor(deferrals);
+            Some(now + disposal_step::cap_delay(delay, DEFERRED_RETRY_MAX_MS))
+        }
+        DisposalStep::Remaining { until } => Some(disposal_step::remaining_retry(until.0.div_euclid(1_000), now + 1_000)),
     }
 }
 
@@ -924,26 +930,45 @@ impl RegisterDisposer<'_> {
         self.0.control_records().forget_due_report(pool, db).await
     }
 
+    fn name_cleanup(
+        record: &rtdb_cell_records::records::NameRecord, db: Db,
+    ) -> disposal_step::NameAction<Option<rtdb_cell_records::records::RouteStamp>> {
+        use rtdb_cell_records::records::NameRecord;
+        let retiring = match record {
+            NameRecord::Retiring { route, .. } => Some(*route),
+            NameRecord::Bound { .. } | NameRecord::Dropped { .. } | NameRecord::Moved { .. } => None,
+        };
+        disposal_step::name_action(record.database() == db, retiring)
+    }
+
+    async fn forget_name_route(
+        &self, cell: &Cell, pool: &Pool, db: Db, name: &str, stamp: Option<rtdb_cell_records::records::RouteStamp>,
+    ) -> Result<()> {
+        let records = self.0.control_records();
+        if let Some(stamp) = stamp { records.forget_route(cell, pool, db, stamp).await?; }
+        records.forget_route_name(cell, name, db).await
+    }
+
     async fn dispose_name(&self, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
+        use disposal_step::NameAction;
+        use rtdb_cell_records::records::NameRecord;
         let records = self.0.control_records();
         loop {
             let route = records.read_route(cell, db).await?.filter(|route| route.value.pool == *pool);
             let Some(observed) = records.name(pool, name).await? else {
-                if let Some(route) = route {
-                    records.forget_route(cell, pool, db, route.value.stamp()).await?;
-                }
-                records.forget_route_name(cell, name, db).await?;
-                return Ok(());
+                return self.forget_name_route(cell, pool, db, name, route.map(|route| route.value.stamp())).await;
             };
-            if observed.value.database() != db { return Ok(()); }
-            if let rtdb_cell_records::records::NameRecord::Retiring { route, .. } = &observed.value {
-                if let Some(stamp) = route { records.forget_route(cell, pool, db, *stamp).await?; }
-                records.forget_route_name(cell, name, db).await?;
-                if records.forget_name(pool, name, &observed).await? { return Ok(()); }
-                continue;
+            match Self::name_cleanup(&observed.value, db) {
+                NameAction::Keep => return Ok(()),
+                NameAction::ForgetName(stamp) => {
+                    self.forget_name_route(cell, pool, db, name, stamp).await?;
+                    if records.forget_name(pool, name, &observed).await? { return Ok(()); }
+                }
+                NameAction::MarkRetiring => {
+                    let retiring = NameRecord::Retiring { db, route: route.map(|route| route.value.stamp()) };
+                    records.put_name(pool, name, Some(&observed), &retiring).await?;
+                }
             }
-            let retiring = rtdb_cell_records::records::NameRecord::Retiring { db, route: route.map(|route| route.value.stamp()) };
-            records.put_name(pool, name, Some(&observed), &retiring).await?;
         }
     }
 }

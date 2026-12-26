@@ -20,6 +20,10 @@ use rtdb_grpc::status::{cancelled, invalid, page_status};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
 use crate::{service::{Call, Output, Service, query_ticket}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
+#[path = "execute_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod execute_step;
+use execute_step as step;
 
 pub(crate) struct Shape { pub schema: Option<wire::OwnedSchema>, pub parameters: usize, pub plan: Option<PreparedSql> }
 
@@ -42,12 +46,6 @@ struct Redemption {
     analytical_memory: Option<Arc<MemoryBudget>>,
     /// A stateless read's cut-view permit, held with the stream until its last batch (`CutView` CV4).
     _view: Option<Box<dyn Send + Sync>>,
-}
-
-/// How many slices answer a query. Only a plan that a range of identities confines has more than one: each slice runs the
-/// plan by itself, and two runs of a join, a group or a sort can give their rows in two orders.
-fn slice_count(confinable: bool, parallelism: u32) -> u32 {
-    if confinable { parallelism } else { 1 }
 }
 
 /// The names and types of an answer's columns, nullability included, as its schema message tells them.
@@ -74,10 +72,10 @@ fn announced_schema(ticket: &Ticket, cursor: &ResultCursor, memory: &Arc<MemoryB
 
 /// The identities that the scan of `slice` reads. `None` is every row, for a slice that is the whole answer.
 fn slice_range(confinable: bool, slice: &PartitionSlice) -> Result<Option<IidRange>, Status> {
-    match slice.iid_range {
-        Some(range) if confinable => Ok(Some(range)),
-        _ if slice.count == 1 => Ok(None),
-        _ => Err(invalid_ticket()),
+    match step::slice_scan(confinable, slice.iid_range.is_some(), slice.count) {
+        Some(true) => Ok(slice.iid_range),
+        Some(false) => Ok(None),
+        None => Err(invalid_ticket()),
     }
 }
 
@@ -101,34 +99,34 @@ impl Redemption {
             RedemptionAuth::Catalog(_) => service.0.node.admit_retained_statement(
                 &self.context, call.session.caller.principal.as_ref(), &call.cancellation,
             ).await.map_err(status),
-            RedemptionAuth::Stateless {
-                database,
-                database_id,
-                member_scope,
-                expected_scope_digest,
-            } => {
-                let port = service.0.node.stateless_analytical().ok_or_else(placement_changed)?;
-                let grant = port
-                    .admit_database(database, &call.session.caller.principal, &call.cancellation)
-                    .await
-                    .map_err(status)?;
-                if grant.database_id != *database_id {
-                    return Err(placement_changed());
-                }
-                let effective_scope = match member_scope {
-                    Some(requested) => grant.reader_scope.narrow_to_read_labels(requested).map_err(status)?,
-                    None => grant.reader_scope,
-                };
-                if let Some(expected_scope) = expected_scope_digest
-                    && effective_scope.read_fingerprint() != *expected_scope
-                {
-                    return Err(Status::permission_denied(
-                        "Caller reader scope does not match the query ticket",
-                    ));
-                }
-                Ok(grant.release)
-            }
+            RedemptionAuth::Stateless { database, database_id, member_scope, expected_scope_digest } =>
+                Self::admit_placed(service, call, database, database_id, member_scope, expected_scope_digest).await,
         }
+    }
+
+    async fn admit_placed(
+        service: &Service, call: &Call, database: &str, database_id: &DatabaseId,
+        member_scope: &Option<BTreeSet<Vec<u8>>>, expected_scope_digest: &Option<[u8; 32]>,
+    ) -> Result<AnswerRelease, Status> {
+        let port = service.0.node.stateless_analytical().ok_or_else(placement_changed)?;
+        let grant = port
+            .admit_database(database, &call.session.caller.principal, &call.cancellation)
+            .await
+            .map_err(status)?;
+        if grant.database_id != *database_id {
+            return Err(placement_changed());
+        }
+        let effective_scope = match member_scope {
+            Some(requested) => grant.reader_scope.narrow_to_read_labels(requested).map_err(status)?,
+            None => grant.reader_scope,
+        };
+        if !step::scope_allowed(expected_scope_digest.map(|expected| effective_scope.read_fingerprint() == expected))
+        {
+            return Err(Status::permission_denied(
+                "Caller reader scope does not match the query ticket",
+            ));
+        }
+        Ok(grant.release)
     }
 
     /// Re-checks the pinned erasure mask digest on parallel partition streams before releasing any batch.
@@ -151,19 +149,20 @@ where
     let mut restarts = ReadRestarts::default();
     loop {
         match read().await {
-            Err(failed) => match rtdb_wire::grpc::decode_status_anomaly(&failed) {
-                Some(lost) => {
-                    let snapshot = watch.map_or(Snapshot::Renewed, HeldWatch::snapshot);
-                    restarts.retry(lost, snapshot).map_err(|error| status(match watch {
-                        Some(watch) => watch.of_transaction(error),
-                        None => error,
-                    }))?;
-                }
-                None => return Err(failed),
-            },
+            Err(failed) => retry_read(&mut restarts, watch, failed)?,
             answered => return answered,
         }
     }
+}
+
+fn retry_read(restarts: &mut ReadRestarts, watch: Option<&HeldWatch>, failed: Status) -> Result<(), Status> {
+    let Some(lost) = rtdb_wire::grpc::decode_status_anomaly(&failed) else { return Err(failed); };
+    let snapshot = watch.map_or(Snapshot::Renewed, HeldWatch::snapshot);
+    restarts.retry(lost, snapshot).map_err(|error| status(match watch {
+        Some(watch) => watch.of_transaction(error),
+        None => error,
+    }))?;
+    Ok(())
 }
 
 async fn open_query(prepared: &PreparedSql, context: StatementAdmission, params: Option<&wire::BoundParameters>, memory: &Arc<MemoryBudget>) -> Result<ResultCursor, Status> {
@@ -174,7 +173,31 @@ async fn open_query(prepared: &PreparedSql, context: StatementAdmission, params:
     context.execute_uploaded_query(prepared, params, memory).await.map_err(status)
 }
 
-/// Each database's last visible system time in a captured catalog, by name, so that a later read, after a restart too, can be capped to the same cut.
+fn prepare_read(
+    previous: Option<&PreparedSql>, options: &StatementOptions, source: &str,
+    binding: rtdb_session::StatementBinding<'_>, plans: Option<&Arc<rtdb_session::SharedPlans>>,
+) -> Result<PreparedSql, Anomaly> {
+    match previous.filter(|plan| plan.search_path() == options.search_path()) {
+        Some(plan) => Ok(plan.clone()),
+        None => binding.prepare(options.clone(), source, plans),
+    }
+}
+
+fn validate_read_cut(exact_cut: Option<LogCut>, expected: Option<DatabaseId>) -> Result<(), Status> {
+    if let (Some(cut), Some(expected_id)) = (exact_cut, expected)
+        && cut.database_id() != expected_id.0
+    {
+        return Err(status(Anomaly::from_code(
+            crate::errors::INVALID_CUT_HEADER,
+            "x-rtdb-cut database id does not match the session database",
+        )));
+    }
+    Ok(())
+}
+
+type CapturedRead = (PreparedSql, rtdb_session::session::QueryBasis<rtdb_session::QueryCapture<rtdb_session::node_runtime::Database>>, StatementRead);
+type Endpoints = (wire::OwnedSchema, Vec<flight::FlightEndpoint>);
+
 impl Service {
     pub async fn prepare_shape(&self, connection: Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
         let connection = &connection;
@@ -311,21 +334,14 @@ impl Service {
         member_scope: Option<&BTreeSet<Vec<u8>>>,
         cancellation: &CancellationToken,
     ) -> Result<(StatementAdmission, rtdb_session::OpenedStatelessRead), Status> {
-        if let (Some(cut), Some(expected_id)) = (exact_cut, call.session.stateless_database_id())
-            && cut.database_id() != expected_id.0
-        {
-            return Err(status(Anomaly::from_code(
-                crate::errors::INVALID_CUT_HEADER,
-                "x-rtdb-cut database id does not match the session database",
-            )));
-        }
+        validate_read_cut(exact_cut, call.session.stateless_database_id())?;
         let port = self.0.node.stateless_analytical().ok_or_else(placement_changed)?;
         let mut opened = port
             .open_read(database, &call.session.caller.principal, exact_cut, member_scope, cancellation)
             .await
             .map_err(status)?;
-        if let Some(expected_id) = call.session.stateless_database_id()
-            && opened.grant.database_id != expected_id
+        if !step::database_matches(call.session.stateless_database_id().map(|id| u128::from_be_bytes(id.0)),
+            u128::from_be_bytes(opened.grant.database_id.0))
         {
             return Err(placement_changed());
         }
@@ -407,7 +423,7 @@ impl Service {
         drop(fields);
         let ticket = query_ticket(encoded, self.memory())?;
         // DoGet sends the handle inside `flight::Ticket`, whose field tag and length add at most 16 bytes.
-        if wire::add(ticket.len(), 16)? > self.request_bytes() {
+        if !step::ticket_fits(wire::add(ticket.len(), 16)?, self.request_bytes()) {
             return Err(Status::resource_exhausted("The query ticket exceeds the largest request this server decodes"));
         }
         Ok(flight::FlightEndpoint { ticket: Some(flight::Ticket { ticket }), location, ..Default::default() })
@@ -435,57 +451,38 @@ impl Service {
         params: Option<Bytes>,
         (schema, columns): (wire::OwnedSchema, [u8; 32]),
     ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
-        if requested.is_some_and(|cut| cut != exact_cut || resume_token.is_some()) { return Err(invalid_ticket()); }
-        let slice_count = slice_count(prepared.supports_iid_scan_confinement(), self.parallel_slice_count());
+        if !step::cut_compatible(requested.map(|cut| cut == exact_cut), resume_token.is_some()) { return Err(invalid_ticket()); }
+        let slice_count = step::slice_count(prepared.supports_iid_scan_confinement(), self.parallel_slice_count());
         // An explicit cut must retain the erasure and principal bindings
         // even on a single reader, including schema-only results.
-        if (requested.is_some() || slice_count > 1) && resume_token.is_none() {
+        if step::partition_answer(requested.is_some(), slice_count, resume_token.is_some()) {
             let slices = PartitionSlice::disjoint_slices(slice_count, erase_mask_digest)?;
             let slice_uris = self.assign_slice_uris(DatabaseId(exact_cut.database_id()), slice_count);
             let mut endpoints = Vec::with_capacity(slices.len());
             for slice in slices {
-                let location = slice_uris.get(slice.index as usize % slice_uris.len().max(1))
+                let location = slice_uris.get(step::location_slot(slice.index as usize, slice_uris.len()))
                     .map(|uri| flight::Location { uri: uri.clone() })
                     .into_iter()
                     .collect();
                 let run = QueryRun {
-                    database: database.clone(),
-                    sql: sql.clone(),
-                    search_path: search_path.clone(),
+                    database: database.clone(), sql: sql.clone(), search_path: search_path.clone(),
                     basis: TicketBasis {
-                        current_time,
-                        timezone: timezone.clone(),
-                        snapshot_time,
-                        valid_at,
-                        valid_range,
-                        cut: Cut::Exact(exact_cut),
-                        partition: Some(slice),
-                        member_scope: member_scope.clone(),
+                        current_time, timezone: timezone.clone(), snapshot_time, valid_at, valid_range,
+                        cut: Cut::Exact(exact_cut), partition: Some(slice), member_scope: member_scope.clone(),
                         reader_scope_digest: Some(reader_scope_digest),
                     },
-                    params: params.clone(),
-                    columns,
+                    params: params.clone(), columns,
                 };
                 endpoints.push(self.encode_endpoint(call, Ticket::PartitionRun(run), location)?);
             }
             return Ok((schema, endpoints));
         }
 
-        let cut = match resume_token {
-            Some(token) => Cut::Snapshot(token),
-            None => Cut::Exact(exact_cut),
-        };
+        let cut = match resume_token { Some(token) => Cut::Snapshot(token), None => Cut::Exact(exact_cut) };
         let committed_scope_digest = member_scope.as_ref().map(|_| reader_scope_digest);
         let basis = TicketBasis {
-            current_time,
-            timezone,
-            snapshot_time,
-            valid_at,
-            valid_range,
-            cut,
-            partition: None,
-            member_scope,
-            reader_scope_digest: committed_scope_digest,
+            current_time, timezone, snapshot_time, valid_at, valid_range, cut, partition: None,
+            member_scope, reader_scope_digest: committed_scope_digest,
         };
         let ticket = Ticket::Run(QueryRun { database, sql, search_path, basis, params, columns });
         Ok((schema, vec![self.encode_endpoint(call, ticket, Vec::new())?]))
@@ -515,16 +512,7 @@ impl Service {
         let _cancel = token.clone().drop_guard();
         let database = call.database.clone();
         let options = StatementOptions::with_search_path(vec!["public".into()]);
-        if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
-            hints.reject_for_control()?;
-            if control.statement().schema().map_err(status)?.is_none() {
-                self.require_writable()?;
-            }
-            return Err(status(Anomaly::from_code(
-                rtdb_session::errors::READ_ONLY_TX,
-                "Control inspection is not supported on stateless analytical reader sessions",
-            )));
-        }
+        self.reject_stateless_control(&options, source, hints)?;
         let current_time = self.0.node.query_instant();
         let timezone = self.0.node.default_timezone().to_owned();
         let (admission, opened) = self
@@ -542,36 +530,14 @@ impl Service {
                 &token,
             )
             .await?;
-        let prepared = match previous.filter(|plan| plan.search_path() == options.search_path()) {
-            Some(plan) => plan.clone(),
-            None => admission
-                .binding()
-                .prepare(options.clone(), source, Some(self.0.node.shared_plans()))
-                .map_err(status)?,
-        };
-        if prepared.is_dml() {
-            hints.reject_for_dml()?;
-            self.require_writable()?;
-            return Err(status(Anomaly::from_code(
-                rtdb_session::errors::READ_ONLY_TX,
-                "Stateless analytical reader holds no writer tenure and refuses write statements",
-            )));
-        }
-        let types = match &params {
-            Some(params) => params.query_types(self.memory()).await?,
-            None => prepared.parameter_types(),
-        };
-        let schema = self.announced_columns(&prepared, admission.binding(), types)?;
+        let prepared = self.stateless_plan(previous, &options, source, admission.binding(), hints)?;
+        let schema = self.endpoint_columns(&prepared, admission.binding(), params.as_deref()).await?;
         let exact_cut = admission.visible_cut(&database).map_err(status)?.ok_or_else(invalid_ticket)?;
         let erase_mask_digest = opened.reader.erase_mask_digest();
         let reader_scope_digest = opened.reader.reader_scope_digest();
         let read = admission.open_read().map_err(status)?;
         read.check_reading().await.map_err(status)?;
-        let params = params
-            .filter(|params| params.batch().num_columns() != 0)
-            .map(|params| wire::parameter_ipc(params.batch(), self.memory()))
-            .transpose()?
-            .flatten();
+        let params = self.endpoint_parameters(params)?;
         self.emit_read_endpoints(
             call,
             database,
@@ -594,6 +560,115 @@ impl Service {
         )
     }
 
+    fn reject_stateless_control(&self, options: &StatementOptions, source: &str, hints: &FlightReadHints) -> Result<(), Status> {
+        if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
+            hints.reject_for_control()?;
+            if control.statement().schema().map_err(status)?.is_none() {
+                self.require_writable()?;
+            }
+            return Err(status(Anomaly::from_code(
+                rtdb_session::errors::READ_ONLY_TX,
+                "Control inspection is not supported on stateless analytical reader sessions",
+            )));
+        }
+        Ok(())
+    }
+
+    fn stateless_plan(
+        &self, previous: Option<&PreparedSql>, options: &StatementOptions, source: &str,
+        binding: rtdb_session::StatementBinding<'_>, hints: &FlightReadHints,
+    ) -> Result<PreparedSql, Status> {
+        let prepared = prepare_read(previous, options, source, binding, Some(self.0.node.shared_plans())).map_err(status)?;
+        if prepared.is_dml() {
+            hints.reject_for_dml()?;
+            self.require_writable()?;
+            return Err(status(Anomaly::from_code(
+                rtdb_session::errors::READ_ONLY_TX,
+                "Stateless analytical reader holds no writer tenure and refuses write statements",
+            )));
+        }
+        Ok(prepared)
+    }
+
+    async fn endpoint_columns(
+        &self, prepared: &PreparedSql, binding: rtdb_session::StatementBinding<'_>, params: Option<&wire::BoundParameters>,
+    ) -> Result<(wire::OwnedSchema, [u8; 32]), Status> {
+        let types = match params {
+            Some(params) => params.query_types(self.memory()).await?,
+            None => prepared.parameter_types(),
+        };
+        self.announced_columns(prepared, binding, types)
+    }
+
+    fn endpoint_parameters(&self, params: Option<Arc<wire::BoundParameters>>) -> Result<Option<Bytes>, Status> {
+        Ok(params
+            .filter(|params| step::has_arguments(params.batch().num_columns()))
+            .map(|params| wire::parameter_ipc(params.batch(), self.memory()))
+            .transpose()?
+            .flatten())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn control_endpoints(
+        &self, call: &Call, native: &mut Session, control: rtdb_session::AdmittedSqlControl, params: Option<&wire::BoundParameters>,
+        token: &CancellationToken, database: String, transaction: Option<&Bytes>, source: &str, options: StatementOptions,
+    ) -> Result<Endpoints, Status> {
+        let Some(schema) = control.statement().schema().map_err(status)? else {
+            let arguments = params.map(|params| params.admit_arguments(self.memory(), UploadedSqlArguments::from_arrow, UploadedSqlArguments::types)).transpose()?;
+            execute_control_update(native, control.statement(), arguments.as_ref(), token, self.memory()).await?;
+            drop(control);
+            return self.empty_update_endpoints();
+        };
+        let schema = wire::OwnedSchema::of_fields(schema.fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory())?;
+        let ticket = Ticket::Inspect(Inspection { database, transaction: transaction.cloned(), sql: source.to_owned(), search_path: options.into_search_path() });
+        Ok((schema, vec![self.encode_endpoint(call, ticket, Vec::new())?]))
+    }
+
+    async fn plan_at_cut(
+        native: &mut Session, requested_cut: LogCut, hints: &FlightReadHints, token: &CancellationToken,
+        previous: Option<&PreparedSql>, options: &StatementOptions, source: &str,
+    ) -> Result<CapturedRead, Status> {
+        validate_read_cut(Some(requested_cut), Some(DatabaseId(native.database_id().map_err(status)?)))?;
+        let mut restarts = ReadRestarts::default();
+        let (prepared, basis, context) = loop {
+            let planned = async {
+                let (basis, context) = Box::pin(native.capture_statement_read_at(
+                    Some(requested_cut), hints.valid_at, hints.valid_range, hints.member_scope.as_ref(), token,
+                )).await?;
+                let prepared = prepare_read(previous, options, source, context.binding(), native.shared_plans())?;
+                Ok::<_, Anomaly>((prepared, basis, context))
+            }.await;
+            match planned {
+                Err(error) => restarts.retry(error, native.state().snapshot()).map_err(|error| status(native.state().of_transaction(error)))?,
+                Ok(planned) => break planned,
+            }
+        };
+        if prepared.is_dml() {
+            hints.reject_for_dml()?;
+        }
+        Ok((prepared, basis, context))
+    }
+
+    async fn plan_current(
+        native: &mut Session, hints: &FlightReadHints, token: &CancellationToken,
+        previous: Option<&PreparedSql>, options: &StatementOptions, source: &str,
+    ) -> Result<PreparedSql, Status> {
+        // Only the planning starts again: a write below runs once.
+        let mut restarts = ReadRestarts::default();
+        let prepared = loop {
+            let planned = async {
+                let context = native.prepare_statement_read(None, token).await?
+                    .with_narrowed_reader_scope(hints.member_scope.as_ref())?;
+                prepare_read(previous, options, source, context.binding(), native.shared_plans())
+            }.await;
+            match planned {
+                Err(error) => restarts.retry(error, native.state().snapshot()).map_err(|error| status(native.state().of_transaction(error)))?,
+                Ok(prepared) => break prepared,
+            }
+        };
+        Ok(prepared)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn query_endpoints(
         &self, call: &Call, connection: Arc<ConnectionResource>, transaction: Option<&Bytes>, source: &str, previous: Option<&PreparedSql>,
@@ -608,63 +683,14 @@ impl Service {
         let database = native.state().database().to_owned();
         if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             hints.reject_for_control()?;
-            let Some(schema) = control.statement().schema().map_err(status)? else {
-                let arguments = params.as_ref().map(|params| params.admit_arguments(self.memory(), UploadedSqlArguments::from_arrow, UploadedSqlArguments::types)).transpose()?;
-                execute_control_update(&mut native, control.statement(), arguments.as_ref(), &token, self.memory()).await?;
-                drop(control);
-                return self.empty_update_endpoints();
-            };
-            let schema = wire::OwnedSchema::of_fields(schema.fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory())?;
-            let ticket = Ticket::Inspect(Inspection { database, transaction: transaction.cloned(), sql: source.to_owned(), search_path: options.into_search_path() });
-            return Ok((schema, vec![self.encode_endpoint(call, ticket, Vec::new())?]));
+            return self.control_endpoints(call, &mut native, control, params.as_deref(), &token,
+                database, transaction, source, options).await;
         }
 
         let (prepared, basis, context) = if let Some(requested_cut) = hints.exact_cut {
-            let expected_db = native.database_id().map_err(status)?;
-            if requested_cut.database_id() != expected_db {
-                return Err(status(Anomaly::from_code(
-                    crate::errors::INVALID_CUT_HEADER,
-                    "x-rtdb-cut database id does not match the session database",
-                )));
-            }
-            let mut restarts = ReadRestarts::default();
-            let (prepared, basis, context) = loop {
-                let planned = async {
-                    let (basis, context) = Box::pin(native.capture_statement_read_at(
-                        Some(requested_cut), hints.valid_at, hints.valid_range, hints.member_scope.as_ref(), &token,
-                    )).await?;
-                    let prepared = match previous.filter(|plan| plan.search_path() == options.search_path()) {
-                        Some(plan) => plan.clone(),
-                        None => context.binding().prepare(options.clone(), source, native.shared_plans())?,
-                    };
-                    Ok::<_, Anomaly>((prepared, basis, context))
-                }.await;
-                match planned {
-                    Err(error) => restarts.retry(error, native.state().snapshot()).map_err(|error| status(native.state().of_transaction(error)))?,
-                    Ok(planned) => break planned,
-                }
-            };
-            if prepared.is_dml() {
-                hints.reject_for_dml()?;
-            }
-            (prepared, basis, context)
+            Self::plan_at_cut(&mut native, requested_cut, hints, &token, previous, &options, source).await?
         } else {
-            // Only the planning starts again: a write below runs once.
-            let mut restarts = ReadRestarts::default();
-            let prepared = loop {
-                let planned = async {
-                    let context = native.prepare_statement_read(None, &token).await?
-                        .with_narrowed_reader_scope(hints.member_scope.as_ref())?;
-                    Ok::<_, Anomaly>(match previous.filter(|plan| plan.search_path() == options.search_path()) {
-                        Some(plan) => plan.clone(),
-                        None => context.binding().prepare(options.clone(), source, native.shared_plans())?,
-                    })
-                }.await;
-                match planned {
-                    Err(error) => restarts.retry(error, native.state().snapshot()).map_err(|error| status(native.state().of_transaction(error)))?,
-                    Ok(prepared) => break prepared,
-                }
-            };
+            let prepared = Self::plan_current(&mut native, hints, &token, previous, &options, source).await?;
             if prepared.is_dml() {
                 hints.reject_for_dml()?;
                 self.require_writable()?;
@@ -678,15 +704,19 @@ impl Service {
             )).await.map_err(status)?;
             (prepared, basis, context)
         };
-        let types = match &params {
-            Some(params) => params.query_types(self.memory()).await?,
-            None => prepared.parameter_types(),
-        };
-        let schema = self.announced_columns(&prepared, context.binding(), types)?;
+        let schema = self.endpoint_columns(&prepared, context.binding(), params.as_deref()).await?;
         drop(native);
         context.check_reading().await.map_err(status)?;
-        let params = params.filter(|params| params.batch().num_columns() != 0)
-            .map(|params| wire::parameter_ipc(params.batch(), self.memory())).transpose()?.flatten();
+        let params = self.endpoint_parameters(params)?;
+        self.captured_endpoints(call, database, transaction, source, options, hints, (prepared, basis, context), params, schema)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn captured_endpoints(
+        &self, call: &Call, database: String, transaction: Option<&Bytes>, source: &str, options: StatementOptions,
+        hints: &FlightReadHints, (prepared, basis, context): CapturedRead, params: Option<Bytes>,
+        schema: (wire::OwnedSchema, [u8; 32]),
+    ) -> Result<Endpoints, Status> {
         let search_path = options.into_search_path();
         let sql = source.to_owned();
 
@@ -729,19 +759,7 @@ impl Service {
     }
 
     async fn redeem_stateless(&self, call: &Call, run: &QueryRun, partition: Option<PartitionSlice>) -> Result<(ResultCursor, Redemption), Status> {
-        if run.database != call.session.placed_database() {
-            return Err(Status::permission_denied(
-                "This Flight SQL session belongs to another deployment",
-            ));
-        }
-        let exact_cut = match run.basis.cut {
-            Cut::Exact(cut) => Some(cut),
-            Cut::Visible(_) => None,
-            Cut::Snapshot(_) => return Err(invalid_ticket()),
-        };
-        if partition.is_some() && exact_cut.is_none() {
-            return Err(invalid_ticket());
-        }
+        let exact_cut = stateless_ticket_cut(call, run, partition.is_some())?;
         let token = call.cancellation.child_token();
         let cancel = token.clone().drop_guard();
         let options = StatementOptions::with_search_path(run.search_path.clone());
@@ -763,17 +781,7 @@ impl Service {
                 &token,
             )
             .await?;
-        if let Some(expected_scope) = run.basis.reader_scope_digest
-            && opened.reader.reader_scope_digest() != expected_scope
-        {
-            return Err(Status::permission_denied(
-                "Caller reader scope does not match the query ticket",
-            ));
-        }
-        if let Some(slice) = partition {
-            slice.validate()?;
-            opened.reader.require_erasure_digest(slice.erase_mask_digest).map_err(status)?;
-        }
+        validate_stateless_reader(&opened, run, partition)?;
         let prepared = admission
             .binding()
             .prepare(options, &run.sql, Some(self.0.node.shared_plans()))
@@ -781,12 +789,7 @@ impl Service {
         if prepared.is_dml() {
             return Err(invalid_ticket());
         }
-        let (admission, partition_meta) = if let Some(slice) = partition {
-            let range = slice_range(prepared.supports_iid_scan_confinement(), &slice)?;
-            (admission.with_scan_iid_range(range).map_err(status)?, Some((run.database.clone(), slice.into_spec())))
-        } else {
-            (admission, None)
-        };
+        let (admission, partition_meta) = confine_read(admission, &prepared, run, partition)?;
         let isolated = Arc::clone(opened.reader.memory());
         let params = run
             .params
@@ -813,30 +816,16 @@ impl Service {
         }))
     }
 
-    async fn redeem(&self, call: &Call, ticket: &Ticket) -> Result<Option<(ResultCursor, Redemption)>, Status> {
-        match ticket {
-            Ticket::Empty => return Ok(None),
-            Ticket::PartitionRun(run)
-                if call.session.is_stateless_placement()
-                    || (self.is_stateless_analytical()
-                        && self.0.node.catalog().database(&run.database).is_err()
-                        && self.0.node.stateless_analytical().is_some()) =>
-            {
-                let slice = run.basis.partition.ok_or_else(invalid_ticket)?;
-                return self.redeem_stateless(call, run, Some(slice)).await.map(Some);
-            }
-            Ticket::Run(run)
-                if call.session.is_stateless_placement()
-                    || (self.is_stateless_analytical()
-                        && self.0.node.catalog().database(&run.database).is_err()
-                        && self.0.node.stateless_analytical().is_some()) =>
-            {
-                return self.redeem_stateless(call, run, None).await.map(Some);
-            }
-            _ => {}
-        }
-        let (sql, search_path, connection) = match ticket {
-            Ticket::Empty => return Ok(None),
+    fn route_stateless(&self, call: &Call, run: &QueryRun) -> bool {
+        if call.session.is_stateless_placement() { return true; }
+        let analytical = self.is_stateless_analytical();
+        let absent = analytical && self.0.node.catalog().database(&run.database).is_err();
+        step::stateless_fallback(analytical, absent, absent && self.0.node.stateless_analytical().is_some())
+    }
+
+    async fn ticket_connection<'t>(&self, call: &Call, ticket: &'t Ticket) -> Result<(&'t str, &'t [String], Arc<ConnectionResource>), Status> {
+        let (sql, path, connection) = match ticket {
+            Ticket::Empty => return Err(invalid_ticket()),
             Ticket::Run(run) | Ticket::PartitionRun(run) => (&run.sql, &run.search_path, self.connection(call, &run.database).await?),
             Ticket::Inspect(inspection) => (&inspection.sql, &inspection.search_path, match &inspection.transaction {
                 Some(handle) => Arc::clone(&self.transaction(call, handle)?.connection),
@@ -844,126 +833,144 @@ impl Service {
             }),
             Ticket::Transaction(query) => (&query.sql, &query.search_path, Arc::clone(&self.transaction(call, &query.transaction)?.connection)),
         };
+        Ok((sql, path, connection))
+    }
+
+    async fn redeem(&self, call: &Call, ticket: &Ticket) -> Result<Option<(ResultCursor, Redemption)>, Status> {
+        match ticket {
+            Ticket::Empty => return Ok(None),
+            Ticket::PartitionRun(run)
+                if self.route_stateless(call, run) => {
+                let slice = run.basis.partition.ok_or_else(invalid_ticket)?;
+                return self.redeem_stateless(call, run, Some(slice)).await.map(Some);
+            }
+            Ticket::Run(run)
+                if self.route_stateless(call, run) => {
+                return self.redeem_stateless(call, run, None).await.map(Some);
+            }
+            _ => {}
+        }
+        let (sql, search_path, connection) = self.ticket_connection(call, ticket).await?;
+        self.redeem_catalog(call, ticket, sql, search_path, connection).await.map(Some)
+    }
+
+    async fn redeem_catalog(
+        &self, call: &Call, ticket: &Ticket, sql: &str, search_path: &[String], connection: Arc<ConnectionResource>,
+    ) -> Result<(ResultCursor, Redemption), Status> {
         let mut native = connection.borrow().await?;
         let token = native.state().cancellation().child_token();
         let cancel = token.clone().drop_guard();
-        let options = StatementOptions::with_search_path(search_path.clone());
+        let options = StatementOptions::with_search_path(search_path.to_vec());
         let control = options.parse_control(sql, self.memory()).map_err(status)?;
-        let mut partition_meta: Option<(String, PartitionSliceSpec)> = None;
-        let mut analytical_memory: Option<Arc<MemoryBudget>> = None;
-        let cursor = match (ticket, control.as_ref().map(|control| control.statement())) {
-            (Ticket::Inspect(_), Some(statement)) if statement.is_show() => {
-                let cursor = execute_inspection(&mut native, statement, &token).await?;
-                drop(native);
-                cursor
-            }
-            (Ticket::Run(run), Some(statement))
-                if run.params.is_none() && statement.is_show() && !statement.requires_read_transaction()
-                    && !matches!(statement.kind(), ControlKind::Show(name) if name.starts_with("rtdb_")) => {
+        let mut partition = None;
+        let mut analytical_memory = None;
+        let statement = control.as_ref().map(rtdb_session::AdmittedSqlControl::statement);
+        let cursor = match (ticket, statement) {
+            (_, Some(statement)) if inline_show(ticket, statement) => {
                 let cursor = execute_inspection(&mut native, statement, &token).await?;
                 drop(native);
                 cursor
             }
             (Ticket::Transaction(query), None) => {
                 self.transaction(call, &query.transaction)?;
-                let context = Box::pin(native.admit_statement_read(&token)).await.map_err(status)?
-                    .with_search_path(search_path)
-                    .with_default_valid_time(query.valid_at).map_err(status)?
-                    .with_narrowed_reader_scope(query.member_scope.as_ref()).map_err(status)?
-                    .under_trace_parent(call.trace_parent);
-                let plans = native.shared_plans().cloned();
-                drop(native);
-                let prepared = context.binding().prepare(options, sql, plans.as_ref()).map_err(status)?;
-                if prepared.is_dml() { return Err(invalid_ticket()); }
-                let params = query.params.as_ref()
-                    .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
-                Box::pin(open_query(&prepared, context, params.as_deref(), self.memory())).await?
+                self.transaction_cursor(native, query, options, call, &token).await?
             }
             (Ticket::PartitionRun(run), None) => {
-                let slice = run.basis.partition.ok_or_else(invalid_ticket)?;
-                slice.validate()?;
-                let exact_cut = run.basis.exact_cut().ok_or_else(invalid_ticket)?;
-                let databases = self.0.node.catalog().database_names();
-                let context = Box::pin(native.readmission_for_statement(
-                    &run.basis.query_basis(databases, run.search_path.clone()), Some(exact_cut), &token,
-                )).await.map_err(status)?
-                    .with_default_valid_time(run.basis.valid_at).map_err(status)?
-                    .with_default_valid_time_range(run.basis.valid_range).map_err(status)?
-                    .with_narrowed_reader_scope(run.basis.member_scope.as_ref()).map_err(status)?
-                    .under_trace_parent(call.trace_parent);
-                let plans = native.shared_plans().cloned();
-                drop(native);
-                if let Some(expected_scope) = run.basis.reader_scope_digest
-                    && context.reader_scope_fingerprint() != expected_scope
-                {
-                    return Err(Status::permission_denied("Caller reader scope does not match the partition ticket"));
-                }
-                // Enforce live erasure mask digest before opening or scanning any data.
-                context.require_erasure_digest(&run.database, slice.erase_mask_digest).map_err(status)?;
-                let prepared = context.binding().prepare(options, sql, plans.as_ref()).map_err(status)?;
-                if prepared.is_dml() { return Err(invalid_ticket()); }
-                let range = slice_range(prepared.supports_iid_scan_confinement(), &slice)?;
-                let context = context.with_scan_iid_range(range).map_err(status)?;
-                let isolated = self.analytical_memory();
-                let params = run.params.as_ref()
-                    .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated)).transpose()?;
-                let cursor = Box::pin(open_query(&prepared, context, params.as_deref(), &isolated)).await?;
-                let read_ctx = cursor.statement_read();
-                if let Some(expected_scope) = run.basis.reader_scope_digest
-                    && read_ctx.reader_scope_fingerprint() != expected_scope
-                {
-                    return Err(Status::permission_denied("Caller reader scope does not match the partition ticket"));
-                }
-                read_ctx.require_erasure_digest(&run.database, slice.erase_mask_digest).map_err(status)?;
-                partition_meta = Some((run.database.clone(), slice.into_spec()));
+                let (cursor, slice, isolated) = self.partition_cursor(native, run, options, call, &token).await?;
+                partition = Some((run.database.clone(), slice.into_spec()));
                 analytical_memory = Some(isolated);
                 cursor
             }
-            (Ticket::Run(run), statement) => {
-                let source = match statement.map(SessionControl::kind) {
-                    None => Some(sql.as_str()),
-                    Some(ControlKind::Show(name)) if name == "clock_time" && run.params.is_none() => None,
-                    Some(ControlKind::Show(name)) if name == "snapshot_token" && run.params.is_none() => Some("SELECT SNAPSHOT_TOKEN AS snapshot_token"),
-                    Some(ControlKind::Show(name)) if name == "timezone" && run.params.is_none() => Some("SELECT current_timezone() AS timezone"),
-                    Some(ControlKind::ShowTransactionIsolationLevel) if run.params.is_none() => Some("SELECT 'read committed' AS transaction_isolation"),
-                    _ => return Err(invalid_ticket()),
-                };
-                let databases = self.0.node.catalog().database_names();
-                let context = Box::pin(native.readmission_for_statement(
-                    &run.basis.query_basis(databases, run.search_path.clone()), run.basis.exact_cut(), &token,
-                )).await.map_err(status)?
-                    .with_default_valid_time(run.basis.valid_at).map_err(status)?
-                    .with_default_valid_time_range(run.basis.valid_range).map_err(status)?
-                    .with_narrowed_reader_scope(run.basis.member_scope.as_ref()).map_err(status)?
-                    .under_trace_parent(call.trace_parent);
-                let plans = native.shared_plans().cloned();
-                drop(native);
-                if let Some(expected_scope) = run.basis.reader_scope_digest
-                    && context.reader_scope_fingerprint() != expected_scope
-                {
-                    return Err(Status::permission_denied("Caller reader scope does not match the query ticket"));
-                }
-                if let Some(source) = source {
-                    let prepared = context.binding().prepare(options, source, plans.as_ref()).map_err(status)?;
-                    if prepared.is_dml() { return Err(invalid_ticket()); }
-                    let params = run.params.as_ref()
-                        .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
-                    Box::pin(open_query(&prepared, context, params.as_deref(), self.memory())).await?
-                } else {
-                    context.clock_result().map_err(status)?
-                }
-            }
+            (Ticket::Run(run), statement) => self.run_cursor(native, run, statement, options, call, &token).await?,
             _ => return Err(invalid_ticket()),
         };
         let context = cursor.statement_read();
-        Ok(Some((cursor, Redemption {
-            auth: RedemptionAuth::Catalog(connection),
-            _cancel: cancel,
-            context,
-            partition: partition_meta,
-            analytical_memory,
-            _view: None,
-        })))
+        let read = Redemption {
+            auth: RedemptionAuth::Catalog(connection), _cancel: cancel, context,
+            partition, analytical_memory, _view: None,
+        };
+        Ok((cursor, read))
+    }
+
+    async fn transaction_cursor(
+        &self, mut native: tokio::sync::MappedMutexGuard<'_, Session>, query: &TransactionQuery,
+        options: StatementOptions, call: &Call, token: &CancellationToken,
+    ) -> Result<ResultCursor, Status> {
+        let context = Box::pin(native.admit_statement_read(token)).await.map_err(status)?
+            .with_search_path(&query.search_path)
+            .with_default_valid_time(query.valid_at).map_err(status)?
+            .with_narrowed_reader_scope(query.member_scope.as_ref()).map_err(status)?
+            .under_trace_parent(call.trace_parent);
+        let plans = native.shared_plans().cloned();
+        drop(native);
+        let prepared = context.binding().prepare(options, &query.sql, plans.as_ref()).map_err(status)?;
+        if prepared.is_dml() { return Err(invalid_ticket()); }
+        let params = query.params.as_ref()
+            .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
+        Box::pin(open_query(&prepared, context, params.as_deref(), self.memory())).await
+    }
+
+    async fn partition_cursor(
+        &self, mut native: tokio::sync::MappedMutexGuard<'_, Session>, run: &QueryRun,
+        options: StatementOptions, call: &Call, token: &CancellationToken,
+    ) -> Result<(ResultCursor, PartitionSlice, Arc<MemoryBudget>), Status> {
+        let slice = run.basis.partition.ok_or_else(invalid_ticket)?;
+        slice.validate()?;
+        let exact_cut = run.basis.exact_cut().ok_or_else(invalid_ticket)?;
+        let databases = self.0.node.catalog().database_names();
+        let context = Box::pin(native.readmission_for_statement(
+            &run.basis.query_basis(databases, run.search_path.clone()), Some(exact_cut), token,
+        )).await.map_err(status)?
+            .with_default_valid_time(run.basis.valid_at).map_err(status)?
+            .with_default_valid_time_range(run.basis.valid_range).map_err(status)?
+            .with_narrowed_reader_scope(run.basis.member_scope.as_ref()).map_err(status)?
+            .under_trace_parent(call.trace_parent);
+        let plans = native.shared_plans().cloned();
+        drop(native);
+        partition_scope(run, context.reader_scope_fingerprint())?;
+        // Enforce live erasure mask digest before opening or scanning any data.
+        context.require_erasure_digest(&run.database, slice.erase_mask_digest).map_err(status)?;
+        let prepared = context.binding().prepare(options, &run.sql, plans.as_ref()).map_err(status)?;
+        if prepared.is_dml() { return Err(invalid_ticket()); }
+        let range = slice_range(prepared.supports_iid_scan_confinement(), &slice)?;
+        let context = context.with_scan_iid_range(range).map_err(status)?;
+        let isolated = self.analytical_memory();
+        let params = run.params.as_ref()
+            .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated)).transpose()?;
+        let cursor = Box::pin(open_query(&prepared, context, params.as_deref(), &isolated)).await?;
+        let read_ctx = cursor.statement_read();
+        partition_scope(run, read_ctx.reader_scope_fingerprint())?;
+        read_ctx.require_erasure_digest(&run.database, slice.erase_mask_digest).map_err(status)?;
+        Ok((cursor, slice, isolated))
+    }
+
+    async fn run_cursor(
+        &self, mut native: tokio::sync::MappedMutexGuard<'_, Session>, run: &QueryRun,
+        statement: Option<SessionControl<'_>>, options: StatementOptions, call: &Call, token: &CancellationToken,
+    ) -> Result<ResultCursor, Status> {
+        let source = run_source(run, statement)?;
+        let databases = self.0.node.catalog().database_names();
+        let context = Box::pin(native.readmission_for_statement(
+            &run.basis.query_basis(databases, run.search_path.clone()), run.basis.exact_cut(), token,
+        )).await.map_err(status)?
+            .with_default_valid_time(run.basis.valid_at).map_err(status)?
+            .with_default_valid_time_range(run.basis.valid_range).map_err(status)?
+            .with_narrowed_reader_scope(run.basis.member_scope.as_ref()).map_err(status)?
+            .under_trace_parent(call.trace_parent);
+        let plans = native.shared_plans().cloned();
+        drop(native);
+        if !step::scope_allowed(run.basis.reader_scope_digest.map(|expected| context.reader_scope_fingerprint() == expected)) {
+            return Err(Status::permission_denied("Caller reader scope does not match the query ticket"));
+        }
+        if let Some(source) = source {
+            let prepared = context.binding().prepare(options, source, plans.as_ref()).map_err(status)?;
+            if prepared.is_dml() { return Err(invalid_ticket()); }
+            let params = run.params.as_ref()
+                .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
+            Box::pin(open_query(&prepared, context, params.as_deref(), self.memory())).await
+        } else {
+            context.clock_result().map_err(status)
+        }
     }
 
     /// Redeems `ticket` and pulls its first batch. The caller gets the answer's schema only after that, so a restart
@@ -990,20 +997,31 @@ impl Service {
         let ticket = Ticket::decode(&encoded, &self.ticket_binding(&call)).map_err(|error| call.error(error))?;
         // The ticket of a query names the cut and the erase state that it was described at.
         let continues = matches!(ticket, Ticket::Run(_) | Ticket::PartitionRun(_));
+        let redeemed = self.start_redemption(&call, &ticket, decoded, continues).await?;
+        let Some(first_answer) = redeemed else {
+            return crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)]);
+        };
+        self.answer_stream(call, first_answer, continues).await
+    }
+
+    async fn start_redemption(
+        &self, call: &Call, ticket: &Ticket, decoded: Arc<rtdb_budget::memory::MemoryReservation>, continues: bool,
+    ) -> Result<Option<FirstBatch>, Status> {
         let work = async {
             let _decoded = decoded;
             if rtdb_effects::buggify!("flight_sql::delay_ticket_redemption") {
                 rtdb_effects::yield_now().await;
             }
-            let redeemed = self.redeem_first_batch(&call, &ticket).await?;
-            if let Some(FirstBatch { read, .. }) = &redeemed { drop(read.admit(self, &call).await?); }
+            let redeemed = self.redeem_first_batch(call, ticket).await?;
+            if let Some(FirstBatch { read, .. }) = &redeemed { drop(read.admit(self, call).await?); }
             Ok::<_, Status>(redeemed)
         };
-        let redeemed = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result)
-            .map_err(|error| call.error(page_status(continues, error)))?;
-        let Some(FirstBatch { mut cursor, read, schema, first }) = redeemed else {
-            return crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)]);
-        };
+        call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result)
+            .map_err(|error| call.error(page_status(continues, error)))
+    }
+
+    async fn answer_stream(&self, call: Call, answer: FirstBatch, continues: bool) -> Result<Response<Output<FlightData>>, Status> {
+        let FirstBatch { mut cursor, read, schema, first } = answer;
         let stream_memory = read.analytical_memory.clone().unwrap_or_else(|| Arc::clone(self.memory()));
         let initial = cursor.delivery_grant().await.map_err(|error| page_status(continues, read.told(error)))?;
         let (headers, cutoff) = call.delivery_headers(&initial, true).await?;
@@ -1018,51 +1036,149 @@ impl Service {
             let mut encoder = wire::Encoder::new(&schema, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?;
             let mut first = Some(first);
             loop {
-                if rtdb_effects::buggify!("flight_sql::pause_batch_fetch") {
-                    rtdb_effects::yield_now().await;
-                }
-                drop(read.admit(&service, &_call).await?);
-                let encode = |batch: &FundedBatch| -> Result<_, Status> {
-                    let batch = rtdb_columnar::conform_batch(batch.clone(), &schema, &stream_memory).map_err(status)?;
-                    encoder.declared_batch(&batch, &stream_memory)
-                };
-                let encoded = match first.take() {
-                    Some(batch) => {
-                        let encoded = batch.as_ref().map(encode);
-                        drop(cursor.delivery_grant().await.map_err(|error| read.told(error))?);
-                        encoded
-                    }
-                    None => _call.cancellation.run_until_cancelled(async {
-                        match cursor.encode_next_batch(encode).await {
-                            Ok(encoded) => Ok(encoded),
-                            Err(lost) => Err(read.told(judged_loss(lost, &cursor.statement_read()).await)),
-                        }
-                    }).await.ok_or_else(cancelled)??,
-                };
-                let Some(encoded) = encoded.transpose().inspect_err(|_| cursor.record_consumer_error())? else { break };
+                let Some(encoded) = next_data(&service, &_call, &read, &mut cursor, &mut encoder, &schema, &stream_memory, &mut first).await? else { break; };
                 for data in encoded {
-                    {
-                        if rtdb_effects::buggify!("flight_sql::frame_backpressure") {
-                            rtdb_effects::yield_now().await;
-                        }
-                        let grant = cursor.delivery_grant().await.map_err(|error| read.told(error))?;
-                        // Asked for last, so that no wait lies between the rights of the caller and the frame.
-                        let release = read.admit(&service, &_call).await?;
-                        _call.handoff(grant, release, cutoff.clone())?;
-                    }
+                    handoff_frame(&service, &_call, &read, &mut cursor, cutoff.as_ref()).await?;
                     yield data;
                 }
             }
-            // An empty final fetch can also race revocation.
-            if rtdb_effects::buggify!("flight_sql::delay_final_admission") {
-                rtdb_effects::yield_now().await;
-            }
-            drop(read.admit(&service, &_call).await?);
-            drop(read.context.delivery_grant().await.map_err(|error| read.told(error))?);
+            finish_answer(&service, &_call, &read).await?;
         });
         let stream: Output<FlightData> = Box::pin(stream.map_err(move |error| page_status(continues, error)));
         let mut response = Response::new(stream); *response.metadata_mut() = headers; Ok(response)
     }
+}
+
+fn stateless_ticket_cut(call: &Call, run: &QueryRun, partition: bool) -> Result<Option<LogCut>, Status> {
+    if run.database != call.session.placed_database() {
+        return Err(Status::permission_denied(
+            "This Flight SQL session belongs to another deployment",
+        ));
+    }
+    let exact_cut = match run.basis.cut {
+        Cut::Exact(cut) => Some(cut),
+        Cut::Visible(_) => None,
+        Cut::Snapshot(_) => return Err(invalid_ticket()),
+    };
+    if !step::stateless_cut(partition, exact_cut.is_some()) {
+        return Err(invalid_ticket());
+    }
+    Ok(exact_cut)
+}
+
+fn validate_stateless_reader(
+    opened: &rtdb_session::OpenedStatelessRead, run: &QueryRun, partition: Option<PartitionSlice>,
+) -> Result<(), Status> {
+    if !step::scope_allowed(run.basis.reader_scope_digest.map(|expected| opened.reader.reader_scope_digest() == expected))
+    {
+        return Err(Status::permission_denied(
+            "Caller reader scope does not match the query ticket",
+        ));
+    }
+    if let Some(slice) = partition {
+        slice.validate()?;
+        opened.reader.require_erasure_digest(slice.erase_mask_digest).map_err(status)?;
+    }
+    Ok(())
+}
+
+fn confine_read(
+    admission: StatementAdmission, prepared: &PreparedSql, run: &QueryRun, partition: Option<PartitionSlice>,
+) -> Result<(StatementAdmission, Option<(String, PartitionSliceSpec)>), Status> {
+    Ok(if let Some(slice) = partition {
+        let range = slice_range(prepared.supports_iid_scan_confinement(), &slice)?;
+        (admission.with_scan_iid_range(range).map_err(status)?, Some((run.database.clone(), slice.into_spec())))
+    } else {
+        (admission, None)
+    })
+}
+
+fn partition_scope(run: &QueryRun, actual: [u8; 32]) -> Result<(), Status> {
+    if !step::scope_allowed(run.basis.reader_scope_digest.map(|expected| actual == expected)) {
+        return Err(Status::permission_denied("Caller reader scope does not match the partition ticket"));
+    }
+    Ok(())
+}
+
+fn inline_show(ticket: &Ticket, statement: SessionControl<'_>) -> bool {
+    let run = match ticket {
+        Ticket::Inspect(_) => return statement.is_show(),
+        Ticket::Run(run) => run,
+        Ticket::Transaction(_) | Ticket::PartitionRun(_) | Ticket::Empty => return false,
+    };
+    step::inline_inspection(run.params.is_some(), statement.is_show(), statement.requires_read_transaction(),
+        matches!(statement.kind(), ControlKind::Show(name) if name.starts_with("rtdb_")))
+}
+
+fn run_source<'a>(run: &'a QueryRun, statement: Option<SessionControl<'_>>) -> Result<Option<&'a str>, Status> {
+    let Some(statement) = statement else { return Ok(Some(&run.sql)); };
+    if run.params.is_some() { return Err(invalid_ticket()); }
+    match statement.kind() {
+        ControlKind::Show(name) => show_source(name),
+        ControlKind::ShowTransactionIsolationLevel => Ok(Some("SELECT 'read committed' AS transaction_isolation")),
+        _ => Err(invalid_ticket()),
+    }
+}
+
+fn show_source(name: &str) -> Result<Option<&'static str>, Status> {
+    match name {
+        "clock_time" => Ok(None),
+        "snapshot_token" => Ok(Some("SELECT SNAPSHOT_TOKEN AS snapshot_token")),
+        "timezone" => Ok(Some("SELECT current_timezone() AS timezone")),
+        _ => Err(invalid_ticket()),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn next_data(
+    service: &Service, call: &Call, read: &Redemption, cursor: &mut ResultCursor, encoder: &mut wire::Encoder,
+    schema: &wire::OwnedSchema, stream_memory: &Arc<MemoryBudget>, first: &mut Option<Option<FundedBatch>>,
+) -> Result<Option<Vec<FlightData>>, Status> {
+    if rtdb_effects::buggify!("flight_sql::pause_batch_fetch") {
+        rtdb_effects::yield_now().await;
+    }
+    drop(read.admit(service, call).await?);
+    let encode = |batch: &FundedBatch| -> Result<_, Status> {
+        let batch = rtdb_columnar::conform_batch(batch.clone(), schema, stream_memory).map_err(status)?;
+        encoder.declared_batch(&batch, stream_memory)
+    };
+    let encoded = match first.take() {
+        Some(batch) => {
+            let encoded = batch.as_ref().map(encode);
+            drop(cursor.delivery_grant().await.map_err(|error| read.told(error))?);
+            encoded
+        }
+        None => call.cancellation.run_until_cancelled(async {
+            match cursor.encode_next_batch(encode).await {
+                Ok(encoded) => Ok(encoded),
+                Err(lost) => Err(read.told(judged_loss(lost, &cursor.statement_read()).await)),
+            }
+        }).await.ok_or_else(cancelled)??,
+    };
+    encoded.transpose().inspect_err(|_| cursor.record_consumer_error())
+}
+
+async fn handoff_frame(
+    service: &Service, call: &Call, read: &Redemption, cursor: &mut ResultCursor, cutoff: Option<&rtdb_database::delivery::DeliveryCutoff>,
+) -> Result<(), Status> {
+    if rtdb_effects::buggify!("flight_sql::frame_backpressure") {
+        rtdb_effects::yield_now().await;
+    }
+    let grant = cursor.delivery_grant().await.map_err(|error| read.told(error))?;
+    // Asked for last, so that no wait lies between the rights of the caller and the frame.
+    let release = read.admit(service, call).await?;
+    call.handoff(grant, release, cutoff.cloned())?;
+    Ok(())
+}
+
+async fn finish_answer(service: &Service, call: &Call, read: &Redemption) -> Result<(), Status> {
+    // An empty final fetch can also race revocation.
+    if rtdb_effects::buggify!("flight_sql::delay_final_admission") {
+        rtdb_effects::yield_now().await;
+    }
+    drop(read.admit(service, call).await?);
+    drop(read.context.delivery_grant().await.map_err(|error| read.told(error))?);
+    Ok(())
 }
 
 async fn execute_inspection(native: &mut Session, statement: SessionControl<'_>, token: &CancellationToken) -> Result<ResultCursor, Status> {
@@ -1104,6 +1220,7 @@ fn options(native: &Session) -> StatementOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::step::slice_count;
     use crate::ticket::Binding;
     use rtdb_session::connection::CallerOwner;
     use rtdb_session::portable::{SessionStateKey, SessionStateKeyring};

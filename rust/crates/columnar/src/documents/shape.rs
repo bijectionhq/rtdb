@@ -13,6 +13,9 @@ use super::{canonical, canonical_float_field, compatible_float_cell, copy_float_
 use crate::memory::sole_charge;
 use crate::{ArrowCell, copy_funded_column_refs, from_field, struct_field_cell, to_field};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod shape_step;
+
 /// One page of documents the normaliser shapes.
 #[derive(Clone, Copy)]
 pub enum DocumentPage<'a> {
@@ -71,54 +74,71 @@ pub fn document_struct(lists: Vec<DocumentPage<'_>>, length: usize, memory: &Arc
     canonical_document_struct(&lists, length, memory)
 }
 
+fn join_field(ty: &mut LogicalType, actual: &LogicalType) {
+    if *ty != *actual { *ty = ty.join(actual); }
+}
 
+fn mixed_type(lists: &[DocumentPage<'_>], name: &str, length: usize) -> Result<Option<LogicalType>> {
+    let mut ty = LogicalType::Nothing;
+    let mut present = 0;
+    for list in lists {
+        match list {
+            DocumentPage::Arrow { array, .. } => {
+                if let Some((field, _)) = document_column(array, name) {
+                    let Some(actual) = document_relayout_type(field)? else { return Ok(None); };
+                    if !canonical_union_layouts(field) { return Ok(None); }
+                    join_field(&mut ty, &actual);
+                    present += list.len();
+                }
+            }
+            DocumentPage::Rows(documents) => {
+                present += join_rows(&mut ty, documents, name);
+            }
+        }
+    }
+    if shape_step::needs_nulls(present, length) { ty = ty.maybe(); }
+    Ok(Some(ty))
+}
+
+fn join_rows(ty: &mut LogicalType, documents: &RowDocuments<'_>, name: &str) -> usize {
+    if let Some(declared) = documents.declared.and_then(|columns| columns.get(name)) {
+        join_field(ty, declared);
+    }
+    let mut present = 0;
+    for value in documents.rows.iter().filter_map(|row| row.get(name)) {
+        join_field(ty, &value.logical_type());
+        present += 1;
+    }
+    present
+}
+
+fn backfill_mixed(lists: &[DocumentPage<'_>], name: &str, length: usize, mut ty: LogicalType, memory: &Arc<MemoryBudget>) -> Result<LogicalType> {
+    let depth = struct_backfill_depth(&ty);
+    if depth != 0 {
+        let scratch = length.checked_mul(depth + 1).and_then(|cells| cells.checked_mul(std::mem::size_of::<WriterCell<'_>>())).ok_or_else(overflow)?;
+        let _cells = memory.reserve(scratch)?;
+        let mut cells = Vec::with_capacity(length);
+        cells.extend(lists.iter().flat_map(|list| {
+            let column = match list {
+                DocumentPage::Arrow { array, .. } => document_column(array, name),
+                DocumentPage::Rows(_) => None,
+            };
+            (0..list.len()).map(move |row| match list {
+                DocumentPage::Rows(documents) => documents.rows.get(row).and_then(|row| row.get(name)).map_or(WriterCell::Null, WriterCell::of),
+                DocumentPage::Arrow { .. } => column.map_or(WriterCell::Null, |(field, array)| WriterCell::arrow(field, array, row)),
+            })
+        }));
+        ty = backfilled_nullability(ty, &cells);
+    }
+    Ok(ty)
+}
 
 fn mixed_document_struct(lists: &[DocumentPage<'_>], length: usize, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
     let names = lists.iter().flat_map(DocumentPage::columns).collect::<OrderedSet<_>>();
     let mut layout = Vec::with_capacity(names.len());
     for name in names {
-        let mut ty = LogicalType::Nothing;
-        let mut present = 0;
-        for list in lists {
-            match list {
-                DocumentPage::Arrow { array, .. } => {
-                    if let Some((field, _)) = document_column(array, name) {
-                        let Some(actual) = document_relayout_type(field)? else { return Ok(None); };
-                        if !canonical_union_layouts(field) { return Ok(None); }
-                        if ty != actual { ty = ty.join(&actual); }
-                        present += list.len();
-                    }
-                }
-                DocumentPage::Rows(documents) => {
-                    if let Some(declared) = documents.declared.and_then(|columns| columns.get(name)) {
-                        if &ty != declared { ty = ty.join(declared); }
-                    }
-                    for value in documents.rows.iter().filter_map(|row| row.get(name)) {
-                        let actual = value.logical_type();
-                        if ty != actual { ty = ty.join(&actual); }
-                        present += 1;
-                    }
-                }
-            }
-        }
-        if present < length || present == 0 { ty = ty.maybe(); }
-        let depth = struct_backfill_depth(&ty);
-        if depth != 0 {
-            let scratch = length.checked_mul(depth + 1).and_then(|cells| cells.checked_mul(std::mem::size_of::<WriterCell<'_>>())).ok_or_else(overflow)?;
-            let _cells = memory.reserve(scratch)?;
-            let mut cells = Vec::with_capacity(length);
-            cells.extend(lists.iter().flat_map(|list| {
-                let column = match list {
-                    DocumentPage::Arrow { array, .. } => document_column(array, name),
-                    DocumentPage::Rows(_) => None,
-                };
-                (0..list.len()).map(move |row| match list {
-                    DocumentPage::Rows(documents) => documents.rows.get(row).and_then(|row| row.get(name)).map_or(WriterCell::Null, WriterCell::of),
-                    DocumentPage::Arrow { .. } => column.map_or(WriterCell::Null, |(field, array)| WriterCell::arrow(field, array, row)),
-                })
-            }));
-            ty = backfilled_nullability(ty, &cells);
-        }
+        let Some(ty) = mixed_type(lists, name, length)? else { return Ok(None); };
+        let ty = backfill_mixed(lists, name, length, ty, memory)?;
         layout.push((to_field(name, &ty)?, ty));
     }
 
@@ -150,17 +170,21 @@ fn mixed_document_struct(lists: &[DocumentPage<'_>], length: usize, memory: &Arc
 fn canonical_union_layouts(field: &Field) -> bool {
     match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
-            let mut names = OrderedSet::with_capacity(fields.len());
-            from_field(field).is_ok_and(|ty| matches!(ty, LogicalType::Union(_)))
-                && fields.iter().all(|(_, field)| {
-                    canonical_union_layouts(field) && from_field(field)
-                        .and_then(|ty| crate::leg_name(&ty)).is_ok_and(|name| names.insert(name))
-                })
+            canonical_dense_legs(field, fields)
         }
         DataType::Struct(fields) => fields.iter().all(|field| canonical_union_layouts(field)),
         DataType::List(field) | DataType::FixedSizeList(field, _) => canonical_union_layouts(field),
         _ => true,
     }
+}
+
+fn canonical_dense_legs(field: &Field, fields: &arrow_schema::UnionFields) -> bool {
+    let mut names = OrderedSet::with_capacity(fields.len());
+    from_field(field).is_ok_and(|ty| matches!(ty, LogicalType::Union(_)))
+        && fields.iter().all(|(_, field)| {
+            canonical_union_layouts(field) && from_field(field)
+                .and_then(|ty| crate::leg_name(&ty)).is_ok_and(|name| names.insert(name))
+        })
 }
 
 /// One Arrow document column of Arrow `pages`, `length` rows in all, where their layouts align; `None` where a page's
@@ -172,43 +196,8 @@ pub fn arrow_document_struct(pages: &[&StructArray], length: usize, memory: &Arc
         return bounded_column(memory, bound, || Ok(Arc::new((*first).clone()))).map(Some);
     }
 
-    let mut layout = StructFields::<Field>::new();
-    for page in pages {
-        for field in page.fields() {
-            let Some(previous) = layout.get(field.name()) else {
-                layout.insert(field.name().clone(), field.as_ref().clone());
-                continue;
-            };
-            let merged = if previous.data_type() == field.data_type() && previous.metadata() == field.metadata() {
-                previous.clone().with_nullable(previous.is_nullable() || field.is_nullable())
-            } else if previous.data_type() == &DataType::Null && previous.is_nullable() {
-                field.as_ref().clone().with_nullable(true)
-            } else if field.data_type() == &DataType::Null && field.is_nullable() {
-                previous.clone().with_nullable(true)
-            } else if let Some(merged) = merge_document_fields(previous, field)? {
-                merged
-            } else {
-                return Ok(None);
-            };
-            layout.insert(field.name().clone(), merged);
-        }
-    }
-    let mut output_layout = Vec::with_capacity(layout.len());
-    for (name, field) in layout {
-        let nullable = field.is_nullable() || pages.iter().any(|page| page.column_by_name(&name).is_none());
-        let field = if nullable && matches!(field.data_type(), DataType::Union(..)) {
-            let Some(logical) = document_relayout_type(&field)? else { return Ok(None) };
-            to_field(name, &logical.maybe())?
-        } else {
-            field.with_nullable(nullable)
-        };
-        if pages.iter().any(|page| document_column(page, field.name()).is_some_and(|(source, _)| {
-            source.data_type() != field.data_type() && !canonical_union_layouts(source)
-        })) {
-            return Ok(None);
-        }
-        output_layout.push(field);
-    }
+    let Some(layout) = merge_pages(pages)? else { return Ok(None); };
+    let Some(output_layout) = output_fields(pages, layout)? else { return Ok(None); };
     let mut fields = Vec::with_capacity(output_layout.len());
     let mut columns = Vec::with_capacity(output_layout.len());
     for field in output_layout {
@@ -224,44 +213,101 @@ pub fn arrow_document_struct(pages: &[&StructArray], length: usize, memory: &Arc
     crate::build_struct_array(fields.into(), &columns, length, None).map(Some)
 }
 
+fn merge_pages(pages: &[&StructArray]) -> Result<Option<StructFields<Field>>> {
+    let mut layout = StructFields::<Field>::new();
+    for page in pages {
+        for field in page.fields() {
+            let Some(previous) = layout.get(field.name()) else {
+                layout.insert(field.name().clone(), field.as_ref().clone());
+                continue;
+            };
+            let Some(merged) = merge_page_field(previous, field)? else { return Ok(None); };
+            layout.insert(field.name().clone(), merged);
+        }
+    }
+    Ok(Some(layout))
+}
+
+fn merge_page_field(previous: &Field, field: &Arc<Field>) -> Result<Option<Field>> {
+    let merged = if shape_step::same_layout(previous.data_type() == field.data_type(), previous.metadata() == field.metadata()) {
+        previous.clone().with_nullable(shape_step::nullable_field(previous.is_nullable(), field.is_nullable()))
+    } else if shape_step::null_placeholder(previous.data_type() == &DataType::Null, previous.is_nullable()) {
+        field.as_ref().clone().with_nullable(true)
+    } else if shape_step::null_placeholder(field.data_type() == &DataType::Null, field.is_nullable()) {
+        previous.clone().with_nullable(true)
+    } else if let Some(merged) = merge_document_fields(previous, field)? {
+        merged
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(merged))
+}
+
+fn output_fields(pages: &[&StructArray], layout: StructFields<Field>) -> Result<Option<Vec<Field>>> {
+    let mut output_layout = Vec::with_capacity(layout.len());
+    for (name, field) in layout {
+        let nullable = field.is_nullable() || pages.iter().any(|page| page.column_by_name(&name).is_none());
+        let field = if shape_step::rewrite_union(nullable, matches!(field.data_type(), DataType::Union(..))) {
+            let Some(logical) = document_relayout_type(&field)? else { return Ok(None) };
+            to_field(name, &logical.maybe())?
+        } else {
+            field.with_nullable(nullable)
+        };
+        if !sources_canonical(pages, &field) { return Ok(None); }
+        output_layout.push(field);
+    }
+    Ok(Some(output_layout))
+}
+
+fn sources_canonical(pages: &[&StructArray], field: &Field) -> bool {
+    !pages.iter().any(|page| document_column(page, field.name()).is_some_and(|(source, _)| {
+        source.data_type() != field.data_type() && !canonical_union_layouts(source)
+    }))
+}
+
 pub(super) fn document_column<'a>(page: &'a StructArray, name: &str) -> Option<(&'a Field, &'a ArrayRef)> {
     page.fields().iter().zip(page.columns()).find(|(field, _)| field.name() == name).map(|(field, array)| (field.as_ref(), array))
 }
 
 fn align_document_column(page: &StructArray, field: &Field, selection: Option<&Arc<MemoryBudget>>, scratch: &mut Vec<Arc<MemoryReservation>>) -> Result<ArrayRef> {
     let union = matches!(field.data_type(), DataType::Union(..));
-    match (document_column(page, field.name()), selection) {
-        (Some((source, column)), _) if source.data_type() == field.data_type() => Ok(Arc::clone(column)),
-        (Some((source, column)), Some(selection)) if source.data_type() != &DataType::Null => {
-            let base = source.size().checked_mul(8).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
-            let bound = (0..column.len()).try_fold(base, |bytes, row| {
-                crate::estimate_copy_cell_bytes(source, column.as_ref(), row)?.checked_mul(2)
-                    .and_then(|cell| bytes.checked_add(cell)).ok_or_else(overflow)
-            })?;
-            scratch.push(selection.reserve(bound)?);
-            let rows = (0..column.len()).map(|row| (0, row)).collect::<Vec<_>>();
-            let column = crate::copy_selected_cells(&[column.as_ref()], &rows)?;
-            scratch.push(selection.reserve(crate::arrow_relayout_bound(column.as_ref(), source, field)?)?);
-            crate::relayout_arrow_column(column, source, field).map(|(_, column)| column)
+    if let Some((source, column)) = document_column(page, field.name()) {
+        if source.data_type() == field.data_type() { return Ok(Arc::clone(column)); }
+        if let Some(selection) = selection && source.data_type() != &DataType::Null {
+            return align_selection(column, source, field, selection, scratch);
         }
-        (Some((source, column)), _) if source.data_type() != &DataType::Null || union => {
-            crate::relayout_arrow_column(Arc::clone(column), source, field).map(|(_, column)| column)
+        if shape_step::relayout_source(source.data_type() == &DataType::Null, union) {
+            return crate::relayout_arrow_column(Arc::clone(column), source, field).map(|(_, column)| column);
         }
-        (None, _) if union => {
-            let null = Field::new(field.name(), DataType::Null, true);
-            let array = Arc::new(arrow_array::NullArray::new(page.len()));
-            crate::relayout_arrow_column(array, &null, field).map(|(_, column)| column)
-        }
-        _ => Ok(arrow_array::new_null_array(field.data_type(), page.len())),
+    } else if union {
+        let null = Field::new(field.name(), DataType::Null, true);
+        let array = Arc::new(arrow_array::NullArray::new(page.len()));
+        return crate::relayout_arrow_column(array, &null, field).map(|(_, column)| column);
     }
+    Ok(arrow_array::new_null_array(field.data_type(), page.len()))
+}
+
+fn align_selection(
+    column: &ArrayRef, source: &Field, field: &Field, selection: &Arc<MemoryBudget>, scratch: &mut Vec<Arc<MemoryReservation>>,
+) -> Result<ArrayRef> {
+    let base = source.size().checked_mul(8).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
+    let bound = (0..column.len()).try_fold(base, |bytes, row| {
+        crate::estimate_copy_cell_bytes(source, column.as_ref(), row)?.checked_mul(2)
+            .and_then(|cell| bytes.checked_add(cell)).ok_or_else(overflow)
+    })?;
+    scratch.push(selection.reserve(bound)?);
+    let rows = (0..column.len()).map(|row| (0, row)).collect::<Vec<_>>();
+    let column = crate::copy_selected_cells(&[column.as_ref()], &rows)?;
+    scratch.push(selection.reserve(crate::arrow_relayout_bound(column.as_ref(), source, field)?)?);
+    crate::relayout_arrow_column(column, source, field).map(|(_, column)| column)
 }
 
 fn document_column_bound(page: &StructArray, field: &Field) -> Result<usize> {
     let selected = contains_fixed_size_list(field.data_type());
     let bytes = match document_column(page, field.name()) {
-        Some((source, _)) if selected && (source.data_type() != &DataType::Null || source.data_type() == field.data_type()) => 0,
+        Some((source, _)) if shape_step::selection_funded(selected, source.data_type() == &DataType::Null, source.data_type() == field.data_type()) => 0,
         Some((source, column)) if source.data_type() == field.data_type() => column.get_array_memory_size(),
-        Some((source, column)) if source.data_type() != &DataType::Null || matches!(field.data_type(), DataType::Union(..)) => {
+        Some((source, column)) if shape_step::relayout_source(source.data_type() == &DataType::Null, matches!(field.data_type(), DataType::Union(..))) => {
             column.get_array_memory_size()
                 .checked_add(crate::arrow_relayout_bound(column.as_ref(), source, field)?).ok_or_else(overflow)?
         }
@@ -316,7 +362,7 @@ fn document_relayout_type(field: &Field) -> Result<Option<LogicalType>> {
             DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
             | DataType::RunEndEncoded(_, field) => supported_field(field),
             DataType::Union(fields, UnionMode::Dense) => fields.iter().all(|(_, field)| {
-                supported_field(field) && (!field.is_nullable() || field.data_type() == &DataType::Null)
+                supported_field(field) && shape_step::leg_supported(field.is_nullable(), field.data_type() == &DataType::Null)
             }),
             _ => true,
         }
@@ -351,18 +397,22 @@ impl DocumentCell<'_> {
             let _scratch = memory.reserve(cell.field.size().checked_mul(16).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
             if compatible_float_cell(*cell, *declared) { return cell.observed_type(); }
         }
+        if let Some(observed) = self.try_observed_type(memory) { return Ok(observed); }
+        let _scratch = memory.reserve(self.bound()?)?;
+        Ok(self.value()?.logical_type())
+    }
+
+    fn try_observed_type(&self, memory: &Arc<MemoryBudget>) -> Option<LogicalType> {
         if let Self::Arrow { cell, declared: Some(declared) } = self
             && **declared != LogicalType::Nothing
-            && (canonical::selectable(cell.field)
-                || !cell.array.is_null(cell.row) && canonical::selectable_present_struct(cell.field))
+            && observable(*cell)
             && let Ok(scratch) = cell.observed_type_bytes().and_then(|bytes| memory.reserve(bytes))
             && crate::validate_readable_cell(cell.field, cell.array, declared, cell.row, memory).is_ok()
             && let Ok(observed) = cell.observed_type() {
             drop(scratch);
-            return Ok(observed);
+            return Some(observed);
         }
-        let _scratch = memory.reserve(self.bound()?)?;
-        Ok(self.value()?.logical_type())
+        None
     }
 
     pub fn bound(&self) -> Result<usize> {
@@ -379,6 +429,10 @@ impl DocumentCell<'_> {
             Self::Arrow { cell, .. } => WriterCell::arrow(cell.field, cell.array, cell.row),
         }
     }
+}
+
+fn observable(cell: ArrowCell<'_>) -> bool {
+    canonical::selectable(cell.field) || !cell.array.is_null(cell.row) && canonical::selectable_present_struct(cell.field)
 }
 
 fn canonical_cells_bound(rows: usize) -> Result<usize> {
@@ -413,10 +467,7 @@ fn canonical_cells(
 fn copy_document_floats(
     target: &Field, ty: &LogicalType, cells: &[Option<&DocumentCell<'_>>], memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
-    if !canonical_float_field(target) || !cells.iter().any(|cell| matches!(cell, Some(DocumentCell::Arrow { .. }))) {
-        return Ok(None);
-    }
-    if cells.iter().any(|cell| matches!(cell, Some(DocumentCell::Arrow { cell, declared }) if !compatible_float_cell(*cell, *declared))) {
+    if !float_sources(target, cells) {
         return Ok(None);
     }
     let credit = Credit::new(memory);
@@ -441,6 +492,12 @@ fn copy_document_floats(
     copy_float_cells(target, picks, memory).map(Some)
 }
 
+fn float_sources(target: &Field, cells: &[Option<&DocumentCell<'_>>]) -> bool {
+    canonical_float_field(target)
+        && cells.iter().any(|cell| matches!(cell, Some(DocumentCell::Arrow { .. })))
+        && !cells.iter().any(|cell| matches!(cell, Some(DocumentCell::Arrow { cell, declared }) if !compatible_float_cell(*cell, *declared)))
+}
+
 /// One Arrow document column of `pages`, `length` rows in all, each column copied cell by cell into its canonical
 /// layout: the normaliser's reference path, which every other path matches.
 pub fn canonical_document_struct(
@@ -456,35 +513,14 @@ pub fn canonical_document_struct(
         let mut cells = Vec::with_capacity(length);
         for list in lists {
             let start = cells.len();
-            match list {
-                DocumentPage::Rows(documents) => {
-                    if let Some(declared) = documents.declared.and_then(|columns| columns.get(name))
-                        && ty != *declared {
-                        ty = ty.join(declared);
-                    }
-                    cells.extend(documents.rows.iter().map(|row| row.get(name).map(|value| DocumentCell::Value(Cow::Borrowed(value)))));
-                }
-                DocumentPage::Arrow { array: page, types, .. } => {
-                    if let Some((field, array)) = document_column(page, name) {
-                        let declared = types.get(name).ok_or_else(|| invalid("Document column has no logical type"))?;
-                        if &ty != declared {
-                            ty = ty.join(declared);
-                        }
-                        for row in 0..array.len() {
-                            cells.push(Some(DocumentCell::Arrow { cell: ArrowCell { field, array: array.as_ref(), row }, declared: Some(declared) }));
-                        }
-                    } else {
-                        cells.extend(std::iter::repeat_with(|| None).take(list.len()));
-                    }
-                }
-            }
+            append_page(list, name, &mut ty, &mut cells)?;
             for cell in cells.iter().skip(start).flatten() {
                 let actual = cell.observed_type(memory)?;
                 if ty != actual { ty = ty.join(&actual); }
                 present = present.checked_add(1).ok_or_else(overflow)?;
             }
         }
-        if present < length || present == 0 { ty = ty.maybe(); }
+        if shape_step::needs_nulls(present, length) { ty = ty.maybe(); }
         let cells = cells.iter().map(Option::as_ref).collect::<Vec<_>>();
         let (field, column) = canonical_cells(name, ty, &cells, memory)?;
         schema.push(field);
@@ -493,37 +529,78 @@ pub fn canonical_document_struct(
     crate::build_struct_array(schema.into(), &columns, length, None).map_err(|error| invalid(error.to_string()))
 }
 
+fn append_page<'a>(list: &'a DocumentPage<'a>, name: &str, ty: &mut LogicalType, cells: &mut Vec<Option<DocumentCell<'a>>>) -> Result<()> {
+    match list {
+        DocumentPage::Rows(documents) => {
+            if let Some(declared) = documents.declared.and_then(|columns| columns.get(name)) {
+                join_field(ty, declared);
+            }
+            cells.extend(documents.rows.iter().map(|row| row.get(name).map(|value| DocumentCell::Value(Cow::Borrowed(value)))));
+        }
+        DocumentPage::Arrow { array: page, types, .. } => {
+            if let Some((field, array)) = document_column(page, name) {
+                let declared = types.get(name).ok_or_else(|| invalid("Document column has no logical type"))?;
+                join_field(ty, declared);
+                for row in 0..array.len() {
+                    cells.push(Some(DocumentCell::Arrow { cell: ArrowCell { field, array: array.as_ref(), row }, declared: Some(declared) }));
+                }
+            } else {
+                cells.extend(std::iter::repeat_with(|| None).take(list.len()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn gatherable(field: &Field, ty: &LogicalType, cells: &[Option<&DocumentCell<'_>>]) -> bool {
+    ty.is_unencoded() && cells.iter().flatten().any(|cell| matches!(cell, DocumentCell::Arrow { .. }))
+        && (canonical::selectable(field) || exact_structs(field, cells))
+}
+
+fn exact_structs(field: &Field, cells: &[Option<&DocumentCell<'_>>]) -> bool {
+    canonical::selectable_present_struct(field) && cells.iter().all(|cell| {
+        matches!(cell, Some(DocumentCell::Arrow { cell, .. }) if cell.field == field && !cell.array.is_null(cell.row))
+    })
+}
+
+type GatherSources = rtdb_budget::credit::FundedVec<(ArrayRef, Option<Arc<MemoryReservation>>)>;
+
+fn gather_row_values(
+    ty: &LogicalType, field: &Field, cells: &[Option<&DocumentCell<'_>>], packed_null_bytes: bool,
+    credit: &Credit, memory: &Arc<MemoryBudget>, sources: &mut GatherSources,
+) -> Result<bool> {
+    let row_values = || cells.iter().flatten().filter_map(|cell| match cell { DocumentCell::Value(value) => Some(value.as_ref()), _ => None });
+    if row_values().next().is_none() { return Ok(true); }
+    let mut values = try_funded_vec_with_capacity(cells.len(), credit.allocator())?;
+    values.extend(row_values());
+    let array = Arc::clone(copy_funded_column_refs(ty, &values, memory)?.array());
+    if !(0..array.len()).all(|row| canonical::selectable_cell(ArrowCell { field, array: array.as_ref(), row }, packed_null_bytes)) {
+        return Ok(false);
+    }
+    sources.push((array, None));
+    Ok(true)
+}
+
 fn gather_document_column(
     field: &Field, ty: &LogicalType, cells: &[Option<&DocumentCell<'_>>], memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
-    use crate::{copy_nullable_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes};
-
-    if !ty.is_unencoded()
-        || !cells.iter().flatten().any(|cell| matches!(cell, DocumentCell::Arrow { .. })) {
-        return Ok(None);
-    }
-    let exact_present_structs = !canonical::selectable(field);
-    if exact_present_structs && (!canonical::selectable_present_struct(field) || !cells.iter().all(|cell| {
-        matches!(cell, Some(DocumentCell::Arrow { cell, .. }) if cell.field == field && !cell.array.is_null(cell.row))
-    })) {
-        return Ok(None);
-    }
+    if !gatherable(field, ty, cells) { return Ok(None); }
     let credit = Credit::new(memory);
     let mut sources = try_funded_vec_with_capacity(cells.len(), credit.allocator())?;
     let mut picks = try_funded_vec_with_capacity(cells.len(), credit.allocator())?;
-    let mut previous = None;
     // copy_evaluated_cells clears packed null payloads when it joins multiple chunks.
-    let packed_null_bytes = cells.len() <= 128;
-    let row_values = || cells.iter().flatten().filter_map(|cell| match cell { DocumentCell::Value(value) => Some(value.as_ref()), _ => None });
-    if row_values().next().is_some() {
-        let mut values = try_funded_vec_with_capacity(cells.len(), credit.allocator())?;
-        values.extend(row_values());
-        let array = Arc::clone(copy_funded_column_refs(ty, &values, memory)?.array());
-        if !(0..array.len()).all(|row| canonical::selectable_cell(ArrowCell { field, array: array.as_ref(), row }, packed_null_bytes)) {
-            return Ok(None);
-        }
-        sources.push((array, None));
-    }
+    let packed = shape_step::pack_null_bytes(cells.len());
+    if !gather_row_values(ty, field, cells, packed, &credit, memory, &mut sources)? { return Ok(None); }
+    if !gather_picks(field, cells, packed, memory, &mut sources, &mut picks)? { return Ok(None); }
+    finish_gather(field, &sources, &picks, &credit, memory)
+}
+
+fn gather_picks(
+    field: &Field, cells: &[Option<&DocumentCell<'_>>], packed_null_bytes: bool, memory: &Arc<MemoryBudget>,
+    sources: &mut GatherSources, picks: &mut rtdb_budget::credit::FundedVec<Option<(usize, usize)>>,
+) -> Result<bool> {
+    let exact_present_structs = !canonical::selectable(field);
+    let mut previous = None;
     let mut next_value = 0;
     for cell in cells {
         match cell {
@@ -533,21 +610,39 @@ fn gather_document_column(
                 next_value += 1;
             }
             Some(DocumentCell::Arrow { cell: selected, .. }) => {
-                let ArrowCell { field: source, array: column, row } = *selected;
-                if (!exact_present_structs && !canonical::selectable(source)) || !canonical::selectable_cell(*selected, packed_null_bytes) {
-                    return Ok(None);
+                if !selectable_source(*selected, exact_present_structs, packed_null_bytes) {
+                    return Ok(false);
                 }
-                if previous.is_none_or(|prior| !std::ptr::eq(prior, column)) {
-                    let Some(aligned) = canonical::align(&arrow_array::make_array(column.to_data()), source, field, memory)? else {
-                        return Ok(None);
-                    };
-                    sources.push(aligned);
-                    previous = Some(column);
-                }
-                picks.push(Some((sources.len() - 1, row)));
+                if !append_source(*selected, field, memory, &mut previous, sources)? { return Ok(false); }
+                picks.push(Some((sources.len() - 1, selected.row)));
             }
         }
     }
+    Ok(true)
+}
+
+fn append_source<'a>(
+    cell: ArrowCell<'a>, field: &Field, memory: &Arc<MemoryBudget>,
+    previous: &mut Option<&'a dyn Array>, sources: &mut GatherSources,
+) -> Result<bool> {
+    if previous.is_none_or(|prior| !std::ptr::eq(prior, cell.array)) {
+        let column = arrow_array::make_array(cell.array.to_data());
+        let Some(aligned) = canonical::align(&column, cell.field, field, memory)? else { return Ok(false); };
+        sources.push(aligned);
+        *previous = Some(cell.array);
+    }
+    Ok(true)
+}
+
+fn selectable_source(cell: ArrowCell<'_>, exact: bool, packed: bool) -> bool {
+    (exact || canonical::selectable(cell.field)) && canonical::selectable_cell(cell, packed)
+}
+
+fn finish_gather(
+    field: &Field, sources: &[(ArrayRef, Option<Arc<MemoryReservation>>)], picks: &[Option<(usize, usize)>],
+    credit: &Credit, memory: &Arc<MemoryBudget>,
+) -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
+    use crate::{copy_nullable_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes};
     let mut inputs = try_funded_vec_with_capacity(sources.len(), credit.allocator())?;
     inputs.extend(sources.iter().map(|(array, _)| array.as_ref()));
     let null = estimate_null_copy_cell_bytes(field)?;
@@ -559,11 +654,10 @@ fn gather_document_column(
         size.checked_add(cell.checked_mul(4).ok_or_else(overflow)?).ok_or_else(overflow)
     })?;
     let mut scratch = memory.reserve(bound)?;
-    let array = copy_nullable_cells(&inputs, &picks)?;
+    let array = copy_nullable_cells(&inputs, picks)?;
     sole_charge(&mut scratch)?.settle_to(array.get_array_memory_size())?;
     Ok(Some((array, scratch)))
 }
-
 
 /// One row of a document column as the reference's struct writers see it.
 #[derive(Clone, Copy)]
@@ -609,37 +703,46 @@ fn struct_backfill_depth(ty: &LogicalType) -> usize {
 fn backfilled_nullability(ty: LogicalType, cells: &[WriterCell<'_>]) -> LogicalType {
     let (nullable, inner) = match ty { LogicalType::Maybe(inner) => (true, *inner), other => (false, other) };
     let LogicalType::Struct(children) = inner else { return if nullable { inner.maybe() } else { inner }; };
-    if cells.iter().any(|cell| matches!(cell, WriterCell::ArrowScalar) || matches!(cell, WriterCell::Value(value) if !matches!(value, Value::Struct(_)))) {
+    if cells.iter().any(non_struct_cell) {
         let inner = LogicalType::Struct(children);
         return if nullable { inner.maybe() } else { inner };
     }
     let adjusted = children.into_iter().map(|(name, child)| {
-        let first = cells.iter().position(|cell| cell.field(&name).is_some());
-        let child_cells = match first {
-            None => return (name, child),
-            Some(first) => {
-                let parent_nullable = cells.iter().take(first).any(|cell| matches!(cell, WriterCell::Null));
-                cells.iter().enumerate().map(|(row, cell)| match (row < first, cell) {
-                    (_, WriterCell::Value(Value::Struct(_)) | WriterCell::ArrowStruct(..)) => cell.field(&name).unwrap_or(WriterCell::Null),
-                    (true, WriterCell::Undefined) if !parent_nullable => WriterCell::Null,
-                    (_, WriterCell::Undefined | WriterCell::Null) => WriterCell::Undefined,
-                    (_, WriterCell::Value(_) | WriterCell::ArrowScalar) => WriterCell::Undefined,
-                }).collect::<Vec<_>>()
-            }
-        };
-        let child = backfilled_nullability(child, &child_cells);
-        let child = if child_cells.iter().any(|cell| matches!(cell, WriterCell::Null)) && !matches!(child, LogicalType::Maybe(_)) { child.maybe() } else { child };
-        (name, child)
+        let adjusted = backfill_child(cells, &name, child);
+        (name, adjusted)
     }).collect();
     let inner = LogicalType::Struct(adjusted);
     if nullable { inner.maybe() } else { inner }
+}
+
+fn backfill_child(cells: &[WriterCell<'_>], name: &str, child: LogicalType) -> LogicalType {
+    let Some(first) = cells.iter().position(|cell| cell.field(name).is_some()) else { return child; };
+    let child_cells = backfill_cells(cells, name, first);
+    widen_child(backfilled_nullability(child, &child_cells), &child_cells)
+}
+
+fn non_struct_cell(cell: &WriterCell<'_>) -> bool {
+    matches!(cell, WriterCell::ArrowScalar) || matches!(cell, WriterCell::Value(value) if !matches!(value, Value::Struct(_)))
+}
+
+fn backfill_cells<'a>(cells: &[WriterCell<'a>], name: &str, first: usize) -> Vec<WriterCell<'a>> {
+    let parent_nullable = cells.iter().take(first).any(|cell| matches!(cell, WriterCell::Null));
+    cells.iter().enumerate().map(|(row, cell)| match cell {
+        WriterCell::Value(Value::Struct(_)) | WriterCell::ArrowStruct(..) => cell.field(name).unwrap_or(WriterCell::Null),
+        WriterCell::Undefined if shape_step::backfill_null(row, first, parent_nullable) => WriterCell::Null,
+        WriterCell::Undefined | WriterCell::Null | WriterCell::Value(_) | WriterCell::ArrowScalar => WriterCell::Undefined,
+    }).collect()
+}
+
+fn widen_child(child: LogicalType, cells: &[WriterCell<'_>]) -> LogicalType {
+    let has_null = cells.iter().any(|cell| matches!(cell, WriterCell::Null));
+    if shape_step::widen_child(has_null, matches!(child, LogicalType::Maybe(_))) { child.maybe() } else { child }
 }
 
 /// Builds a column through the kernel boundary: `bound` is drawn before `build` runs, and the new buffers are frozen under it.
 fn bounded_column(memory: &Arc<MemoryBudget>, bound: usize, build: impl FnOnce() -> Result<ArrayRef>) -> Result<ArrayRef> {
     crate::kernel::run_bounded_array(&[], bound, memory, build).map(|column| Arc::clone(column.array()))
 }
-
 
 fn cell_at<T>(cells: &[T], row: usize) -> Result<&T> { cells.get(row).ok_or_else(|| invalid("Document cell is outside its column")) }
 fn overflow() -> Anomaly { invalid("Transaction allocation exceeds address space") }

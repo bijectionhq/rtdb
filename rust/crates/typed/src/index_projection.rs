@@ -1,5 +1,8 @@
 //! Typed declarations and rows as inputs to the shared index model.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod projection_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{
@@ -24,14 +27,14 @@ pub fn staged_projection(def: &TableDef, stage: &StagedIndex) -> Option<Projecti
 }
 
 /// [`ordered_slices`] of the definition that the stage is prepared for.
-pub(crate) fn staged_slices(def: &TableDef, stage: &StagedIndex) -> bool { def.valid_time() || stage.target_expires }
+pub(crate) fn staged_slices(def: &TableDef, stage: &StagedIndex) -> bool { projection_step::needs_slices(def.valid_time(), stage.target_expires) }
 
 fn backfills<'value, 'name>(fields: impl Iterator<Item = &'name str>, field: impl Fn(&str) -> Option<&'value ColumnDef>) -> Option<[u8; 32]> {
     let values: Vec<_> = fields.filter_map(|name| {
         let value = field(name)?.backfill.as_ref()?;
         (*value != Value::Null).then_some((name, value))
     }).collect();
-    (!values.is_empty()).then(|| {
+    projection_step::hash_backfills(values.len()).then(|| {
         let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.index.v1/typed-backfills\0");
         writer.value(&values);
         writer.finalize()
@@ -42,66 +45,102 @@ pub fn staged_projections(def: &TableDef, stage: &StagedIndex) -> impl Iterator<
     staged_projection(def, stage).into_iter()
 }
 
-fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) -> Option<Projection> {
-    let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
-    let (kind, filters, partitions, sums) = match &index.kind {
-        IndexKind::Ordered { columns } => {
-            // Keep a bounded numeric sample alongside a time-ordered posting. The
-            // projection identity includes the retained fields, including staged
-            // additions. Six scalar tags and words plus expiry fit a 64-byte slot.
-            let mut measures = Vec::new();
-            if let [.., kind, instant] = columns.as_slice()
-                && field(kind).is_some_and(|c| c.ty == ColumnType::Int64)
-                && field(instant).is_some_and(|c| c.ty == ColumnType::Timestamp)
-            {
-                let numeric: BTreeSet<_> = def.columns.iter().chain(added)
-                    .filter(|c| matches!(c.ty, ColumnType::Int64 | ColumnType::Float64) && !columns.contains(&c.name))
-                    .map(|c| &c.name).collect();
-                measures.extend(numeric.into_iter().take(6).cloned());
-            }
-            let columns = columns.clone();
-            let ordered = if sliced { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } };
-            (Kind::Ordered(ordered), measures, Vec::new(), Vec::new())
-        }
-        IndexKind::Total { group_by, sums, keeps_erased, on_expire, .. } => {
-            let group_by = group_by.clone();
-            let ordered = match (on_expire, keeps_erased) {
-                (OnExpire::Fold, keeps_erased) => Ordered::ExpiryFoldedTotal { group_by, keeps_erased: *keeps_erased },
-                (OnExpire::Drop, true) => Ordered::KeptTotal { group_by },
-                (OnExpire::Drop, false) => Ordered::Total { group_by },
-            };
-            let sums = sums.iter().map(|column| match field(column)?.ty {
-                ColumnType::Int64 => Some(SumColumn::Int64(column.clone())),
-                ColumnType::Decimal { precision, scale } => Some(SumColumn::Decimal { column: column.clone(), precision, scale }),
-                _ => None,
-            }).collect::<Option<_>>()?;
-            (Kind::Ordered(ordered), Vec::new(), Vec::new(), sums)
-        }
-        IndexKind::Text { column, analyzer, filter_fields } =>
-            (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new(), Vec::new()),
-        IndexKind::Vector { column, filter_fields, model, router, .. } => {
-            let ColumnType::Vector { dims } = &field(column)?.ty else { return None };
-            let kind = Kind::Vector { column: column.clone(), dimensions: *dims, encoding: VectorEncoding::Typed { model: model.clone() }, router: *router };
-            (kind, filter_fields.clone(), Vec::new(), Vec::new())
-        }
-        IndexKind::Spatial { column, partition_fields } =>
-            (Kind::Spatial { column: column.clone(), encoding: SpatialEncoding::TypedPoint }, Vec::new(), partition_fields.clone(), Vec::new()),
-    };
-    let retained = filters.iter().filter(|_| matches!(index.kind, IndexKind::Ordered { .. })).map(String::as_str);
+fn ordered_measures<'a>(
+    def: &TableDef, added: &[ColumnDef], columns: &[String], field: impl Fn(&str) -> Option<&'a ColumnDef>,
+) -> Vec<String> {
+    // Keep a bounded numeric sample alongside a time-ordered posting. The
+    // projection identity includes the retained fields, including staged
+    // additions. Six scalar tags and words plus expiry fit a 64-byte slot.
+    let [.., kind, instant] = columns else { return Vec::new() };
+    if !projection_step::sample_suffix(
+        field(kind).is_some_and(|c| c.ty == ColumnType::Int64),
+        field(instant).is_some_and(|c| c.ty == ColumnType::Timestamp),
+    ) {
+        return Vec::new();
+    }
+    let numeric: BTreeSet<_> = def.columns.iter().chain(added)
+        .filter(|c| projection_step::retain_measure(
+            c.ty == ColumnType::Int64, c.ty == ColumnType::Float64, columns.contains(&c.name),
+        ))
+        .map(|c| &c.name).collect();
+    let count = projection_step::sample_count(numeric.len());
+    numeric.into_iter().take(count).cloned().collect()
+}
+
+fn total_order(group_by: Vec<String>, on_expire: &OnExpire, keeps_erased: &bool) -> Ordered {
+    match (on_expire, keeps_erased) {
+        (OnExpire::Fold, keeps_erased) => Ordered::ExpiryFoldedTotal { group_by, keeps_erased: *keeps_erased },
+        (OnExpire::Drop, true) => Ordered::KeptTotal { group_by },
+        (OnExpire::Drop, false) => Ordered::Total { group_by },
+    }
+}
+
+fn total_sums<'a>(sums: &[String], field: impl Fn(&str) -> Option<&'a ColumnDef>) -> Option<Vec<SumColumn>> {
+    sums.iter().map(|column| match field(column)?.ty {
+        ColumnType::Int64 => Some(SumColumn::Int64(column.clone())),
+        ColumnType::Decimal { precision, scale } => Some(SumColumn::Decimal { column: column.clone(), precision, scale }),
+        _ => None,
+    }).collect()
+}
+
+fn typed_recipe<'a>(
+    index: &IndexDef, filters: &[String], field: impl Fn(&str) -> Option<&'a ColumnDef> + Copy,
+) -> Option<[u8; 32]> {
+    let ordered = matches!(index.kind, IndexKind::Ordered { .. });
+    let retained = filters.iter().filter(|_| ordered).map(String::as_str);
     let backfills = backfills(index.fields().chain(retained), field);
-    let canonical_floats = matches!(index.kind, IndexKind::Ordered { .. } | IndexKind::Spatial { .. })
-        && index.fields().any(|name| field(name).is_some_and(|column| column.ty == ColumnType::Float64));
-    let typed_recipe = if canonical_floats {
+    if projection_step::float_recipe(
+        ordered,
+        matches!(index.kind, IndexKind::Spatial { .. }),
+        index.fields().any(|name| field(name).is_some_and(|column| column.ty == ColumnType::Float64)),
+    ) {
         let mut digest = Sha256::new_with_prefix(b"rtdb.index.v1/canonical-float-keys\0");
         if let Some(backfills) = backfills { digest.update(backfills); }
         Some(digest.finalize().into())
     } else {
         backfills
+    }
+}
+
+fn row_order(columns: Vec<String>, sliced: bool) -> Ordered {
+    if sliced { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } }
+}
+
+fn vector_dimensions(column: &ColumnDef) -> Option<u16> {
+    match column.ty {
+        ColumnType::Vector { dims } => Some(dims),
+        _ => None,
+    }
+}
+
+fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) -> Option<Projection> {
+    let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
+    let (kind, filters, partitions, sums) = match &index.kind {
+        IndexKind::Ordered { columns } => {
+            let measures = ordered_measures(def, added, columns, field);
+            let ordered = row_order(columns.clone(), sliced);
+            (Kind::Ordered(ordered), measures, Vec::new(), Vec::new())
+        }
+        IndexKind::Total { group_by, sums, keeps_erased, on_expire, .. } => {
+            let ordered = total_order(group_by.clone(), on_expire, keeps_erased);
+            let sums = total_sums(sums, field)?;
+            (Kind::Ordered(ordered), Vec::new(), Vec::new(), sums)
+        }
+        IndexKind::Text { column, analyzer, filter_fields } =>
+            (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new(), Vec::new()),
+        IndexKind::Vector { column, filter_fields, model, router, .. } => {
+            let dims = vector_dimensions(field(column)?)?;
+            let kind = Kind::Vector { column: column.clone(), dimensions: dims, encoding: VectorEncoding::Typed { model: model.clone() }, router: *router };
+            (kind, filter_fields.clone(), Vec::new(), Vec::new())
+        }
+        IndexKind::Spatial { column, partition_fields } =>
+            (Kind::Spatial { column: column.clone(), encoding: SpatialEncoding::TypedPoint }, Vec::new(), partition_fields.clone(), Vec::new()),
     };
+    let typed_recipe = typed_recipe(index, &filters, field);
     Some(Projection { kind, filters, partitions, sums, typed_recipe })
 }
 
-pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time() || def.expires }
+pub fn ordered_slices(def: &TableDef) -> bool { projection_step::needs_slices(def.valid_time(), def.expires) }
 
 /// Check only the names used by declarations that can retain contributions.
 /// A total with an unresolved sum has no projection. Leave its diagnosis
@@ -173,7 +212,10 @@ pub fn expiry_group(defined: &Defined, identity: [u8; 32], now: i64, image: &Ima
 }
 
 pub fn keeps_on_erase(projection: &Projection) -> bool {
-    matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. }))
+    projection_step::keep_erasure(
+        matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. })),
+        matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { keeps_erased: true, .. })),
+    )
 }
 
 pub fn folds_expired(projection: &Projection) -> bool {
@@ -195,7 +237,7 @@ pub fn groups_kept_erasures(projection: &Projection) -> bool {
         Kind::Ordered(Ordered::KeptTotal { group_by } | Ordered::ExpiryFoldedTotal { group_by, keeps_erased: true }) => group_by,
         _ => return false,
     };
-    !group_by.is_empty() || !projection.sums.is_empty()
+    projection_step::grouped_residue(group_by.len(), projection.sums.len())
 }
 
 pub fn kept_group(defined: &Defined, projection: &Projection, row: &dyn RowImage) -> Result<Option<KeptGroup>> {
@@ -203,9 +245,10 @@ pub fn kept_group(defined: &Defined, projection: &Projection, row: &dyn RowImage
         "A kept event does not match an admitted total projection");
     let checked = AdmittedKeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields))?;
     let carry = checked.contribution(row).ok_or_else(invalid)?;
-    if carry.summary().sums.is_empty()
-        && rtdb_value::index_key::split_ordered_place(carry.group()).is_some_and(|(_, fields)| fields.is_empty())
-    {
+    if projection_step::omit_group(
+        carry.summary().sums.len(),
+        rtdb_value::index_key::split_ordered_place(carry.group()).is_some_and(|(_, fields)| fields.is_empty()),
+    ) {
         return Ok(None);
     }
     KeptGroup::new(carry.group().to_vec(), carry.summary().sums.clone()).ok_or_else(invalid).map(Some)
@@ -257,11 +300,10 @@ impl<'a> CoveredFilter<'a> {
             Some(filter) => std::slice::from_ref(filter),
             None => &[],
         };
-        let covered = |column: &Column| match column {
-            Column::Id => true,
-            Column::Field(name) => fields.contains(name),
-            _ => false,
-        };
+        let covered = |column: &Column| projection_step::covered_column(
+            matches!(column, Column::Id),
+            matches!(column, Column::Field(name) if fields.contains(name)),
+        );
         Self { fields, terms: terms.iter().filter(|term| term.references_only(&covered)).collect() }
     }
 

@@ -1,0 +1,1126 @@
+{
+  "summary": "Regional import claims, peer endpoints, fence ledger recovery, disposal, founder authority, and object retirement.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/region_recovery/installer.rs",
+    "rust/crates/cell/src/peer.rs",
+    "rust/crates/cell/src/control/fence_recovery.rs",
+    "rust/crates/cell/src/disposal.rs",
+    "rust/crates/cell-records/src/records/founder_authority.rs",
+    "rust/crates/unit-store/src/retirement.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::installer_step::source_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::installer_step::binding_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::installer_step::cut_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::installer_step::origin_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::installer_step::birth_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::installer_step::route_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::installer_step::release_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::installer_step::take_claim": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::installer_step::return_claim": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::installer_step::rebind_allowed": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::installer_step::lookup": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+    "proof::peer_step::digit": "rust/crates/cell/src/peer/peer_step.rs",
+    "proof::peer_step::uppercase": "rust/crates/cell/src/peer/peer_step.rs",
+    "proof::peer_step::lowercase": "rust/crates/cell/src/peer/peer_step.rs",
+    "proof::peer_step::label_byte": "rust/crates/cell/src/peer/peer_step.rs",
+    "proof::peer_step::label_body": "rust/crates/cell/src/peer/peer_step.rs",
+    "proof::peer_step::label_length": "rust/crates/cell/src/peer/peer_step.rs",
+    "proof::peer_step::label_edges": "rust/crates/cell/src/peer/peer_step.rs",
+    "proof::peer_step::valid_label": "rust/crates/cell/src/peer/peer_step.rs",
+    "proof::peer_step::host_length": "rust/crates/cell/src/peer/peer_step.rs",
+    "proof::peer_step::use_request_floor": "rust/crates/cell/src/peer/peer_step.rs",
+    "proof::fence_recovery_step::drain_floor": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+    "proof::fence_recovery_step::page_covers": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+    "proof::fence_recovery_step::empty_ledger": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+    "proof::fence_recovery_step::stamp_action": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+    "proof::fence_recovery_step::same_branch": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+    "proof::fence_recovery_step::after_cursor": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+    "proof::fence_recovery_step::accept_seal": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+    "proof::fence_recovery_step::cursor_valid": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+    "proof::fence_recovery_step::annex_mark": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+    "proof::fence_recovery_step::writer_presence": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+    "proof::disposal_step::selected_end": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::increment_deferrals": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::backoff_factor": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::cap_delay": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::remaining_retry": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::retention_retry": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::resume_now": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::expiry_wait": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::after_retention": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::name_action": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::founder_authority_step::trust_index": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::current_index": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::same_anchor": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::same_founder": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::same_birth": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::effective_watermark": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::inheritance": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::installed": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::seed_to_remove": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::inherited_raise": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::retirement_step::erase_path": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+    "proof::retirement_step::mount_matches": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+    "proof::retirement_step::listed_object": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+    "proof::retirement_step::listed_candidate": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+    "proof::retirement_step::read_candidate": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+    "proof::retirement_step::initial_sample": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+    "proof::retirement_step::existing_sample": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+    "proof::retirement_step::tagged_record": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+    "proof::retirement_step::transfer_change": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+    "proof::retirement_step::local_history": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+    "proof::laws::release_needs_a_different_replacement": "verification/verus/w13_c09_steps/laws.rs",
+    "proof::laws::a_label_fits_as_a_host": "verification/verus/w13_c09_steps/laws.rs",
+    "proof::laws::a_page_covers_its_drain": "verification/verus/w13_c09_steps/laws.rs",
+    "proof::laws::retained_retry_stays_in_window": "verification/verus/w13_c09_steps/laws.rs",
+    "proof::laws::newest_revision_is_current": "verification/verus/w13_c09_steps/laws.rs",
+    "proof::laws::settled_rows_cannot_survive_both_filters": "verification/verus/w13_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w13_c09_installer_source_matches": {
+      "defect": "Accepts a claim matching only one source coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    database && cell\n}",
+          "replace": "    database || cell\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "source_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_installer_binding_matches": {
+      "defect": "Ignores the destination Cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    replacement && source && partner\n}",
+          "replace": "    replacement && source\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "binding_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_installer_cut_matches": {
+      "defect": "Ignores a substituted root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    database && version && root\n}",
+          "replace": "    database && version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "cut_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_installer_origin_matches": {
+      "defect": "Ignores the certified time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    source && version && time\n}",
+          "replace": "    source && version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "origin_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_installer_birth_matches": {
+      "defect": "Accepts changed birth terms.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    digest && terms && named\n}",
+          "replace": "    digest && named\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "birth_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_installer_route_matches": {
+      "defect": "Accepts a new incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    pool && database && incarnation\n}",
+          "replace": "    pool && database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "route_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_installer_release_matches": {
+      "defect": "Releases a different replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    source && replacement && operation\n}",
+          "replace": "    source && operation\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "release_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_installer_take_claim": {
+      "defect": "Takes a returned claim again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    if !ours { return Take::OtherSource; }\n    match claim {\n        Claim::Returned => Take::TakenBack,\n        Claim::Open | Claim::Vouched => Take::Held,\n    }\n}",
+          "replace": "    if !ours { return Take::OtherSource; }\n    Take::Held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "take_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_installer_return_claim": {
+      "defect": "Gives up a vouched claim on a used-id refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    match claim {\n        Claim::Returned => Return::AlreadyBack,\n        Claim::Vouched if !elsewhere => Return::Keep,\n        Claim::Open | Claim::Vouched => Return::Release,\n    }\n}",
+          "replace": "    match claim {\n        Claim::Returned => Return::AlreadyBack,\n        Claim::Open | Claim::Vouched => Return::Release,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "return_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_installer_rebind_allowed": {
+      "defect": "Reuses the released id.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    !same_replacement\n}",
+          "replace": "    same_replacement\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "rebind_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_installer_lookup": {
+      "defect": "Treats another intent as an exact retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "find": "    if released && !same { Lookup::Nothing }\n    else if released || !same { Lookup::Elsewhere }\n    else if exact { Lookup::Bound }\n    else { Lookup::Otherwise }\n}",
+          "replace": "    if released && !same { Lookup::Nothing }\n    else if released || !same { Lookup::Elsewhere }\n    else { Lookup::Bound }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_peer_digit": {
+      "defect": "Excludes the first ASCII digit character.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    byte >= 48 && byte <= 57\n}",
+          "replace": "    byte > 48 && byte <= 57\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "function": "digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_peer_uppercase": {
+      "defect": "Excludes the first ASCII uppercase character.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    byte >= 65 && byte <= 90\n}",
+          "replace": "    byte > 65 && byte <= 90\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "function": "uppercase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_peer_lowercase": {
+      "defect": "Excludes the first ASCII lowercase character.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    byte >= 97 && byte <= 122\n}",
+          "replace": "    byte > 97 && byte <= 122\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "function": "lowercase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_peer_label_byte": {
+      "defect": "Forbids internal hyphens.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    digit(byte) || uppercase(byte) || lowercase(byte) || byte == 45\n}",
+          "replace": "    digit(byte) || uppercase(byte) || lowercase(byte)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "function": "label_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_peer_label_body": {
+      "defect": "Rejects every nonempty valid label body.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    let mut i = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= bytes.len(),\n            forall|j: int| 0 <= j < i ==> dns_octet(#[trigger] bytes@[j]),\n        decreases bytes.len() - i,\n    ))]\n    while i < bytes.len() {\n        if !label_byte(bytes[i]) { return false; }\n        i += 1;\n    }\n    true\n}",
+          "replace": "    bytes.len() == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "function": "label_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_peer_label_length": {
+      "defect": "Excludes a maximum-length label.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    len > 0 && len <= 63\n}",
+          "replace": "    len > 0 && len < 63\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "function": "label_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_peer_label_edges": {
+      "defect": "Allows a trailing hyphen.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    bytes[0] != 45 && bytes[bytes.len() - 1] != 45\n}",
+          "replace": "    bytes[0] != 45\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "function": "label_edges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_peer_valid_label": {
+      "defect": "Accepts a leading hyphen.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    label_length(bytes.len()) && label_edges(bytes) && label_body(bytes)\n}",
+          "replace": "    label_length(bytes.len()) && label_body(bytes)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "function": "valid_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_peer_host_length": {
+      "defect": "Allows an overlong DNS name.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    len > 0 && len <= 253\n}",
+          "replace": "    len > 0 && len <= 254\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "function": "host_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_peer_use_request_floor": {
+      "defect": "Selects the shorter exchange timeout.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "find": "    timeout < floor\n}",
+          "replace": "    timeout > floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_step.rs",
+          "function": "use_request_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_fence_recovery_drain_floor": {
+      "defect": "Invents a drain mark for an unobserved home.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "find": "    match drained { Some(lsn) => lsn, None => 0 }\n}",
+          "replace": "    match drained { Some(lsn) => lsn, None => 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "function": "drain_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_fence_recovery_page_covers": {
+      "defect": "Refuses a page exactly at the drain mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "find": "    read >= through\n}",
+          "replace": "    read > through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "function": "page_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_fence_recovery_empty_ledger": {
+      "defect": "Loses sealed IDs on a floorless continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "find": "    !continued && !stamped\n}",
+          "replace": "    !stamped\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "function": "empty_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_fence_recovery_stamp_action": {
+      "defect": "Treats a lost stamp as an unstamped first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "find": "    match stamp {\n        Some(value) => StampAction::Read(value),\n        None if continued => StampAction::Lost,\n        None => StampAction::Unstamped,\n    }\n}",
+          "replace": "    match stamp {\n        Some(value) => StampAction::Read(value),\n        None => StampAction::Unstamped,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "function": "stamp_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_fence_recovery_same_branch": {
+      "defect": "Merges pages across a change of sealing boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "find": "    floor && issuer && sealed_below\n}",
+          "replace": "    floor && issuer\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "function": "same_branch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_fence_recovery_after_cursor": {
+      "defect": "Accepts the cursor itself as a new id.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "find": "    match after { None => true, Some(previous) => id > previous }\n}",
+          "replace": "    match after { None => true, Some(previous) => id >= previous }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "function": "after_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_fence_recovery_accept_seal": {
+      "defect": "Accepts duplicate sealed ids within a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "find": "    advances && fresh\n}",
+          "replace": "    advances\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "function": "accept_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_fence_recovery_cursor_valid": {
+      "defect": "Follows a continuation without a last sealed id.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "find": "    match last { None => false, Some(id) => next == id }\n}",
+          "replace": "    match last { None => true, Some(id) => next == id }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "function": "cursor_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_fence_recovery_annex_mark": {
+      "defect": "Treats an unreadable annex as evidence of absence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "find": "    match contains {\n        None => Mark::Unreadable,\n        Some(true) => Mark::Marked,\n        Some(false) => Mark::Unmarked,\n    }\n}",
+          "replace": "    match contains {\n        None => Mark::Unmarked,\n        Some(true) => Mark::Marked,\n        Some(false) => Mark::Unmarked,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "function": "annex_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_fence_recovery_writer_presence": {
+      "defect": "Interprets a missing membership view as a confirmed absence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "find": "    match live {\n        Some(true) => Presence::Live,\n        Some(false) => Presence::Absent,\n        None => Presence::Unknown,\n    }\n}",
+          "replace": "    match live {\n        Some(true) => Presence::Live,\n        Some(false) | None => Presence::Absent,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
+          "function": "writer_presence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_disposal_selected_end": {
+      "defect": "Publishes erasure against a different end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    ended && recorded == selected\n}",
+          "replace": "    ended || recorded == selected\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "selected_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_disposal_increment_deferrals": {
+      "defect": "Does not advance the backoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    count.saturating_add(1)\n}",
+          "replace": "    count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "increment_deferrals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_disposal_backoff_factor": {
+      "defect": "Stops doubling one deferral too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    match deferrals {\n        0 => 1,\n        1 => 2,\n        2 => 4,\n        3 => 8,\n        4 => 16,\n        _ => 32,\n    }\n}",
+          "replace": "    match deferrals {\n        0 => 1,\n        1 => 2,\n        2 => 4,\n        3 => 8,\n        _ => 16,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "backoff_factor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_disposal_cap_delay": {
+      "defect": "Omits the maximum deferral delay.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    if delay > maximum { maximum } else { delay }\n}",
+          "replace": "    delay\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "cap_delay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_disposal_remaining_retry": {
+      "defect": "Allows immediate retry on an expired retention time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    if until_ms < earliest { earliest } else { until_ms }\n}",
+          "replace": "    until_ms\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "remaining_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_disposal_retention_retry": {
+      "defect": "Ignores the early check for a retained end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    if next > latest { latest } else { next }\n}",
+          "replace": "    next\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "retention_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_disposal_resume_now": {
+      "defect": "Reschedules completed erasure on a short pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    !gone && stopped\n}",
+          "replace": "    stopped\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "resume_now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_disposal_expiry_wait": {
+      "defect": "Defers a record exactly at its expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    if now < expires { Some(expires) } else { None }\n}",
+          "replace": "    if now <= expires { Some(expires) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "expiry_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_disposal_after_retention": {
+      "defect": "Checks the last retained microsecond instead of its successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    through.saturating_add(1)\n}",
+          "replace": "    through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "after_retention",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_disposal_name_action": {
+      "defect": "Retires a name rebound to another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    if !ours { return NameAction::Keep; }\n    match retiring {\n        Some(stamp) => NameAction::ForgetName(stamp),\n        None => NameAction::MarkRetiring,\n    }\n}",
+          "replace": "    if !ours { return NameAction::MarkRetiring; }\n    match retiring {\n        Some(stamp) => NameAction::ForgetName(stamp),\n        None => NameAction::MarkRetiring,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "name_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_founder_authority_trust_index": {
+      "defect": "Excludes the newest recorded revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "find": "    if revision > count as u64 { None } else { Some((revision - 1) as usize) }\n}",
+          "replace": "    if revision >= count as u64 { None } else { Some((revision - 1) as usize) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "function": "trust_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_founder_authority_current_index": {
+      "defect": "Points past the current revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "find": "    if count == 0 { None } else { Some(count - 1) }\n}",
+          "replace": "    if count == 0 { None } else { Some(count) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "function": "current_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_founder_authority_same_anchor": {
+      "defect": "Deduplicates distinct trust anchors of equal length.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "find": "    if left.len() != right.len() { return false; }\n    let mut i = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= left.len(),\n            left.len() == right.len(),\n            forall|j: int| 0 <= j < i ==> #[trigger] left@[j] == right@[j],\n        decreases left.len() - i,\n    ))]\n    while i < left.len() {\n        if left[i] != right[i] { return false; }\n        i += 1;\n    }\n    true\n}",
+          "replace": "    left.len() == right.len()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "function": "same_anchor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_founder_authority_same_founder": {
+      "defect": "Allows a founder from another Cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "find": "    cell && database\n}",
+          "replace": "    cell || database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "function": "same_founder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_founder_authority_same_birth": {
+      "defect": "Ignores the commissioning pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "find": "    founder && pool\n}",
+          "replace": "    founder\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "function": "same_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_founder_authority_effective_watermark": {
+      "defect": "Moves the absent watermark to the Unix epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "find": "    match recorded { Some(at) => at, None => i64::MIN }\n}",
+          "replace": "    match recorded { Some(at) => at, None => 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "function": "effective_watermark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_founder_authority_inheritance": {
+      "defect": "Opens a founder before settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "find": "    match record {\n        None => Inheritance::Commission,\n        Some((entry, true)) => Inheritance::Open(entry),\n        Some((_, false)) => Inheritance::Settle,\n    }\n}",
+          "replace": "    match record {\n        None => Inheritance::Commission,\n        Some((entry, _)) => Inheritance::Open(entry),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "function": "inheritance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_founder_authority_installed": {
+      "defect": "Answers for a losing founder write.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "find": "    if applied { Some(value) } else { None }\n}",
+          "replace": "    if applied { None } else { Some(value) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "function": "installed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_founder_authority_seed_to_remove": {
+      "defect": "Leaves a live birth seed attached.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "find": "    match observed {\n        Some((record, true)) => Some(record),\n        Some((_, false)) | None => None,\n    }\n}",
+          "replace": "    match observed {\n        Some((record, false)) => Some(record),\n        Some((_, true)) | None => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "function": "seed_to_remove",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_founder_authority_inherited_raise": {
+      "defect": "Selects an inherited bound that would lower the live declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "find": "    match (certified, held) {\n        (Some(bound), Some(current)) if bound <= current => None,\n        (bound, _) => bound,\n    }\n}",
+          "replace": "    certified\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "function": "inherited_raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_retirement_erase_path": {
+      "defect": "Sends ephemeral objects through durable erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "find": "    if ephemeral { ErasePath::Lease } else { ErasePath::Store }\n}",
+          "replace": "    if ephemeral { ErasePath::Store } else { ErasePath::Lease }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "function": "erase_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_retirement_mount_matches": {
+      "defect": "Allows a probe from another register prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "find": "    namespace && prefix\n}",
+          "replace": "    namespace\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "function": "mount_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_retirement_listed_object": {
+      "defect": "Drops the name of the unsealed family.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "find": "    match row {\n        Ok(Some(key)) => Ok(key),\n        Ok(None) => Err(RowError::Invalid),\n        Err(key) => Err(RowError::Unsealed(key)),\n    }\n}",
+          "replace": "    match row {\n        Ok(Some(key)) => Ok(key),\n        Ok(None) | Err(_) => Err(RowError::Invalid),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "function": "listed_object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_retirement_listed_candidate": {
+      "defect": "Reopens a settled listing entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "find": "    if settled { None } else { Some(object) }\n}",
+          "replace": "    Some(object)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "function": "listed_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_retirement_read_candidate": {
+      "defect": "Conflates a failed read with a settled admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "find": "    match read {\n        Ok(settled) => Ok(listed_candidate(object, settled)),\n        Err(error) => Err(error),\n    }\n}",
+          "replace": "    match read {\n        Ok(settled) => Ok(listed_candidate(object, settled)),\n        Err(_) => Ok(None),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "function": "read_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_retirement_initial_sample": {
+      "defect": "Discards the tag from a successful probe creation.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "find": "    match created { Some(tag) => Some((initial, tag)), None => None }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "function": "initial_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_retirement_existing_sample": {
+      "defect": "Refuses an occupied probe with a readable register.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "find": "    match observed { Some(sample) => Ok(sample), None => Err(()) }\n}",
+          "replace": "    Err(())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "function": "existing_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_retirement_tagged_record": {
+      "defect": "Writes a tag without the encoded admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "find": "    let mut bytes = header.to_vec();\n    bytes.extend_from_slice(&payload);\n    bytes\n}",
+          "replace": "    header.to_vec()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "function": "tagged_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_retirement_transfer_change": {
+      "defect": "Admits an invalid recovery destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "find": "    if valid { Ok(destination) } else { Err(()) }\n}",
+          "replace": "    Ok(destination)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "function": "transfer_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c09_retirement_local_history": {
+      "defect": "Accepts history already registered at a remote bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "find": "    if local { Ok(()) } else { Err(()) }\n}",
+          "replace": "    Ok(())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_step.rs",
+          "function": "local_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

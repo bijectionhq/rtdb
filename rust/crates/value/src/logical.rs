@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod logical_step;
+
 use crate::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use crate::ordered::{StructFields, OrderedSet};
@@ -73,7 +76,7 @@ pub enum LogicalType {
 impl LogicalType {
     /// True when this type is already a single unencoded leaf leg (`Null` or `Scalar`).
     pub fn is_plain_leg(&self) -> bool {
-        matches!(self, Self::Null | Self::Scalar(_))
+        logical_step::plain_leg(matches!(self, Self::Null), matches!(self, Self::Scalar(_)))
     }
 
     /// True when this type's unencoded legs are exactly `{Null}` without allocating a set.
@@ -83,21 +86,23 @@ impl LogicalType {
             Self::Nothing => false,
             Self::Maybe(value) => matches!(value.as_ref(), Self::Nothing) || value.is_only_null(),
             Self::RunEndEncoded { value, .. } => value.is_only_null(),
-            Self::Union(legs) => {
-                let mut saw_null = false;
-                for leg in legs {
-                    if matches!(leg, Self::Nothing) {
-                        continue;
-                    }
-                    if !leg.is_only_null() {
-                        return false;
-                    }
-                    saw_null = true;
-                }
-                saw_null
-            }
+            Self::Union(legs) => Self::only_null_legs(legs),
             _ => false,
         }
+    }
+
+    fn only_null_legs(legs: &OrderedSet<Self>) -> bool {
+        let mut saw_null = false;
+        for leg in legs {
+            if matches!(leg, Self::Nothing) {
+                continue;
+            }
+            if !leg.is_only_null() {
+                return false;
+            }
+            saw_null = true;
+        }
+        saw_null
     }
 
     /// True when any unencoded leg equals `Self::Scalar(scalar)` without allocating.
@@ -135,18 +140,26 @@ impl LogicalType {
         }
     }
 
+    fn union_storage(legs: &OrderedSet<Self>, mut bytes: usize) -> Result<usize> {
+        let overflow = || Anomaly::from_code(crate::errors::TYPE_SIZE, "Logical type size exceeds usize");
+        for leg in legs {
+            bytes = bytes.checked_add(256).and_then(|n| logical_step::leg_bytes(n, leg.retained_bytes().ok()?)).ok_or_else(overflow)?;
+        }
+        Ok(bytes)
+    }
+
     /// Includes inline storage and owned capacities, with conservative tree-node overhead.
     pub fn retained_bytes(&self) -> Result<usize> {
         let mut bytes = std::mem::size_of::<Self>();
         let overflow = || Anomaly::from_code(crate::errors::TYPE_SIZE, "Logical type size exceeds usize");
         match self {
             Self::Scalar(ScalarType::Timestamp { timezone: Some(timezone), .. }) => bytes = bytes.checked_add(timezone.capacity()).ok_or_else(overflow)?,
-            Self::List { element, .. } | Self::Maybe(element) | Self::RunEndEncoded { value: element, .. } => bytes = bytes.checked_add(element.retained_bytes()?).ok_or_else(overflow)?,
+            Self::List { element, .. } | Self::Maybe(element) | Self::RunEndEncoded { value: element, .. } => bytes = logical_step::leg_bytes(bytes, element.retained_bytes()?).ok_or_else(overflow)?,
             Self::Struct(fields) => for (name, ty) in fields {
-                bytes = bytes.checked_add(256).and_then(|n| n.checked_add(name.capacity())).and_then(|n| n.checked_add(std::mem::size_of::<String>())).ok_or_else(overflow)?;
-                bytes = bytes.checked_add(ty.retained_bytes()?).ok_or_else(overflow)?;
+                bytes = logical_step::field_bytes(bytes, name.capacity(), std::mem::size_of::<String>()).ok_or_else(overflow)?;
+                bytes = logical_step::leg_bytes(bytes, ty.retained_bytes()?).ok_or_else(overflow)?;
             },
-            Self::Union(legs) => for leg in legs { bytes = bytes.checked_add(256).and_then(|n| n.checked_add(leg.retained_bytes().ok()?)).ok_or_else(overflow)?; },
+            Self::Union(legs) => return Self::union_storage(legs, bytes),
             _ => {}
         }
         Ok(bytes)
@@ -208,6 +221,26 @@ impl LogicalType {
         let mut nullable = false;
         let mut single: Option<Self> = None;
         let mut flat: Option<OrderedSet<Self>> = None;
+        fn push_value(value: LogicalType, nullable: bool, single: &mut Option<LogicalType>, flat: &mut Option<OrderedSet<LogicalType>>) {
+            if let Some(set) = flat.as_mut() {
+                set.insert(value);
+            } else if let Some(existing) = single.take() {
+                if existing == value {
+                    *single = Some(existing);
+                } else {
+                    let mut set = OrderedSet::new();
+                    set.insert(existing);
+                    if nullable {
+                        set.insert(LogicalType::Null);
+                    }
+                    set.insert(value);
+                    *flat = Some(set);
+                }
+            } else {
+                *single = Some(value);
+            }
+        }
+
         fn push(leg: LogicalType, nullable: &mut bool, single: &mut Option<LogicalType>, flat: &mut Option<OrderedSet<LogicalType>>) {
             match leg {
                 LogicalType::Nothing => {}
@@ -226,47 +259,33 @@ impl LogicalType {
                         push(value, nullable, single, flat);
                     }
                 }
-                value => {
-                    if let Some(set) = flat.as_mut() {
-                        set.insert(value);
-                    } else if let Some(existing) = single.take() {
-                        if existing == value {
-                            *single = Some(existing);
-                        } else {
-                            let mut set = OrderedSet::new();
-                            // Preserve null-before-second-leg ordering only when null arrived first.
-                            // When single was present before null, single goes first.
-                            set.insert(existing);
-                            if *nullable {
-                                set.insert(LogicalType::Null);
-                            }
-                            set.insert(value);
-                            *flat = Some(set);
-                        }
-                    } else if *nullable {
-                        // Null was seen before this first non-null value; remember order in case a second non-null arrives.
-                        *single = Some(value);
-                    } else {
-                        *single = Some(value);
-                    }
-                }
+                value => push_value(value, *nullable, single, flat),
             }
         }
-        let mut null_before_single = false;
-        for leg in legs {
-            if single.is_none() && flat.is_none() && !nullable && matches!(leg, LogicalType::Null) {
-                null_before_single = true;
-            }
-            if flat.is_none() && null_before_single && !matches!(leg, LogicalType::Nothing | LogicalType::Null)
-                && let Some(first) = single.take()
-            {
+        fn promote_prefix(single: &mut Option<LogicalType>, flat: &mut Option<OrderedSet<LogicalType>>) {
+            if let Some(first) = single.take() {
                 let mut set = OrderedSet::new();
                 set.insert(LogicalType::Null);
                 set.insert(first);
-                flat = Some(set);
+                *flat = Some(set);
+            }
+        }
+
+        let mut null_before_single = false;
+        for leg in legs {
+            if logical_step::starts_with_null(single.is_some(), flat.is_some(), nullable, matches!(leg, LogicalType::Null)) {
+                null_before_single = true;
+            }
+            if logical_step::materialize_prefix(flat.is_some(), null_before_single, !matches!(leg, LogicalType::Nothing | LogicalType::Null))
+            {
+                promote_prefix(&mut single, &mut flat);
             }
             push(leg, &mut nullable, &mut single, &mut flat);
         }
+        Self::finish_legs(single, flat, nullable)
+    }
+
+    fn finish_legs(single: Option<Self>, flat: Option<OrderedSet<Self>>, nullable: bool) -> Self {
         if let Some(set) = flat {
             return Self::from_legs_set(set);
         }
@@ -280,7 +299,7 @@ impl LogicalType {
     /// A union keeps its null leg where it was first seen.
     fn from_legs_set(legs: OrderedSet<Self>) -> Self {
         let nullable = legs.contains(&Self::Null);
-        let values = legs.len() - usize::from(nullable);
+        let values = logical_step::non_null_count(legs.len(), nullable);
         if values == 0 { return Self::Null; }
         if values == 1 {
             let value = legs.into_iter().find(|leg| *leg != Self::Null).unwrap_or(Self::Nothing);
@@ -344,7 +363,7 @@ impl LogicalType {
     /// Null and bottom return an unsupported-run-end-type error.
     pub fn run_end_encoded(self, width: RunEndWidth) -> Result<Self> {
         let value = match self { Self::RunEndEncoded { value, .. } => *value, value => value };
-        if matches!(value, Self::Nothing | Self::Null) {
+        if !logical_step::run_end_allowed(matches!(value, Self::Nothing), matches!(value, Self::Null)) {
             return Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Null and bottom have no run-end encoding"));
         }
         Ok(Self::RunEndEncoded { width, value: Box::new(value) })
@@ -352,6 +371,17 @@ impl LogicalType {
 
     pub fn absent_contribution(has_put_rows: bool) -> Self {
         if has_put_rows { Self::Null } else { Self::Nothing }
+    }
+
+    fn joins_nullable_scalar(&self, other: &Self) -> bool {
+        let Self::Maybe(inner) = self else { return false; };
+        let Self::Scalar(scalar) = inner.as_ref() else { return false; };
+        match other {
+            Self::Null => true,
+            Self::Scalar(right) => scalar == right,
+            Self::Maybe(value) => matches!(value.as_ref(), Self::Scalar(right) if scalar == right),
+            _ => false,
+        }
     }
 
     pub fn join(&self, other: &Self) -> Self {
@@ -362,14 +392,15 @@ impl LogicalType {
             (Self::Null, Self::Null) => Self::Null,
             (Self::Scalar(_), Self::Null) => Self::Maybe(Box::new(self.clone())),
             (Self::Null, Self::Scalar(_)) => Self::Maybe(Box::new(other.clone())),
-            (Self::Maybe(a), Self::Scalar(b)) if matches!(a.as_ref(), Self::Scalar(x) if x == b) => self.clone(),
-            (Self::Scalar(a), Self::Maybe(b)) if matches!(b.as_ref(), Self::Scalar(x) if x == a) => other.clone(),
-            (Self::Maybe(a), Self::Maybe(b)) if matches!((a.as_ref(), b.as_ref()), (Self::Scalar(x), Self::Scalar(y)) if x == y) => self.clone(),
-            (Self::Maybe(a), Self::Null) if matches!(a.as_ref(), Self::Scalar(_)) => self.clone(),
-            (Self::Null, Self::Maybe(b)) if matches!(b.as_ref(), Self::Scalar(_)) => other.clone(),
-            (a, b) if a == b && a.is_unencoded() => a.clone(),
-            _ => Self::join_all([self, other]),
+            _ => self.join_composite(other),
         }
+    }
+
+    fn join_composite(&self, other: &Self) -> Self {
+        if self.joins_nullable_scalar(other) { return self.clone(); }
+        if other.joins_nullable_scalar(self) { return other.clone(); }
+        if self == other && self.is_unencoded() { return self.clone(); }
+        Self::join_all([self, other])
     }
 
     pub fn join_all<'a>(types: impl IntoIterator<Item = &'a Self>) -> Self {
@@ -379,28 +410,34 @@ impl LogicalType {
     /// Legs keep the order they were first seen in; lists of one kind, and all structs, merge into the slot of the first.
     fn join_iter(types: &mut dyn Iterator<Item = &Self>) -> Self {
         enum Slot { Leg(LogicalType), List(ListKind, LogicalType), Struct }
+        fn merge_list(slots: &mut Vec<Slot>, kind: ListKind, element: LogicalType) {
+            match slots.iter_mut().find_map(|slot| match slot {
+                Slot::List(existing, old) if *existing == kind => Some(old),
+                _ => None,
+            }) {
+                Some(old) => *old = old.join(&element),
+                None => slots.push(Slot::List(kind, element)),
+            }
+        }
+
+        fn add_leg(slots: &mut Vec<Slot>, structs: &mut Vec<StructFields<LogicalType>>, leg: LogicalType) {
+            match leg {
+                LogicalType::List { kind, element } => merge_list(slots, kind, *element),
+                LogicalType::Struct(children) => {
+                    if structs.is_empty() { slots.push(Slot::Struct); }
+                    structs.push(children);
+                }
+                other => if !slots.iter().any(|slot| matches!(slot, Slot::Leg(existing) if *existing == other)) { slots.push(Slot::Leg(other)); },
+            }
+        }
+
         let mut slots: Vec<Slot> = Vec::new();
         let mut structs: Vec<StructFields<Self>> = Vec::new();
         for ty in types {
-            ty.visit_unencoded_legs(&mut |leg| {
-                match leg {
-                    Self::List { kind, element } => match slots.iter_mut().find_map(|slot| match slot { Slot::List(existing, old) if *existing == kind => Some(old), _ => None }) {
-                        Some(old) => *old = old.join(&element),
-                        None => slots.push(Slot::List(kind, *element)),
-                    },
-                    Self::Struct(children) => {
-                        if structs.is_empty() { slots.push(Slot::Struct); }
-                        structs.push(children);
-                    }
-                    other => if !slots.iter().any(|slot| matches!(slot, Slot::Leg(existing) if *existing == other)) { slots.push(Slot::Leg(other)); },
-                }
-            });
+            ty.visit_unencoded_legs(&mut |leg| add_leg(&mut slots, &mut structs, leg));
         }
         if slots.is_empty() { return Self::Nothing; }
-        let mut merged_struct = (!structs.is_empty()).then(|| {
-            let names: OrderedSet<&String> = structs.iter().flat_map(|fields| fields.keys()).collect();
-            names.into_iter().map(|name| (name.clone(), Self::join_iter(&mut structs.iter().map(|fields| fields.get(name).unwrap_or(&Self::Null))))).collect::<StructFields<_>>()
-        });
+        let mut merged_struct = Self::merge_structs(&structs);
         Self::from_unencoded_legs(slots.into_iter().map(|slot| match slot {
             Slot::Leg(leg) => leg,
             Slot::List(kind, element) => Self::List { kind, element: Box::new(element) },
@@ -408,47 +445,68 @@ impl LogicalType {
         }))
     }
 
+    fn merge_structs(structs: &[StructFields<Self>]) -> Option<StructFields<Self>> {
+        (!structs.is_empty()).then(|| {
+            let names: OrderedSet<&String> = structs.iter().flat_map(|fields| fields.keys()).collect();
+            names.into_iter().map(|name| (name.clone(), Self::join_iter(&mut structs.iter().map(|fields| fields.get(name).unwrap_or(&Self::Null))))).collect::<StructFields<_>>()
+        })
+    }
+
     fn is_period_bound(&self) -> bool {
         match self {
             Self::Maybe(bound) => bound.is_period_bound(),
-            Self::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(zone) }) => zone == "UTC",
+            Self::Scalar(ScalarType::Timestamp { unit, timezone: Some(zone) }) => logical_step::period_unit(*unit == TimeUnit::Microsecond, zone == "UTC"),
             _ => false,
         }
     }
 
+    fn validate_union(legs: &OrderedSet<Self>) -> Result<()> {
+        let count = logical_step::non_null_count(legs.len(), legs.contains(&Self::Null));
+        if !logical_step::valid_union(count) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "A union requires at least two non-null legs"));
+        }
+        for leg in legs {
+            let plain = matches!(leg, Self::Null | Self::Scalar(_) | Self::List { .. } | Self::Struct(_));
+            if !logical_step::valid_union_leg(plain, leg.is_unencoded()) {
+                return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "Union legs must be plain monomorphic types"));
+            }
+            leg.validate()?;
+        }
+        Ok(())
+    }
+
+    fn validate_run_child(value: &Self) -> Result<()> {
+        if !logical_step::valid_run_child(matches!(value, Self::Nothing), matches!(value, Self::Null), matches!(value, Self::RunEndEncoded { .. })) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "Invalid run-end value type"));
+        }
+        value.validate()
+    }
+
+    fn validate_list(kind: &ListKind, element: &Self) -> Result<()> {
+        if matches!(kind, ListKind::FixedSizeList(size) if !logical_step::valid_width(*size)) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "Negative fixed-size list width"));
+        }
+        element.validate()?;
+        // A period has its bounds in microseconds. Bounds of another unit would be read as so many microseconds.
+        if *kind == ListKind::TimestampTzRange && !element.is_period_bound() {
+            return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "The bounds of a period are timestamps in microseconds with the time zone UTC"));
+        }
+        Ok(())
+    }
+
+    fn validate_maybe(value: &Self) -> Result<()> {
+        if !matches!(value, Self::Scalar(_) | Self::List { .. } | Self::Struct(_)) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "Maybe requires a non-null monomorphic value type"));
+        }
+        value.validate()
+    }
+
     pub fn validate(&self) -> Result<()> {
         match self {
-            Self::Maybe(value) if !matches!(value.as_ref(), Self::Scalar(_) | Self::List { .. } | Self::Struct(_)) => {
-                return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "Maybe requires a non-null monomorphic value type"));
-            }
-            Self::Maybe(value) => value.validate()?,
-            Self::Union(legs) => {
-                if legs.iter().filter(|leg| **leg != Self::Null).count() < 2 {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "A union requires at least two non-null legs"));
-                }
-                for leg in legs {
-                    if !matches!(leg, Self::Null | Self::Scalar(_) | Self::List { .. } | Self::Struct(_)) || !leg.is_unencoded() {
-                        return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "Union legs must be plain monomorphic types"));
-                    }
-                    leg.validate()?;
-                }
-            }
-            Self::RunEndEncoded { value, .. } => {
-                if matches!(value.as_ref(), Self::Nothing | Self::Null | Self::RunEndEncoded { .. }) {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "Invalid run-end value type"));
-                }
-                value.validate()?;
-            }
-            Self::List { kind, element } => {
-                if matches!(kind, ListKind::FixedSizeList(size) if *size < 0) {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "Negative fixed-size list width"));
-                }
-                element.validate()?;
-                // A period has its bounds in microseconds. Bounds of another unit would be read as so many microseconds.
-                if *kind == ListKind::TimestampTzRange && !element.is_period_bound() {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "The bounds of a period are timestamps in microseconds with the time zone UTC"));
-                }
-            }
+            Self::Maybe(value) => Self::validate_maybe(value)?,
+            Self::Union(legs) => Self::validate_union(legs)?,
+            Self::RunEndEncoded { value, .. } => Self::validate_run_child(value)?,
+            Self::List { kind, element } => Self::validate_list(kind, element)?,
             Self::Struct(children) => { for child in children.values() { child.validate()?; } }
             Self::Scalar(scalar) => scalar.validate()?,
             Self::Nothing | Self::Null => {}
@@ -460,9 +518,9 @@ impl LogicalType {
 impl ScalarType {
     pub fn validate(&self) -> Result<()> {
         let invalid = match self {
-            Self::FixedSizeBinary(width) => *width < 0,
-            Self::Decimal { bit_width, .. } => !matches!(bit_width, 32 | 64 | 128 | 256),
-            Self::Time { unit, bit_width } => *bit_width != if *unit >= TimeUnit::Microsecond { 64 } else { 32 },
+            Self::FixedSizeBinary(width) => !logical_step::valid_width(*width),
+            Self::Decimal { bit_width, .. } => !logical_step::decimal_width(*bit_width),
+            Self::Time { unit, bit_width } => *bit_width != logical_step::time_width(*unit >= TimeUnit::Microsecond),
             _ => false,
         };
         if invalid { Err(Anomaly::from_code(crate::errors::INVALID_TYPE, format!("Invalid scalar type {self:?}"))) } else { Ok(()) }

@@ -1,0 +1,111 @@
+//! Failure attribution, safe operation labels and removal diagnostics.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+pub(super) enum FileEvidence {
+    Aside,
+    Again,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn allowed(byte: u8) -> bool {
+    97 <= byte <= 122 || byte == 95 || byte == 45
+}
+
+pub open spec fn label(bytes: Seq<u8>) -> bool {
+    bytes.len() > 0 && forall|i: int| 0 <= i < bytes.len() ==> allowed(#[trigger] bytes[i])
+}
+
+pub open spec fn actionable(transient: bool, exhausted: bool, closed: bool) -> bool {
+    !transient && !exhausted && !closed
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (allowed(byte)),
+))]
+pub(super) fn operation_byte(byte: u8) -> bool {
+    (b'a' <= byte && byte <= b'z') || byte == b'_' || byte == b'-'
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (label(bytes@)),
+))]
+pub(super) fn operation_label(bytes: &[u8]) -> bool {
+    if bytes.is_empty() { return false; }
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            0 < bytes@.len(),
+            i <= bytes@.len(),
+            forall|j: int| 0 <= j < i ==> allowed(#[trigger] bytes@[j]),
+        decreases bytes@.len() - i,
+    ))]
+    while i < bytes.len() {
+        if !operation_byte(bytes[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == page,
+))]
+pub(super) fn page_number(page: usize) -> u64 {
+    page as u64
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (unread > 0 && actionable(transient, exhausted, closed)),
+))]
+pub(super) fn can_blame(unread: usize, transient: bool, exhausted: bool, closed: bool) -> bool {
+    unread > 0 && !transient && !exhausted && !closed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (files > 0 || stays_warm),
+))]
+pub(super) fn specific_refusal(files: usize, stays_warm: bool) -> bool {
+    files > 0 || stays_warm
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Aside) <==> unjudged,
+        (out is Again) <==> !unjudged,
+))]
+pub(super) const fn file_evidence(unjudged: bool) -> FileEvidence {
+    if unjudged { FileEvidence::Aside } else { FileEvidence::Again }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (closed > 0, open > 0),
+))]
+pub(super) fn unit_details(closed: usize, open: usize) -> (bool, bool) {
+    (closed != 0, open != 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (unread || tables_refused),
+))]
+pub(super) fn unjudged_removal(unread: bool, tables_refused: bool) -> bool {
+    unread || tables_refused
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if tables == 0 { None } else { Some(deadline) },
+))]
+pub(super) fn unread_details(tables: usize, deadline: Option<i64>) -> Option<Option<i64>> {
+    if tables == 0 { None } else { Some(deadline) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (files != 0),
+))]
+pub(super) fn report_refusals(files: usize) -> bool {
+    files != 0
+}

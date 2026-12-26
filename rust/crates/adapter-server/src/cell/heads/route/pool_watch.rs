@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_watch_step;
+
 use std::collections::{BTreeMap, HashMap};
 
 use logkeeper_contract::{
@@ -60,18 +63,19 @@ struct PageChanges {
 
 impl PageChanges {
     fn counter_scopes(&self) -> impl Iterator<Item = &proto::ServingScope> {
-        self.by_database.values().filter(|change| change.value.committed.is_some())
-            .filter_map(|change| change.value.scope.as_ref())
+        self.by_database.values().filter_map(|change| {
+            pool_watch_step::counter_scope(change.value.committed.is_some(), change.value.scope.as_ref())
+        })
     }
 
     fn check_transport(&self, encoded_len: usize) -> Reply<()> {
-        if encoded_len > MAX_GRPC_MESSAGE_BYTES {
-            return Err(self.first.clone().map_or_else(
-                || Reason::Internal(Empty {}),
-                |item| cell_item_bytes_refusal(item, MAX_GRPC_MESSAGE_BYTES),
-            ));
+        if pool_watch_step::transport_fits(encoded_len, MAX_GRPC_MESSAGE_BYTES) {
+            return Ok(());
         }
-        Ok(())
+        Err(match pool_watch_step::transport_failure(self.first.clone()) {
+            pool_watch_step::TransportFailure::Internal => Reason::Internal(Empty {}),
+            pool_watch_step::TransportFailure::Item(item) => cell_item_bytes_refusal(item, MAX_GRPC_MESSAGE_BYTES),
+        })
     }
 }
 
@@ -264,7 +268,7 @@ impl PoolWatch {
     pub(super) fn require_reach(
         &self, node: &NodeHeads, pool: &str, capability: Option<&AdmittedCapability>, reads: Option<Result<bool>>,
     ) -> Reply<()> {
-        let held = capability.zip(reads.as_ref()).map(|(capability, reads)| self.held(node, capability, reads.as_ref().ok().copied()));
+        let held = capability.zip(reads.as_ref()).map(|(capability, reads)| self.held(node, capability, pool_watch_step::read_grant(reads)));
         match (pool_reach(in_pool(pool, self.pool.as_str()), held), reads) {
             (PoolReach::Served, _) => Ok(()),
             (PoolReach::NotThisPool, _) => Err(Reason::InvalidRequest(Default::default())),
@@ -775,20 +779,24 @@ fn wire_event(
 
 fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_lifecycle::Kind {
     use proto::pool_watch_lifecycle::Kind;
-    if forked {
-        return Kind::Forked;
-    }
-    match kind {
+    let ordinary = match kind {
         FeedChangeKind::Hot { .. } => Kind::Woken,
-        FeedChangeKind::Cold { .. } => Kind::Parked,
+        FeedChangeKind::Cold { .. } | FeedChangeKind::Quarantined => Kind::Parked,
         FeedChangeKind::Suspended => Kind::Suspended,
         FeedChangeKind::Resuming => Kind::Resumed,
-        FeedChangeKind::Quarantined => Kind::Parked,
         FeedChangeKind::RowDue { .. } => Kind::Unspecified,
-        FeedChangeKind::Ended(FeedEndKind::Lost) => Kind::Lost,
-        FeedChangeKind::Ended(FeedEndKind::Dropped) => Kind::Dropped,
-        FeedChangeKind::Ended(FeedEndKind::Continued) => Kind::Continued,
-        FeedChangeKind::Ended(FeedEndKind::Split) => Kind::Split,
+        FeedChangeKind::Ended(end) => ended_kind(*end),
+    };
+    pool_watch_step::lifecycle(forked, ordinary, Kind::Forked)
+}
+
+fn ended_kind(end: FeedEndKind) -> proto::pool_watch_lifecycle::Kind {
+    use proto::pool_watch_lifecycle::Kind;
+    match end {
+        FeedEndKind::Lost => Kind::Lost,
+        FeedEndKind::Dropped => Kind::Dropped,
+        FeedEndKind::Continued => Kind::Continued,
+        FeedEndKind::Split => Kind::Split,
     }
 }
 
@@ -910,9 +918,12 @@ pub(super) async fn seal_step(
     verifier
         .check_seal_step(current, prior, feed_key, genesis, seal)
         .await
-        .map_err(|error| match error {
-            logkeeper_contract::Refusal::Corrupted | logkeeper_contract::Refusal::Equivocated { .. } => incomplete(),
-            error => refusal(&rtdb_log::log_error(error)),
+        .map_err(|error| match pool_watch_step::seal_failure(
+            matches!(&error, logkeeper_contract::Refusal::Corrupted),
+            matches!(&error, logkeeper_contract::Refusal::Equivocated { .. }),
+        ) {
+            pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
+            pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(error)),
         })
 }
 
@@ -1065,16 +1076,18 @@ fn request_position<'a>(cell: &str, selection: &'a PoolWatchSelection) -> Reply<
     let Some(prior) = &selection.prior else {
         return Ok(None);
     };
-    if prior.cell.as_str() != cell
-        || !selection.intervals.iter().all(|range| prior.intervals.iter().any(|existing| existing.covers(range)))
-    {
+    let same_cell = prior.cell.as_str() == cell;
+    let covered = selection.intervals.iter().all(|range| {
+        prior.intervals.iter().any(|existing| existing.covers(range))
+    });
+    if !pool_watch_step::resume_allowed(same_cell, covered) {
         return Err(Reason::InvalidRequest(Default::default()));
     }
     Ok(prior.cursor.as_ref())
 }
 
 fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {
-    if ranges.is_empty() {
+    if !pool_watch_step::ranges_present(ranges.len()) {
         return Err(Reason::InvalidRequest(Default::default()));
     }
     ranges
@@ -1084,15 +1097,15 @@ fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {
 }
 
 fn u128_of(bytes: &[u8]) -> Option<u128> {
-    Some(u128::from_be_bytes(bytes.try_into().ok()?))
+    pool_watch_step::database_bytes(bytes).map(u128::from_be_bytes)
 }
 
 /// A head or segment that does not verify leaves the page incomplete. One of another replication policy is told
 /// as that: it is no damage, and a client that starts again would meet it again.
 fn unverified(refused: logkeeper_contract::Refusal) -> Reason {
-    match refused {
-        logkeeper_contract::Refusal::OtherReplication { .. } => refusal(&rtdb_log::log_error(refused)),
-        _ => incomplete(),
+    match pool_watch_step::genesis_failure(matches!(&refused, logkeeper_contract::Refusal::OtherReplication { .. })) {
+        pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(refused)),
+        pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
     }
 }
 
@@ -1104,16 +1117,20 @@ fn expired() -> Reason {
     Reason::CursorExpired(proto::refusal::CursorExpired::default())
 }
 
+fn keeper_fault(refused: &logkeeper_contract::Refusal) -> FeedFault {
+    match refused {
+        logkeeper_contract::Refusal::Corrupted => FeedFault::Corrupted,
+        logkeeper_contract::Refusal::Malformed => FeedFault::Malformed,
+        logkeeper_contract::Refusal::NotInScope => FeedFault::NotInScope,
+        _ => FeedFault::Keeper,
+    }
+}
+
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
     let (fault, refused) = match error {
         FeedPollError::InvalidReplaySpan => (FeedFault::Span, None),
         FeedPollError::MalformedFrame { .. } => (FeedFault::Corrupted, None),
-        FeedPollError::KeeperRefused(refused) => (match refused {
-            logkeeper_contract::Refusal::Corrupted => FeedFault::Corrupted,
-            logkeeper_contract::Refusal::Malformed => FeedFault::Malformed,
-            logkeeper_contract::Refusal::NotInScope => FeedFault::NotInScope,
-            _ => FeedFault::Keeper,
-        }, Some(refused)),
+        FeedPollError::KeeperRefused(refused) => (keeper_fault(&refused), Some(refused)),
     };
     feed_reason(fault).unwrap_or_else(|| refused.map_or(Reason::Unavailable(Empty {}), |refused| refusal(&rtdb_log::log_error(refused))))
 }

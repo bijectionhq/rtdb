@@ -3,6 +3,9 @@
 //! crossings and samples are exact directions. Boundary pieces round new
 //! vertices to binary64 coordinates and report that rounding in metres.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod topology_step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exposed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod matrix;
@@ -146,9 +149,10 @@ impl Shape {
                 let n = vertices.len();
                 work.allocate(n.saturating_mul(std::mem::size_of::<Edge>()))?;
                 for i in 0..n {
-                    let (start, end) = (vertices[i], vertices[(i + 1) % n]);
+                    let next = topology_step::next_vertex(i, n);
+                    let (start, end) = (vertices[i], vertices[next]);
                     edges.push(Edge {
-                        raw: (positions[i], positions[(i + 1) % n]),
+                        raw: (positions[i], positions[next]),
                         start,
                         end,
                         role: Role::Area(infos.len()),
@@ -157,8 +161,8 @@ impl Shape {
                 infos.push(RingInfo {
                     polygon,
                     left: [ring.left_contains(0), ring.left_contains(1)],
-                    region_left: region_left(ring, geographic, index > 0),
-                    hole: index > 0,
+                    region_left: region_left(ring, geographic, topology_step::is_hole(index)),
+                    hole: topology_step::is_hole(index),
                 });
             }
             ranges.push(first..infos.len());
@@ -249,6 +253,21 @@ impl Shape {
         [q[0] - TOLERANCE, south, q[0] + TOLERANCE, north]
     }
 
+    fn on_boundary(&self, p: &Point, work: &mut GeometryWork) -> Result<Vec<bool>, GeometryRefusal> {
+        let mut on = vec![false; self.polygons.len()];
+        for id in self.candidates(&self.point_box(p), work)? {
+            let edge = &self.edges[id];
+            if let Role::Area(ring) = edge.role {
+                let polygon = self.rings[ring].polygon;
+                if !on[polygon] {
+                    let (a, b) = edge.points();
+                    on[polygon] = arcs::contains(p, &a, &b, work)?;
+                }
+            }
+        }
+        Ok(on)
+    }
+
     /// Each polygon's relation to p.
     pub(crate) fn polygon_relations(
         &self,
@@ -261,17 +280,7 @@ impl Shape {
                 .saturating_add(self.rings.len())
                 .saturating_mul(2),
         )?;
-        let mut on = vec![false; self.polygons.len()];
-        for id in self.candidates(&self.point_box(p), work)? {
-            let edge = &self.edges[id];
-            if let Role::Area(ring) = edge.role {
-                let polygon = self.rings[ring].polygon;
-                if !on[polygon] {
-                    let (a, b) = edge.points();
-                    on[polygon] = arcs::contains(p, &a, &b, work)?;
-                }
-            }
-        }
+        let on = self.on_boundary(p, work)?;
         let (reference, k) = Ring::reference(self.geographic, p);
         let mut flips = vec![false; self.rings.len()];
         if !arcs::coincide(p, &reference, work)? {
@@ -350,7 +359,7 @@ pub(crate) fn cuts<'a>(
             found.extend(
                 meet(edge, other, work)?
                     .into_iter()
-                    .filter(|(p, _)| p.as_vertex().is_none_or(|v| v != edge.start && v != edge.end)),
+                    .filter(|(p, _)| p.as_vertex().is_none_or(|v| topology_step::interior_cut(v == edge.start, v == edge.end))),
             );
         }
     }
@@ -361,6 +370,104 @@ pub(crate) fn cuts<'a>(
     let mut ordered = arcs::order_along(&a, &b, found, work)?;
     ordered.insert(0, (a, Some(edge.raw.0)));
     Ok(ordered)
+}
+
+fn collect_vertices(frame: &CoordinateFrame, ring: &[Pos], edges: &mut Vec<Edge>, ring_id: usize) -> Vec<Vector> {
+    let mut vertices: Vec<Vector> = Vec::with_capacity(ring.len());
+    for pair in ring.windows(2) {
+        let (start, end) = (arcs::embed(frame, pair[0]), arcs::embed(frame, pair[1]));
+        let role = if start == end {
+            Role::Collapsed
+        } else {
+            Role::Area(ring_id)
+        };
+        edges.push(Edge {
+            raw: (pair[0], pair[1]),
+            start,
+            end,
+            role,
+        });
+        if vertices.last() != Some(&start) {
+            vertices.push(start);
+        }
+    }
+    while topology_step::trim_closing_vertex(vertices.len(), vertices.first() == vertices.last()) {
+        vertices.pop();
+    }
+    vertices
+}
+
+fn collect_ring(
+    frame: &CoordinateFrame, ring: &[Pos], id: usize, index: usize,
+    edges: &mut Vec<Edge>, rings: &mut Vec<RingInfo>, work: &mut GeometryWork,
+) -> Result<(), GeometryRefusal> {
+    let geographic = frame.is_geographic();
+    // A cut along the antimeridian is interior: no edge.
+    let ring = arcs::without_seam_cuts(geographic, ring);
+    let vertices = collect_vertices(frame, &ring, edges, rings.len());
+    let (left, region) = if topology_step::bounds_region(vertices.len()) {
+        let ring = Ring::trusted(geographic, vertices, work)?;
+        (
+            [ring.left_contains(0), ring.left_contains(1)],
+            region_left(&ring, geographic, topology_step::is_hole(index)),
+        )
+    } else {
+        // A ring of fewer than three directions bounds nothing.
+        for edge in edges.iter_mut().rev().take(ring.len().saturating_sub(1)) {
+            edge.role = Role::Collapsed;
+        }
+        ([false; 2], true)
+    };
+    rings.push(RingInfo {
+        polygon: id,
+        left,
+        region_left: region,
+        hole: topology_step::is_hole(index),
+    });
+    Ok(())
+}
+
+fn collect_areas(
+    frame: &CoordinateFrame, value: &Geometry, edges: &mut Vec<Edge>, rings: &mut Vec<RingInfo>,
+    polygons: &mut Vec<std::ops::Range<usize>>, work: &mut GeometryWork,
+) -> Result<(), GeometryRefusal> {
+    for polygon in value.polygons() {
+        let first = rings.len();
+        let id = polygons.len();
+        for (index, ring) in polygon.iter().enumerate() {
+            collect_ring(frame, ring, id, index, edges, rings, work)?;
+        }
+        polygons.push(first..rings.len());
+    }
+    Ok(())
+}
+
+fn collect_lines(frame: &CoordinateFrame, value: &Geometry, edges: &mut Vec<Edge>) {
+    for line in value.lines() {
+        for pair in line.windows(2) {
+            let (start, end) = (arcs::embed(frame, pair[0]), arcs::embed(frame, pair[1]));
+            edges.push(Edge {
+                raw: (pair[0], pair[1]),
+                start,
+                end,
+                role: if start == end { Role::Point } else { Role::Line },
+            });
+        }
+    }
+}
+
+fn collect_point_edges(frame: &CoordinateFrame, value: &Geometry, edges: &mut Vec<Edge>) {
+    let mut points = Vec::with_capacity(value.position_count());
+    value.for_each(|p| points.push(*p));
+    for p in points {
+        let v = arcs::embed(frame, p);
+        edges.push(Edge {
+            raw: (p, p),
+            start: v,
+            end: v,
+            role: Role::Point,
+        });
+    }
 }
 
 fn collect(
@@ -379,89 +486,19 @@ fn collect(
         }
         return Ok(());
     }
-    let geographic = frame.is_geographic();
     work.allocate(
         value
             .position_count()
             .saturating_mul(std::mem::size_of::<Edge>() + 2 * std::mem::size_of::<Vector>()),
     )?;
     if parts.areas {
-        for polygon in value.polygons() {
-            let first = rings.len();
-            let id = polygons.len();
-            for (index, ring) in polygon.iter().enumerate() {
-                // A cut along the antimeridian is interior: no edge.
-                let ring = arcs::without_seam_cuts(geographic, ring);
-                let mut vertices: Vec<Vector> = Vec::with_capacity(ring.len());
-                let ring_id = rings.len();
-                for pair in ring.windows(2) {
-                    let (start, end) = (arcs::embed(frame, pair[0]), arcs::embed(frame, pair[1]));
-                    let role = if start == end {
-                        Role::Collapsed
-                    } else {
-                        Role::Area(ring_id)
-                    };
-                    edges.push(Edge {
-                        raw: (pair[0], pair[1]),
-                        start,
-                        end,
-                        role,
-                    });
-                    if vertices.last() != Some(&start) {
-                        vertices.push(start);
-                    }
-                }
-                while vertices.len() > 1 && vertices.first() == vertices.last() {
-                    vertices.pop();
-                }
-                let (left, region) = if vertices.len() >= 3 {
-                    let ring = Ring::trusted(geographic, vertices, work)?;
-                    (
-                        [ring.left_contains(0), ring.left_contains(1)],
-                        region_left(&ring, geographic, index > 0),
-                    )
-                } else {
-                    // A ring of fewer than three directions bounds nothing.
-                    for edge in edges.iter_mut().rev().take(ring.len().saturating_sub(1)) {
-                        edge.role = Role::Collapsed;
-                    }
-                    ([false; 2], true)
-                };
-                rings.push(RingInfo {
-                    polygon: id,
-                    left,
-                    region_left: region,
-                    hole: index > 0,
-                });
-            }
-            polygons.push(first..rings.len());
-        }
+        collect_areas(frame, value, edges, rings, polygons, work)?;
     }
     if parts.lines {
-        for line in value.lines() {
-            for pair in line.windows(2) {
-                let (start, end) = (arcs::embed(frame, pair[0]), arcs::embed(frame, pair[1]));
-                edges.push(Edge {
-                    raw: (pair[0], pair[1]),
-                    start,
-                    end,
-                    role: if start == end { Role::Point } else { Role::Line },
-                });
-            }
-        }
+        collect_lines(frame, value, edges);
     }
-    if parts.points && matches!(value.kind, Kind::Point | Kind::MultiPoint) {
-        let mut points = Vec::with_capacity(value.position_count());
-        value.for_each(|p| points.push(*p));
-        for p in points {
-            let v = arcs::embed(frame, p);
-            edges.push(Edge {
-                raw: (p, p),
-                start: v,
-                end: v,
-                role: Role::Point,
-            });
-        }
+    if topology_step::collect_points(parts.points, matches!(value.kind, Kind::Point | Kind::MultiPoint)) {
+        collect_point_edges(frame, value, edges);
     }
     Ok(())
 }
@@ -505,7 +542,7 @@ pub(crate) fn meeting_rings(
         let n = vertices.len();
         work.allocate(n.saturating_mul(80))?;
         for i in 0..n {
-            edges.push((vertices[i], vertices[(i + 1) % n]));
+            edges.push((vertices[i], vertices[topology_step::next_vertex(i, n)]));
             owners.push(r);
         }
     }
@@ -518,8 +555,8 @@ pub(crate) fn meeting_rings(
     index.pairs(
         &mut |i, j, work| {
             let (a, b) = (owners[i], owners[j]);
-            let pair = (a.min(b), a.max(b));
-            if a != b && !out.contains(&pair) {
+            let pair = topology_step::ring_pair(a, b);
+            if topology_step::new_contact(a, b, out.contains(&pair)) {
                 let p = |v: Vector| Point::vertex(v);
                 if !arcs::meet(&p(edges[i].0), &p(edges[i].1), &p(edges[j].0), &p(edges[j].1), work)?
                     .is_empty()
@@ -557,7 +594,7 @@ impl Lying<'_> {
 
     /// Whether ring `i` lies `inside` the region of ring `j`, or else off it, and ring `j` off that of ring `i`.
     fn lie(&mut self, i: usize, j: usize, inside: bool) -> Result<bool, GeometryRefusal> {
-        let touch = self.meeting.contains(&(i.min(j), i.max(j)));
+        let touch = self.meeting.contains(&topology_step::ring_pair(i, j));
         let (mut first, mut other) = (None, None);
         loop {
             match lying(touch, first, other, inside) {
@@ -576,7 +613,7 @@ pub(crate) fn polygon_defect(
     rings: &[Ring],
     work: &mut GeometryWork,
 ) -> Result<Option<&'static str>, GeometryRefusal> {
-    if rings.len() <= 1 {
+    if !topology_step::check_holes(rings.len()) {
         return Ok(None);
     }
     let refs: Vec<&Ring> = rings.iter().collect();
@@ -584,7 +621,7 @@ pub(crate) fn polygon_defect(
     let sides: Vec<bool> = rings
         .iter()
         .enumerate()
-        .map(|(index, ring)| region_left(ring, geographic, index > 0))
+        .map(|(index, ring)| region_left(ring, geographic, topology_step::is_hole(index)))
         .collect();
     let boxes = rings
         .iter()
@@ -592,7 +629,11 @@ pub(crate) fn polygon_defect(
         .map(|(ring, left)| arcs::turns(geographic, ring.bounds(*left)))
         .collect();
     let mut lying = Lying { rings, sides, boxes, meeting, work };
-    let mut check = PolygonCheck::new(rings.len());
+    check_rings(&mut lying)
+}
+
+fn check_rings(lying: &mut Lying<'_>) -> Result<Option<&'static str>, GeometryRefusal> {
+    let mut check = PolygonCheck::new(lying.rings.len());
     loop {
         let answer = match check.next() {
             RingCheck::InShell(hole) => {
@@ -632,29 +673,7 @@ pub(crate) fn parts_overlap(
 ) -> Result<bool, GeometryRefusal> {
     work.scoped(|work| {
         let shape = Shape::of_rings(geographic, parts, work)?;
-        let ends = arcs::seam::Ends::new();
-        let mut contact = false;
-        let mut overlap = false;
-        shape.index.pairs(
-            &mut |i, j, work| {
-                if shape.polygon_of(i) == shape.polygon_of(j) {
-                    return Ok(false);
-                }
-                let met = meet(&shape.edges[i], &shape.edges[j], work)?;
-                if met.len() >= 2 {
-                    // The meridian that the two sides of a cut share is inside their union.
-                    if geographic && ends.two_sides(shape.edges[i].raw, shape.edges[j].raw) {
-                        contact = true;
-                        return Ok(false);
-                    }
-                    overlap = true;
-                    return Ok(true);
-                }
-                contact |= !met.is_empty();
-                Ok(false)
-            },
-            work,
-        )?;
+        let (contact, overlap) = part_contacts(&shape, geographic, work)?;
         if overlap {
             return Ok(true);
         }
@@ -670,36 +689,67 @@ pub(crate) fn parts_overlap(
         if !contact {
             return Ok(false);
         }
-        for id in 0..shape.edges.len() {
-            let own = shape
-                .polygon_of(id)
-                .ok_or_else(|| crate::invalid("An edge bounds no polygon"))?;
-            let edge = &shape.edges[id];
-            let (start, end) = edge.points();
-            let found = work.scoped(|work| {
-                let others: Vec<_> = shape
-                    .candidates(&shape.arc_box(&start, &end), work)?
-                    .into_iter()
-                    .filter(|other| shape.polygon_of(*other) != Some(own))
-                    .collect();
-                if others.is_empty() {
+        interior_pieces(&shape, work)
+    })
+}
+
+fn part_contacts(shape: &Shape, geographic: bool, work: &mut GeometryWork) -> Result<(bool, bool), GeometryRefusal> {
+    let ends = arcs::seam::Ends::new();
+    let mut contact = false;
+    let mut overlap = false;
+    shape.index.pairs(
+        &mut |i, j, work| {
+            if shape.polygon_of(i) == shape.polygon_of(j) {
+                return Ok(false);
+            }
+            let met = meet(&shape.edges[i], &shape.edges[j], work)?;
+            if topology_step::shares_edge(met.len()) {
+                // The meridian that the two sides of a cut share is inside their union.
+                if geographic && ends.two_sides(shape.edges[i].raw, shape.edges[j].raw) {
+                    contact = true;
                     return Ok(false);
                 }
-                let cuts = cuts(edge, others.iter().map(|other| &shape.edges[*other]), work)?;
-                for pair in cuts.windows(2) {
-                    let middle = arcs::between(&pair[0].0, &pair[1].0, work)?;
-                    if inside_other(&shape.polygon_relations(&middle, work)?, own) {
-                        return Ok(true);
-                    }
-                }
-                Ok::<_, GeometryRefusal>(false)
-            })?;
-            if found {
+                overlap = true;
                 return Ok(true);
             }
+            contact |= !met.is_empty();
+            Ok(false)
+        },
+        work,
+    )?;
+    Ok((contact, overlap))
+}
+
+fn interior_pieces(shape: &Shape, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+    for id in 0..shape.edges.len() {
+        let own = shape
+            .polygon_of(id)
+            .ok_or_else(|| crate::invalid("An edge bounds no polygon"))?;
+        let edge = &shape.edges[id];
+        let (start, end) = edge.points();
+        let found = work.scoped(|work| {
+            let others: Vec<_> = shape
+                .candidates(&shape.arc_box(&start, &end), work)?
+                .into_iter()
+                .filter(|other| shape.polygon_of(*other) != Some(own))
+                .collect();
+            if others.is_empty() {
+                return Ok(false);
+            }
+            let cuts = cuts(edge, others.iter().map(|other| &shape.edges[*other]), work)?;
+            for pair in cuts.windows(2) {
+                let middle = arcs::between(&pair[0].0, &pair[1].0, work)?;
+                if inside_other(&shape.polygon_relations(&middle, work)?, own) {
+                    return Ok(true);
+                }
+            }
+            Ok::<_, GeometryRefusal>(false)
+        })?;
+        if found {
+            return Ok(true);
         }
-        Ok(false)
-    })
+    }
+    Ok(false)
 }
 
 /// Exact Cartesian area accumulation shares the operation's work account.
@@ -814,6 +864,34 @@ fn degrees_covered(sectors: &[(f64, f64)]) -> f64 {
     poles::counted_once(&runs).iter().fold(0.0, |covered, (west, east)| covered + (east - west))
 }
 
+fn add_pole_sides(sides: &mut [Vec<f64>; 2], (p, q): (Pos, Pos), pole: f64, left: bool) {
+    let mut on_its_side = |reaches: bool, longitude: f64| {
+        let [east, west] = &mut *sides;
+        if poles::has_the_area_east(pole > 0.0, reaches, left) { east.push(longitude) } else { west.push(longitude) }
+    };
+    if p[1] != pole {
+        on_its_side(true, p[0]);
+    }
+    if q[1] != pole {
+        on_its_side(false, q[0]);
+    }
+}
+
+fn pole_sides(shape: &Shape, pole: f64, work: &mut GeometryWork) -> Result<Vec<[Vec<f64>; 2]>, GeometryRefusal> {
+    // The longitudes at which each polygon's edges leave or reach the
+    // pole: those with its inside to the east, then those with it to the west.
+    let mut sides: Vec<[Vec<f64>; 2]> = vec![[Vec::new(), Vec::new()]; shape.polygons.len()];
+    for (id, edge) in shape.edges.iter().enumerate() {
+        let (Some(polygon), Some(left)) = (shape.polygon_of(id), shape.interior_left(id)) else { continue };
+        if pole_of(edge.raw) != Some(pole) {
+            continue;
+        }
+        work.allocate(2 * std::mem::size_of::<f64>())?;
+        add_pole_sides(&mut sides[polygon], edge.raw, pole, left);
+    }
+    Ok(sides)
+}
+
 /// The angles, in degrees, that the union of a geometry's areas takes at the
 /// two poles, added up. The lon/lat area integral along the union's boundary
 /// lacks them: a whole turn where a pole lies inside, the angle between the
@@ -827,31 +905,11 @@ pub(crate) fn degrees_at_the_poles(geometry: &Geometry, work: &mut GeometryWork)
         work.allocate(shape.polygons.len().saturating_mul(2 * std::mem::size_of::<[Vec<f64>; 2]>()))?;
         let mut total = 0.0;
         for pole in [90.0, -90.0] {
-            // The longitudes at which each polygon's edges leave or reach the
-            // pole: those with its inside to the east, then those with it to the west.
-            let mut sides: Vec<[Vec<f64>; 2]> = vec![[Vec::new(), Vec::new()]; shape.polygons.len()];
-            for (id, edge) in shape.edges.iter().enumerate() {
-                let (Some(polygon), Some(left)) = (shape.polygon_of(id), shape.interior_left(id)) else { continue };
-                if pole_of(edge.raw) != Some(pole) {
-                    continue;
-                }
-                work.allocate(2 * std::mem::size_of::<f64>())?;
-                let (p, q) = edge.raw;
-                let mut on_its_side = |reaches: bool, longitude: f64| {
-                    let [east, west] = &mut sides[polygon];
-                    if poles::has_the_area_east(pole > 0.0, reaches, left) { east.push(longitude) } else { west.push(longitude) }
-                };
-                if p[1] != pole {
-                    on_its_side(true, p[0]);
-                }
-                if q[1] != pole {
-                    on_its_side(false, q[0]);
-                }
-            }
+            let sides = pole_sides(&shape, pole, work)?;
             let relations = shape.polygon_relations(&Point::vertex(arcs::embed(frame, [0.0, pole])), work)?;
             let mut sectors = Vec::with_capacity(relations.len());
             for ([east, west], relation) in sides.iter().zip(relations) {
-                if east.is_empty() && west.is_empty() {
+                if topology_step::no_pole_edges(east.len(), west.len()) {
                     if relation == Rel::Inside {
                         sectors.push((0.0, 360.0));
                     }
@@ -897,125 +955,169 @@ pub(crate) fn visit_boundary_at(
 ) -> Result<bool, GeometryRefusal> {
     work.scoped(|work| {
         let frame = &geometry.space.frame;
-        let parts = Parts {
-            areas: !matches!(domain, BoundaryDomain::Lines),
-            lines: !matches!(domain, BoundaryDomain::Areas),
-            points: matches!(domain, BoundaryDomain::Union),
-        };
+        let parts = boundary_parts(domain);
         let shape = Shape::new(frame, members, parts, work)?;
         let planar_area =
-            matches!(domain, BoundaryDomain::Areas) && !shape.geographic;
+            topology_step::planar_area(matches!(domain, BoundaryDomain::Areas), shape.geographic);
         for id in 0..shape.edges.len() {
             let edge = &shape.edges[id];
             if edge.role == Role::Collapsed || !asked(edge.raw) {
                 continue;
             }
-            let stop = work.scoped(|work| -> Result<bool, GeometryRefusal> {
-                let (a, b) = edge.points();
-                let is_area = matches!(edge.role, Role::Area(_));
-                let candidates: Vec<usize> = shape
-                    .candidates(&shape.arc_box(&a, &b), work)?
-                    .into_iter()
-                    .filter(|other| *other != id && shape.edges[*other].role != Role::Collapsed)
-                    .collect();
-                let cuts = if edge.role == Role::Point {
-                    vec![(a.clone(), Some(edge.raw.0)), (b.clone(), Some(edge.raw.1))]
-                } else {
-                    cuts(edge, candidates.iter().map(|other| &shape.edges[*other]), work)?
-                };
-                let normal = arcs::left_normal(true, &a, &b, work)?;
-                // Only edges on this edge's great circle can share a piece.
-                let mut overlapping = Vec::new();
-                for &other in &candidates {
-                    let candidate = &shape.edges[other];
-                    let (c, d) = candidate.points();
-                    if edge.role == Role::Point
-                        || candidate.role != Role::Point
-                            && arcs::coplanar(&a, &b, &c, work)?
-                            && arcs::coplanar(&a, &b, &d, work)?
-                    {
-                        overlapping.push(other);
-                    }
-                }
-                for pair in cuts.windows(2) {
-                    let middle = if edge.role == Role::Point {
-                        Some(a.clone())
-                    } else if !overlapping.is_empty() || shape.has_areas() {
-                        Some(arcs::between(&pair[0].0, &pair[1].0, work)?)
-                    } else {
-                        None
-                    };
-                    let mut sides = exposed::Sides::new(shape.interior_left(id));
-                    for (middle, other) in middle
-                        .iter()
-                        .flat_map(|middle| overlapping.iter().map(move |&other| (middle, other)))
-                    {
-                        let edge = &shape.edges[other];
-                        let (c, d) = edge.points();
-                        let other_area = matches!(edge.role, Role::Area(_));
-                        let on = if edge.role == Role::Point {
-                            arcs::coincide(middle, &c, work)?
-                        } else {
-                            arcs::contains(middle, &c, &d, work)?
-                        };
-                        if !on {
-                            continue;
-                        }
-                        let inside_left = if other_area && shape.edges[id].role != Role::Point {
-                            // What is left of an edge that runs the other way is right of the piece.
-                            Some(shape.interior_left(other) == Some(aligned(&normal, &c, &d, work)?))
-                        } else {
-                            None
-                        };
-                        sides = sides.with(exposed::Beside { drawn: other_area == is_area && other < id, inside_left });
-                    }
-                    if !sides.may_show() {
-                        continue;
-                    }
-                    if let Some(middle) = &middle
-                        && shape.has_areas()
-                    {
-                        let relation = shape.area_relation(middle, work)?;
-                        if exposed::is_hidden(relation, is_area) {
-                            continue;
-                        }
-                    }
-                    let end = |point: &(Point, Option<Pos>), work: &mut GeometryWork| match point.1 {
-                        Some(raw) => Ok::<_, GeometryRefusal>((raw, 0.0)),
-                        None => arcs::snap(frame, &point.0, work),
-                    };
-                    let (start, start_error) = end(&pair[0], work)?;
-                    let (finish, end_error) = end(&pair[1], work)?;
-                    let twice_area = if planar_area {
-                        let (p, q) = (arcs::planar(&pair[0].0, work)?, arcs::planar(&pair[1].0, work)?);
-                        crate::exact::arithmetic(work, &[&p[0], &p[1], &q[0], &q[1]], || {
-                            &p[0] * &q[1] - &p[1] * &q[0]
-                        })?
-                    } else {
-                        Rational::from_integer(0.into())
-                    };
-                    work.allocate(crate::exact::bytes(&twice_area))?;
-                    if visit(
-                        BoundaryPiece {
-                            start,
-                            end: finish,
-                            interior_left: sides.left,
-                            along_meridians: shape.geographic && pole_of(edge.raw).is_some(),
-                            rounding_error_m: start_error.max(end_error),
-                            twice_area,
-                        },
-                        work,
-                    )? {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
-            })?;
+            let stop = work.scoped(|work| visit_edge(&shape, id, frame, planar_area, work, visit))?;
             if stop {
                 return Ok(true);
             }
         }
         Ok(false)
+    })
+}
+
+fn boundary_parts(domain: BoundaryDomain) -> Parts {
+    Parts {
+        areas: !matches!(domain, BoundaryDomain::Lines),
+        lines: !matches!(domain, BoundaryDomain::Areas),
+        points: matches!(domain, BoundaryDomain::Union),
+    }
+}
+
+fn visit_edge(
+    shape: &Shape, id: usize, frame: &CoordinateFrame, planar_area: bool,
+    work: &mut GeometryWork,
+    visit: &mut impl FnMut(BoundaryPiece, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
+) -> Result<bool, GeometryRefusal> {
+    let edge = &shape.edges[id];
+    let (a, b) = edge.points();
+    let is_area = matches!(edge.role, Role::Area(_));
+    let candidates: Vec<usize> = shape
+        .candidates(&shape.arc_box(&a, &b), work)?
+        .into_iter()
+        .filter(|other| topology_step::candidate(*other, id, shape.edges[*other].role == Role::Collapsed))
+        .collect();
+    let cuts = edge_cuts(shape, edge, &a, &b, &candidates, work)?;
+    let normal = arcs::left_normal(true, &a, &b, work)?;
+    let overlapping = coplanar_edges(shape, edge, &a, &b, &candidates, work)?;
+    for pair in cuts.windows(2) {
+        let middle = piece_middle(edge, &a, pair, !overlapping.is_empty(), shape.has_areas(), work)?;
+        let Some(sides) = visible_sides(shape, id, is_area, middle.as_ref(), &overlapping, &normal, work)? else {
+            continue;
+        };
+        let piece = boundary_piece(frame, pair, sides, planar_area, shape.geographic, edge, work)?;
+        if visit(piece, work)? { return Ok(true); }
+    }
+    Ok(false)
+}
+
+fn edge_cuts(
+    shape: &Shape, edge: &Edge, a: &Point, b: &Point, candidates: &[usize], work: &mut GeometryWork,
+) -> Result<Vec<(Point, Option<Pos>)>, GeometryRefusal> {
+    if edge.role == Role::Point {
+        Ok(vec![(a.clone(), Some(edge.raw.0)), (b.clone(), Some(edge.raw.1))])
+    } else {
+        cuts(edge, candidates.iter().map(|other| &shape.edges[*other]), work)
+    }
+}
+
+fn coplanar_edges(
+    shape: &Shape, edge: &Edge, a: &Point, b: &Point, candidates: &[usize], work: &mut GeometryWork,
+) -> Result<Vec<usize>, GeometryRefusal> {
+    // Only edges on this edge's great circle can share a piece.
+    let mut overlapping = Vec::new();
+    for &other in candidates {
+        let candidate = &shape.edges[other];
+        let (c, d) = candidate.points();
+        if edge.role == Role::Point
+            || candidate.role != Role::Point
+                && arcs::coplanar(a, b, &c, work)?
+                && arcs::coplanar(a, b, &d, work)?
+        {
+            overlapping.push(other);
+        }
+    }
+    Ok(overlapping)
+}
+
+fn piece_middle(
+    edge: &Edge, a: &Point, pair: &[(Point, Option<Pos>)], overlaps: bool, areas: bool, work: &mut GeometryWork,
+) -> Result<Option<Point>, GeometryRefusal> {
+    if edge.role == Role::Point {
+        Ok(Some(a.clone()))
+    } else if topology_step::needs_middle(overlaps, areas) {
+        Ok(Some(arcs::between(&pair[0].0, &pair[1].0, work)?))
+    } else {
+        Ok(None)
+    }
+}
+
+fn visible_sides(
+    shape: &Shape, id: usize, is_area: bool, middle: Option<&Point>, overlapping: &[usize],
+    normal: &arcs::Exact, work: &mut GeometryWork,
+) -> Result<Option<exposed::Sides>, GeometryRefusal> {
+    let mut sides = exposed::Sides::new(shape.interior_left(id));
+    if let Some(middle) = middle {
+        for &other in overlapping {
+            sides = beside(shape, id, is_area, middle, other, normal, work, sides)?;
+        }
+    }
+    if !sides.may_show() { return Ok(None); }
+    if let Some(middle) = middle && shape.has_areas() {
+        let relation = shape.area_relation(middle, work)?;
+        if exposed::is_hidden(relation, is_area) { return Ok(None); }
+    }
+    Ok(Some(sides))
+}
+
+fn beside(
+    shape: &Shape, id: usize, is_area: bool, middle: &Point, other: usize,
+    normal: &arcs::Exact, work: &mut GeometryWork, sides: exposed::Sides,
+) -> Result<exposed::Sides, GeometryRefusal> {
+    let edge = &shape.edges[other];
+    let (c, d) = edge.points();
+    let other_area = matches!(edge.role, Role::Area(_));
+    let on = if edge.role == Role::Point {
+        arcs::coincide(middle, &c, work)?
+    } else {
+        arcs::contains(middle, &c, &d, work)?
+    };
+    if !on {
+        return Ok(sides);
+    }
+    let inside_left = if topology_step::oriented_neighbor(other_area, shape.edges[id].role == Role::Point) {
+        // What is left of an edge that runs the other way is right of the piece.
+        Some(shape.interior_left(other) == Some(aligned(normal, &c, &d, work)?))
+    } else {
+        None
+    };
+    let drawn = topology_step::drawn_before(other_area, is_area, other, id);
+    Ok(sides.with(exposed::Beside { drawn, inside_left }))
+}
+
+fn boundary_piece(
+    frame: &CoordinateFrame, pair: &[(Point, Option<Pos>)], sides: exposed::Sides, planar_area: bool,
+    geographic: bool, edge: &Edge, work: &mut GeometryWork,
+) -> Result<BoundaryPiece, GeometryRefusal> {
+    let end = |point: &(Point, Option<Pos>), work: &mut GeometryWork| match point.1 {
+        Some(raw) => Ok::<_, GeometryRefusal>((raw, 0.0)),
+        None => arcs::snap(frame, &point.0, work),
+    };
+    let (start, start_error) = end(&pair[0], work)?;
+    let (finish, end_error) = end(&pair[1], work)?;
+    let twice_area = if planar_area {
+        let (p, q) = (arcs::planar(&pair[0].0, work)?, arcs::planar(&pair[1].0, work)?);
+        crate::exact::arithmetic(work, &[&p[0], &p[1], &q[0], &q[1]], || {
+            &p[0] * &q[1] - &p[1] * &q[0]
+        })?
+    } else {
+        Rational::from_integer(0.into())
+    };
+    work.allocate(crate::exact::bytes(&twice_area))?;
+    Ok(BoundaryPiece {
+        start,
+        end: finish,
+        interior_left: sides.left,
+        along_meridians: geographic && pole_of(edge.raw).is_some(),
+        rounding_error_m: start_error.max(end_error),
+        twice_area,
     })
 }
 

@@ -1,0 +1,59 @@
+//! Composition laws for the decisions used by the six production callers.
+use crate::{change_feed_step as feed, image_step as image, native_step as native,
+    pool_watch_step as watch, rows_step as rows, topology_step as topology};
+use vstd::prelude::*;
+
+verus! {
+
+proof fn oversize_item_is_attributed(length: usize, limit: usize, first: u64)
+    requires length > limit,
+    ensures
+        !watch::fits(length, limit),
+        watch::failure(Some(first)) == watch::TransportFailure::Item(first),
+        watch::failure(None::<u64>) is Internal,
+{}
+
+proof fn chain_cannot_inherit_or_cross_pools(length: usize)
+    ensures
+        !(feed::source(length, true) is Opener),
+        (feed::source(length, true) is Chain) ==> !feed::accepts_pool(Some(false)),
+        (feed::source(length, true) is Deny) <==> length == 0,
+{}
+
+proof fn opening_requires_a_position(at: u64)
+    ensures
+        feed::plan(true, None::<u64>) is Incomplete,
+        feed::plan(true, Some(at)) == feed::SealPlan::Inspect(at),
+        feed::opens(at) <==> at > 0,
+        feed::plan(false, Some(at)) is Skip,
+{}
+
+proof fn unordered_submit_has_no_control_inputs(tag: bool, lease: bool, epochs: bool, fences: bool, custody: bool)
+    requires !native::frame_control(tag, lease, epochs), !native::transaction_control(fences, custody),
+    ensures !tag && !lease && !epochs && !fences && !custody,
+{}
+
+proof fn read_provenance_agrees(origin: u64, named: bool, present: bool)
+    requires
+        rows::admits_database(origin, named),
+        !rows::staged_timestamp(origin, present),
+        !rows::missing_timestamp(origin, present),
+    ensures
+        present <==> origin > 0,
+        named ==> present,
+{}
+
+proof fn earlier_duplicate_is_a_distinct_candidate(a: usize, b: usize, left_area: bool, right_area: bool)
+    requires topology::earlier(left_area, right_area, a, b),
+    ensures
+        topology::eligible(a, b, false),
+        !topology::eligible(a, b, true),
+        !topology::earlier(right_area, left_area, b, a),
+{}
+
+proof fn suffix_round_trip(nil: bool, count: usize, finished: bool)
+    ensures image::canonical(finished, image::valid_extent(nil, count))
+        <==> (finished && !nil && count >= 1),
+{}
+
+} // verus!

@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod temporal_step;
+
 use std::sync::Arc;
 
 use {
@@ -52,7 +55,7 @@ struct PolygonParts { valid_times: Vec<Timestamp>, system_time_ceilings: Vec<Tim
 
 impl Polygon {
     pub fn new(valid_times: Vec<Timestamp>, system_time_ceilings: Vec<Timestamp>) -> Result<Self> {
-        if valid_times.len() != system_time_ceilings.len() + 1 && !(valid_times.is_empty() && system_time_ceilings.is_empty()) {
+        if !temporal_step::polygon_shape(valid_times.len(), system_time_ceilings.len()) {
             return Err(Anomaly::from_code(crate::errors::INVALID_POLYGON, "A polygon needs one more valid-time bound than system-time ceilings"));
         }
         Ok(Self { valid_times, system_time_ceilings })
@@ -128,7 +131,7 @@ impl<'a> PolygonView<'a> {
 
     fn to_polygon(&self) -> Polygon {
         let (first, last) = self.cells;
-        let count = last - first + 1;
+        let count = temporal_step::range_count(first, last);
         let mut valid_times = Vec::with_capacity(count + 1);
         let mut system_time_ceilings = Vec::with_capacity(count);
         valid_times.push(self.interval.lower());
@@ -187,7 +190,7 @@ impl CalculatorState {
 }
 
 fn validate_basis_cap(bounds: TemporalBounds, basis: Basis) -> Result<()> {
-    if bounds.system_time.upper() != basis.cap() {
+    if !temporal_step::cap_matches(bounds.system_time.upper().0, basis.cap().0) {
         return Err(Anomaly::from_code(
             crate::errors::INVALID_TEMPORAL_BASIS,
             "The system window must share the basis cap",
@@ -219,8 +222,9 @@ impl PolygonCalculator {
 
 /// The ceilings that a row needs once a version over `interval` is laid over these.
 fn required(valid_times: &[Timestamp], system_time_ceilings: &[Timestamp], interval: (Timestamp, Timestamp)) -> Result<usize> {
-    let inserts = usize::from(valid_times.binary_search(&interval.0).is_err()) + usize::from(valid_times.binary_search(&interval.1).is_err());
-    system_time_ceilings.len().checked_add(inserts).ok_or_else(ceiling_size)
+    let inserts = temporal_step::insertions(valid_times.binary_search(&interval.0).is_err(),
+        valid_times.binary_search(&interval.1).is_err());
+    temporal_step::required_cells(system_time_ceilings.len(), inserts).ok_or_else(ceiling_size)
 }
 
 fn ceiling_size() -> Anomaly {
@@ -258,11 +262,11 @@ impl Resolver {
     /// Reserves room for `required` ceilings. The reservation that this replaces comes back, for the caller to hold until the
     /// event is taken.
     fn grow(&mut self, required: usize) -> Result<Option<Arc<MemoryReservation>>> {
-        if required <= self.capacity { return Ok(None); }
-        let capacity = self.capacity.checked_mul(2).ok_or_else(ceiling_size)?.max(required);
-        let valid_capacity = capacity.checked_add(1).ok_or_else(ceiling_size)?;
-        let bytes = capacity.checked_add(valid_capacity).and_then(|count| count.checked_mul(std::mem::size_of::<Timestamp>()))
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(ceiling_size)?;
+        if !temporal_step::needs_growth(required, self.capacity) { return Ok(None); }
+        let capacity = temporal_step::grown_capacity(self.capacity, required).ok_or_else(ceiling_size)?;
+        let valid_capacity = temporal_step::bound_count(capacity).ok_or_else(ceiling_size)?;
+        let slots = temporal_step::ceiling_slots(capacity, valid_capacity).ok_or_else(ceiling_size)?;
+        let bytes = temporal_step::allocation_bytes(slots, std::mem::size_of::<Timestamp>()).ok_or_else(ceiling_size)?;
         let reservation = self.memory.reserve(bytes)?;
         let mut valid = Vec::new();
         let mut system = Vec::new();
@@ -333,11 +337,10 @@ impl<R> ResolvedRows<R> {
     pub fn as_slice(&self) -> &[ResolvedRow<R>] { &self.rows }
 
     fn push(&mut self, memory: &Arc<MemoryBudget>, row: impl FnOnce() -> ResolvedRow<R>) -> Result<()> {
-        if self.rows.len() == self.capacity {
+        if temporal_step::rows_full(self.rows.len(), self.capacity) {
             let overflow = || Anomaly::from_code(crate::errors::HISTORY_ROW_SIZE, "Resolved history capacity exceeds addressable memory");
-            let capacity = self.capacity.checked_mul(2).ok_or_else(overflow)?.max(1);
-            let bytes = capacity.checked_mul(std::mem::size_of::<ResolvedRow<R>>())
-                .and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
+            let capacity = temporal_step::grown_capacity(self.capacity, 1).ok_or_else(overflow)?;
+            let bytes = temporal_step::allocation_bytes(capacity, std::mem::size_of::<ResolvedRow<R>>()).ok_or_else(overflow)?;
             let reservation = memory.reserve(bytes)?;
             self.rows.try_reserve_exact(capacity - self.rows.len())
                 .map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
@@ -498,7 +501,9 @@ pub struct Rectangle { pub valid_time: Interval, pub system_time: Interval }
 
 impl Rectangle {
     /// Whether a scan at `bounds` emits this rectangle, as `HistoryResolver` decides it.
-    pub fn meets(&self, bounds: TemporalBounds) -> bool { bounds.valid_time.intersects(self.valid_time) && bounds.system_time.intersects(self.system_time) }
+    pub fn meets(&self, bounds: TemporalBounds) -> bool {
+        temporal_step::overlaps_both(bounds.valid_time.intersects(self.valid_time), bounds.system_time.intersects(self.system_time))
+    }
 }
 
 /// Every rectangle where each event of an IID-ascending, system-time-descending history is visible, as the scan resolves it with no bounds.

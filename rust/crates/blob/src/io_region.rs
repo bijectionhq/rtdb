@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod io_region_step;
+
 use std::sync::Arc;
 
 use logkeeper_contract::effects::Monotonic;
@@ -70,24 +73,19 @@ impl ReadContext {
     }
 
     pub fn with_class(mut self, class: IoClass) -> Self {
-        self.class = self.class.max(class);
+        self.class = io_region_step::merged_class(self.class, class, class > self.class);
         self
     }
 
     pub fn with_lease(mut self, lease: Option<Arc<ReadLease>>) -> Self {
-        self.lease = match (self.lease, lease) {
-            (Some(parent), Some(next)) => Some(next.earlier(parent)),
-            (Some(parent), None) => Some(parent),
-            (None, Some(next)) => Some(next),
-            (None, None) => None,
-        };
+        self.lease = merge_leases(lease, self.lease);
         self
     }
 
     pub fn with_held_view(mut self, view: Arc<HeldView>) -> Self {
-        self.held_view = Some(match self.held_view {
-            Some(parent) if !Arc::ptr_eq(&parent, &view) => HeldView::nested(parent, view),
-            _ => view,
+        self.held_view = Some(match distinct_owner(self.held_view, &view) {
+            Some(parent) => HeldView::nested(parent, view),
+            None => view,
         });
         self
     }
@@ -99,9 +97,9 @@ impl ReadContext {
     }
 
     pub fn with_retained_owner(mut self, owner: Arc<dyn Send + Sync>) -> Self {
-        self.retained_owner = Some(match self.retained_owner {
-            Some(parent) if !Arc::ptr_eq(&parent, &owner) => Arc::new((parent, owner)),
-            _ => owner,
+        self.retained_owner = Some(match distinct_owner(self.retained_owner, &owner) {
+            Some(parent) => Arc::new((parent, owner)),
+            None => owner,
         });
         self
     }
@@ -118,6 +116,20 @@ impl ReadContext {
             merged = merged.with_retained_owner(Arc::clone(owner));
         }
         merged
+    }
+}
+
+fn distinct_owner<T: ?Sized>(parent: Option<Arc<T>>, next: &Arc<T>) -> Option<Arc<T>> {
+    parent.and_then(|owner| {
+        let same = Arc::ptr_eq(&owner, next);
+        io_region_step::distinct_parent(owner, same)
+    })
+}
+
+fn merge_leases(first: Option<Arc<ReadLease>>, second: Option<Arc<ReadLease>>) -> Option<Arc<ReadLease>> {
+    match io_region_step::lease_pair(first, second) {
+        Ok(single) => single,
+        Err((a, b)) => Some(a.earlier(b)),
     }
 }
 
@@ -154,7 +166,7 @@ impl ReadContextSlot {
     pub fn enter(&self, ctx: ReadContext) -> ReadContextGuard<'_> {
         let mut state = self.state.lock();
         let id = state.next_id;
-        state.next_id = id.checked_add(1).expect("read context slot identity exhausted");
+        state.next_id = io_region_step::next_guard(id).expect("read context slot identity exhausted");
         state.entries.push((id, ctx));
         ReadContextGuard { slot: self, id }
     }
@@ -169,7 +181,7 @@ impl Drop for ReadContextGuard<'_> {
     fn drop(&mut self) {
         let mut state = self.slot.state.lock();
         // Only this guard removes its entry.
-        let entry = state.entries.iter().position(|(id, _)| *id == self.id).map(|index| state.entries.remove(index));
+        let entry = io_region_step::guard_index(&state.entries, self.id).map(|index| state.entries.remove(index));
         drop(state);
         drop(entry);
     }
@@ -203,23 +215,23 @@ impl ReadContextSource {
 async fn run_until_cancelled<F: std::future::Future>(
     cancellations: &[CancellationToken], work: F,
 ) -> Result<F::Output> {
-    match cancellations {
-        [] => Ok(work.await),
-        [only] => only.run_until_cancelled(work).await
-            .ok_or_else(|| Error::Closed("provider read has no subscribers".into())),
-        many => {
-            if many.iter().any(CancellationToken::is_cancelled) {
-                return Err(Error::Closed("provider read has no subscribers".into()));
-            }
-            let signal = futures::future::select_all(
-                many.iter().map(|token| Box::pin(token.cancelled())),
-            );
-            tokio::select! {
-                biased;
-                output = work => Ok(output),
-                _ = signal => Err(Error::Closed("provider read has no subscribers".into())),
-            }
-        }
+    if io_region_step::unrestricted(cancellations.len()) {
+        return Ok(work.await);
+    }
+    if let Some(only) = io_region_step::sole_signal(cancellations) {
+        return only.run_until_cancelled(work).await
+            .ok_or_else(|| Error::Closed("provider read has no subscribers".into()));
+    }
+    if cancellations.iter().any(CancellationToken::is_cancelled) {
+        return Err(Error::Closed("provider read has no subscribers".into()));
+    }
+    let signal = futures::future::select_all(
+        cancellations.iter().map(|token| Box::pin(token.cancelled())),
+    );
+    tokio::select! {
+        biased;
+        output = work => Ok(output),
+        _ = signal => Err(Error::Closed("provider read has no subscribers".into())),
     }
 }
 
@@ -281,10 +293,7 @@ impl IoAdmission {
     pub fn and(mut self, other: Self) -> Self {
         self.tokens.extend(other.tokens);
         self.lifetimes.extend(other.lifetimes);
-        self.lease = match (self.lease, other.lease) {
-            (Some(mine), Some(theirs)) => Some(mine.earlier(theirs)),
-            (mine, theirs) => mine.or(theirs),
-        };
+        self.lease = merge_leases(self.lease, other.lease);
         self
     }
 }
@@ -324,30 +333,30 @@ impl IoRegion {
 
     pub fn admit(&self, ctx: &ReadContext) -> Result<IoAdmission> {
         let closed = self.closed.lock();
-        if *closed {
-            return Err(Error::Closed("I/O region is closed".into()));
-        }
-        let lease = if self.parent.is_none() { ctx.lease.clone() } else { None };
+        let parent = io_region_step::admission_parent(*closed, self.parent.as_ref())
+            .map_err(|()| Error::Closed("I/O region is closed".into()))?;
+        let lease = io_region_step::root_lease(parent.is_some(), ctx.lease.as_ref()).cloned();
         if let Some(lease) = &lease {
             lease.check()?;
         }
-        let mut admission = match &self.parent {
+        let mut admission = match parent {
             Some(parent) => parent.admit(ctx)?,
-            None => {
-                let mut lifetimes: Vec<Arc<dyn Send + Sync>> =
-                    ctx.retained_owner.iter().cloned().collect();
-                if let Some(view) = &ctx.held_view {
-                    for root in view.roots.iter() {
-                        lifetimes.push(root.begin_io()?);
-                    }
-                    lifetimes.push(view.clone());
-                }
-                IoAdmission { runtime: Arc::clone(&self.runtime), tokens: Vec::new(), lifetimes, lease }
-            }
+            None => self.root_admission(ctx, lease)?,
         };
         admission.tokens.push(self.tasks.token());
         admission.lifetimes.extend(self.lifetime.iter().cloned());
         Ok(admission)
+    }
+
+    fn root_admission(&self, ctx: &ReadContext, lease: Option<Arc<ReadLease>>) -> Result<IoAdmission> {
+        let mut lifetimes: Vec<Arc<dyn Send + Sync>> = ctx.retained_owner.iter().cloned().collect();
+        if let Some(view) = &ctx.held_view {
+            for root in view.roots.iter() {
+                lifetimes.push(root.begin_io()?);
+            }
+            lifetimes.push(view.clone());
+        }
+        Ok(IoAdmission { runtime: Arc::clone(&self.runtime), tokens: Vec::new(), lifetimes, lease })
     }
 
     pub async fn admit_scheduled(&self, ctx: &ReadContext, bytes: u64) -> Result<IoAdmission> {

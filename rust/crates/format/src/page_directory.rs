@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_directory_step;
+
 use std::{io::{Read, Seek, SeekFrom}, ops::Range, sync::Arc};
 
 use arrow_buffer::Buffer;
@@ -152,7 +155,7 @@ impl PageDirectory {
 
     /// Attaches salted per-page zone maps for every page of this directory.
     pub fn with_zone_maps(mut self, zone_maps: IndexedZoneMaps) -> Result<Self> {
-        if zone_maps.maps.pages.len() != self.digests.len() {
+        if !page_directory_step::maps_cover_pages(zone_maps.maps.pages.len(), self.digests.len()) {
             return Err(invalid("Page zone map count differs from page count"));
         }
         self.zone_maps = Some(zone_maps);
@@ -205,7 +208,7 @@ impl PageDirectory {
         let Some(zms) = &self.zone_maps else {
             return ZoneMapDecision::MayMatch;
         };
-        if let Some(next) = zms.maps.pages.get(page.saturating_add(2)) {
+        if let Some(next) = zms.maps.pages.get(page_directory_step::prefetch_page(page)) {
             crate::probe::prefetch_read_l1(next);
         }
         zms.evaluate(page, compiled)
@@ -213,7 +216,7 @@ impl PageDirectory {
 
     /// Evaluate distinct page numbers in physical order and scatter decisions to request order.
     pub fn evaluate_pages(&self, pages: &[usize], compiled: &CompiledZoneMapQuery) -> Vec<ZoneMapDecision> {
-        if pages.is_sorted_by(|page, next| page < next) {
+        if pages.is_sorted_by(|page, next| page_directory_step::ordered_pair(*page, *next)) {
             return pages.iter().map(|&page| self.evaluate_compiled_zone_map_query(page, compiled)).collect();
         }
         let mut decisions = vec![ZoneMapDecision::MayMatch; pages.len()];
@@ -221,7 +224,7 @@ impl PageDirectory {
         for index in crate::probe::permutation(pages) {
             let (Some(&page), Some(slot)) = (pages.get(index), decisions.get_mut(index)) else { continue };
             let decision = match decided {
-                Some((last, decision)) if last == page => decision,
+                Some((last, decision)) if page_directory_step::reuse_decision(last, page) => decision,
                 _ => self.evaluate_compiled_zone_map_query(page, compiled),
             };
             decided = Some((page, decision));
@@ -249,22 +252,17 @@ impl PageDirectory {
         let mut total = self.digests.len().checked_mul(DIGEST_LEN)
             .and_then(|bytes| bytes.checked_add(self.footer.len()))
             .and_then(|bytes| bytes.checked_add(HEADER_LEN))
+            .and_then(|bytes| page_directory_step::section_flags(bytes, self.zone_maps.is_some()))
             .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))?;
-        if self.zone_maps.is_some() {
-            total = total.checked_add(1)
-                .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))?;
-        }
         if let Some(audit) = &self.audit {
             total = audit.pages.len().checked_mul(PAGE_AUDIT_ENTRY_LEN)
-                .and_then(|bytes| bytes.checked_add(32))
-                .and_then(|bytes| bytes.checked_add(total))
+                .and_then(|bytes| page_directory_step::salted_section(total, bytes))
                 .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))?;
         }
         if let Some(zms) = &self.zone_maps {
             total = zms.maps.pages.len().checked_mul(PAGE_ZONE_MAP_LEN)
                 .and_then(|bytes| bytes.checked_add(zms.lattice.encoded_len()?))
-                .and_then(|bytes| bytes.checked_add(32))
-                .and_then(|bytes| bytes.checked_add(total))
+                .and_then(|bytes| page_directory_step::salted_section(total, bytes))
                 .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))?;
         }
         Ok(total)
@@ -382,7 +380,7 @@ impl PageDirectory {
     pub(crate) fn digests(&self) -> &[[u8; DIGEST_LEN]] { &self.digests }
 
     pub fn serialization_bound(&self) -> Result<usize> {
-        self.encoded_len()?.checked_mul(8)
+        page_directory_step::serialization_bytes(self.encoded_len()?)
             .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))
     }
 
@@ -391,7 +389,7 @@ impl PageDirectory {
 
 /// Refuses the bytes of `page` unless `published` records their digest there.
 pub(crate) fn verify_frame(published: &[[u8; DIGEST_LEN]], page: usize, bytes: &[u8]) -> Result<()> {
-    if page >= published.len() { return Err(invalid("Page is outside the published directory")); }
+    if !page_directory_step::published_page(page, published.len()) { return Err(invalid("Page is outside the published directory")); }
     if !frame_is(published, page, &frame_digest([bytes])) {
         return Err(crate::errors::FRAME_DIGEST.because("Arrow frame differs from its published digest"));
     }
@@ -400,7 +398,7 @@ pub(crate) fn verify_frame(published: &[[u8; DIGEST_LEN]], page: usize, bytes: &
 
 fn read_frame(mut reader: impl Read, mut remaining: u64, buffer: &mut [u8], mut feed: impl FnMut(&[u8])) -> Result<()> {
     while remaining != 0 {
-        let length = remaining.min(buffer.len() as u64) as usize;
+        let length = page_directory_step::frame_chunk(remaining, buffer.len());
         let (chunk, _) = buffer.split_at_mut(length);
         reader.read_exact(chunk).map_err(invalid)?;
         feed(chunk);
@@ -412,7 +410,7 @@ fn read_frame(mut reader: impl Read, mut remaining: u64, buffer: &mut [u8], mut 
 /// The pages of a footer. `refuse` tells a stored footer from that of a file that is being written.
 fn decoder(footer: &[u8], footer_start: u64, refuse: fn(&'static str) -> Anomaly) -> Result<PageDecoder> {
     let decoder = PageDecoder::from_footer(footer, footer_start, None)?;
-    if decoder.dictionary_count() != 0 { return Err(refuse("Run frames require an independently decodable schema")); }
+    if !page_directory_step::independent_frames(decoder.dictionary_count()) { return Err(refuse("Run frames require an independently decodable schema")); }
     let mut end = 0;
     for page in 0..decoder.page_count() {
         end = page_after(end, &decoder.page_range(page)?).ok_or_else(|| refuse("Run page ranges overlap or are empty"))?;
@@ -421,7 +419,7 @@ fn decoder(footer: &[u8], footer_start: u64, refuse: fn(&'static str) -> Anomaly
 }
 
 fn allocation_bound(encoded_bytes: usize) -> Result<usize> {
-    encoded_bytes.checked_mul(16).and_then(|bytes| bytes.checked_add(65_536))
+    page_directory_step::allocation_bytes(encoded_bytes)
         .ok_or_else(|| invalid("Page directory allocation exceeds addressable memory"))
 }
 

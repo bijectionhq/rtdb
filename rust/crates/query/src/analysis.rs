@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod analysis_step;
+
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 
 use async_trait::async_trait;
@@ -130,7 +133,7 @@ impl JoinFilterObservation for NodeJoinFilterObservation {
 impl AnalysisNode {
     fn observe(&self, elapsed: Duration, rows: Option<usize>, peak_memory: usize) -> Result<()> {
         let mut counts = self.counts.lock().map_err(|_| invalid(crate::errors::ANALYSIS_STATE, "Analysis counters were poisoned"))?;
-        counts.peak_memory = counts.peak_memory.max(peak_memory);
+        counts.peak_memory = analysis_step::peak_bytes(counts.peak_memory, peak_memory);
         counts.total = counts.total.saturating_add(elapsed);
         if let Some(rows) = rows {
             counts.first.get_or_insert(elapsed);
@@ -218,36 +221,38 @@ impl AnalysisNode {
         Ok(())
     }
 
+    fn write_scan_attributes(&self, scan: &ScanState, span: &mut dyn TraceSpan) {
+        span.attribute("scan_db", TraceValue::Text(&scan.database));
+        span.attribute("scan_source", TraceValue::Text(&scan.source));
+        if self.observe_trace {
+            span.attribute("cursor.scan.decoded_bytes", TraceValue::Unsigned(scan.counts.decoded_bytes));
+            span.attribute("cursor.scan.gathered_bytes", TraceValue::Unsigned(scan.counts.gathered_bytes));
+            span.attribute("cursor.scan.selected_rows", TraceValue::Unsigned(scan.counts.selected_rows));
+        }
+        for (name, value) in [
+            ("scan_files_pruned", scan.counts.files_pruned),
+            ("scan_files_used", scan.counts.files_used),
+            ("scan_pages_pruned", scan.counts.pages_pruned),
+            ("scan_pages_used", scan.counts.pages_used),
+            ("scan_rows_read", scan.counts.rows_read),
+        ] {
+            span.attribute(name, TraceValue::Unsigned(value));
+        }
+        if let Some(totals) = &scan.join_filter {
+            span.attribute("cursor.join_filter.build_distinct_keys", TraceValue::Unsigned(totals.build.distinct_keys));
+            span.attribute("cursor.join_filter.build_distinct_keys_complete", TraceValue::Unsigned(u64::from(totals.build.complete)));
+            span.attribute("cursor.join_filter.admitted_iids", TraceValue::Unsigned(totals.build.admitted));
+            if analysis_step::track_headers(totals.build.admitted) {
+                span.attribute("cursor.join_filter.checked_headers", TraceValue::Unsigned(totals.headers.checked));
+                span.attribute("cursor.join_filter.rejected_headers", TraceValue::Unsigned(totals.headers.rejected));
+            }
+        }
+    }
+
     pub(crate) fn write_trace_attributes(&self, span: &mut dyn TraceSpan) {
         let Ok(counts) = self.counts.lock() else { return };
         match &counts.kind {
-            NodeKind::Scan(scan) => {
-                span.attribute("scan_db", TraceValue::Text(&scan.database));
-                span.attribute("scan_source", TraceValue::Text(&scan.source));
-                if self.observe_trace {
-                    span.attribute("cursor.scan.decoded_bytes", TraceValue::Unsigned(scan.counts.decoded_bytes));
-                    span.attribute("cursor.scan.gathered_bytes", TraceValue::Unsigned(scan.counts.gathered_bytes));
-                    span.attribute("cursor.scan.selected_rows", TraceValue::Unsigned(scan.counts.selected_rows));
-                }
-                for (name, value) in [
-                    ("scan_files_pruned", scan.counts.files_pruned),
-                    ("scan_files_used", scan.counts.files_used),
-                    ("scan_pages_pruned", scan.counts.pages_pruned),
-                    ("scan_pages_used", scan.counts.pages_used),
-                    ("scan_rows_read", scan.counts.rows_read),
-                ] {
-                    span.attribute(name, TraceValue::Unsigned(value));
-                }
-                if let Some(totals) = &scan.join_filter {
-                    span.attribute("cursor.join_filter.build_distinct_keys", TraceValue::Unsigned(totals.build.distinct_keys));
-                    span.attribute("cursor.join_filter.build_distinct_keys_complete", TraceValue::Unsigned(u64::from(totals.build.complete)));
-                    span.attribute("cursor.join_filter.admitted_iids", TraceValue::Unsigned(totals.build.admitted));
-                    if totals.build.admitted != 0 {
-                        span.attribute("cursor.join_filter.checked_headers", TraceValue::Unsigned(totals.headers.checked));
-                        span.attribute("cursor.join_filter.rejected_headers", TraceValue::Unsigned(totals.headers.rejected));
-                    }
-                }
-            }
+            NodeKind::Scan(scan) => self.write_scan_attributes(scan, span),
             NodeKind::Operator(op) => {
                 for (&counter, &value) in &op.counters {
                     counter.record(span, value);
@@ -312,19 +317,13 @@ impl AnalysisNode {
         let counts = self.counts.lock().map_err(|_| invalid(crate::errors::ANALYSIS_STATE, "Analysis counters were poisoned"))?;
         let own = match &counts.kind {
             NodeKind::Operator(_) => 8192,
-            NodeKind::Scan(scan) => 8192usize
-                .checked_add(scan.database.len())
-                .and_then(|n| n.checked_add(scan.source.len()))
-                .ok_or_else(size_error)?,
+            NodeKind::Scan(scan) => analysis_step::scan_output_bytes(scan.database.len(), scan.source.len()).ok_or_else(size_error)?,
         };
         let pushdowns = counts.pushdowns.as_ref().map(|value| value.value.retained_bytes()).transpose()?.unwrap_or(0);
         drop(counts);
-        let own = own
-            .checked_add(depth.checked_mul(4).ok_or_else(size_error)?)
-            .and_then(|bytes| bytes.checked_add(pushdowns))
-            .ok_or_else(size_error)?;
+        let own = analysis_step::node_output_bytes(own, depth, pushdowns).ok_or_else(size_error)?;
         self.children.iter().try_fold(own, |bytes, child| {
-            bytes.checked_add(child.output_bound_at(depth.checked_add(1).ok_or_else(size_error)?)?).ok_or_else(size_error)
+            analysis_step::subtree_bytes(bytes, child.output_bound_at(depth.checked_add(1).ok_or_else(size_error)?)?).ok_or_else(size_error)
         })
     }
 }
@@ -349,7 +348,7 @@ impl ScanObservation for AnalysisNode {
             None => scan.join_filter = Some(JoinFilterTotals { build, headers: JoinFilterHeaders::default() }),
         }
         drop(counts);
-        (build.admitted != 0).then(|| Arc::new(NodeJoinFilterObservation { counts: Arc::clone(&self.counts) }) as Arc<dyn JoinFilterObservation>)
+        analysis_step::track_headers(build.admitted).then(|| Arc::new(NodeJoinFilterObservation { counts: Arc::clone(&self.counts) }) as Arc<dyn JoinFilterObservation>)
     }
 }
 
@@ -362,7 +361,7 @@ impl OperatorObservation for AnalysisNode {
         let Ok(mut counts) = self.counts.lock() else { return };
         if let NodeKind::Operator(op) = &mut counts.kind {
             let entry = op.counters.entry(counter).or_insert(0);
-            *entry = entry.saturating_add(delta);
+            *entry = analysis_step::counter_sum(*entry, delta);
         }
     }
 
@@ -370,7 +369,7 @@ impl OperatorObservation for AnalysisNode {
         let Ok(mut counts) = self.counts.lock() else { return };
         if let NodeKind::Operator(op) = &mut counts.kind {
             let entry = op.counters.entry(counter).or_insert(0);
-            *entry = (*entry).max(value);
+            *entry = analysis_step::counter_peak(*entry, value);
         }
     }
 
@@ -385,7 +384,7 @@ impl OperatorObservation for AnalysisNode {
         let Ok(mut counts) = self.counts.lock() else { return };
         if let NodeKind::Operator(op) = &mut counts.kind {
             let entry = op.flags.entry(flag).or_insert(false);
-            *entry |= value;
+            *entry = analysis_step::flag_seen(*entry, value);
         }
     }
 }
@@ -406,23 +405,21 @@ fn node_kind(physical: &PhysicalNode) -> NodeKind {
 
 fn node_bound(physical: &PhysicalNode) -> Result<usize> {
     match physical.operator() {
-        PhysicalOperator::Scan { scan, .. } => 4096usize
-            .checked_add(scan.table.name.database.len())
-            .and_then(|n| n.checked_add(scan.table.name.table.schema.len()))
-            .and_then(|n| n.checked_add(scan.table.name.table.table.len()))
-            .ok_or_else(size_error),
+        PhysicalOperator::Scan { scan, .. } => analysis_step::scan_node_bytes(
+            scan.table.name.database.len(), scan.table.name.table.schema.len(), scan.table.name.table.table.len(),
+        ).ok_or_else(size_error),
         _ => Ok(4096),
     }
 }
 
 fn bound(physical: &PhysicalNode) -> Result<usize> {
     let own = node_bound(physical)?;
-    physical.children().iter().try_fold(own, |bytes, child| bytes.checked_add(bound(child)?).ok_or_else(size_error))
+    physical.children().iter().try_fold(own, |bytes, child| analysis_step::subtree_bytes(bytes, bound(child)?).ok_or_else(size_error))
 }
 
 fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::ANALYSIS_SIZE, "Analysis metadata exceeds addressable memory") }
-fn micros(value: Duration) -> i64 { value.as_micros().min(i64::MAX as u128) as i64 }
-fn integer(value: u64) -> Value { Value::I64(value.min(i64::MAX as u64) as i64) }
+fn micros(value: Duration) -> i64 { analysis_step::display_micros(value.as_micros()) }
+fn integer(value: u64) -> Value { Value::I64(analysis_step::display_integer(value)) }
 fn duration(value: i64) -> Value { Value::Duration { value, unit: TimeUnit::Microsecond } }
 
 pub(crate) fn wrap_batches(input: rtdb_columnar::BoxBatchCursor, node: Option<Arc<AnalysisNode>>, context: &QueryContext) -> rtdb_columnar::BoxBatchCursor {

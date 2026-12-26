@@ -8,6 +8,9 @@
 //! The replacement's storage is born on the Cell's designated recovery node ([`super::partner`]); this Control owns
 //! the records, the signed receipt and the admission.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod installer_step;
+
 use std::{convert::Infallible, sync::Arc};
 
 use async_trait::async_trait;
@@ -132,9 +135,19 @@ pub enum ClaimStanding {
     GivenBack { reservation: Option<PoolReference> },
 }
 
+impl ClaimStanding {
+    fn state(&self) -> installer_step::Claim {
+        match self {
+            Self::Open => installer_step::Claim::Open,
+            Self::Vouched => installer_step::Claim::Vouched,
+            Self::GivenBack { .. } => installer_step::Claim::Returned,
+        }
+    }
+}
+
 impl ReplacementClaim {
     fn names(&self, intent: &ImportIntent) -> bool {
-        self.source == intent.source && self.source_cell == intent.fence.loss.source_cell
+        installer_step::source_matches(self.source == intent.source, self.source_cell == intent.fence.loss.source_cell)
     }
 }
 
@@ -153,6 +166,11 @@ impl ImportRecord {
                 proof.binding == intent.bind_birth(proof.binding.replacement_birth_digest),
             Self::Released(_) => false,
         }
+    }
+
+    fn lookup(&self, intent: &ImportIntent) -> installer_step::Lookup {
+        let same = self.replacement() == intent.replacement;
+        installer_step::lookup(matches!(self, Self::Released(_)), same, same && self.matches(intent))
     }
 
     fn installed(self) -> Option<InstalledBirth> {
@@ -206,10 +224,12 @@ impl RegionImports {
             self.imports.read(&key).await?.and_then(|record| record.value.installed()).ok_or_else(unsettled)?;
         let binding = &proof.binding;
         let point = birth.point().ok_or_else(another_import)?;
-        if binding.replacement_database != replacement || binding.source_database != claim.source
-            || binding.fence.loss.source_cell != claim.source_cell || binding.fence.loss.replacement_cell != self.cell
-            || point.cut.basis.database_id() != claim.source.into_bytes() || point.cut.basis.version().0 != binding.covered_version
-            || birth.imported_root() != Some(binding.replacement_birth_digest)
+        let source = installer_step::source_matches(binding.source_database == claim.source, binding.fence.loss.source_cell == claim.source_cell);
+        if !installer_step::binding_matches(binding.replacement_database == replacement, source, binding.fence.loss.replacement_cell == self.cell)
+            || !installer_step::cut_matches(
+                point.cut.basis.database_id() == claim.source.into_bytes(), point.cut.basis.version().0 == binding.covered_version,
+                birth.imported_root() == Some(binding.replacement_birth_digest),
+            )
         {
             return Err(another_import());
         }
@@ -221,11 +241,13 @@ impl RegionImports {
         let named = self.records.named(&cell, db).await?.ok_or_else(unsettled)?.value;
         let route = self.records.read_route(&cell, db).await?.ok_or_else(unsettled)?.value;
         // A move changes placement while preserving the original incarnation.
-        if born.source != claim.source || born.version != binding.covered_version || born.time != point.cut.system_time
-            || born.committed_birth_digest != binding.replacement_birth_digest || born.terms() != birth.terms()
-            || named != born.named(replacement)
-            || born.enrollment.pool().as_str() != birth_pool || route.database != db
-            || route.incarnation != born.enrollment.incarnation()
+        if !installer_step::origin_matches(born.source == claim.source, born.version == binding.covered_version, born.time == point.cut.system_time)
+            || !installer_step::birth_matches(
+                born.committed_birth_digest == binding.replacement_birth_digest, born.terms() == birth.terms(), named == born.named(replacement),
+            )
+            || !installer_step::route_matches(
+                born.enrollment.pool().as_str() == birth_pool, route.database == db, route.incarnation == born.enrollment.incarnation(),
+            )
         {
             return Err(another_import());
         }
@@ -248,12 +270,13 @@ impl RegionImports {
         let Some(Tagged { value, tag }) = self.imports.read(&key).await.map_err(Anomaly::with_prior_use_unknown)? else {
             return Ok(Found::Nothing);
         };
-        if let ImportRecord::Released(given) = &value {
-            // The source never comes back to an id that it was freed from.
-            return Ok(if given.replacement == intent.replacement { Found::Elsewhere } else { Found::Nothing });
+        use installer_step::Lookup;
+        match value.lookup(intent) {
+            Lookup::Nothing => return Ok(Found::Nothing),
+            Lookup::Elsewhere => return Ok(Found::Elsewhere),
+            Lookup::Otherwise => return Ok(Found::Otherwise),
+            Lookup::Bound => {}
         }
-        if value.replacement() != intent.replacement { return Ok(Found::Elsewhere); }
-        if !value.matches(intent) { return Ok(Found::Otherwise); }
         Ok(match value.installed() {
             None => Found::Bound(tag),
             Some(installed) => {
@@ -280,10 +303,11 @@ impl RegionImports {
             return Ok(Told::Taken(Tagged { value: claim, tag }));
         }
         let held = self.claims.read(&key).await?.ok_or_else(unsettled)?;
-        Ok(match held.value.standing {
-            _ if !held.value.names(intent) => Told::OtherSource,
-            ClaimStanding::GivenBack { .. } => Told::TakenBack,
-            ClaimStanding::Open | ClaimStanding::Vouched => Told::Taken(held),
+        use installer_step::Take;
+        Ok(match installer_step::take_claim(held.value.names(intent), held.value.standing.state()) {
+            Take::OtherSource => Told::OtherSource,
+            Take::TakenBack => Told::TakenBack,
+            Take::Held => Told::Taken(held),
         })
     }
 
@@ -305,17 +329,27 @@ impl RegionImports {
         let key = self.claim_key(intent.replacement)?;
         for _ in 0..CLAIM_ATTEMPTS {
             let Some(held) = self.claims.read(&key).await?.filter(|held| held.value.names(intent)) else { return Ok(Given::Nothing) };
-            match (&held.value.standing, why) {
-                (ClaimStanding::GivenBack { .. }, _) => return Ok(Given::Back),
-                (ClaimStanding::Vouched, Why::Used) => return Ok(Given::Vouched),
-                (ClaimStanding::Open, _) | (ClaimStanding::Vouched, Why::Elsewhere) => {}
-            }
-            // Read while the claim stands: the swap below succeeds only if it still did, so the reservation is this import's.
-            let reservation = history.reserved(intent.replacement).await?;
-            let given = ReplacementClaim { standing: ClaimStanding::GivenBack { reservation }, ..held.value };
-            if let CasOutcome::Applied(_) = self.claims.cas(Expected::held(&held.tag), &given).await? { return Ok(Given::Back); }
+            if let Some(result) = self.return_held(history, intent, held, why).await? { return Ok(result); }
         }
         Err(unsettled())
+    }
+
+    async fn return_held(
+        &self, history: &dyn ReplacementHistory, intent: &ImportIntent, held: Tagged<ReplacementClaim>, why: Why,
+    ) -> Result<Option<Given>> {
+        use installer_step::Return;
+        match installer_step::return_claim(held.value.standing.state(), matches!(why, Why::Elsewhere)) {
+            Return::AlreadyBack => return Ok(Some(Given::Back)),
+            Return::Keep => return Ok(Some(Given::Vouched)),
+            Return::Release => {}
+        }
+        // The reservation belongs to this import only while its claim still stands.
+        let reservation = history.reserved(intent.replacement).await?;
+        let given = ReplacementClaim { standing: ClaimStanding::GivenBack { reservation }, ..held.value };
+        Ok(match self.claims.cas(Expected::held(&held.tag), &given).await? {
+            CasOutcome::Applied(_) => Some(Given::Back),
+            CasOutcome::Conflict => None,
+        })
     }
 
     /// The reservation that the claim of `intent` gave back.
@@ -335,7 +369,7 @@ impl RegionImports {
             return Ok(Found::Bound(tag));
         }
         if let Some(Tagged { value: ImportRecord::Released(given), tag }) = self.imports.read(&key).await?
-            && given.replacement != intent.replacement
+            && installer_step::rebind_allowed(given.replacement == intent.replacement)
             && let CasOutcome::Applied(tag) = self.imports.cas(Expected::held(&tag), &claimed).await?
         {
             return Ok(Found::Bound(tag));
@@ -398,8 +432,10 @@ pub struct ReleaseOrder {
 
 impl ReleaseOrder {
     fn names(&self, intent: &ImportIntent) -> bool {
-        intent.replacement == self.replacement && intent.source == self.source
-            && intent.fence.loss.operation == self.operation && intent.fence.loss.source_cell == self.source_cell
+        installer_step::release_matches(
+            installer_step::source_matches(intent.source == self.source, intent.fence.loss.source_cell == self.source_cell),
+            intent.replacement == self.replacement, intent.fence.loss.operation == self.operation,
+        )
     }
 }
 
@@ -503,20 +539,22 @@ impl RegionalReplacementInstaller {
             Act::Vouch(claim) => self.imports.vouch(intent, claim).await?,
             Act::GiveBack(why) => Told::Given(self.imports.give_back(self.history.as_ref(), intent, why).await?),
             Act::Release => {
-                if let Some(held) = self.imports.given(intent).await? { self.history.release(replacement, &held).await?; }
+                self.release_reservation(intent).await?;
                 Told::Released
             }
             Act::Bind => Told::Found(self.imports.bind(intent).await?),
             Act::Bear(bound) => Told::Born { bound, born: self.history.bear(intent).await? },
-            Act::Settle { bound, born } => {
-                let control = self.history.certify().await?;
-                if control.spki != self.signer.spki() {
-                    return Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, "The birth receipt has another signer than this Control"));
-                }
-                let proof = intent.bind_birth(born).sign(cut, self.signer.as_ref())?;
-                Told::Settled(self.imports.settle(intent, &bound, InstalledBirth { proof, control }).await?)
-            }
+            Act::Settle { bound, born } => self.settle_birth(intent, cut, bound, born).await?,
         })
+    }
+
+    async fn settle_birth(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, bound: Tag, born: [u8; 32]) -> Result<Heard<[u8; 32]>> {
+        let control = self.history.certify().await?;
+        if control.spki != self.signer.spki() {
+            return Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, "The birth receipt has another signer than this Control"));
+        }
+        let proof = intent.bind_birth(born).sign(cut, self.signer.as_ref())?;
+        Ok(Told::Settled(self.imports.settle(intent, &bound, InstalledBirth { proof, control }).await?))
     }
 }
 
@@ -551,10 +589,17 @@ impl RegionalReplacementInstaller {
             Act::Return(record) => {
                 let ImportRecord::Released(intent) = &record.value else { return Err(unsettled()) };
                 self.imports.give_back(self.history.as_ref(), intent, Why::Elsewhere).await?;
-                if let Some(held) = self.imports.given(intent).await? { self.history.release(intent.replacement, &held).await?; }
+                self.release_reservation(intent).await?;
                 Told::Returned
             }
         })
+    }
+
+    async fn release_reservation(&self, intent: &ImportIntent) -> Result<()> {
+        if let Some(held) = self.imports.given(intent).await? {
+            self.history.release(intent.replacement, &held).await?;
+        }
+        Ok(())
     }
 }
 

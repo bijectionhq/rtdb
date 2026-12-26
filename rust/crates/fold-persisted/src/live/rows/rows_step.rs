@@ -1,0 +1,112 @@
+//! Live header reuse, time bounds, retained charges and physical fast paths.
+
+#![forbid(unsafe_code)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub open spec fn same_count(headers: usize, rows: usize) -> bool { headers == rows }
+
+    pub open spec fn reusable(counts_match: bool, layout_matches: bool) -> bool {
+        counts_match && layout_matches
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == same_count(headers, rows),
+))]
+pub(crate) fn headers_match(headers: usize, rows: usize) -> bool {
+    headers == rows
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == reusable(same_rows, same_layout),
+))]
+pub(crate) fn reuse_headers(same_rows: bool, same_layout: bool) -> bool {
+    same_rows && same_layout
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == if data as int + headers as int <= u64::MAX as int { data as int + headers as int } else { u64::MAX as int },
+))]
+pub(crate) fn batch_charge(data: u64, headers: u64) -> u64 {
+    data.saturating_add(headers)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (captured || inferred || declared),
+))]
+pub(crate) fn include_put(captured: bool, inferred: bool, declared: bool) -> bool {
+    captured || inferred || declared
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!any_horizon && !has_column),
+))]
+pub(crate) fn retry_column_unchanged(any_horizon: bool, has_column: bool) -> bool {
+    !any_horizon && !has_column
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (first == time && last == time),
+))]
+pub(crate) fn uniform_time(first: i64, last: i64, time: i64) -> bool {
+    first == time && last == time
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_type && same_metadata),
+))]
+pub(crate) fn canonical_field(same_type: bool, same_metadata: bool) -> bool {
+    same_type && same_metadata
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (nulls == 0 && rows >= 128),
+))]
+pub(crate) fn compressible(nulls: usize, rows: usize) -> bool {
+    nulls == 0 && rows >= 128
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (cached == requested),
+))]
+pub(crate) fn cached_column(cached: usize, requested: usize) -> bool {
+    cached == requested
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!keys && !positions && !origins),
+))]
+pub(crate) fn plain_batch(keys: bool, positions: bool, origins: bool) -> bool {
+    !keys && !positions && !origins
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_schema && same_budget),
+))]
+pub(crate) fn joinable(same_schema: bool, same_budget: bool) -> bool {
+    same_schema && same_budget
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if estimate as int * 3 + 1024 <= usize::MAX as int { Some((estimate as int * 3 + 1024) as usize) } else { None },
+))]
+pub(crate) fn iid_reservation(estimate: usize) -> Option<usize> {
+    match estimate.checked_mul(3) {
+        Some(bytes) => bytes.checked_add(1024),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if first < low { first } else { low }),
+        out.1 == (if last > high { last } else { high }),
+))]
+pub(crate) fn time_span(first: i64, last: i64, low: i64, high: i64) -> (i64, i64) {
+    let start = if first < low { first } else { low };
+    let end = if last > high { last } else { high };
+    (start, end)
+}

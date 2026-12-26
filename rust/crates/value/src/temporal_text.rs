@@ -1,5 +1,8 @@
 //! Temporal text rendering and ISO-8601 duration literals under explicit dialects (Pass H D22).
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod temporal_text_step;
+
 use std::fmt;
 use serde::{Deserialize, Serialize};
 use crate::{
@@ -32,17 +35,7 @@ fn fraction(nanos: u32, grouped: bool) -> String {
     if nanos == 0 {
         return String::new();
     }
-    let width = if grouped {
-        if nanos % 1_000_000 == 0 {
-            3
-        } else if nanos % 1_000 == 0 {
-            6
-        } else {
-            9
-        }
-    } else {
-        9
-    };
+    let width = temporal_text_step::fraction_width(nanos, grouped);
     let mut value = format!("{nanos:09}");
     value.truncate(width);
     if !grouped {
@@ -60,16 +53,35 @@ pub fn time(nanos: i128) -> Result<String> {
 
 /// Renders a nanosecond time-of-day, optionally forcing seconds even when zero (PostgreSQL dialect).
 pub fn time_text(value: i128, force_seconds: bool) -> Result<String> {
-    if !(0..NANOS_PER_DAY).contains(&value) {
+    if !temporal_text_step::in_day(value) {
         return Err(invalid("Time is outside a day"));
     }
     let seconds = value / NANOS_PER_SECOND;
     let sub = (value % NANOS_PER_SECOND) as u32;
     let mut text = format!("{:02}:{:02}", seconds / 3600, seconds / 60 % 60);
-    if force_seconds || seconds % 60 != 0 || sub != 0 {
+    if temporal_text_step::show_seconds(force_seconds, seconds % 60, sub) {
         text.push_str(&format!(":{:02}{}", seconds % 60, fraction(sub, !force_seconds)));
     }
     Ok(text)
+}
+
+fn offset_suffix(offset: i32) -> String {
+    let absolute = offset.abs();
+    if offset == 0 {
+        "Z".into()
+    } else {
+        format!(
+            "{}{:02}:{:02}{}",
+            if offset < 0 { '-' } else { '+' },
+            absolute / 3600,
+            absolute / 60 % 60,
+            if absolute % 60 == 0 {
+                String::new()
+            } else {
+                format!(":{:02}", absolute % 60)
+            }
+        )
+    }
 }
 
 /// Renders an epoch nanosecond timestamp under the ISO 8601 dialect with an optional zone.
@@ -80,23 +92,8 @@ pub fn timestamp(nanos: i128, zone: Option<&str>) -> Result<String> {
         let offset = zone
             .offset_at(i64::try_from(nanos.div_euclid(NANOS_PER_SECOND)).map_err(|_| overflow())?)?
             .seconds();
-        let absolute = offset.abs();
-        let mut suffix = if offset == 0 {
-            "Z".into()
-        } else {
-            format!(
-                "{}{:02}:{:02}{}",
-                if offset < 0 { '-' } else { '+' },
-                absolute / 3600,
-                absolute / 60 % 60,
-                if absolute % 60 == 0 {
-                    String::new()
-                } else {
-                    format!(":{:02}", absolute % 60)
-                }
-            )
-        };
-        if normalized != "Z" && !normalized.starts_with(['+', '-']) {
+        let mut suffix = offset_suffix(offset);
+        if temporal_text_step::show_zone(true, normalized == "Z", normalized.starts_with(['+', '-'])) {
             suffix.push('[');
             suffix.push_str(&normalized);
             suffix.push(']');
@@ -112,6 +109,22 @@ pub fn timestamp(nanos: i128, zone: Option<&str>) -> Result<String> {
         time(local.rem_euclid(NANOS_PER_DAY))?,
         suffix
     ))
+}
+
+fn local_timestamp(local: CivilDateTime, iso: bool) -> Result<String> {
+    let second = local.second_of_day();
+    Ok(if iso {
+        format!("{}T{}", local.date(), time_text(i128::from(local.nano_of_day()), false)?)
+    } else {
+        format!(
+            "{} {:02}:{:02}:{:02}{}",
+            local.date(),
+            second / 3600,
+            second / 60 % 60,
+            second % 60,
+            fraction(local.nano() / 1000 * 1000, false)
+        )
+    })
 }
 
 /// Renders a unit-scaled timestamp under an explicit `TextDialect`.
@@ -135,26 +148,14 @@ pub fn timestamp_with_dialect(
             .ok_or_else(|| invalid("Timestamp offset overflow"))?,
         sub,
     )?;
-    let second = local.second_of_day();
-    let mut output = if iso {
-        format!("{}T{}", local.date(), time_text(i128::from(local.nano_of_day()), false)?)
-    } else {
-        format!(
-            "{} {:02}:{:02}:{:02}{}",
-            local.date(),
-            second / 3600,
-            second / 60 % 60,
-            second % 60,
-            fraction(local.nano() / 1000 * 1000, false)
-        )
-    };
+    let mut output = local_timestamp(local, iso)?;
     if let Some(zone) = timezone {
-        if !iso && offset.seconds() == 0 {
+        if temporal_text_step::explicit_utc(iso, offset.seconds()) {
             output.push_str("+00:00");
         } else {
             output.push_str(&offset.to_string());
         }
-        if iso && !matches!(zone, "Z") && !zone.starts_with(['+', '-']) {
+        if temporal_text_step::show_zone(iso, zone == "Z", zone.starts_with(['+', '-'])) {
             output.push('[');
             output.push_str(zone);
             output.push(']');
@@ -257,7 +258,7 @@ impl TryFrom<(i64, u32)> for DurationLiteral {
     type Error = &'static str;
 
     fn try_from((seconds, nanosecond): (i64, u32)) -> std::result::Result<Self, Self::Error> {
-        if i128::from(nanosecond) >= NANOS_PER_SECOND {
+        if !temporal_text_step::normalized_fraction(nanosecond) {
             return Err("Invalid duration nanosecond fraction");
         }
         Ok(Self { seconds, nanosecond })
@@ -282,109 +283,95 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
     const INVALID: &str = "Text cannot be parsed to a Duration";
     const OVERFLOW: &str = "Text cannot be parsed to a Duration: overflow";
 
-    let bytes = text.as_bytes();
-    let mut pos = 0;
-    let negate_all = match bytes.get(pos) {
-        Some(b'-') => {
-            pos += 1;
-            true
-        }
-        Some(b'+') => {
-            pos += 1;
-            false
-        }
-        _ => false,
-    };
-    if !matches!(bytes.get(pos), Some(b'P' | b'p')) {
-        return Err(INVALID);
-    }
-    pos += 1;
-
-    let take_signed_digits = |pos: &mut usize| -> Option<&str> {
+    fn signed_digits<'a>(text: &'a str, pos: &mut usize) -> Option<&'a str> {
+        let bytes = text.as_bytes();
         let start = *pos;
         if matches!(bytes.get(*pos), Some(b'+' | b'-')) {
             *pos += 1;
         }
         let digit_start = *pos;
-        while bytes.get(*pos).is_some_and(u8::is_ascii_digit) {
-            *pos += 1;
-        }
+        *pos = temporal_text_step::digits_end(bytes, *pos);
         if *pos == digit_start {
             *pos = start;
             return None;
         }
         text.get(start..*pos)
-    };
+    }
 
-    let mut days: Option<&str> = None;
-    let mut hours: Option<&str> = None;
-    let mut minutes: Option<&str> = None;
-    let mut seconds: Option<&str> = None;
-    let mut fraction_str: Option<&str> = None;
-
-    if bytes.get(pos).is_some_and(|byte| !matches!(byte, b'T' | b't')) {
-        let saved = pos;
-        if let Some(num) = take_signed_digits(&mut pos) {
-            if matches!(bytes.get(pos), Some(b'D' | b'd')) {
-                days = Some(num);
-                pos += 1;
-            } else {
-                pos = saved;
-            }
+    fn duration_days<'a>(text: &'a str, pos: &mut usize) -> Option<&'a str> {
+        let saved = *pos;
+        let number = signed_digits(text, pos)?;
+        if matches!(text.as_bytes().get(*pos), Some(b'D' | b'd')) {
+            *pos += 1;
+            Some(number)
+        } else {
+            *pos = saved;
+            None
         }
     }
 
-    let mut saw_t = false;
-    if matches!(bytes.get(pos), Some(b'T' | b't')) {
-        saw_t = true;
-        pos += 1;
-        let mut stage = 0u8; // 0: before H, 1: after H, 2: after M, 3: after S
+    struct Clock<'a> {
+        hours: Option<&'a str>,
+        minutes: Option<&'a str>,
+        seconds: Option<&'a str>,
+        fraction: Option<&'a str>,
+    }
+
+    fn read_fraction<'a>(text: &'a str, pos: &mut usize) -> std::result::Result<&'a str, &'static str> {
+        let bytes = text.as_bytes();
+        let start = *pos + 1;
+        *pos = temporal_text_step::digits_end(bytes, start);
+        let frac = text.get(start..*pos).ok_or(INVALID)?;
+        if !temporal_text_step::valid_fraction(frac.len(), matches!(bytes.get(*pos), Some(b'S' | b's'))) {
+            return Err(INVALID);
+        }
+        Ok(frac)
+    }
+
+    enum ClockUnit { Hours, Minutes, Seconds, Fraction }
+
+    fn clock_unit(marker: u8) -> std::result::Result<(ClockUnit, u8), &'static str> {
+        match marker {
+            b'H' => Ok((ClockUnit::Hours, 1)),
+            b'M' => Ok((ClockUnit::Minutes, 2)),
+            b'S' => Ok((ClockUnit::Seconds, 3)),
+            b'.' | b',' => Ok((ClockUnit::Fraction, 3)),
+            _ => Err(INVALID),
+        }
+    }
+
+    impl<'a> Clock<'a> {
+        fn record(&mut self, text: &'a str, pos: &mut usize, stage: u8, num: &'a str) -> std::result::Result<u8, &'static str> {
+            let bytes = text.as_bytes();
+            let marker = bytes.get(*pos).ok_or(INVALID)?.to_ascii_uppercase();
+            let (unit, next) = clock_unit(marker)?;
+            if !temporal_text_step::next_unit(stage, next) { return Err(INVALID); }
+            match unit {
+                ClockUnit::Hours => self.hours = Some(num),
+                ClockUnit::Minutes => self.minutes = Some(num),
+                ClockUnit::Seconds => self.seconds = Some(num),
+                ClockUnit::Fraction => {
+                    self.seconds = Some(num);
+                    self.fraction = Some(read_fraction(text, pos)?);
+                }
+            }
+            Ok(next)
+        }
+    }
+
+    fn read_clock(text: &str, mut pos: usize) -> std::result::Result<Clock<'_>, &'static str> {
+        let bytes = text.as_bytes();
+        let mut clock = Clock { hours: None, minutes: None, seconds: None, fraction: None };
+        let mut stage = 0u8;
         while pos < bytes.len() {
-            let num = take_signed_digits(&mut pos).ok_or(INVALID)?;
-            match bytes.get(pos) {
-                Some(b'H' | b'h') if stage < 1 => {
-                    hours = Some(num);
-                    pos += 1;
-                    stage = 1;
-                }
-                Some(b'M' | b'm') if stage < 2 => {
-                    minutes = Some(num);
-                    pos += 1;
-                    stage = 2;
-                }
-                Some(b'S' | b's') if stage < 3 => {
-                    seconds = Some(num);
-                    pos += 1;
-                    stage = 3;
-                }
-                Some(b'.' | b',') if stage < 3 => {
-                    pos += 1;
-                    let frac_start = pos;
-                    while bytes.get(pos).is_some_and(u8::is_ascii_digit) {
-                        pos += 1;
-                    }
-                    let frac = text.get(frac_start..pos).ok_or(INVALID)?;
-                    if frac.len() > 9 || !matches!(bytes.get(pos), Some(b'S' | b's')) {
-                        return Err(INVALID);
-                    }
-                    seconds = Some(num);
-                    fraction_str = Some(frac);
-                    pos += 1;
-                    stage = 3;
-                }
-                _ => return Err(INVALID),
-            }
+            let num = signed_digits(text, &mut pos).ok_or(INVALID)?;
+            stage = clock.record(text, &mut pos, stage, num)?;
+            pos += 1;
         }
+        Ok(clock)
     }
 
-    if pos != bytes.len() {
-        return Err(INVALID);
-    }
-    if hours.is_none() && minutes.is_none() && seconds.is_none() && (days.is_none() || saw_t) {
-        return Err(INVALID);
-    }
-
-    let component = |value: Option<&str>, multiplier: i64, error| {
+    fn component(value: Option<&str>, multiplier: i64, error: &'static str) -> std::result::Result<i64, &'static str> {
         value
             .map(|value| {
                 value
@@ -395,7 +382,38 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
             })
             .transpose()
             .map(|v| v.unwrap_or_default())
-    };
+    }
+
+    fn header(bytes: &[u8]) -> std::result::Result<(bool, usize), &'static str> {
+        let mut pos = 0;
+        let negate_all = match bytes.get(pos) {
+            Some(b'-') => {
+                pos += 1;
+                true
+            }
+            Some(b'+') => {
+                pos += 1;
+                false
+            }
+            _ => false,
+        };
+        if !matches!(bytes.get(pos), Some(b'P' | b'p')) {
+            return Err(INVALID);
+        }
+        pos += 1;
+        Ok((negate_all, pos))
+    }
+
+    let bytes = text.as_bytes();
+    let (negate_all, mut pos) = header(bytes)?;
+    let days = duration_days(text, &mut pos);
+    let saw_t = matches!(bytes.get(pos), Some(b'T' | b't'));
+    if !saw_t && pos != bytes.len() { return Err(INVALID); }
+    let Clock { hours, minutes, seconds, fraction: fraction_str } = read_clock(text, pos + usize::from(saw_t))?;
+    if !temporal_text_step::complete_duration(days.is_some(), saw_t, hours.is_some(), minutes.is_some(), seconds.is_some()) {
+        return Err(INVALID);
+    }
+
     let day_seconds = component(days, 86_400, "Text cannot be parsed to a Duration: days")?;
     let hour_seconds = component(hours, 3600, "Text cannot be parsed to a Duration: hours")?;
     let minute_seconds = component(minutes, 60, "Text cannot be parsed to a Duration: minutes")?;
@@ -406,6 +424,11 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
         .and_then(|sum| sum.checked_add(day_seconds))
         .ok_or(OVERFLOW)?;
 
+    finish_duration(whole_seconds, fraction_str, seconds, negate_all)
+}
+
+fn finish_duration(whole_seconds: i64, fraction_str: Option<&str>, seconds: Option<&str>, negate_all: bool) -> std::result::Result<i128, &'static str> {
+    const OVERFLOW: &str = "Text cannot be parsed to a Duration: overflow";
     let mut nanos = i128::from(whole_seconds) * NANOS_PER_SECOND;
     if let Some(frac) = fraction_str.filter(|f| !f.is_empty()) {
         let value = frac
@@ -433,6 +456,19 @@ pub fn format_iso_duration(nanos: i128) -> String {
     output
 }
 
+fn write_fraction(output: &mut impl fmt::Write, remainder: i128) -> fmt::Result {
+    let mut value = remainder.unsigned_abs();
+    let mut digits = [b'0'; 9];
+    for digit in digits.iter_mut().rev() {
+        *digit += (value % 10) as u8;
+        value /= 10;
+    }
+    let digits = std::str::from_utf8(&digits).map_err(|_| fmt::Error)?;
+    output.write_char('.')?;
+    output.write_str(digits.trim_end_matches('0'))?;
+    Ok(())
+}
+
 fn write_iso_duration(output: &mut impl fmt::Write, nanos: i128) -> fmt::Result {
     if nanos == 0 {
         return output.write_str("PT0S");
@@ -451,21 +487,13 @@ fn write_iso_duration(output: &mut impl fmt::Write, nanos: i128) -> fmt::Result 
     if minutes != 0 {
         write!(output, "{minutes}M")?;
     }
-    if seconds != 0 || remainder != 0 || (hours == 0 && minutes == 0) {
-        if seconds == 0 && remainder < 0 {
+    if temporal_text_step::write_seconds(hours, minutes, seconds, remainder) {
+        if temporal_text_step::negative_zero(seconds, remainder) {
             output.write_char('-')?;
         }
         write!(output, "{seconds}")?;
         if remainder != 0 {
-            let mut value = remainder.unsigned_abs();
-            let mut digits = [b'0'; 9];
-            for digit in digits.iter_mut().rev() {
-                *digit += (value % 10) as u8;
-                value /= 10;
-            }
-            let digits = std::str::from_utf8(&digits).map_err(|_| fmt::Error)?;
-            output.write_char('.')?;
-            output.write_str(digits.trim_end_matches('0'))?;
+            write_fraction(output, remainder)?;
         }
         output.write_char('S')?;
     }
@@ -506,7 +534,7 @@ pub fn parse_interval_literal(text: &str) -> std::result::Result<crate::value::V
     let (months, days, nanoseconds) = parse_interval_parts(text, false)?;
     Ok(if nanoseconds % 1000 != 0 {
         crate::value::Value::IntervalMonthDayNano { months, days, nanoseconds }
-    } else if days != 0 || nanoseconds != 0 {
+    } else if temporal_text_step::has_clock(days, nanoseconds) {
         crate::value::Value::IntervalMonthDayMicro { months, days, nanoseconds }
     } else {
         crate::value::Value::IntervalYearMonth(months)
@@ -534,32 +562,28 @@ fn parse_interval_parts(text: &str, fractional_units: bool) -> std::result::Resu
         .ok_or(IntervalLiteralError::NoMatch)
 }
 
-fn parse_iso_interval(text: &str) -> std::result::Result<Option<IntervalParts>, String> {
-    let (negative, rest) = match text.strip_prefix("-P") {
-        Some(rest) => (true, rest),
-        None => match text.strip_prefix('P') {
-            Some(rest) => (false, rest),
-            None => return Ok(None),
-        },
-    };
+fn interval_prefix(text: &str) -> Option<(bool, &str)> {
+    if let Some(rest) = text.strip_prefix("-P") { return Some((true, rest)); }
+    text.strip_prefix('P').map(|rest| (false, rest))
+}
+
+fn interval_sections(rest: &str) -> Option<(&str, Option<&str>)> {
     let (date_part, time_part) = match rest.split_once('T') {
         Some((d, t)) => (d, Some(t)),
         None => (rest, None),
     };
-    if !date_part
-        .bytes()
-        .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'Y' | b'M' | b'W' | b'D'))
-    {
-        return Ok(None);
+    if !date_part.bytes().all(temporal_text_step::date_byte) {
+        return None;
     }
-    if let Some(t) = time_part {
-        if !t
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'H' | b'M' | b'S' | b'.'))
-        {
-            return Ok(None);
-        }
+    if time_part.is_some_and(|part| !part.bytes().all(temporal_text_step::time_byte)) {
+        return None;
     }
+    Some((date_part, time_part))
+}
+
+fn parse_iso_interval(text: &str) -> std::result::Result<Option<IntervalParts>, String> {
+    let Some((negative, rest)) = interval_prefix(text) else { return Ok(None); };
+    let Some((date_part, time_part)) = interval_sections(rest) else { return Ok(None); };
     let (years, months, days) = if date_part.is_empty() {
         (0, 0, 0)
     } else {
@@ -575,6 +599,10 @@ fn parse_iso_interval(text: &str) -> std::result::Result<Option<IntervalParts>, 
     Ok(Some((months, days, nanos)))
 }
 
+fn invalid_period_number(num: &str) -> bool {
+    num.is_empty() || !num.bytes().all(temporal_text_step::signed_digit)
+}
+
 fn parse_iso_period(text: &str, negative: bool) -> std::result::Result<(i32, i32, i32), String> {
     let invalid = || String::from("Text cannot be parsed to a Period");
     let mut rest = text;
@@ -582,7 +610,7 @@ fn parse_iso_period(text: &str, negative: bool) -> std::result::Result<(i32, i32
         let Some((num, after)) = rest.split_once(unit) else {
             return Ok(0);
         };
-        if num.is_empty() || num.bytes().any(|b| !(b.is_ascii_digit() || b == b'-')) {
+        if invalid_period_number(num) {
             return Err(invalid());
         }
         let value = num.parse::<i32>().map_err(|_| invalid())?;
@@ -607,6 +635,46 @@ fn parse_iso_period(text: &str, negative: bool) -> std::result::Result<(i32, i32
     Ok((years, months, days))
 }
 
+fn interval_fraction(frac_str: Option<&str>, whole_str: &str) -> std::result::Result<i32, String> {
+    let invalid = || String::from("Text cannot be parsed to a Duration");
+    Ok(match frac_str {
+        Some(f) if !f.is_empty() => {
+            if f.len() > 9 || !f.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(invalid());
+            }
+            let raw = f.parse::<i32>().map_err(|_| invalid())?
+                * 10i32.pow(9 - f.len() as u32);
+            if whole_str.starts_with('-') { -raw } else { raw }
+        }
+        Some(_) | None => 0,
+    })
+}
+
+fn interval_seconds(rest: &str) -> std::result::Result<(i64, i32), String> {
+    let invalid = || String::from("Text cannot be parsed to a Duration");
+    Ok(if let Some((body, after)) = rest.split_once('S') {
+        if !after.is_empty() {
+            return Err(invalid());
+        }
+        let (whole_str, frac_str) = match body.split_once('.') {
+            Some((w, f)) => (w, Some(f)),
+            None => (body, None),
+        };
+        if invalid_period_number(whole_str) {
+            return Err(invalid());
+        }
+        let secs = whole_str
+            .parse::<i64>()
+            .map_err(|_| String::from("Text cannot be parsed to a Duration: seconds"))?;
+        (secs, interval_fraction(frac_str, whole_str)?)
+    } else {
+        if !rest.is_empty() {
+            return Err(invalid());
+        }
+        (0, 0)
+    })
+}
+
 fn parse_iso_time_duration(text: &str, negative: bool) -> std::result::Result<i128, String> {
     let invalid = || String::from("Text cannot be parsed to a Duration");
     let mut rest = text;
@@ -614,7 +682,7 @@ fn parse_iso_time_duration(text: &str, negative: bool) -> std::result::Result<i1
         let Some((num, after)) = rest.split_once(unit) else {
             return Ok(0);
         };
-        if num.is_empty() || num.bytes().any(|b| !(b.is_ascii_digit() || b == b'-')) {
+        if invalid_period_number(num) {
             return Err(invalid());
         }
         rest = after;
@@ -625,38 +693,7 @@ fn parse_iso_time_duration(text: &str, negative: bool) -> std::result::Result<i1
     };
     let hours = take_scaled('H', 3600, "hours")?;
     let minutes = take_scaled('M', 60, "minutes")?;
-    let (seconds, fraction) = if let Some((body, after)) = rest.split_once('S') {
-        if !after.is_empty() {
-            return Err(invalid());
-        }
-        let (whole_str, frac_str) = match body.split_once('.') {
-            Some((w, f)) => (w, Some(f)),
-            None => (body, None),
-        };
-        if whole_str.is_empty() || whole_str.bytes().any(|b| !(b.is_ascii_digit() || b == b'-')) {
-            return Err(invalid());
-        }
-        let secs = whole_str
-            .parse::<i64>()
-            .map_err(|_| String::from("Text cannot be parsed to a Duration: seconds"))?;
-        let frac = match frac_str {
-            Some(f) if !f.is_empty() => {
-                if f.len() > 9 || !f.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(invalid());
-                }
-                let raw = f.parse::<i32>().map_err(|_| invalid())?
-                    * 10i32.pow(9 - f.len() as u32);
-                if whole_str.starts_with('-') { -raw } else { raw }
-            }
-            Some(_) | None => 0,
-        };
-        (secs, frac)
-    } else {
-        if !rest.is_empty() {
-            return Err(invalid());
-        }
-        (0, 0)
-    };
+    let (seconds, fraction) = interval_seconds(rest)?;
     let total_seconds = minutes
         .checked_add(seconds)
         .and_then(|s| hours.checked_add(s))
@@ -670,82 +707,102 @@ fn parse_iso_time_duration(text: &str, negative: bool) -> std::result::Result<i1
     Ok(nanos)
 }
 
-fn parse_postgres_interval(text: &str, fractional_units: bool) -> std::result::Result<Option<IntervalParts>, String> {
-    let misread = || String::from("Interval text is not read at its characters");
-    let lower = text.to_lowercase();
-    let bytes = lower.as_bytes();
-    let mut i = 0;
-    let mut result: Option<IntervalParts> = None;
+fn postgres_number_end(bytes: &[u8], start: usize, fractional_units: bool) -> Option<usize> {
+    let digits = start + usize::from(bytes.get(start) == Some(&b'-'));
+    let end = temporal_text_step::digits_end(bytes, digits);
+    if end == digits { return None; }
+    if fractional_units && bytes.get(end) == Some(&b'.') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit) {
+        return Some(temporal_text_step::digits_end(bytes, end + 1));
+    }
+    Some(end)
+}
+
+fn clock_amount(unit: &str, num_str: &str) -> std::result::Result<i128, String> {
+    let integer = |number: &str| number.parse::<i64>()
+        .map_err(|_| format!("For input string: \"{num_str}\""));
+    let multiplier = match unit {
+        "hour" | "hours" => 3_600_000_000_000,
+        "minute" | "minutes" => 60_000_000_000,
+        _ => 1_000_000_000,
+    };
+    let amount = if let Some((whole, fraction)) = num_str.split_once('.') {
+        if fraction.len() > 9 {
+            return Err(format!("For input string: \"{num_str}\""));
+        }
+        let fraction_nanos = i128::from(integer(fraction)?) * multiplier
+            / 10i128.pow(fraction.len() as u32);
+        let integral = i128::from(integer(whole)?) * multiplier;
+        integral + if whole.starts_with('-') { -fraction_nanos } else { fraction_nanos }
+    } else {
+        i128::from(integer(num_str)?) * multiplier
+    };
+    Ok(amount)
+}
+
+fn add_interval_unit(result: &mut IntervalParts, num_str: &str, unit: &str) -> std::result::Result<(), String> {
     let add_period = |target: &mut i32, value: i64, mult: i64| -> std::result::Result<(), String> {
         let v = value.checked_mul(mult).ok_or_else(|| String::from("long overflow"))?;
         let v = i32::try_from(v).map_err(|_| String::from("integer overflow"))?;
         *target = target.checked_add(v).ok_or_else(|| String::from("integer overflow"))?;
         Ok(())
     };
+    let integer = |number: &str| number.parse::<i64>()
+        .map_err(|_| format!("For input string: \"{num_str}\""));
+    let (months, days, nanos) = result;
+    match unit {
+        "year" | "years" => add_period(months, integer(num_str)?, 12)?,
+        "month" | "months" => add_period(months, integer(num_str)?, 1)?,
+        "week" | "weeks" => add_period(days, integer(num_str)?, 7)?,
+        "day" | "days" => add_period(days, integer(num_str)?, 1)?,
+        _ => {
+            let amount = clock_amount(unit, num_str)?;
+            *nanos = i64::try_from(i128::from(*nanos) + amount).map_err(|_| String::from("long overflow"))?;
+        }
+    }
+    Ok(())
+}
+
+fn postgres_unit_bounds(bytes: &[u8], mut i: usize) -> (usize, usize) {
+    while bytes.get(i).is_some_and(|byte| matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')) {
+        i += 1;
+    }
+    let unit_start = i;
+    while bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
+        i += 1;
+    }
+    (unit_start, i)
+}
+
+fn postgres_unit(unit: &str) -> bool {
+    matches!(
+        unit,
+        "year" | "years" | "month" | "months" | "week" | "weeks" | "day" | "days"
+            | "hour" | "hours" | "minute" | "minutes" | "second" | "seconds"
+    )
+}
+
+fn parse_postgres_interval(text: &str, fractional_units: bool) -> std::result::Result<Option<IntervalParts>, String> {
+    let misread = || String::from("Interval text is not read at its characters");
+    let lower = text.to_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    let mut result: Option<IntervalParts> = None;
     while i < bytes.len() {
         let num_start = i;
-        if bytes.get(i) == Some(&b'-') {
+        let Some(end) = postgres_number_end(bytes, i, fractional_units) else {
             i += 1;
-        }
-        let digit_start = i;
-        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
-            i += 1;
-        }
-        if i == digit_start {
-            i = num_start + 1;
             continue;
-        }
-        if fractional_units && bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
-            i += 1;
-            while bytes.get(i).is_some_and(u8::is_ascii_digit) {
-                i += 1;
-            }
-        }
+        };
+        i = end;
         let num_str = lower.get(num_start..i).ok_or_else(misread)?;
-        while bytes.get(i).is_some_and(|byte| matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')) {
-            i += 1;
-        }
-        let unit_start = i;
-        while bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
-            i += 1;
-        }
+        let (unit_start, unit_end) = postgres_unit_bounds(bytes, i);
+        i = unit_end;
         let unit = lower.get(unit_start..i).ok_or_else(misread)?;
-        let matched = matches!(
-            unit,
-            "year" | "years" | "month" | "months" | "week" | "weeks" | "day" | "days"
-                | "hour" | "hours" | "minute" | "minutes" | "second" | "seconds"
-        );
+        let matched = postgres_unit(unit);
         if !matched {
             continue;
         }
-        let integer = |number: &str| number.parse::<i64>()
-            .map_err(|_| format!("For input string: \"{num_str}\""));
-        let (months, days, nanos) = result.get_or_insert((0i32, 0i32, 0i64));
-        match unit {
-            "year" | "years" => add_period(months, integer(num_str)?, 12)?,
-            "month" | "months" => add_period(months, integer(num_str)?, 1)?,
-            "week" | "weeks" => add_period(days, integer(num_str)?, 7)?,
-            "day" | "days" => add_period(days, integer(num_str)?, 1)?,
-            _ => {
-                let multiplier = match unit {
-                    "hour" | "hours" => 3_600_000_000_000,
-                    "minute" | "minutes" => 60_000_000_000,
-                    _ => 1_000_000_000,
-                };
-                let amount = if let Some((whole, fraction)) = num_str.split_once('.') {
-                    if fraction.len() > 9 {
-                        return Err(format!("For input string: \"{num_str}\""));
-                    }
-                    let fraction_nanos = i128::from(integer(fraction)?) * multiplier
-                        / 10i128.pow(fraction.len() as u32);
-                    let integral = i128::from(integer(whole)?) * multiplier;
-                    integral + if whole.starts_with('-') { -fraction_nanos } else { fraction_nanos }
-                } else {
-                    i128::from(integer(num_str)?) * multiplier
-                };
-                *nanos = i64::try_from(i128::from(*nanos) + amount).map_err(|_| String::from("long overflow"))?;
-            }
-        }
+        add_interval_unit(result.get_or_insert((0, 0, 0)), num_str, unit)?;
     }
     Ok(result)
 }

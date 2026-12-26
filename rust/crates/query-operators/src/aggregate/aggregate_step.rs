@@ -1,0 +1,147 @@
+//! Pure aggregate selection, sizing and rank decisions.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn valid_index(ordinal: usize) -> bool {
+    ordinal < i32::MAX as usize
+}
+
+pub(crate) open spec fn selection(prior: usize, count: usize) -> Option<usize> {
+    if prior as int + count as int <= i32::MAX as int {
+        Some((prior + count) as usize)
+    } else {
+        None
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (factories == expressions),
+))]
+pub(crate) fn factory_count_matches(factories: usize, expressions: usize) -> bool {
+    factories == expressions
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (parallel && columns != 0),
+))]
+pub(crate) fn global_parallel(parallel: bool, columns: usize) -> bool {
+    parallel && columns != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (parallel && !closed),
+))]
+pub(crate) fn group_parallel(parallel: bool, closed: bool) -> bool {
+    parallel && !closed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == if used <= baseline { limit as int } else if used as int - baseline as int >= limit { 0int } else { limit as int - (used as int - baseline as int) },
+))]
+pub(crate) fn spill_room(limit: usize, used: usize, baseline: usize) -> usize {
+    limit.saturating_sub(used.saturating_sub(baseline))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (valid_index(ordinal)),
+))]
+pub(crate) fn ordinal_fits(ordinal: usize) -> bool {
+    ordinal < i32::MAX as usize
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (mapped == rows),
+))]
+pub(crate) fn whole_batch(mapped: usize, rows: usize) -> bool {
+    mapped == rows
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (distinct && argument && !extremum),
+))]
+pub(crate) fn distinct_needed(distinct: bool, argument: bool, extremum: bool) -> bool {
+    distinct && argument && !extremum
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == selection(prior, count),
+))]
+pub(crate) fn selected_total(prior: usize, count: usize) -> Option<usize> {
+    match prior.checked_add(count) {
+        Some(total) => if total <= i32::MAX as usize { Some(total) } else { None },
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> (groups as int * 64 + 4096 > usize::MAX as int),
+        out matches Some(n) ==> n as int == groups as int * 64 + 4096,
+))]
+pub(crate) fn list_bytes(groups: usize) -> Option<usize> {
+    let scaled = match groups.checked_mul(64) {
+        Some(n) => n,
+        None => return None,
+    };
+    scaled.checked_add(4096)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!continuous && borrowable),
+))]
+pub(crate) fn borrow_winner(continuous: bool, borrowable: bool) -> bool {
+    !continuous && borrowable
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if borrow { (0usize, groups) } else { (groups, 0usize) },
+))]
+pub(crate) fn result_capacities(borrow: bool, groups: usize) -> (usize, usize) {
+    if borrow { (0, groups) } else { (groups, 0) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if descending { (right, left) } else { (left, right) },
+))]
+pub(crate) fn ordered_pair(left: usize, right: usize, descending: bool) -> (usize, usize) {
+    if descending { (right, left) } else { (left, right) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if available == 0 { 1usize } else if available > 4096 { 4096usize } else { available },
+))]
+pub(crate) fn run_size(available: usize) -> usize {
+    if available == 0 { 1 } else if available > 4096 { 4096 } else { available }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_order && array),
+))]
+pub(crate) fn ordered_collection(has_order: bool, array: bool) -> bool {
+    has_order && array
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> (rows as int * 16 + 512 > usize::MAX as int),
+        out matches Some(n) ==> n as int == rows as int * 16 + 512,
+))]
+pub(crate) fn order_page_bytes(rows: usize) -> Option<usize> {
+    let scaled = match rows.checked_mul(16) {
+        Some(n) => n,
+        None => return None,
+    };
+    scaled.checked_add(512)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (int64 && nulls == 0),
+))]
+pub(crate) fn dense_groups(int64: bool, nulls: usize) -> bool {
+    int64 && nulls == 0
+}

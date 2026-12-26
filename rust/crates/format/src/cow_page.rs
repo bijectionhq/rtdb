@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cow_page_step;
+
 use std::{
     ops::Range,
     sync::{Arc, LazyLock},
@@ -203,11 +206,11 @@ impl Page {
     #[allow(clippy::indexing_slicing, reason = "`in_order` asks for the rows below the count that it gets.")]
     fn check(&self, height: u8) -> Result<()> {
         let (rows, bytes) = match self {
-            Self::Leaf(rows) if height == 0 => {
+            Self::Leaf(rows) if cow_page_step::is_leaf(height) => {
                 if !in_order(rows.len(), |row| (rows[row].key.as_slice(), rows[row].key.as_slice())) { return Err(leaf_order()); }
                 (rows.len(), rows.iter().fold(0usize, |sum, row| sum.saturating_add(row.key.len()).saturating_add(row.value.len())))
             }
-            Self::Branch(edges) if edges.iter().all(|edge| edge.root.height.checked_add(1) == Some(height)) => {
+            Self::Branch(edges) if edges.iter().all(|edge| cow_page_step::child_of(edge.root.height, height)) => {
                 if !in_order(edges.len(), |row| (edges[row].first.as_slice(), edges[row].last.as_slice())) { return Err(branch_order()); }
                 (edges.len(), edges.iter().fold(0usize, |sum, edge| {
                     sum.saturating_add(edge.first.len()).saturating_add(edge.last.len()).saturating_add(edge.root.summary.len())
@@ -215,14 +218,18 @@ impl Page {
             }
             Self::Leaf(_) | Self::Branch(_) => return Err(invalid("A page does not hold what its height names")),
         };
-        if !(1..=max_rows(height)).contains(&rows) { return Err(invalid("Invalid Arrow page rows")); }
-        if bytes as u64 > MAX_PAGE_BYTES { return Err(invalid("Page exceeds maximum encoded size")); }
-        Ok(())
+        check_capacity(height, rows, bytes)
     }
 }
 
+fn check_capacity(height: u8, rows: usize, bytes: usize) -> Result<()> {
+    if !cow_page_step::valid_rows(rows, max_rows(height)) { return Err(invalid("Invalid Arrow page rows")); }
+    if !cow_page_step::cell_bytes_fit(bytes as u64, MAX_PAGE_BYTES) { return Err(invalid("Page exceeds maximum encoded size")); }
+    Ok(())
+}
+
 /// The most rows a page of `height` holds.
-fn max_rows(height: u8) -> usize { if height == 0 { MAX_LEAF_ROWS } else { MAX_FANOUT } }
+fn max_rows(height: u8) -> usize { cow_page_step::row_limit(height, MAX_LEAF_ROWS, MAX_FANOUT) }
 
 fn leaf_order() -> Anomaly { invalid("Leaf keys are out of order") }
 fn branch_order() -> Anomaly { invalid("Branch fences overlap or are out of order") }
@@ -244,7 +251,7 @@ fn schema(height: u8) -> &'static SchemaRef {
             Field::new("allocation", DataType::Binary, false),
         ]))
     });
-    if height == 0 { &LEAF } else { &BRANCH }
+    if cow_page_step::is_leaf(height) { &LEAF } else { &BRANCH }
 }
 
 fn binary<'a>(values: impl Iterator<Item = &'a [u8]>) -> BinaryArray {
@@ -329,11 +336,11 @@ impl LeafRows {
         });
         (first..end)
             .map(|row| {
-                if row + 4 < end {
-                    if let Some(byte) = self.keys.value(row + 4).first() {
+                if let Some(next) = cow_page_step::prefetch_row(row, end) {
+                    if let Some(byte) = self.keys.value(next).first() {
                         crate::probe::prefetch_read_l1(byte);
                     }
-                    if let Some(byte) = self.values.value(row + 4).first() {
+                    if let Some(byte) = self.values.value(next).first() {
                         crate::probe::prefetch_read_l1(byte);
                     }
                 }
@@ -378,10 +385,7 @@ impl BranchRows {
     }
 }
 
-fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
-    let place = footer_in(&bytes).map_err(|error| invalid(error.to_string()))?;
-    let footer_start = place.start;
-    let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?).map_err(|error| invalid(error.to_string()))?;
+fn page_layout<'a>(footer: arrow_ipc::Footer<'a>, height: u8) -> Result<(SchemaRef, &'a arrow_ipc::Block)> {
     let ipc_schema = footer
         .schema()
         .ok_or_else(|| invalid("Arrow footer has no schema"))?;
@@ -393,16 +397,21 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
         .ok_or_else(|| invalid("Arrow footer has no record batches"))?;
     let expected = schema(height).fields();
     let actual = Arc::new(arrow_ipc::convert::checked_schema(ipc_schema).map_err(|error| invalid(error.to_string()))?);
-    if actual.fields() != expected
-        || blocks.len() != 1
-        || footer
-            .dictionaries()
-            .is_some_and(|dictionaries| !dictionaries.is_empty())
-        || !actual.metadata().is_empty()
-    {
+    if !cow_page_step::layout_matches(
+        actual.fields() == expected, blocks.len(),
+        footer.dictionaries().is_some_and(|dictionaries| !dictionaries.is_empty()),
+        !actual.metadata().is_empty(),
+    ) {
         return Err(invalid("Unexpected Arrow page layout"));
     }
-    let block = blocks.get(0);
+    Ok((actual, blocks.get(0)))
+}
+
+fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
+    let place = footer_in(&bytes).map_err(|error| invalid(error.to_string()))?;
+    let footer_start = place.start;
+    let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?).map_err(|error| invalid(error.to_string()))?;
+    let (actual, block) = page_layout(footer, height)?;
     let (metadata, body) = file_block(block, 8..footer_start as u64)
         .map_err(|error| invalid(error.to_string()))?
         .within(bytes.len())
@@ -410,19 +419,17 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
     let metadata = bytes.get(metadata).ok_or_else(|| invalid("Arrow block passes its file"))?;
     let header = metadata.get(block_header(metadata).map_err(|error| invalid(error.to_string()))?).ok_or_else(|| invalid("Arrow block passes its file"))?;
     let message = arrow_ipc::root_as_message(header).map_err(|error| invalid(error.to_string()))?;
-    if (footer.version() != MetadataVersion::V1 && message.version() != footer.version())
-        || usize::try_from(message.bodyLength()).ok() != Some(body.len())
-    {
+    if !cow_page_step::block_matches(
+        footer.version() == MetadataVersion::V1, message.version() == footer.version(), message.bodyLength(), body.len(),
+    ) {
         return Err(invalid("Arrow block differs from its footer"));
     }
     let batch = message
         .header_as_record_batch()
         .ok_or_else(|| invalid("Missing Arrow batch"))?;
-    if !usize::try_from(batch.length()).is_ok_and(|rows| (1..=max_rows(height)).contains(&rows))
-        || batch
-            .variadicBufferCounts()
-            .is_some_and(|counts| !counts.is_empty())
-    {
+    if !cow_page_step::batch_allowed(
+        batch.length(), max_rows(height), batch.variadicBufferCounts().is_some_and(|counts| !counts.is_empty()),
+    ) {
         return Err(invalid("Invalid Arrow page rows"));
     }
     for buffer in batch.buffers().into_iter().flatten() {
@@ -452,14 +459,8 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
     {
         return Err(invalid("Invalid Arrow page rows"));
     }
-    let binary = |i: usize| {
-        batch
-            .column(i)
-            .as_any()
-            .downcast_ref::<BinaryArray>()
-            .ok_or_else(|| invalid("Unexpected Arrow page layout"))
-    };
-    if height == 0 {
+    let binary = |i| binary_column(&batch, i);
+    if cow_page_step::is_leaf(height) {
         let (keys, values) = (binary(0)?, binary(1)?);
         if !in_order(count, |row| (keys.value(row), keys.value(row))) { return Err(leaf_order()); }
         return Ok(DecodedPage::Leaf(LeafRows {
@@ -467,6 +468,17 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
             values: values.clone(),
         }));
     }
+    decode_branch(&batch, height)
+}
+
+fn binary_column(batch: &RecordBatch, index: usize) -> Result<&BinaryArray> {
+    batch.column(index).as_any().downcast_ref::<BinaryArray>()
+        .ok_or_else(|| invalid("Unexpected Arrow page layout"))
+}
+
+fn decode_branch(batch: &RecordBatch, height: u8) -> Result<DecodedPage> {
+    let count = batch.num_rows();
+    let binary = |i| binary_column(batch, i);
     let (firsts, lasts, summaries) = (binary(0)?, binary(1)?, binary(4)?);
     let digests = batch
         .column(2)
@@ -486,7 +498,7 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
     let addresses = (0..count)
         .map(|row| decode_allocation(allocations.value(row)))
         .collect::<Result<Vec<_>>>()?;
-    let child_height = height - 1;
+    let child_height = cow_page_step::child_height(height);
     if !in_order(count, |row| (firsts.value(row), lasts.value(row))) { return Err(branch_order()); }
     for row in 0..count { validate_reference(child_height, lengths.value(row))?; }
     Ok(DecodedPage::Branch(BranchRows {

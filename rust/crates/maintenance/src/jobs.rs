@@ -36,6 +36,9 @@ use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY;
 use crate::DerivedJob;
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod jobs_step;
+
 mod dispatch;
 mod domain;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -129,10 +132,12 @@ fn home_job_owner<'de, D: serde::Deserializer<'de>>(source: D) -> std::result::R
 
 impl JobRoot {
     /// The horizon a job planned at this root drops under; `None` while nothing is below the history floor.
-    pub fn compaction_horizon(&self) -> Option<Timestamp> { (self.horizon > Timestamp::MIN).then_some(self.horizon) }
+    pub fn compaction_horizon(&self) -> Option<Timestamp> {
+        jobs_step::compaction_horizon(self.horizon.0, Timestamp::MIN.0).map(Timestamp)
+    }
 
     /// The version the root covers, which the job's reads are exact at.
-    pub fn frontier(&self) -> u64 { self.frontier.unwrap_or(self.through) }
+    pub fn frontier(&self) -> u64 { jobs_step::read_frontier(self.frontier, self.through) }
 
     /// The root as a change of a cold archive names it.
     pub fn planned(&self) -> PlannedRoot {
@@ -145,7 +150,7 @@ impl JobRoot {
     pub fn covering(frontier: u64, through: u64, digest: [u8; 32], horizon: Timestamp, epoch: u64) -> Self {
         Self {
             turn: 0, through, digest, horizon, epoch,
-            frontier: (frontier != through).then_some(frontier),
+            frontier: jobs_step::write_frontier(frontier, through),
             owner: None,
             upload_expires: 0,
         }
@@ -289,7 +294,7 @@ impl JobRequest {
     fn refused(&self, error: &Anomaly) -> Vec<crate::UnaccountedFile> {
         if !matches!(self.job, JobKind::Compaction { .. }) { return Vec::new(); }
         let named = crate::UnaccountedFile::refused_by(error);
-        if named.is_empty() && error.code == crate::errors::UNUSABLE_REPLY { self.held.taken.clone() } else { named }
+        if jobs_step::refuse_inputs(named.len(), error.code == crate::errors::UNUSABLE_REPLY) { self.held.taken.clone() } else { named }
     }
 
     fn held_files(&self) -> Result<crate::job::HeldFiles> {
@@ -313,8 +318,8 @@ impl JobKind {
     /// Whether `job` is the derived job this names.
     pub fn names_derived(&self, job: &DerivedJob) -> bool {
         matches!(self, Self::Artefact { table, kind, generation: None, tries, repair: false }
-            if *table == job.table && *kind == ENTITY_HISTORY.id.as_str()
-                && tries.as_slice() == [job.trie.to_string()])
+            if jobs_step::derived_match(*table == job.table, *kind == ENTITY_HISTORY.id.as_str(),
+                tries.as_slice() == [job.trie.to_string()]))
     }
 }
 
@@ -356,48 +361,60 @@ impl JobReply {
     pub fn check_request(&self, request: &JobRequest) -> Result<()> {
         match (self, &request.job) {
             (Self::NotOffered, _) => Ok(()),
-            (Self::ColdOffloaded(offload), JobKind::ColdOffload { table }) => {
-                offload.check_root(&request.root)?;
-                if !offload.publication.cold_replacement().is_some_and(|cold|
-                    cold.database == request.database_id && cold.table == *table)
-                {
-                    return Err(malformed("Cold replacement names another database or table"));
-                }
-                offload.publication.clone().planned_under(&request.ledger.0)?;
-                Ok(())
-            }
+            (Self::ColdOffloaded(offload), JobKind::ColdOffload { table }) => offload.check_scope(request, table),
             (Self::Built(_), JobKind::ColdOffload { .. }) | (Self::ColdOffloaded(_), _) =>
                 Err(malformed("Cold offload reply kind does not match request")),
             (Self::Built(record), JobKind::ColdSections { key, manifest }) => {
-                let root = &request.root;
-                if !record.cold_successor().is_some_and(|cold| cold.database == request.database_id && cold.table == key.table
-                    && cold.section_key() == Some((key.identity, key.generation))
-                    && cold.summary.manifest_key.as_str() == manifest.as_str()
-                    && cold.root == root.planned())
-                {
-                    return Err(malformed("A cold manifest's successor names another database, key, manifest or planning root"));
-                }
-                Ok(())
+                request.check_successor(record, manifest, Some(key))
             }
-            (Self::Built(record), JobKind::ColdErasure { table, manifest }) => {
-                let root = &request.root;
-                if !record.cold_successor().is_some_and(|cold| cold.database == request.database_id && cold.table == *table
-                    && cold.erase_settlement().is_some()
-                    && cold.summary.manifest_key.as_str() == manifest.as_str()
-                    && cold.root == root.planned())
-                {
-                    return Err(malformed("A cold erase settlement names another database, table, manifest or planning root"));
-                }
-                Ok(())
+            (Self::Built(record), JobKind::ColdErasure { manifest, .. }) => {
+                request.check_successor(record, manifest, None)
             }
-            (Self::Built(record), _) if record.cold_replacement().is_some() || record.cold_successor().is_some() =>
-                Err(malformed("Unexpected cold replacement or cold manifest successor")),
-            // The writer alone froze the log's tail, so it alone can count the tail's rows.
-            (Self::Built(record), _) if record.publication().tail.is_some() =>
-                Err(malformed("A worker published a tail of the log")),
-            (Self::Built(_), _) => Ok(()),
+            (Self::Built(record), _) => check_ordinary_publication(record),
         }
     }
+}
+
+impl ColdOffloadRecord {
+    fn check_scope(&self, request: &JobRequest, table: &TableRef) -> Result<()> {
+        self.check_root(&request.root)?;
+        if !self.publication.cold_replacement().is_some_and(|cold| {
+            jobs_step::reply_scope(cold.database == request.database_id, cold.table == *table)
+        }) {
+            return Err(malformed("Cold replacement names another database or table"));
+        }
+        self.publication.clone().planned_under(&request.ledger.0)?;
+        Ok(())
+    }
+}
+
+impl JobRequest {
+    fn check_successor(&self, record: &PublishRecord, manifest: &str, section: Option<&SectionKey>) -> Result<()> {
+        let matches = record.cold_successor().is_some_and(|cold| {
+            let scope = jobs_step::reply_scope(cold.database == self.database_id, cold.table == *self.job.table());
+            let operation = match section {
+                Some(key) => cold.section_key() == Some((key.identity, key.generation)),
+                None => cold.erase_settlement().is_some(),
+            };
+            jobs_step::successor_matches(scope, operation, cold.summary.manifest_key.as_str() == manifest, cold.root == self.root.planned())
+        });
+        if matches { return Ok(()); }
+        match section {
+            Some(_) => Err(malformed("A cold manifest's successor names another database, key, manifest or planning root")),
+            None => Err(malformed("A cold erase settlement names another database, table, manifest or planning root")),
+        }
+    }
+}
+
+fn check_ordinary_publication(record: &PublishRecord) -> Result<()> {
+    if jobs_step::unexpected_cold(record.cold_replacement().is_some(), record.cold_successor().is_some()) {
+        return Err(malformed("Unexpected cold replacement or cold manifest successor"));
+    }
+    // The writer alone froze the log's tail, so it alone can count the tail's rows.
+    if record.publication().tail.is_some() {
+        return Err(malformed("A worker published a tail of the log"));
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -587,7 +604,7 @@ async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Option<Vec<u
 }
 
 async fn write_frame<S: AsyncWrite + Unpin>(stream: &mut S, bytes: &[u8]) -> Result<()> {
-    let length = u32::try_from(bytes.len()).ok().filter(|length| *length <= MAX_FRAME_BYTES)
+    let length = jobs_step::frame_length(bytes.len(), MAX_FRAME_BYTES)
         .ok_or_else(|| malformed("A job frame exceeds the frame limit"))?;
     stream.write_all(&length.to_be_bytes()).await.map_err(lost)?;
     stream.write_all(bytes).await.map_err(lost)?;

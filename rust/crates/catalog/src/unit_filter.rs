@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unit_filter_step;
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::RecordBatch;
@@ -44,7 +47,7 @@ impl Default for SegmentUnits {
 
 impl SegmentUnits {
     pub fn for_table(table: &TableRef) -> Self {
-        Self { columns: unit_columns(table), held: table.is_legal_hold() || is_held_units(table), ..Self::default() }
+        Self { columns: unit_columns(table), held: unit_filter_step::needs_tag(table.is_legal_hold(), is_held_units(table)), ..Self::default() }
     }
 
     /// Records the units of each row of a page, and answers the rows whose units cannot be read. The evidence of a segment with
@@ -79,7 +82,7 @@ impl SegmentUnits {
         // Charge the sparse words and their containers before insertion, rounding upward to amortize growth.
         // A dense bitmap of 2^22 bits and its serialization fit below the ceiling.
         let positions = self.filter.cardinality() as usize + BLOOM_K as usize;
-        let bytes = (4096 + 8 * positions).next_power_of_two().min(2 << 20);
+        let bytes = unit_filter_step::filter_charge((4096 + 8 * positions).next_power_of_two());
         cover(&mut self.charge, bytes, memory)?;
         self.filter.insert_hashes(first, step);
         Ok(())
@@ -98,7 +101,7 @@ impl SegmentUnits {
 /// Makes `charge` hold at least `bytes`: it grows a charge that has no other holder, and takes a new one otherwise.
 fn cover(charge: &mut Option<Arc<MemoryReservation>>, bytes: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
     if let Some(held) = charge {
-        if held.bytes() >= bytes { return Ok(()); }
+        if unit_filter_step::reservation_covers(held.bytes(), bytes) { return Ok(()); }
         if let Some(own) = Arc::get_mut(held) { return own.cover(bytes); }
     }
     *charge = Some(memory.reserve(bytes)?);
@@ -133,7 +136,9 @@ pub fn erasure_units_of(table: &TableRef, event: &impl EncodedEvent, memory: &Ar
 /// other table and for a held posting, whose attachments [`erasure_units_of`] reads. A posting whose key starts with no digest is
 /// refused, since an erase of its unit would pass it over.
 pub fn posting_unit_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<UnitDigest>> {
-    if !is_units(table) || is_held_units(table) || event.header().op != EventOp::Put { return Ok(None); }
+    if !unit_filter_step::ordinary_posting(is_units(table), is_held_units(table), event.header().op == EventOp::Put) {
+        return Ok(None);
+    }
     match read_put_column(event, ID, memory)? {
         Some((Value::Binary(key), _charge)) => key.first_chunk().map(|digest| Some(UnitDigest(*digest))),
         _ => None,
@@ -162,8 +167,8 @@ pub(crate) fn encoded_unit_digests(
     event: &impl EncodedEvent, columns: &[&str], memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<UnitDigest>> {
     if let Some(units) = event.delete_units() { return Ok(encoded_units(units).map(UnitDigest::of).collect()); }
-    if event.header().op != EventOp::Put { return Ok(Vec::new()); }
-    let [column] = columns else { return Ok(Vec::new()) };
+    if !unit_filter_step::read_attachment(event.header().op == EventOp::Put, columns.len()) { return Ok(Vec::new()); }
+    let Some(column) = columns.first() else { return Ok(Vec::new()) };
     let cell = read_put_column(event, column, memory)?;
     attachment_digests(columns, cell.as_ref().map(|(value, _)| value))
 }
@@ -186,7 +191,7 @@ fn read_put_column(
 /// `source_*` columns name, which locate the copy at its source row's cell. `None` for a put of any other table, an event that is
 /// no put, and a put whose source columns are absent or malformed.
 pub fn held_copy_source(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<(TableRef, Vec<u8>)>> {
-    if !table.is_legal_hold() || event.header().op != EventOp::Put { return Ok(None); }
+    if !unit_filter_step::read_source(table.is_legal_hold(), event.header().op == EventOp::Put) { return Ok(None); }
     let bytes = |read: Option<(Value, Arc<MemoryReservation>)>| match read {
         Some((Value::Binary(bytes) | Value::FixedSizeBinary(bytes), _)) => Some(bytes),
         _ => None,
@@ -239,7 +244,7 @@ pub fn attachment_digests(columns: &[&str], first: Option<&Value>) -> Result<Vec
 // The input is already a domain-separated SHA-256 digest. An odd step gives distinct positions for the five probes.
 fn digest_hashes(digest: UnitDigest) -> (i32, i32) {
     let [a, b, c, d, e, f, g, h, ..] = digest.0;
-    (i32::from_le_bytes([a, b, c, d]), i32::from_le_bytes([e, f, g, h]) | 1)
+    (i32::from_le_bytes([a, b, c, d]), unit_filter_step::probe_stride(i32::from_le_bytes([e, f, g, h])))
 }
 
 /// What a file records of the units its rows are attached to, as a search for a unit reads it: the filter, and the exact set
@@ -261,7 +266,7 @@ impl RecordedUnits {
             Some(set) => read_unit_set(store, set, memory).await?,
             None => None,
         };
-        let bytes = stored.map_or(0, <[u8]>::len).saturating_add(set.as_ref().map_or(0, UnitSet::len).saturating_mul(size_of::<u64>()));
+        let bytes = unit_filter_step::recorded_bytes(stored.map_or(0, <[u8]>::len), set.as_ref().map_or(0, UnitSet::len));
         Ok(Self { filter, set, _charge: Some(memory.reserve(bytes)?) })
     }
 
@@ -273,13 +278,14 @@ impl RecordedUnits {
         Ok(Self { filter: stored.and_then(decoded_filter), set: None, _charge: Some(charge) })
     }
 
-    pub fn is_empty(&self) -> bool { self.filter.is_none() && self.set.is_none() }
+    pub fn is_empty(&self) -> bool { unit_filter_step::no_evidence(self.filter.is_some(), self.set.is_some()) }
 
     /// Whether a search for `unit` passes the file over. For a unit of one of the file's rows this is a false negative.
     pub fn misses(&self, unit: UnitDigest) -> bool {
         let (first, step) = digest_hashes(unit);
-        self.filter.as_ref().is_some_and(|filter| !filter.contains_hashes(first, step))
-            || self.set.as_ref().is_some_and(|set| !set.contains(fingerprint(&unit.0)))
+        let bloom = self.filter.as_ref().map(|filter| filter.contains_hashes(first, step));
+        unit_filter_step::definitely_absent(bloom)
+            || unit_filter_step::definitely_absent(self.set.as_ref().map(|set| set.contains(fingerprint(&unit.0))))
     }
 }
 
@@ -301,7 +307,7 @@ impl publication::File {
 }
 
 pub(super) fn require_held_unit_evidence(table: &TableRef, filter: Option<&[u8]>) -> Result<()> {
-    if table.is_legal_hold() || is_held_units(table) {
+    if unit_filter_step::needs_tag(table.is_legal_hold(), is_held_units(table)) {
         let bits = filter.and_then(|filter| filter.strip_prefix(HELD_EVIDENCE))
             .ok_or_else(|| pre_cutover("A legal-hold file lacks its current attachment evidence"))?;
         BloomFilter::from_bytes(bits)?;
@@ -311,7 +317,8 @@ pub(super) fn require_held_unit_evidence(table: &TableRef, filter: Option<&[u8]>
 
 /// Whether the descriptor filter `filter` records no unit at all: the negative evidence of a file that holds none.
 pub(super) fn holds_no_unit(filter: &[u8]) -> Result<bool> {
-    Ok(BloomFilter::from_bytes(filter.strip_prefix(HELD_EVIDENCE).unwrap_or(filter))?.cardinality() == 0)
+    let filter = BloomFilter::from_bytes(filter.strip_prefix(HELD_EVIDENCE).unwrap_or(filter))?;
+    Ok(unit_filter_step::empty_filter(filter.cardinality()))
 }
 
 pub(super) fn may_contain_units(filter: Option<&[u8]>, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> {

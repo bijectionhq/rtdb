@@ -2,6 +2,9 @@
 //! Serves the operator's lineage rebuild, census read and member disposal on the authenticated HTTP/2 operator
 //! listener, each under one permit for the exact lineage it names.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fence_recovery_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{CellId, DbId, DbRef, Head, Lsn, Refusal};
@@ -494,40 +497,98 @@ impl PoolRecovery<'_> {
         self.ask_member(&member, &peer::Request::FenceRecovery(request)).await.map(Some)
     }
 
+    async fn ledger_page(
+        &self, home: &ObservedHome, namespace: FenceNamespace, through: Lsn, after: Option<DatabaseId>,
+    ) -> Result<crate::fence_recovery_wire::LedgerScan> {
+        let request = FenceRecoveryRequest::Ledger { database: home.database, namespace, through, after };
+        let FenceRecoveryAnswer::Ledger(page) = self.ask_pool(&home.pool, home.database, request).await? else {
+            return Err(invalid_record());
+        };
+        if !fence_recovery_step::page_covers(page.through.0, through.0) { return Err(registers_unavailable()); }
+        if page.floor.is_none() && !fence_recovery_step::empty_ledger(after.is_some(), page.stamp.is_some()) {
+            return Err(invalid_record());
+        }
+        Ok(page)
+    }
+
+    fn extend_seals(
+        seen: &mut BTreeSet<DatabaseId>, after: Option<DatabaseId>, stamp: &crate::fence_recovery_wire::StampScan,
+    ) -> Result<()> {
+        let cursor = after.map(|id| id.uuid().as_u128());
+        for id in &stamp.sealed_ids {
+            let advances = fence_recovery_step::after_cursor(id.uuid().as_u128(), cursor);
+            if !fence_recovery_step::accept_seal(advances, advances && seen.insert(*id)) {
+                return Err(invalid_record());
+            }
+        }
+        if let Some(next) = stamp.next {
+            let last = stamp.sealed_ids.last().map(|id| id.uuid().as_u128());
+            if !fence_recovery_step::cursor_valid(next.uuid().as_u128(), last) { return Err(invalid_record()); }
+        }
+        Ok(())
+    }
+
     async fn ledger(&self, home: &ObservedHome, namespace: FenceNamespace, through: Lsn) -> Result<FenceLedgerListing> {
+        use fence_recovery_step::StampAction;
         let mut register = FenceRegister::default();
         let mut sealed_ids = BTreeSet::new();
         let mut basis = None;
         let mut after = None;
         loop {
-            let request = FenceRecoveryRequest::Ledger { database: home.database, namespace, through, after };
-            let FenceRecoveryAnswer::Ledger(page) = self.ask_pool(&home.pool, home.database, request).await? else {
-                return Err(invalid_record());
-            };
-            if page.through < through { return Err(registers_unavailable()); }
+            let page = self.ledger_page(home, namespace, through, after).await?;
             let Some(floor) = page.floor else {
-                if after.is_some() || page.stamp.is_some() { return Err(invalid_record()); }
                 return Ok(FenceLedgerListing { database: home.database, through: page.through, fences: register });
             };
-            let stamp = if let Some(stamp) = page.stamp {
-                let branch = (floor, stamp.issuer, stamp.sealed_below);
-                if basis.get_or_insert(branch) != &branch { return Err(registers_unavailable()); }
-                if stamp.sealed_ids.iter().any(|id| after.is_some_and(|after| *id <= after) || !sealed_ids.insert(*id)) {
-                    return Err(invalid_record());
+            let stamp = match fence_recovery_step::stamp_action(after.is_some(), page.stamp) {
+                StampAction::Read(stamp) => {
+                    let branch = (floor, stamp.issuer, stamp.sealed_below);
+                    let first = basis.get_or_insert(branch);
+                    if !fence_recovery_step::same_branch(first.0 == floor, first.1 == stamp.issuer, first.2 == stamp.sealed_below) {
+                        return Err(registers_unavailable());
+                    }
+                    Self::extend_seals(&mut sealed_ids, after, &stamp)?;
+                    if let Some(next) = stamp.next {
+                        after = Some(next);
+                        continue;
+                    }
+                    Some(LineageStamp::new(stamp.issuer, sealed_ids, stamp.sealed_below).ok_or_else(invalid_record)?)
                 }
-                if let Some(next) = stamp.next {
-                    if stamp.sealed_ids.last() != Some(&next) { return Err(invalid_record()); }
-                    after = Some(next);
-                    continue;
-                }
-                Some(LineageStamp::new(stamp.issuer, sealed_ids, stamp.sealed_below).ok_or_else(invalid_record)?)
-            } else {
-                if after.is_some() { return Err(registers_unavailable()); }
-                None
+                StampAction::Unstamped => None,
+                StampAction::Lost => return Err(registers_unavailable()),
             };
             let authority = FenceAuthority::new(floor, stamp).map_err(|_| invalid_record())?;
             register.restore_authority(namespace, authority).map_err(|_| invalid_record())?;
             return Ok(FenceLedgerListing { database: home.database, through: page.through, fences: register });
+        }
+    }
+
+    async fn damaged_marks(&self, damaged: Vec<DamagedHead>, namespace: FenceNamespace) -> Result<Vec<SetAside>> {
+        use fence_recovery_step::Mark;
+        let mut set_aside = Vec::new();
+        for damaged in damaged {
+            let annex = self.budget.run(self.plane.heads.read_damaged_annex(&damaged)).await
+                .ok_or_else(registers_unavailable)?.map_err(rtdb_log::log_error)?;
+            let mark = match fence_recovery_step::annex_mark(annex.map(|annex| annex.lineage_stamps.contains(&namespace.0))) {
+                Mark::Unreadable => LedgerMark::Unreadable,
+                Mark::Marked => LedgerMark::Marked,
+                Mark::Unmarked => LedgerMark::Unmarked,
+            };
+            set_aside.push(SetAside { database: database_of(&damaged), mark });
+        }
+        Ok(set_aside)
+    }
+
+    fn presence(status: MemberStatus) -> FenceHomePresence {
+        use fence_recovery_step::Presence;
+        let live = match status {
+            MemberStatus::Live(_) => Some(true),
+            MemberStatus::Absent => Some(false),
+            MemberStatus::Unknown => None,
+        };
+        match fence_recovery_step::writer_presence(live) {
+            Presence::Live => FenceHomePresence::Live,
+            Presence::Absent => FenceHomePresence::Absent,
+            Presence::Unknown => FenceHomePresence::Unknown,
         }
     }
 }
@@ -578,11 +639,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         Ok(hot.into_iter().map(|(pool, database, writer_epoch, writer)| {
             let status = views.get(&pool).and_then(|view| view.as_ref())
                 .map_or(MemberStatus::Unknown, |view| view.by_writer_key(writer, now));
-            let presence = match status {
-                MemberStatus::Live(_) => FenceHomePresence::Live,
-                MemberStatus::Absent => FenceHomePresence::Absent,
-                MemberStatus::Unknown => FenceHomePresence::Unknown,
-            };
+            let presence = Self::presence(status);
             FenceHome { pool, database, writer_epoch, presence }
         }).collect())
     }
@@ -607,17 +664,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
     async fn marked_ledgers(&self, namespace: FenceNamespace, drained: &BTreeMap<DatabaseId, Lsn>) -> Result<MarkedLedgers> {
         let cell = CellId::new(self.plane.desk.cell().as_str()).ok_or_else(invalid_record)?;
         let ObservedHeads { homes, set_aside: damaged } = self.observed_homes().await?;
-        let mut set_aside = Vec::new();
-        for damaged in damaged {
-            let annex = self.budget.run(self.plane.heads.read_damaged_annex(&damaged)).await
-                .ok_or_else(registers_unavailable)?.map_err(rtdb_log::log_error)?;
-            let mark = match annex {
-                None => LedgerMark::Unreadable,
-                Some(annex) if annex.lineage_stamps.contains(&namespace.0) => LedgerMark::Marked,
-                Some(_) => LedgerMark::Unmarked,
-            };
-            set_aside.push(SetAside { database: database_of(&damaged), mark });
-        }
+        let set_aside = self.damaged_marks(damaged, namespace).await?;
         let mut annexes = stream::iter(homes).map(|home| {
             let address = DbRef {
                 cell: cell.clone(),
@@ -637,7 +684,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
             }
         }
         let mut reads = stream::iter(marked.into_values()).map(|home| async move {
-            let through = drained.get(&home.database).copied().unwrap_or(Lsn(0));
+            let through = Lsn(fence_recovery_step::drain_floor(drained.get(&home.database).map(|lsn| lsn.0)));
             self.ledger(&home, namespace, through).await
         }).buffered(RECOVERY_HEAD_READS);
         let mut listings = Vec::new();

@@ -3,6 +3,9 @@
 //! [`ObjectRetirement`] wraps the provider's [`RetirementHandle`], and it is the only way collection deletes a unit, an
 //! immutable object or a register. A role that holds none (a writer, a compaction worker) cannot retire an object.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retirement_step;
+
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as StorageResult}};
 
@@ -82,7 +85,7 @@ impl ObjectRetirement {
         let key = abandoned.object();
         let family = mutation_family(key)?;
         self.require(Job::Unfenced, store, key, family)?;
-        if family.custody() == Custody::Ephemeral {
+        if let retirement_step::ErasePath::Lease = retirement_step::erase_path(family.custody() == Custody::Ephemeral) {
             self.retire_lease(&store.ephemeral_custody(), key).await?;
             return Ok(Retired(key.clone()));
         }
@@ -218,7 +221,7 @@ const ADMISSION_REGISTER: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-ad
 const ADMISSION_READS: usize = 16;
 
 /// The register that holds the admission encoded as `record`.
-fn stored(record: Vec<u8>) -> Bytes { [ADMISSION_REGISTER, &record].concat().into() }
+fn stored(record: Vec<u8>) -> Bytes { retirement_step::tagged_record(ADMISSION_REGISTER, record).into() }
 
 fn closed_name(object: &ObjectKey) -> Error {
     Anomaly::from_code(ADMISSION_CLOSED, format!("Admission has closed for {object}")).into()
@@ -252,10 +255,14 @@ impl RetirementProbe {
     pub async fn begin(store: &UnitStore, object: &ObjectKey) -> StorageResult<Self> {
         let register = admission_key(object)?;
         let initial = Admission::initial();
-        let observed = match store.admission_mount().create(&register, initial.encode(&register)?).await? {
-            CreateOutcome::Created(tag) => (initial, tag),
-            CreateOutcome::Occupied => Admission::read(store, &register).await?
-                .ok_or_else(|| Error::MissingObject(register.to_string()))?,
+        let created = match store.admission_mount().create(&register, initial.encode(&register)?).await? {
+            CreateOutcome::Created(tag) => Some(tag),
+            CreateOutcome::Occupied => None,
+        };
+        let observed = match retirement_step::initial_sample(initial, created) {
+            Some(sample) => sample,
+            None => retirement_step::existing_sample(Admission::read(store, &register).await?)
+                .map_err(|()| Error::MissingObject(register.to_string()))?,
         };
         let at = rtdb_blob::Observed::now();
         Ok(Self { mount: store.admission_mount().clone(), object: object.clone(), register, observed, at })
@@ -353,9 +360,12 @@ impl UnitStore {
             let page = self.list_page(&prefix, after, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await?;
             walk.advance(page.next, Some(&prefix))?;
             for row in page.entries {
-                let object = permanent::project(&row.key, &root, directory)
-                    .map_err(|key| Error::UnsealedKeyFamily { key: key.to_string() })?
-                    .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
+                use retirement_step::RowError;
+                let object = retirement_step::listed_object(permanent::project(&row.key, &root, directory))
+                    .map_err(|error| match error {
+                        RowError::Unsealed(key) => Error::UnsealedKeyFamily { key: key.to_string() },
+                        RowError::Invalid => Error::InvalidKey(row.key.to_string()),
+                    })?;
                 state = step(state, object, gate::listed_settled(row.size, ADMISSION_REGISTER.len() as u64));
             }
         }
@@ -366,7 +376,7 @@ impl UnitStore {
     /// unavailable does not keep the other closed names from being revisited.
     pub async fn unsettled_names(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
         self.fold_admissions(directory, Vec::new(), |mut names, object, settled| {
-            if !settled { names.push(object); }
+            names.extend(retirement_step::listed_candidate(object, settled));
             names
         }).await
     }
@@ -377,7 +387,8 @@ impl UnitStore {
         for names in self.unsettled_names(directory).await?.chunks(ADMISSION_READS) {
             let states = futures::future::join_all(names.iter().map(|object| self.retirement_state(object))).await;
             for (object, state) in names.iter().zip(states) {
-                if state? != RetirementState::Settled { owed.push(object.clone()); }
+                let read = state.map(|state| state == RetirementState::Settled);
+                owed.extend(retirement_step::read_candidate(object, read)?.cloned());
             }
         }
         Ok(owed)
@@ -385,7 +396,7 @@ impl UnitStore {
 
     pub(crate) fn shares_admission_mount(&self, other: &rtdb_blob::RegisterSpace) -> bool {
         let mount = self.admission_mount();
-        mount.namespace() == other.namespace() && mount.prefix() == other.prefix()
+        retirement_step::mount_matches(mount.namespace() == other.namespace(), mount.prefix() == other.prefix())
     }
 
     /// Stores an object under `object` by `send`, which sends once and only when it is polled ([`send_run`]). Every object that
@@ -427,7 +438,8 @@ impl UnitStore {
     /// A delayed transfer cannot overwrite a recovery tombstone. Its destination
     /// stays owed through closure even if the transfer never returns.
     pub(crate) async fn register_transfer(&self, object: &ObjectKey, bucket: &str) -> StorageResult<()> {
-        if !admission::destination(bucket) { return Err(Error::InvalidKey(object.to_string())); }
+        let bucket = retirement_step::transfer_change(admission::destination(bucket), bucket)
+            .map_err(|()| Error::InvalidKey(object.to_string()))?;
         self.change_admission(object, Change::Ship(bucket)).await
     }
 
@@ -439,8 +451,8 @@ impl UnitStore {
     }
 
     pub(crate) async fn require_local_history(&self, object: &ObjectKey) -> StorageResult<()> {
-        if Admission::is_local(&Admission::read(self, &admission_key(object)?).await?) { return Ok(()); }
-        Err(Error::ConflictingObject(object.to_string()))
+        let sample = Admission::read(self, &admission_key(object)?).await?;
+        retirement_step::local_history(Admission::is_local(&sample)).map_err(|()| Error::ConflictingObject(object.to_string()))
     }
 
     async fn change_admission(&self, object: &ObjectKey, change: Change<'_>) -> StorageResult<()> {

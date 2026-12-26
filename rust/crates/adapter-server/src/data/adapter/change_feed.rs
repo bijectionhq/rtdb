@@ -1,5 +1,8 @@
 //! Typed change-feed reads and the per-interest delivery authority.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod change_feed_step;
+
 use rtdb_adapter_api::evidence::edep;
 use super::*;
 use crate::cell::heads::route::FloorsSealer;
@@ -104,14 +107,16 @@ impl FeedPort {
     /// under a chain authorises only its open, so its interest without a chain of its own is refused `Unauthorized`.
     async fn interest_principal(&self, chain: &[u8]) -> Outcome<Arc<Principal>> {
         let opener = &self.opened.principal;
-        if chain.is_empty() {
-            return if opener.is_capability() { Err(Reason::Unauthorized(Default::default())) } else { Ok(Arc::clone(opener)) };
+        match change_feed_step::principal_source(chain.len(), opener.is_capability()) {
+            change_feed_step::PrincipalSource::Deny => return Err(Reason::Unauthorized(Default::default())),
+            change_feed_step::PrincipalSource::Opener => return Ok(Arc::clone(opener)),
+            change_feed_step::PrincipalSource::Chain => {}
         }
         let chains = self.chains.as_ref().ok_or(Reason::Unauthorized(Default::default()))?;
         let principal = chains.subscription(chain, self.origin.proof, opener, self.opened.wall.now()).await
             .map_err(|error| refusal_of(&error))?;
         let capability = principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
-        if self.pool.as_deref().is_some_and(|pool| capability.pool().as_str() != pool) {
+        if !change_feed_step::pool_permitted(self.pool.as_deref().map(|pool| capability.pool().as_str() == pool)) {
             return Err(Reason::Forbidden(proto::Empty {}));
         }
         Ok(principal)
@@ -265,7 +270,7 @@ impl WitnessClock {
 
     fn stamp(self, cut: Timestamp) -> Timestamp {
         match self {
-            Self::Witnessed { lower, .. } => lower.max(cut),
+            Self::Witnessed { lower, .. } => Timestamp(change_feed_step::witness_stamp(cut.0, lower.0)),
             Self::Unasked { .. } | Self::Unwitnessed { .. } => cut,
         }
     }
@@ -311,7 +316,7 @@ impl ReadCall {
         let address = ReactionAddress::new(rows.selection.table.table_ref(), place, reaction).ok_or_else(invalid)?;
         let (key, lane) = self.attachment().open_reaction_lane(address, submit_principal(&self.principal), guard).await
             .map_err(|error| refusal_of(&error))?;
-        if key != rows.key || lane.range() != rows.lane_range { return Err(invalid()); }
+        if !change_feed_step::lane_matches(key == rows.key, lane.range() == rows.lane_range) { return Err(invalid()); }
         Ok(lane)
     }
 
@@ -355,16 +360,13 @@ impl ChangeFeedPort for FeedPort {
         self.opened.bound_scope().await?;
         let name = format!("cursor:{}", principal_pin_name(&self.opened.principal, id));
         self.opened.attachment().adapter_lifecycle().update_cursor_pin(name, command).await
-            .map_err(|error| {
-                if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
-                    Reason::BasisRetired(proto::refusal::BasisRetired {
-                        cause: proto::refusal::RetiredCause::HoldExpired.into(),
-                        floor: None,
-                        guard_index: None,
-                    })
-                } else {
-                    refusal_of(&error)
-                }
+            .map_err(|error| match change_feed_step::cursor_failure(error.is(&Kind::NotFound(NotFoundKind::CutRetired))) {
+                change_feed_step::CursorFailure::Expired => Reason::BasisRetired(proto::refusal::BasisRetired {
+                    cause: proto::refusal::RetiredCause::HoldExpired.into(),
+                    floor: None,
+                    guard_index: None,
+                }),
+                change_feed_step::CursorFailure::Forward => refusal_of(&error),
             })
     }
 
@@ -447,12 +449,9 @@ impl ChangeFeedPort for FeedPort {
         let now = head.cut().system_time;
         let (witness, filter) = attachment.read_tokens().open_held_answer_witness(
             sealed, recipe, &head, &admission.scope, charge,
-        ).await.map_err(|error| {
-            if error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED {
-                crate::protocol::change_feed::change_feed_bytes_refusal()
-            } else {
-                refusal_of(&error)
-            }
+        ).await.map_err(|error| match change_feed_step::held_failure(error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED) {
+            change_feed_step::HeldFailure::Bytes => crate::protocol::change_feed::change_feed_bytes_refusal(),
+            change_feed_step::HeldFailure::Forward => refusal_of(&error),
         })?;
         attachment.adapter_live_witness(&head, &witness, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
@@ -484,7 +483,7 @@ impl ChangeFeedPort for FeedPort {
         match self.change_page(read).await {
             Err(refused @ (Reason::InvalidPredicate(_) | Reason::InvalidRequest(_) | Reason::UnknownTable(_))) => {
                 let ended = self.redefined(read).await?;
-                if ended.is_empty() { Err(refused) } else { Ok(FeedPage::lapsed(ended)) }
+                if change_feed_step::lapse_redefined(ended.len()) { Ok(FeedPage::lapsed(ended)) } else { Err(refused) }
             }
             page => page,
         }
@@ -536,7 +535,7 @@ impl ChangeFeedPort for FeedPort {
         let Some((heads, database_id)) = &self.floors else { return std::future::pending().await };
         loop {
             let retained = heads.retained_floor_unsealed(database_id).await?;
-            if retained.collected_before > observed {
+            if change_feed_step::floor_advanced(retained.collected_before, observed) {
                 return Ok(retained);
             }
             // A collector can publish in another process without appending a row or waking the writer.
@@ -580,10 +579,13 @@ impl TypedChangeSource for AttachedChanges<'_> {
     }
 
     async fn seal_positioned_page(&self, page: &mut proto::RowChangePage) -> Outcome<()> {
-        if !self.cut_evidence { return Ok(()); }
-        let through = page.through.clone().ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
+        let through = match change_feed_step::seal_plan(self.cut_evidence, page.through.as_ref()) {
+            change_feed_step::SealPlan::Skip => return Ok(()),
+            change_feed_step::SealPlan::Incomplete => return Err(Reason::IncompleteHistory(proto::Empty {})),
+            change_feed_step::SealPlan::Inspect(cut) => cut.clone(),
+        };
         let at = through.told().map_err(|_| Reason::Internal(proto::Empty {}))?.position;
-        if at > 0 {
+        if change_feed_step::needs_opening(at) {
             let opening = self.attachment.adapter_cut_opening(at).await
                 .map_err(|error| read_cut_refusal(self.database, Some(at), &error))?;
             crate::protocol::pages::OpenedEnd::of(opening, &through)?.attach(page);

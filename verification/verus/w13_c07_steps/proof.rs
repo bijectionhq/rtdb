@@ -1,0 +1,18 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/query-operators/src/aggregate/aggregate_step.rs"]
+mod aggregate_step;
+#[path = "../../../rust/crates/query-operators/src/join_filters/join_filters_step.rs"]
+mod join_filters_step;
+#[path = "../../../rust/crates/query/src/analysis/analysis_step.rs"]
+mod analysis_step;
+#[path = "../../../rust/crates/query/src/catalog_relation/catalog_relation_step.rs"]
+mod catalog_relation_step;
+#[path = "../../../rust/crates/value/src/logical/logical_step.rs"]
+mod logical_step;
+#[path = "../../../rust/crates/value/src/temporal_text/temporal_text_step.rs"]
+mod temporal_text_step;
+
+mod laws;
+
+fn main() {}

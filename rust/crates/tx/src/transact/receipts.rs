@@ -1,6 +1,9 @@
 //! Receipts as rows of `rtdb$receipts` (`dev/doc/bounded-writer-cutover.md` §2.6): written in
 //! the same staged write as their transaction, read back through the decision's read set.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod receipts_step;
+
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_unit_store::cache::BufferPool;
@@ -103,7 +106,7 @@ impl StoredReceipt {
     /// Abandon still needs the exact held manifest. This answers only
     /// whether the recorded decision could have consumed that stock.
     pub(super) fn consumed_publication(&self) -> bool {
-        self.publication_intent.is_some() && !matches!(&self.receipt.outcome, Outcome::Refused { .. })
+        receipts_step::consumed(self.publication_intent.is_some(), matches!(&self.receipt.outcome, Outcome::Refused { .. }))
     }
 
     /// The receipt a row's body holds. The row identity supplies its anchor.
@@ -129,11 +132,15 @@ impl StoredReceipt {
 impl<T> Retained<T> {
     /// The body; a redacted row refuses `RetryUnverifiable` at its position, and an expired key `KeyExpired`.
     pub(crate) fn body(self) -> Result<T> {
-        match self {
-            Self::Body(body) => Ok(body),
-            Self::Redacted { position, .. } => Err(crate::ledger::retry_unverifiable(position)),
-            Self::Expired { horizon } => Err(crate::ledger::expired_key(horizon)),
-        }
+        use receipts_step::{Denial, Row};
+        receipts_step::disclose(match self {
+            Self::Body(body) => Row::Body(body),
+            Self::Redacted { position, .. } => Row::Redacted(position),
+            Self::Expired { horizon } => Row::Expired(horizon.0),
+        }).map_err(|reason| match reason {
+            Denial::Unverifiable(position) => crate::ledger::retry_unverifiable(position),
+            Denial::Expired(time) => crate::ledger::expired_key(rtdb_value::timestamp::Timestamp(time)),
+        })
     }
 }
 
@@ -316,11 +323,26 @@ fn expired_publication() -> Anomaly {
         that it adds before you publish them under a new key")
 }
 
+fn project_write(lookup: Lookup<Option<RetryVerdict>>) -> Result<Lookup<Option<Receipt>>> {
+    use receipts_step::{Comparison, Selection};
+    let selected = match lookup {
+        Lookup::NeedReads(keys) => Selection::NeedReads(keys),
+        Lookup::Found(verdict) => Selection::Found(verdict.map(|v| match v {
+            RetryVerdict::Replay(receipt) => Comparison::Replay(receipt),
+            RetryVerdict::KeyConflict(_) => Comparison::Conflict,
+        })),
+    };
+    match receipts_step::write_lookup(selected).map_err(|()| conflicting_key())? {
+        Selection::Found(answer) => Ok(Lookup::Found(answer)),
+        Selection::NeedReads(keys) => Ok(Lookup::NeedReads(keys)),
+    }
+}
+
 impl TransactState {
     /// A retry still goes through the typed judge, but its decision needs no new family cut.
     pub fn has_adapter_receipt(&self, set: &ReadSet, request: &GuardedWrite) -> Result<Lookup<bool>> {
         lookup(set, self.head(), |reads| {
-            Ok(find_receipt_at(reads, request.anchor, &request.key, None)?.is_some())
+            receipts_step::occupied(find_receipt_at(reads, request.anchor, &request.key, None))
         })
     }
 
@@ -338,15 +360,23 @@ impl TransactState {
     /// Abandon may release held stock behind a recorded refusal, while an applied Publish already consumed the key.
     pub fn require_unconsumed_publication(&self, set: &ReadSet, key: &RetryIdentity) -> Result<Lookup<()>> {
         lookup(set, self.head(), |reads| {
-            let Some(retained) = find_receipt(reads, key, None)? else { return Ok(()); };
+            use receipts_step::Publication;
             // A redacted row hides whether it recorded a refusal, so it never releases held stock.
-            let stored = retained.body()?;
-            // An inline Submit of the key consumed no staged part.
-            if !stored.consumed_publication() { return Ok(()); }
-            let meta = &self.head().meta;
-            let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-            if let Retained::Expired { .. } = Retained::Body(stored).at_floor(key, retention, meta.witnessed_lower()) { return Err(expired_publication()); }
-            Err(conflicting_key())
+            let body = receipts_step::selected_body(find_receipt(reads, key, None)?.map(Retained::body))?;
+            let consumed = body.and_then(|stored| {
+                let used = stored.consumed_publication();
+                receipts_step::consumed_body(stored, used)
+            });
+            let expiry = consumed.map(|stored| {
+                let meta = &self.head().meta;
+                let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
+                matches!(Retained::Body(stored).at_floor(key, retention, meta.witnessed_lower()), Retained::Expired { .. })
+            });
+            match receipts_step::abandon(expiry) {
+                Publication::Release => Ok(()),
+                Publication::Expired => Err(expired_publication()),
+                Publication::Conflict => Err(conflicting_key()),
+            }
         })
     }
 
@@ -393,7 +423,9 @@ impl TransactState {
         &self, set: &ReadSet, key: &RetryIdentity, namespace: [u8; 32], anchor: Place,
     ) -> Result<Lookup<Option<Receipt>>> {
         lookup(set, self.head(), |reads| {
-            find_receipt_at(reads, anchor, key, Some(namespace))?.map(|retained| Ok(retained.body()?.receipt.into_replay())).transpose()
+            let row = find_receipt_at(reads, anchor, key, Some(namespace))?;
+            let body = receipts_step::selected_body(row.map(Retained::body))?;
+            Ok(receipts_step::original_replay(body, |stored| stored.receipt.into_replay()))
         })
     }
 
@@ -444,12 +476,7 @@ impl TransactState {
     ) -> Result<Lookup<Option<Receipt>>> {
         use crate::request::Request;
         match request {
-            Request::Write(write) => match self.retry_receipt(set, write, namespace)? {
-                Lookup::Found(Some(RetryVerdict::KeyConflict(_))) => Err(conflicting_key()),
-                Lookup::Found(Some(RetryVerdict::Replay(receipt))) => Ok(Lookup::Found(Some(receipt))),
-                Lookup::Found(None) => Ok(Lookup::Found(None)),
-                Lookup::NeedReads(keys) => Ok(Lookup::NeedReads(keys)),
-            },
+            Request::Write(write) => project_write(self.retry_receipt(set, write, namespace)?),
             Request::Resolve(resolution) => self.resolution_retry(set, resolution),
             Request::HeldCopies(record) =>
                 lookup_view(set, self.head(), |view| super::decide::held_copies::retry_receipt(view, record).map(Slot::taken)),

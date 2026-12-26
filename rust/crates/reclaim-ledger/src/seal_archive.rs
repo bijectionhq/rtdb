@@ -18,6 +18,11 @@ use uuid::Uuid;
 
 use super::receipt_seals;
 
+#[path = "seal_archive_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seal_archive_step;
+use seal_archive_step as step;
+
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept;
@@ -49,7 +54,7 @@ impl SegmentRange {
             first: Lsn(u64::from_str_radix(first, 16).ok()?),
             segment: u128::from_str_radix(segment, 16).ok()?,
         };
-        (range.name() == name && range.first > Lsn(0) && range.first <= range.last).then_some(range)
+        step::valid_pack_name(step::canonical_spelling(name.as_bytes(), range.name().as_bytes()), range.first.0, range.last.0).then_some(range)
     }
 }
 
@@ -76,9 +81,9 @@ impl OwedPack {
     /// Whether the pack was already free of retries for `margin` at `lower`, a keeper-witnessed lower bound on now. A pack
     /// without a time counts as overdue, since nothing else would report it.
     pub fn overdue(&self, margin: std::time::Duration, lower: lapse::WitnessedLower) -> bool {
-        self.committed.is_none_or(|time| {
+        step::debt_overdue(self.committed.map(|time| {
             matches!(lapse::answering(time, RECEIPT_RETENTION.saturating_add(margin), Some(lower)), lapse::Answering::Ended)
-        })
+        }))
     }
 }
 
@@ -103,7 +108,9 @@ impl Default for Manifest {
 
 impl Manifest {
     fn decode(bytes: &[u8]) -> Result<Self> {
-        let framed = bytes.strip_prefix(MANIFEST_NAME).filter(|framed| !framed.is_empty()).ok_or_else(seal_pack::malformed)?;
+        let offset = step::manifest_start(bytes.starts_with(MANIFEST_NAME), MANIFEST_NAME.len(), bytes.len())
+            .ok_or_else(seal_pack::malformed)?;
+        let framed = bytes.get(offset..).ok_or_else(seal_pack::malformed)?;
         let bytes = unframed(framed, MANIFEST_FORMAT, crate::errors::SEAL_INDEX_FORMAT, "An index of archived log")?;
         let index: stored::Index = read_image(bytes).map_err(|_| seal_pack::malformed())?;
         let retired_through = Lsn(index.retired_through);
@@ -171,12 +178,15 @@ impl<'a> Archive<'a> {
     #[allow(clippy::indexing_slicing, reason = "`seek` returns a cut of these packs.")]
     pub async fn bytes_below(&self, floor: Lsn) -> Result<u64> {
         let (manifest, _) = self.manifest().await?;
-        Ok(manifest.packs[..manifest.seek(floor)].iter().fold(0, |sum, pack| sum.saturating_add(pack.bytes)))
+        Ok(manifest.packs[..manifest.seek(floor)].iter().fold(0, |sum, pack| step::accumulate_bytes(sum, pack.bytes)))
     }
 
     pub async fn contains(&self, range: SegmentRange) -> Result<bool> {
         let (manifest, _) = self.manifest().await?;
-        Ok(manifest.packs.get(manifest.seek(range.first)).is_some_and(|pack| pack.range == range))
+        Ok(manifest.packs.get(manifest.seek(range.first)).is_some_and(|pack| {
+            let held = pack.range;
+            step::same_pack(held.first.0, held.last.0, held.segment, range.first.0, range.last.0, range.segment)
+        }))
     }
 
     pub async fn first_unarchived(&self, range: SegmentRange) -> Result<Option<Lsn>> {
@@ -288,13 +298,12 @@ impl<'a> Archive<'a> {
     async fn last_time(&self, range: SegmentRange) -> Result<Option<Timestamp>> {
         let key = self.key(range)?;
         let mut at = range.last;
-        while at >= range.first {
+        while step::search_in_pack(at.0, range.first.0) {
             let Some(mut page) = self.page(range, &key, at, 1, SealedFrames::open).await? else { return Ok(None); };
             let batch = page.pop().ok_or_else(seal_pack::malformed)?;
             if let Some(time) = last_committed(batch.frames().iter().map(|frame| &frame.opening.header))? { return Ok(Some(time)); }
             let before = batch.witness().seal.as_ref().ok_or_else(seal_pack::malformed)?.previous_last;
-            if before >= at { return Err(seal_pack::malformed()); }
-            at = before;
+            at = Lsn(step::previous_position(at.0, before.0).ok_or_else(seal_pack::malformed)?);
         }
         Ok(None)
     }
@@ -356,7 +365,7 @@ impl<'a> Archive<'a> {
     /// Archive packs starting at or below `through`, in ascending log order.
     pub async fn packs_through(&self, through: Lsn) -> Result<Vec<SegmentRange>> {
         let (manifest, _) = self.manifest().await?;
-        Ok(manifest.packs.into_iter().map(|pack| pack.range).take_while(|range| range.first <= through).collect())
+        Ok(manifest.packs.into_iter().map(|pack| pack.range).take_while(|range| step::include_pack(range.first.0, through.0)).collect())
     }
 
     /// Looks up a logical home version within the physical bound of the observed head.
@@ -365,7 +374,7 @@ impl<'a> Archive<'a> {
     ) -> Result<Option<rtdb_log::sealed_frame::SignedHomeBoundary>> {
         for range in self.packs_through(through).await?.into_iter().rev() {
             let key = self.key(range)?;
-            if let Some(frame) = find_home_frame(self.database.into(), version, range.first, range.last.min(through), facts, |at| {
+            if let Some(frame) = find_home_frame(self.database.into(), version, range.first, Lsn(step::search_end(range.last.0, through.0)), facts, |at| {
                 self.cut_in(range, &key, at)
             }).await? {
                 return Ok(Some(frame));

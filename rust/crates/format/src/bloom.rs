@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bloom_step;
+
 use std::io::{Cursor, Write};
 
 use arrow_array::Array;
@@ -54,7 +57,7 @@ impl BloomFilter {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let mut input = Cursor::new(bytes);
         let bitmap = RoaringBitmap::deserialize_from(&mut input).map_err(|error| damaged(error.to_string()))?;
-        if input.position() != bytes.len() as u64 { return Err(damaged("Trailing bytes after Bloom bitmap")); }
+        if !bloom_step::bitmap_complete(input.position(), bytes.len() as u64) { return Err(damaged("Trailing bytes after Bloom bitmap")); }
         Ok(Self { bitmap })
     }
 
@@ -122,7 +125,7 @@ impl BloomFilter {
             positions.extend(hashes(first, second));
             Ok::<_, Anomaly>(())
         })?;
-        if positions.len() >= 1024 {
+        if bloom_step::use_radix(positions.len()) {
             let mut scratch = vec![0; positions.len()];
             radix_pass(&positions, &mut scratch, 0);
             radix_pass(&scratch, &mut positions, RADIX_DIGIT_BITS);
@@ -135,7 +138,7 @@ impl BloomFilter {
     }
 
     pub fn insert_cell(&mut self, field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) -> Result<()> {
-        let (first, second) = cell_hashes(field, array, row, seed)?.unwrap_or((0, 0));
+        let (first, second) = bloom_step::cell_probes(cell_hashes(field, array, row, seed)?);
         self.insert_hashes(first, second);
         Ok(())
     }
@@ -158,7 +161,7 @@ impl BloomFilter {
     }
 
     pub fn contains_cell(&self, field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) -> Result<bool> {
-        let (first, second) = cell_hashes(field, array, row, seed)?.unwrap_or((0, 0));
+        let (first, second) = bloom_step::cell_probes(cell_hashes(field, array, row, seed)?);
         Ok(self.contains_hashes(first, second))
     }
 
@@ -188,11 +191,11 @@ fn probe_serialized(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Option
     let (layout, mut body) = Layout::read(bytes)?;
     let mut walk = PlaceWalk::over(positions);
     for at in 0..layout.count() {
-        let next = layout.described(at, bytes.len() - body.len())?;
+        let next = layout.described(at, bloom_step::probe_offset(bytes.len(), body.len()))?;
         let container = read_container(&mut body, &next)?;
         if !walk.take(next.key, &container) { return None; }
     }
-    body.is_empty().then(|| walk.all())
+    bloom_step::probe_result(body.len(), walk.all())
 }
 
 fn read_container<'a>(body: &mut &'a [u8], next: &Described) -> Option<Stored<'a>> {
@@ -201,29 +204,39 @@ fn read_container<'a>(body: &mut &'a [u8], next: &Described) -> Option<Stored<'a
         Body::List(values) => container::of_list(values.as_chunks::<2>().0),
         Body::Bits(bits) => {
             let bits = bits.first_chunk::<8192>()?;
-            (ones(bits) == next.cardinality).then(|| container::of_bits(bits))
+            (bloom_step::cardinality_matches(ones(bits), next.cardinality)).then(|| container::of_bits(bits))
         }
     }
+}
+
+fn physical_hash_allowed(field: &Field, physical: &Field) -> bool {
+    let same_type = field.data_type() == physical.data_type();
+    let canonical = !same_type && rtdb_columnar::from_field(field)
+        .and_then(|logical| rtdb_columnar::to_field(field.name(), &logical))
+        .is_ok_and(|canonical| canonical.data_type() == field.data_type());
+    bloom_step::can_hash_physical(same_type, canonical)
+}
+
+fn physical_bytes<'a>(logical: &LogicalType, array: &'a dyn Array, row: usize) -> Result<Option<&'a [u8]>> {
+    let LogicalType::Scalar(ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Uri
+        | ScalarType::Binary | ScalarType::Uuid | ScalarType::FixedSizeBinary(_)) = logical else { return Ok(None) };
+    let raw = Cells::open(array)?.map(|cells| cells.get(row)).transpose()?.flatten();
+    if let (LogicalType::Scalar(ScalarType::Uri), Some(Raw::Text(uri))) = (logical, raw) {
+        rtdb_value::uri::UriParts::parse(uri)?;
+    }
+    Ok(raw.and_then(Raw::as_bytes))
 }
 
 fn cell_hashes(field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) -> Result<Option<(i32, i32)>> {
     let cell = ArrowCell { field, array, row };
     if let Ok(physical) = cell.physical()
         && let Ok(logical) = physical.logical_type()
-        && (field.data_type() == physical.field.data_type()
-            || rtdb_columnar::from_field(field).and_then(|logical| rtdb_columnar::to_field(field.name(), &logical))
-                .is_ok_and(|canonical| canonical.data_type() == field.data_type())) {
+        && physical_hash_allowed(field, physical.field) {
         let ArrowCell { array, row, .. } = physical;
-        let bytes = match logical {
-            LogicalType::Null => return Ok(None),
-            LogicalType::Scalar(ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Uri | ScalarType::Binary | ScalarType::Uuid | ScalarType::FixedSizeBinary(_)) => {
-                let raw = Cells::open(array)?.map(|cells| cells.get(row)).transpose()?.flatten();
-                if let (LogicalType::Scalar(ScalarType::Uri), Some(Raw::Text(uri))) = (&logical, raw) { rtdb_value::uri::UriParts::parse(uri)?; }
-                raw.and_then(Raw::as_bytes)
-            }
-            _ => None,
-        };
-        if let Some(bytes) = bytes { return Ok(Some(hash_bytes(bytes, seed))); }
+        if logical == LogicalType::Null { return Ok(None); }
+        if let Some(bytes) = physical_bytes(&logical, array, row)? {
+            return Ok(Some(hash_bytes(bytes, seed)));
+        }
     }
     match rtdb_columnar::read_value(field, array, row)? {
         Value::Null | Value::Undefined => Ok(None),
@@ -246,21 +259,22 @@ fn value_hashes(value: &Value, seed: StatsSeed) -> Result<(i32, i32)> {
 #[allow(clippy::indexing_slicing, reason = "The mask keeps a bucket below BUCKETS, and the counts give each position its own place among as many.")]
 fn radix_pass(source: &[u32], target: &mut [u32], shift: u32) {
     const BUCKETS: usize = 1 << RADIX_DIGIT_BITS;
-    let bucket = |position: u32| (position >> shift) as usize & (BUCKETS - 1);
+    let bucket = |position: u32| bloom_step::radix_bucket(position, shift, (BUCKETS - 1) as u32) as usize;
     let mut offsets = [0usize; BUCKETS];
     for &position in source {
-        offsets[bucket(position)] += 1;
+        let count = &mut offsets[bucket(position)];
+        *count = bloom_step::advance_bucket(*count);
     }
     let mut start = 0;
     for count in &mut offsets {
-        let next = start + *count;
+        let next = bloom_step::bucket_end(start, *count);
         *count = start;
         start = next;
     }
     for &position in source {
         let offset = &mut offsets[bucket(position)];
         target[*offset] = position;
-        *offset += 1;
+        *offset = bloom_step::advance_bucket(*offset);
     }
 }
 
