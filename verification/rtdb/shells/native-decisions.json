@@ -126,6 +126,12 @@
       }
     },
     {
+      "paths": ["rust/crates/fold-core/src/temporal/time_map.rs"],
+      "require": {
+        "receipt routing checks both names used to construct the receipt table": "fn receipts_table\\(\\) -> TableRef \\{ TableRef::new\\(RECEIPTS_TABLE\\.0, RECEIPTS_TABLE\\.1\\) \\}\\s*pub fn is_receipts_table\\(table: &TableRef\\) -> bool \\{\\s*super::table_class::matches_name\\(table, RECEIPTS_TABLE\\.0, RECEIPTS_TABLE\\.1\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/erasure/event_step.rs"],
       "require": {
         "only receipts supply their decision position": "fn seen_of\\(receipt: bool, recorded: u64\\) -> Option<u64> \\{\\s*if receipt \\{ Some\\(recorded\\) \\} else \\{ None \\}\\s*\\}"

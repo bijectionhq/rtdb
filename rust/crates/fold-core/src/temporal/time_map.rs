@@ -33,7 +33,7 @@ pub fn batches_table() -> TableRef { TableRef::new(SCHEMA, super::table_class::B
 pub fn receipts_table() -> TableRef { TableRef::new(RECEIPTS_TABLE.0, RECEIPTS_TABLE.1) }
 
 pub fn is_receipts_table(table: &TableRef) -> bool {
-    (table.schema.as_str(), table.table.as_str()) == RECEIPTS_TABLE
+    super::table_class::matches_name(table, RECEIPTS_TABLE.0, RECEIPTS_TABLE.1)
 }
 
 /// `{pos, t, labels}`: the log position, the batch's system time, and the labels of the rows it wrote, ended or erased, each

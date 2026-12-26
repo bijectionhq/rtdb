@@ -23334,6 +23334,9 @@
         "rtdb_fold_core::temporal::temporal_step::range_count": "rust/crates/fold-core/src/temporal/temporal_step.rs",
         "rtdb_fold_core::temporal::temporal_step::required_cells": "rust/crates/fold-core/src/temporal/temporal_step.rs",
         "rtdb_fold_core::temporal::temporal_step::rows_full": "rust/crates/fold-core/src/temporal/temporal_step.rs",
+        "rtdb_fold_core::temporal::table_class::PlacedTable::new": "rust/crates/fold-core/src/temporal/table_class.rs",
+        "rtdb_fold_core::temporal::table_class::matches_name": "rust/crates/fold-core/src/temporal/table_class.rs",
+        "rtdb_fold_core::temporal::table_class::table_class": "rust/crates/fold-core/src/temporal/table_class.rs",
         "rtdb_fold_core::temporal::time_map::address::decode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
         "rtdb_fold_core::temporal::time_map::address::encode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
         "rtdb_fold_core::temporal::time_map::batch_key::decode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
@@ -23345,6 +23348,12 @@
           "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
           "find": "    Some(position)\n}",
           "replace": "    let _ = position;\n    None\n}"
+        },
+        "a_receipt_in_another_schema_matches": {
+          "function": "rtdb_fold_core::temporal::table_class::matches_name",
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "find": "table.schema.as_str() == schema && table.table.as_str() == name",
+          "replace": "table.table.as_str() == name"
         },
         "a_bound_above_the_most_is_taken": {
           "function": "rtdb_fold_core::erasure::bound_step::within",

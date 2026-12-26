@@ -1,9 +1,19 @@
 //! The rows of batches lie in the order of their positions.
 
 use crate::batch_key::{decode, encode, row};
+use crate::table::{RECEIPTS_NAME, RECEIPTS_SCHEMA, TableRef, is_receipts, survives_restore};
+use crate::table_class::matches_name;
 use vstd::prelude::*;
 
 verus! {
+
+/// Receipt masking and in-place restore agree on the fully qualified receipt name.
+fn receipt_dependencies_survive_restore(table: &TableRef) {
+    let receipt = matches_name(table, RECEIPTS_SCHEMA, RECEIPTS_NAME);
+    let retained = survives_restore(table);
+    assert(receipt == is_receipts(*table));
+    assert(receipt ==> retained);
+}
 
 /// `a` comes before `b`: they agree up to a byte that is less in `a`.
 spec fn before(a: Seq<u8>, b: Seq<u8>) -> bool {

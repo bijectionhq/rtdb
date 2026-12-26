@@ -17,7 +17,9 @@
     "proof::batch_key::decode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
     "proof::laws::rows_lie_in_the_order_of_positions": "verification/verus/batch_key/laws.rs",
     "proof::laws::accepted_rows_are_canonical": "verification/verus/batch_key/laws.rs",
-    "proof::laws::a_row_gives_back_its_position": "verification/verus/batch_key/laws.rs"
+    "proof::laws::a_row_gives_back_its_position": "verification/verus/batch_key/laws.rs",
+    "proof::table_class::matches_name": "rust/crates/fold-core/src/temporal/table_class.rs",
+    "proof::laws::receipt_dependencies_survive_restore": "verification/verus/batch_key/laws.rs"
   },
   "controls": {
     "any_schema_owns_batches": {
@@ -25,7 +27,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/temporal/table_class.rs",
-          "find": "if table.schema.as_str() == SCHEMA && table.table.as_str() == BATCHES",
+          "find": "if matches_name(table, SCHEMA, BATCHES)",
           "replace": "if table.table.as_str() == BATCHES"
         }
       ],
@@ -169,6 +171,57 @@
         {
           "file": "verification/verus/batch_key/laws.rs",
           "function": "a_row_gives_back_its_position",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_public_receipt_matches": {
+      "defect": "A table in another schema acquires receipt semantics.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "find": "table.schema.as_str() == schema && table.table.as_str() == name",
+          "replace": "table.table.as_str() == name"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "function": "matches_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_system_row_is_a_receipt": {
+      "defect": "A batch row acquires receipt semantics.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "find": "table.schema.as_str() == schema && table.table.as_str() == name",
+          "replace": "table.schema.as_str() == schema"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "function": "matches_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_and_schema_are_swapped": {
+      "defect": "The receipt check exchanges its schema and table name.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_key/laws.rs",
+          "find": "matches_name(table, RECEIPTS_SCHEMA, RECEIPTS_NAME)",
+          "replace": "matches_name(table, RECEIPTS_NAME, RECEIPTS_SCHEMA)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_key/laws.rs",
+          "function": "receipt_dependencies_survive_restore",
           "category": "assertion failed"
         }
       ]

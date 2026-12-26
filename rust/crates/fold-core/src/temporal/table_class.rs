@@ -26,13 +26,20 @@ pub enum TableClass {
     Keyed,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (table.schema@ == schema@ && table.table@ == name@),
+))]
+pub(super) fn matches_name(table: &TableRef, schema: &str, name: &str) -> bool {
+    table.schema.as_str() == schema && table.table.as_str() == name
+}
+
 /// The class of `table`, fixed by its name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is StreamLocal) == stream_local(*table),
     (out is Keyed) == !stream_local(*table),
 ))]
 pub fn table_class(table: &TableRef) -> TableClass {
-    if table.schema.as_str() == SCHEMA && table.table.as_str() == BATCHES { TableClass::StreamLocal } else { TableClass::Keyed }
+    if matches_name(table, SCHEMA, BATCHES) { TableClass::StreamLocal } else { TableClass::Keyed }
 }
 
 /// A table whose rows placement routes to their place's owner. A stream-local table is never one, so no placed path
@@ -68,7 +75,15 @@ impl PlacedTable {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::temporal::time_map::{batches_table, receipts_table};
+    use crate::temporal::time_map::{batches_table, is_receipts_table, receipts_table};
+
+    #[test]
+    fn only_the_receipt_table_in_its_own_schema_carries_dependencies() {
+        assert!(is_receipts_table(&receipts_table()));
+        assert!(!is_receipts_table(&batches_table()));
+        assert!(!is_receipts_table(&TableRef::new("public", "receipts")));
+        assert!(!is_receipts_table(&TableRef::new("rtdb", "receipts$idx")));
+    }
 
     #[test]
     fn the_batch_table_is_stream_local_and_no_placed_path_can_route_it() {
