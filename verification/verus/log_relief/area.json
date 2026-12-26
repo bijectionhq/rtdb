@@ -15,7 +15,9 @@
     "proof::relief_step::relieved": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::relief_step::quiet_probe_goes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::laws::pressure_stands_while_a_step_could_free_bytes": "verification/verus/log_relief/laws.rs",
-    "proof::laws::a_question_delays_no_relief": "verification/verus/log_relief/laws.rs"
+    "proof::laws::a_question_delays_no_relief": "verification/verus/log_relief/laws.rs",
+    "proof::relief_step::has_share": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::projected_relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs"
   },
   "controls": {
     "a_roll_skips_the_early_cut": {
@@ -144,6 +146,40 @@
           "file": "verification/verus/log_relief/laws.rs",
           "function": "a_question_delays_no_relief",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "has_share_boundary": {
+      "defect": "A quota below sixteen bytes makes an empty segment eligible for early roll.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "Some(bytes) => segment != 0 && segment >= bytes / 16,",
+          "replace": "Some(bytes) => segment >= bytes / 16,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "has_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "projected_relief_boundary": {
+      "defect": "Looking past a cut falsely credits it with flushing every live row.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "relief(LoadFacts { cut: false, ..load })",
+          "replace": "relief(LoadFacts { cut: false, flushed: true, ..load })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "projected_relief",
+          "category": "postcondition not satisfied"
         }
       ]
     }

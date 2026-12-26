@@ -29367,7 +29367,7 @@ rust/crates/writer/src/pipeline/fork.rs	unrooted	shell	builds one fixed refusal
 rust/crates/writer/src/pipeline/fork/census.rs	new	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/grant.rs	in_scope	shell	adds the scope to a refusal; open callees: with_context (value/src/error.rs)
 rust/crates/writer/src/pipeline/grant.rs	retired_suspension	shell	builds one refusal
-rust/crates/writer/src/pipeline/log_pressure.rs	relief	shell	relief_step::relief decides; open callees: facts (this file)
+rust/crates/writer/src/pipeline/log_pressure.rs	relief	shell	relief_step::projected_relief decides; open callees: facts (this file)
 rust/crates/writer/src/pipeline/quarantine.rs	check_quarantine	shell	require_locally_clear decides; open callees: require_locally_clear (this file)
 rust/crates/writer/src/pipeline/quarantine.rs	require_quarantine_clear	shell	require_locally_clear decides; open callees: require_locally_clear (this file)
 rust/crates/writer/src/pipeline/replay.rs	answer	shell	opens the receipt with its evidence, or refuses

@@ -70,13 +70,13 @@ impl LogLoad {
             work: self.work, sealed: self.sealed, cut: self.cut, live: self.live, flushed: self.flushed,
             crowded: self.crowded, noted: self.noted,
             full: self.quota.is_some_and(|quota| self.segment >= roll_bytes(quota)),
-            share: self.quota.is_none_or(|quota| self.segment >= (quota / 16).max(1)),
+            share: relief_step::has_share(self.segment, self.quota),
             heavy: self.quota.is_some_and(|quota| self.retained >= roll_bytes(quota)),
         }
     }
 
     /// The next step, or `None` when the log needs none.
-    pub(super) fn relief(&self) -> Option<Relief> { relief_step::relief(self.facts()) }
+    fn relief(&self, after_cut: bool) -> Option<Relief> { relief_step::projected_relief(self.facts(), after_cut) }
 
     /// Nothing is left that this writer could release.
     #[cfg(test)]
@@ -174,9 +174,8 @@ impl super::WriterCore {
     /// The next relief step at a settled prefix, judged as if a pending cut had published when `after_cut`.
     pub(super) fn log_relief(&mut self, after_cut: bool) -> Option<ReliefMark> {
         self.settled_prefix().ok()?;
-        let mut load = self.log_load()?;
-        load.cut &= !after_cut;
-        let step = load.relief().or_else(|| self.evidence_unmeasured().then_some(Relief::Measure))?;
+        let load = self.log_load()?;
+        let step = load.relief(after_cut).or_else(|| self.evidence_unmeasured().then_some(Relief::Measure))?;
         self.relief_mark(step)
     }
 
@@ -228,14 +227,26 @@ mod tests {
     };
 
     #[test]
+    fn early_roll_keeps_the_share_boundary_and_live_rows_across_a_pending_cut() {
+        let load = LogLoad { quota: Some(160), retained: 10, segment: 10, noted: true, cut: true, ..CALM };
+        assert_eq!(load.relief(false), Some(Relief::Publish));
+        assert_eq!(load.relief(true), Some(Relief::Roll));
+        assert_eq!(LogLoad { flushed: false, ..load }.relief(true), Some(Relief::Cut));
+        assert_eq!(LogLoad { segment: 9, ..load }.relief(true), None);
+        assert!(!relief_step::has_share(0, Some(1)));
+        assert!(relief_step::has_share(1, Some(1)));
+        assert!(relief_step::has_share(0, None));
+    }
+
+    #[test]
     fn a_segment_rolls_by_its_own_bytes_once_no_cut_is_pending() {
         let below = LogLoad { retained: (1 << 18) - 1, segment: (1 << 18) - 1, ..CALM };
-        assert_eq!(below.relief(), None);
+        assert_eq!(below.relief(false), None);
         let due = LogLoad { retained: 1 << 18, segment: 1 << 18, ..CALM };
-        assert_eq!(due.relief(), Some(Relief::Roll));
-        assert_eq!(LogLoad { cut: true, ..due }.relief(), Some(Relief::Publish));
-        assert_eq!(LogLoad { sealed: true, ..due }.relief(), Some(Relief::Roll), "a held segment does not stop the next from ending");
-        assert_eq!(LogLoad { quota: None, ..due }.relief(), None);
+        assert_eq!(due.relief(false), Some(Relief::Roll));
+        assert_eq!(LogLoad { cut: true, ..due }.relief(false), Some(Relief::Publish));
+        assert_eq!(LogLoad { sealed: true, ..due }.relief(false), Some(Relief::Roll), "a held segment does not stop the next from ending");
+        assert_eq!(LogLoad { quota: None, ..due }.relief(false), None);
     }
 
     #[test]
@@ -243,7 +254,7 @@ mod tests {
         for crowded in [false, true] {
             for noted in [false, true] {
                 let load = LogLoad { quota: Some(1), retained: 900, segment: 900, work: false, crowded, noted, ..CALM };
-                assert_ne!(load.relief(), Some(Relief::Roll), "{load:?}");
+                assert_ne!(load.relief(false), Some(Relief::Roll), "{load:?}");
             }
         }
     }
@@ -252,17 +263,17 @@ mod tests {
     fn both_causes_of_pressure_publish_before_they_roll_and_drop_after() {
         for (crowded, noted) in [(true, true), (false, true)] {
             let mut load = LogLoad { retained: 1 << 17, segment: 1 << 17, flushed: false, crowded, noted, ..CALM };
-            assert_eq!(load.relief(), Some(Relief::Cut));
+            assert_eq!(load.relief(false), Some(Relief::Cut));
             load.cut = true;
-            assert_eq!(load.relief(), Some(Relief::Publish));
+            assert_eq!(load.relief(false), Some(Relief::Publish));
             load = LogLoad { cut: false, live: false, flushed: true, ..load };
-            assert_eq!(load.relief(), Some(Relief::Roll));
+            assert_eq!(load.relief(false), Some(Relief::Roll));
             load = LogLoad { sealed: true, cut: true, segment: 200, work: false, ..load };
-            assert_eq!(load.relief(), Some(Relief::Publish));
+            assert_eq!(load.relief(false), Some(Relief::Publish));
             load.cut = false;
-            assert_eq!(load.relief(), Some(Relief::Drop));
+            assert_eq!(load.relief(false), Some(Relief::Drop));
             load = LogLoad { sealed: false, retained: 200, ..load };
-            assert_eq!(load.relief(), crowded.then_some(Relief::Probe));
+            assert_eq!(load.relief(false), crowded.then_some(Relief::Probe));
             assert!(load.exhausted());
         }
     }
@@ -270,8 +281,8 @@ mod tests {
     #[test]
     fn a_held_segment_is_retried_and_never_answered_with_an_early_roll() {
         let held = LogLoad { retained: 1 << 19, segment: 1 << 17, sealed: true, noted: true, ..CALM };
-        assert_eq!(held.relief(), Some(Relief::Drop));
-        assert_eq!(LogLoad { crowded: true, ..held }.relief(), Some(Relief::Drop));
+        assert_eq!(held.relief(false), Some(Relief::Drop));
+        assert_eq!(LogLoad { crowded: true, ..held }.relief(false), Some(Relief::Drop));
     }
 
     #[test]

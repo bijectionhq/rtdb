@@ -29,4 +29,12 @@ theorem link_next_step (l : LogRelief.Load) :
 
 #print axioms link_next_step
 
+theorem projected_cut (l : LogRelief.Load) (pressure : l.pressed = true)
+    (eligible : (l.due || l.worth) = true) (live : l.live = true) (pending : l.flushed = false) :
+    next_step (loadOf { l with cut := false }) = some .Cut := by
+  rw [link_next_step, LogRelief.projected_cut l pressure eligible live pending]
+  rfl
+
+#print axioms projected_cut
+
 end RTDB.Link.log_relief

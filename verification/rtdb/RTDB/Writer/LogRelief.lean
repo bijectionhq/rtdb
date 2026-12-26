@@ -72,6 +72,14 @@ def relief (l : Load) : Option Step :=
   else if l.crowded then some .probe
   else none
 
+/-- Clearing a pending cut alone cannot credit it with publishing newer live rows. -/
+theorem projected_cut (l : Load) (pressure : l.pressed = true)
+    (eligible : (l.due || l.worth) = true) (live : l.live = true) (pending : l.flushed = false) :
+    relief { l with cut := false } = some .cut := by
+  have hp : ({ l with cut := false } : Load).pressed = true := pressure
+  have he : (({ l with cut := false } : Load).due || ({ l with cut := false } : Load).worth) = true := eligible
+  simp [relief, hp, he, live, pending]
+
 /-- The step completes, and no hold keeps a covered segment. A roll's boundary cut freezes every live row. -/
 def after (l : Load) : Step → Load
   | .publish => { l with cut := false, flushed := true }

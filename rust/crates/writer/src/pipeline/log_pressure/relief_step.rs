@@ -133,3 +133,29 @@ pub fn quiet_probe_goes(asked: Option<Relief>, due: bool) -> bool {
         Some(_) => false,
     }
 }
+
+/// Without a quota any work counts. Even a tiny quota needs a nonempty segment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match quota {
+        None => true,
+        Some(bytes) => segment > 0 && segment >= bytes / 16,
+    }),
+))]
+pub fn has_share(segment: u64, quota: Option<u64>) -> bool {
+    match quota {
+        None => true,
+        Some(bytes) => segment != 0 && segment >= bytes / 16,
+    }
+}
+
+/// Looking past the pending cut does not establish that the newest live rows were flushed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == next_step(LoadFacts { cut: load.cut && !after_cut, ..load }),
+))]
+pub fn projected_relief(load: LoadFacts, after_cut: bool) -> Option<Relief> {
+    if after_cut {
+        relief(LoadFacts { cut: false, ..load })
+    } else {
+        relief(load)
+    }
+}
