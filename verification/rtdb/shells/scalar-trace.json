@@ -1,6 +1,15 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/sql/src/expression.rs"],
+      "require": {
+        "the exact window or aggregate occurrence precedes the expression key": "(?s)if over\\.is_some\\(\\) \\{\\s*ReplacementKey::Window\\(expression\\.span\\)\\s*\\} else \\{\\s*ReplacementKey::Aggregate\\(expression\\.span\\).*?step::replacement\\(occurrence, !replacements\\.is_empty\\(\\), \\|\\| \\{\\s*replacements\\.get\\(&ReplacementKey::Expression\\(expr_key\\(self\\.state\\.source, expression\\)\\)\\)",
+        "only searched CASE guards can close the following arms": "(?s)Expr::Literal\\(Value::Null\\) => Some\\(false\\),\\s*_ => None,.*?let \\(demand, remaining\\) = step::case_arm\\(can_reach, operand\\.is_some\\(\\), literal\\);\\s*can_reach = remaining;.*?self\\.expr_with_demand\\(result, input, replacements, demand\\)\\?.*?step::result_demand\\(can_reach, None\\)",
+        "the current argument demand precedes the next COALESCE reachability decision": "(?s)call_step::scalar_inputs\\(scalar\\.builtin\\(\\), units, interval\\).*?call_step::bind_argument\\(scalar\\.builtin\\(\\), index\\).*?let demand = step::argument_demand\\(demand, step::argument_rule\\(usage, index, can_reach\\)\\);\\s*let value = self\\.expr_with_demand\\(expr, input, replacements, demand\\)\\?;.*?Expr::Literal\\(value\\) if !matches!\\(value, Value::Null \\| Value::Undefined\\).*?can_reach = step::argument_suffix\\(usage, can_reach, known_value\\);",
+        "typed time literals retain their written target after admission": "let admitted = self\\.state\\.literals\\.temporal\\(\\*value_span, Temporal::Time, value\\);\\s*Expr::cast_target\\(Expr::Literal\\(admitted\\), self\\.cast_target\\(data_type\\)\\?\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/sql/tests/scalar_trace.rs"],
       "require": {
         "the result matrix distinguishes a null-only equality from nullable Boolean OR": "\\(\"SELECT NULL IN \\(1\\)\", Layout::NULL, vec!\\[Value::Null\\]\\),[\\s\\S]*?\\(\"SELECT 1 IN \\(NULL,NULL\\)\", Layout::NULLABLE_BOOL, vec!\\[Value::Null\\]\\)",

@@ -309,60 +309,7 @@ impl ExpressionBinder<'_, '_> {
                     .collect::<Result<Vec<_>>>()?;
                 Expr::Literal(Value::Binary(bytes))
             }
-            ast::ExprKind::Literal(lit) => match lit {
-                ast::Literal::TypedString { data_type, value, value_span } => {
-                    use crate::literal_admission::TemporalLiteralKind as Temporal;
-                    match data_type {
-                        ast::DataType::Date => {
-                            Expr::Literal(self.state.literals.temporal(*value_span, Temporal::Date, value))
-                        }
-                        ast::DataType::Timestamp { precision: None, is_timestamptz: false, .. } => {
-                            Expr::Literal(self.state.literals.temporal(*value_span, Temporal::Timestamp, value))
-                        }
-                        ast::DataType::Time { precision: None, with_time_zone: false } => {
-                            let admitted = self.state.literals.temporal(*value_span, Temporal::Time, value);
-                            Expr::cast_target(Expr::Literal(admitted), self.cast_target(data_type)?)
-                        }
-                        ast::DataType::Uuid => Expr::cast_target(
-                            Expr::Literal(Value::Utf8(value.clone())),
-                            self.cast_target(data_type)?,
-                        ),
-                        ast::DataType::Uri => {
-                            rtdb_value::uri::UriParts::parse(value).map_err(|failure| {
-                                error(format!("Cannot parse uri: {}", failure.message.as_deref().unwrap_or("null")))
-                            })?;
-                            Expr::Literal(Value::Uri(value.clone()))
-                        }
-                        ast::DataType::Keyword => {
-                            Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::parse(value)?))
-                        }
-                        ast::DataType::Duration(None) => Expr::DurationLiteral(
-                            rtdb_value::temporal_text::DurationLiteral::parse(value).map_err(|message| {
-                                error(format!("Cannot parse duration: {value} - failed with message {message}"))
-                            })?,
-                        ),
-                        other => return Err(grammar_rejected(format!("Typed string literal {other:?}"))),
-                    }
-                }
-                ast::Literal::Interval {
-                    value,
-                    value_span,
-                    negative,
-                    leading,
-                    leading_precision,
-                    trailing,
-                    fractional_precision,
-                } => self.state.literals.interval_literal(
-                    value,
-                    *value_span,
-                    *negative,
-                    *leading,
-                    *leading_precision,
-                    *trailing,
-                    *fractional_precision,
-                )?,
-                other => Expr::Literal(crate::types::literal(other)?),
-            },
+            ast::ExprKind::Literal(lit) => self.literal_value(lit)?,
             ast::ExprKind::Nested(expr) => self.expr_with_demand(expr, input, replacements, demand)?,
             ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr }
                 if matches!(
@@ -477,47 +424,9 @@ impl ExpressionBinder<'_, '_> {
                 let right = self.expr_bound(zone, input, replacements)?;
                 call(B::AtTimeZone, vec![left, right])?
             }
-            ast::ExprKind::Case { operand, branches, otherwise } => {
-                let operand = operand
-                    .as_ref()
-                    .map(|value| self.expr_with_demand(value, input, replacements, demand))
-                    .transpose()?;
-                let target = operand.as_ref().and_then(temporal_literal_target);
-                let mut can_reach = true;
-                let branches = branches
-                    .iter()
-                    .map(|(cond, result)| {
-                        let candidate = self.expr_bound(cond, input, replacements)?;
-                        let literal = match &candidate {
-                            Expr::Literal(Value::Bool(value)) => Some(*value),
-                            Expr::Literal(Value::Null) => Some(false),
-                            _ => None,
-                        };
-                        let (demand, remaining) = step::case_arm(can_reach, operand.is_some(), literal);
-                        can_reach = remaining;
-                        Ok((
-                            if operand.is_some() {
-                                cast_comparison_literal(candidate, target.as_ref())
-                            } else {
-                                Expr::unary(UnaryOp::IsTrue, candidate)
-                            },
-                            self.expr_with_demand(result, input, replacements, demand)?,
-                        ))
-                    })
-                    .collect::<Result<_>>()?;
-                let demand = step::result_demand(can_reach, None);
-                let otherwise = Box::new(
-                    otherwise
-                        .as_ref()
-                        .map(|value| self.expr_with_demand(value, input, replacements, demand))
-                        .transpose()?
-                        .unwrap_or(Expr::Literal(Value::Null)),
-                );
-                match operand {
-                    Some(operand) => Expr::SimpleCase { operand: Box::new(operand), branches, otherwise },
-                    None => Expr::Case { branches, otherwise },
-                }
-            }
+            ast::ExprKind::Case { operand, branches, otherwise } => self.case_value(
+                operand.as_deref(), branches, otherwise.as_deref(), input, replacements, demand,
+            )?,
             ast::ExprKind::Call { name: fn_name, distinct, args, units, order_by, within_group, filter, null_treatment, over } => {
                 let raw_name = object_name_str(fn_name);
                 if aggregate_function(&raw_name).is_some() || percentile_kind(&raw_name).is_some() {
@@ -532,35 +441,9 @@ impl ExpressionBinder<'_, '_> {
                     return Ok(constant);
                 }
                 let scalar = scalar_name(fn_name, args)?;
-                let interval = matches!(args.first(),
-                    Some(ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Literal(ast::Literal::Interval { .. }), .. }))
-                );
-                let usage = match call_step::scalar_inputs(scalar.builtin(), units.is_some(), interval) {
-                    ScalarInputs::InvalidUnits => return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH")),
-                    ScalarInputs::InvalidStride => return Err(error("Temporal bin functions require an interval literal stride")),
-                    ScalarInputs::Bind(usage) => usage,
-                };
-                let mut can_reach = true;
-                let mut bound_args = args
-                    .iter()
-                    .enumerate()
-                    .map(|(index, arg)| match arg {
-                        ast::CallArg::Expr(expr) => match call_step::bind_argument(scalar.builtin(), index) {
-                            BindArgument::RegexpLiteral => regexp_replace_literal(expr, index, args.len()),
-                            BindArgument::TruncationField => Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?))),
-                            BindArgument::Expression => {
-                                let demand = step::argument_demand(demand, step::argument_rule(usage, index, can_reach));
-                                let value = self.expr_with_demand(expr, input, replacements, demand)?;
-                                let known_value = matches!(&value,
-                                    Expr::Literal(value) if !matches!(value, Value::Null | Value::Undefined)
-                                );
-                                can_reach = step::argument_suffix(usage, can_reach, known_value);
-                                Ok(value)
-                            }
-                        },
-                        ast::CallArg::Wildcard => Err(grammar_rejected("A named or wildcard scalar function argument")),
-                    })
-                    .collect::<Result<Vec<_>>>()?;
+                let mut bound_args = self.scalar_arguments(
+                    &scalar, args, units.is_some(), input, replacements, demand,
+                )?;
                 let scalar = match units {
                     Some(unit_ident) => {
                         if null_treatment.is_some() {
@@ -708,6 +591,141 @@ impl ExpressionBinder<'_, '_> {
             ast::ExprKind::Tuple(_) => return Err(grammar_rejected("Row tuple expression")),
         };
         rtdb_plan::bind_clock_timezone(bound, self.state.cast_timezone)
+    }
+
+    fn literal_value(&mut self, lit: &ast::Literal) -> Result<Expr> {
+        Ok(match lit {
+            ast::Literal::TypedString { data_type, value, value_span } => {
+                use crate::literal_admission::TemporalLiteralKind as Temporal;
+                match data_type {
+                    ast::DataType::Date => {
+                        Expr::Literal(self.state.literals.temporal(*value_span, Temporal::Date, value))
+                    }
+                    ast::DataType::Timestamp { precision: None, is_timestamptz: false, .. } => {
+                        Expr::Literal(self.state.literals.temporal(*value_span, Temporal::Timestamp, value))
+                    }
+                    ast::DataType::Time { precision: None, with_time_zone: false } => {
+                        let admitted = self.state.literals.temporal(*value_span, Temporal::Time, value);
+                        Expr::cast_target(Expr::Literal(admitted), self.cast_target(data_type)?)
+                    }
+                    ast::DataType::Uuid => Expr::cast_target(
+                        Expr::Literal(Value::Utf8(value.clone())),
+                        self.cast_target(data_type)?,
+                    ),
+                    ast::DataType::Uri => {
+                        rtdb_value::uri::UriParts::parse(value).map_err(|failure| {
+                            error(format!("Cannot parse uri: {}", failure.message.as_deref().unwrap_or("null")))
+                        })?;
+                        Expr::Literal(Value::Uri(value.clone()))
+                    }
+                    ast::DataType::Keyword => {
+                        Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::parse(value)?))
+                    }
+                    ast::DataType::Duration(None) => Expr::DurationLiteral(
+                        rtdb_value::temporal_text::DurationLiteral::parse(value).map_err(|message| {
+                            error(format!("Cannot parse duration: {value} - failed with message {message}"))
+                        })?,
+                    ),
+                    other => return Err(grammar_rejected(format!("Typed string literal {other:?}"))),
+                }
+            }
+            ast::Literal::Interval {
+                value,
+                value_span,
+                negative,
+                leading,
+                leading_precision,
+                trailing,
+                fractional_precision,
+            } => self.state.literals.interval_literal(
+                value,
+                *value_span,
+                *negative,
+                *leading,
+                *leading_precision,
+                *trailing,
+                *fractional_precision,
+            )?,
+            other => Expr::Literal(crate::types::literal(other)?),
+        })
+    }
+
+    fn case_value(
+        &mut self, operand: Option<&ast::Expr>, branches: &[(ast::Expr, ast::Expr)], otherwise: Option<&ast::Expr>,
+        input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        let operand = operand
+            .map(|value| self.expr_with_demand(value, input, replacements, demand))
+            .transpose()?;
+        let target = operand.as_ref().and_then(temporal_literal_target);
+        let mut can_reach = true;
+        let branches = branches
+            .iter()
+            .map(|(cond, result)| {
+                let candidate = self.expr_bound(cond, input, replacements)?;
+                let literal = match &candidate {
+                    Expr::Literal(Value::Bool(value)) => Some(*value),
+                    Expr::Literal(Value::Null) => Some(false),
+                    _ => None,
+                };
+                let (demand, remaining) = step::case_arm(can_reach, operand.is_some(), literal);
+                can_reach = remaining;
+                Ok((
+                    if operand.is_some() {
+                        cast_comparison_literal(candidate, target.as_ref())
+                    } else {
+                        Expr::unary(UnaryOp::IsTrue, candidate)
+                    },
+                    self.expr_with_demand(result, input, replacements, demand)?,
+                ))
+            })
+            .collect::<Result<_>>()?;
+        let demand = step::result_demand(can_reach, None);
+        let otherwise = Box::new(
+            otherwise
+                .map(|value| self.expr_with_demand(value, input, replacements, demand))
+                .transpose()?
+                .unwrap_or(Expr::Literal(Value::Null)),
+        );
+        Ok(match operand {
+            Some(operand) => Expr::SimpleCase { operand: Box::new(operand), branches, otherwise },
+            None => Expr::Case { branches, otherwise },
+        })
+    }
+
+    fn scalar_arguments(
+        &mut self, scalar: &ScalarName, args: &[ast::CallArg], units: bool,
+        input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Vec<Expr>> {
+        let interval = matches!(args.first(),
+            Some(ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Literal(ast::Literal::Interval { .. }), .. }))
+        );
+        let usage = match call_step::scalar_inputs(scalar.builtin(), units, interval) {
+            ScalarInputs::InvalidUnits => return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH")),
+            ScalarInputs::InvalidStride => return Err(error("Temporal bin functions require an interval literal stride")),
+            ScalarInputs::Bind(usage) => usage,
+        };
+        let mut can_reach = true;
+        args
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| match arg {
+                ast::CallArg::Expr(expr) => match call_step::bind_argument(scalar.builtin(), index) {
+                    BindArgument::RegexpLiteral => regexp_replace_literal(expr, index, args.len()),
+                    BindArgument::TruncationField => Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?))),
+                    BindArgument::Expression => {
+                        let demand = step::argument_demand(demand, step::argument_rule(usage, index, can_reach));
+                        let value = self.expr_with_demand(expr, input, replacements, demand)?;
+                        let known_value = matches!(&value,
+                            Expr::Literal(value) if !matches!(value, Value::Null | Value::Undefined)
+                        );
+                        can_reach = step::argument_suffix(usage, can_reach, known_value);
+                        Ok(value)
+                    }
+                },
+                ast::CallArg::Wildcard => Err(grammar_rejected("A named or wildcard scalar function argument")),
+            })
+            .collect()
     }
 
     fn builtin_value(&self, id: B, args: Vec<Expr>) -> Result<Expr> {

@@ -2125,6 +2125,29 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_sql_effects_follow_the_bound_expression(self):
+        for law, original, mutant in (
+            ("the exact window or aggregate occurrence precedes the expression key",
+             "step::replacement(occurrence, !replacements.is_empty(),",
+             "step::replacement(None, !replacements.is_empty(),"),
+            ("only searched CASE guards can close the following arms",
+             "step::case_arm(can_reach, operand.is_some(), literal)",
+             "step::case_arm(can_reach, false, literal)"),
+            ("only searched CASE guards can close the following arms",
+             "self.expr_with_demand(result, input, replacements, demand)?",
+             "self.expr_with_demand(result, input, replacements, EffectDemand::Scalar)?"),
+            ("the current argument demand precedes the next COALESCE reachability decision",
+             "step::argument_rule(usage, index, can_reach)",
+             "step::argument_rule(usage, index, true)"),
+            ("the current argument demand precedes the next COALESCE reachability decision",
+             "step::argument_suffix(usage, can_reach, known_value)",
+             "step::argument_suffix(usage, can_reach, true)"),
+            ("typed time literals retain their written target after admission",
+             "Expr::cast_target(Expr::Literal(admitted), self.cast_target(data_type)?)",
+             "Expr::Literal(admitted)"),
+        ):
+            self.check_rejected_replacements("scalar-trace", law, original, (mutant,))
+
     def test_scalar_trace_characterization_preserves_its_observations(self):
         for law, original, mutant in (
             ("the result matrix distinguishes a null-only equality from nullable Boolean OR",

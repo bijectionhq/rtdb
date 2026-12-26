@@ -28441,6 +28441,7 @@ rust/crates/sql/src/expression.rs	bind_subquery	shell	thin SQL planner/AST shell
 rust/crates/sql/src/expression.rs	builtin	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	builtin_value	shell	Dispatches builtin_form to plan constructors and validated calls. Maps SQL string coercion over CONCAT parts, passes MOD operands through arithmetic_operands and supplies the period accessors to range_arguments before the optional origin.
 rust/crates/sql/src/expression.rs	call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	case_value	shell	Binds each guard before its value and threads case_arm reachability to result_demand for ELSE. Maps a simple operand to comparison casts and a searched guard to IS TRUE under scalar-trace.
 rust/crates/sql/src/expression.rs	cast_comparison_literal	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	cast_target	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	catalog_constant	shell	Projects name, wildcard and column syntax and renders the literal or diagnostic chosen by constant_written
@@ -28461,6 +28462,7 @@ rust/crates/sql/src/expression.rs	fraction_candidate	shell	Projects the syntax o
 rust/crates/sql/src/expression.rs	has_no_offset	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	identifier_value	shell	Feeds a bare scalar, a lazy catalog result and the scope resolver to name_binding. A missing unqualified USER calls CurrentUser and every other miss goes to the planning report.
 rust/crates/sql/src/expression.rs	internal_field	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	literal_value	shell	Matches literal syntax to temporal and interval admission, cast targets, URI, keyword and duration parsers or types::literal. The scalar-trace law checks the admitted time retains its target.
 rust/crates/sql/src/expression.rs	mixes_byte_kinds	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	negated	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	new	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -28479,6 +28481,7 @@ rust/crates/sql/src/expression.rs	reject_array_concat	shell	thin SQL planner/AST
 rust/crates/sql/src/expression.rs	relational_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	relational_sort_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	row_constructor	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	scalar_arguments	shell	Binds the slots chosen by scalar_inputs and bind_argument in source order. The scalar-trace law checks that argument_rule and argument_demand feed the actual expression before argument_suffix updates reachability.
 rust/crates/sql/src/expression.rs	scalar_name	shell	Normalizes identifiers, passes the catalog lookup to call_name, renders the unknown-function error and invokes temporal and arity validation.
 rust/crates/sql/src/expression.rs	series	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	setting_call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

@@ -3980,7 +3980,7 @@ rust/crates/sql/src/column_bindings.rs	rust/crates/sql	kernel	25	0	0	2	0	0	0	23	
 rust/crates/sql/src/column_bindings_step.rs	rust/crates/sql	kernel	9	6	0	0	0	0	0	0	0	3	6	0	w17_c01_steps
 rust/crates/sql/src/control.rs	rust/crates/sql	kernel	41	0	0	4	0	0	0	37	0	0	0	0	-
 rust/crates/sql/src/control_step.rs	rust/crates/sql	kernel	21	16	0	0	0	0	0	0	0	5	16	0	w16_c09_steps
-rust/crates/sql/src/expression.rs	rust/crates/sql	kernel+test	72	0	0	2	0	1	0	67	1	1	0	0	-
+rust/crates/sql/src/expression.rs	rust/crates/sql	kernel+test	75	0	0	2	0	1	0	70	1	1	0	0	-
 rust/crates/sql/src/expression/call_step.rs	rust/crates/sql	kernel+test	26	13	0	0	0	0	0	0	8	5	13	0	sql_calls
 rust/crates/sql/src/expression/expression_step.rs	rust/crates/sql	kernel+test	43	24	0	0	0	0	0	0	7	12	24	0	aggregate_types;w19_c07_steps;w20_c04_steps
 rust/crates/sql/src/expression/lowering_step.rs	rust/crates/sql	kernel+test	14	6	0	0	0	0	0	0	3	5	6	0	aggregate_types;w20_c04_steps
