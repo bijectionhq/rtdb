@@ -1,5 +1,5 @@
 {
-  "summary": "A test on ROW_NUMBER() that keeps the small numbers keeps so many first rows of each partition, and any other test gives no bound. The planner checks column identity, partition keys and capacity. Reading the physical shape and replayability stays with the caller.",
+  "summary": "A test on ROW_NUMBER() that keeps the small numbers keeps so many first rows of each partition, and any other test gives no bound. The planner checks column identity, partition keys and capacity. The physical plan needs an entire one- or two-key numeric order and replayable input. Reading the physical shape and evidence of replayability stays with the caller.",
   "caller_sources": [
     "rust/crates/plan/src/physical.rs"
   ],
@@ -9,9 +9,64 @@
   "required_functions": {
     "proof::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",
     "proof::number_bound::first_rows": "rust/crates/plan/src/number_bound.rs",
+    "proof::physical_step::numeric_order": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::replayable_limit": "rust/crates/plan/src/physical_step.rs",
+    "proof::laws::the_heap_needs_the_entire_order": "verification/verus/number_bound/laws.rs",
     "proof::laws::the_first_rows_are_the_kept_ones": "verification/verus/number_bound/laws.rs"
   },
   "controls": {
+    "top_k_swaps_the_tie_breaker": {
+      "defect": "The tie breaker becomes the primary order.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/physical_step.rs",
+        "find": "Some(WindowNumericOrder::Pair([a, b]))",
+        "replace": "Some(WindowNumericOrder::Pair([b, a]))"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/physical_step.rs",
+        "function": "numeric_order",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "top_k_discards_the_remaining_keys": {
+      "defect": "The heap uses two columns of a longer order.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/physical_step.rs",
+        "find": "(2, Some(a), Some(b)) =>",
+        "replace": "(_, Some(a), Some(b)) =>"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/physical_step.rs",
+        "function": "numeric_order",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "top_k_replays_a_volatile_input": {
+      "defect": "A spill can reopen an input that computes different values.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/physical_step.rs",
+        "find": "if replayable { Some(WindowRowNumberLimit",
+        "replace": "if replayable || count > 0 { Some(WindowRowNumberLimit"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/physical_step.rs",
+        "function": "replayable_limit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "top_k_ignores_the_tested_column": {
+      "defect": "A bound on another column limits a numbered partition.",
+      "mutate": [{
+        "file": "verification/verus/number_bound/laws.rs",
+        "find": "partition_limit(tested, numbered, keys, test, number_first, bound)",
+        "replace": "partition_limit(numbered, numbered, keys, test, number_first, bound)"
+      }],
+      "expect": [{
+        "file": "verification/verus/number_bound/laws.rs",
+        "function": "the_heap_needs_the_entire_order",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "another_column_bounds_the_partition": {
       "defect": "A test on a payload column limits the number of rows selected per partition.",
       "mutate": [

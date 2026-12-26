@@ -2,7 +2,7 @@
 //!
 //! The rows of a partition are numbered from 1, so a test that keeps the small numbers keeps the first rows. [`first_rows`]
 //! says how many, or that the test is none of that kind. The window then keeps only those rows, and the test still runs on
-//! them. Verus area `number_bound` checks the code. `physical::WindowRowNumberLimit` reads the test.
+//! them. Verus area `number_bound` checks the code. `WindowRowNumberLimit` reads the test.
 
 #![allow(unexpected_cfgs)]
 

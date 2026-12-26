@@ -56901,7 +56901,9 @@
         "rtdb_plan::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::is_whole_sort": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::numeric_order": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::order_slot": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::replayable_limit": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::reread": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::row_number_key": "rust/crates/plan/src/physical_step.rs",
@@ -57530,6 +57532,18 @@
           "file": "rust/crates/plan/src/patch_step.rs",
           "find": "if !explicit && !lower",
           "replace": "if !lower"
+        },
+        "plan_top_k_swaps_the_tie_breaker": {
+          "function": "rtdb_plan::physical_step::numeric_order",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "Some(WindowNumericOrder::Pair([a, b]))",
+          "replace": "Some(WindowNumericOrder::Pair([b, a]))"
+        },
+        "plan_top_k_replays_a_volatile_input": {
+          "function": "rtdb_plan::physical_step::replayable_limit",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "if replayable { Some(WindowRowNumberLimit",
+          "replace": "if replayable || count > 0 { Some(WindowRowNumberLimit"
         },
         "plan_plain_run": {
           "function": "rtdb_plan::access_step::plain_run",

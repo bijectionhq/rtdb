@@ -4983,7 +4983,7 @@ rust/crates/plan/src/key_sides.rs	key_sides	verus	keep	r-w4-query	An equality of
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/plan/src/names_once.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
 rust/crates/plan/src/node_walk.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
-rust/crates/plan/src/number_bound.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+rust/crates/plan/src/number_bound.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
 rust/crates/plan/src/number_bound.rs	w19_c16_steps	verus	keep	r-w4-query	Physical window partition limit and first rows (w19_c16_steps)	design	active
 rust/crates/plan/src/one_page.rs	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
 rust/crates/plan/src/one_page.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
@@ -4997,11 +4997,12 @@ rust/crates/plan/src/patch.rs	plan_parameters	verus	keep	r-w4-query	Lower exact 
 rust/crates/plan/src/patch.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Reaction enrollment, row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	inferred	active
 rust/crates/plan/src/patch_step.rs	plan_parameters	verus	keep	r-w4-query	Select representable dates, floor signed epoch nanoseconds, and use end of time only for the default upper bound (plan_parameters)	design	active
 rust/crates/plan/src/patch_step.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Reaction enrollment, row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	design	active
-rust/crates/plan/src/physical.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+rust/crates/plan/src/physical.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
 rust/crates/plan/src/physical.rs	plan_access	verus	keep	r-w4-query	Scan path selection gives an attached index claim precedence over a point restriction (plan_access)	design	active
 rust/crates/plan/src/physical.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
 rust/crates/plan/src/physical.rs	w19_c16_steps	verus	keep	r-w1-core	W19-C16: Buffer sampling, physical planning, lost erases, index routing, runtime selection and move settlement. (w19_c16_steps)	inferred	active
 rust/crates/plan/src/physical.rs	w20_c05_steps	verus	keep	r-w1-core	W20-C05: Pure decisions for physical plans, the operator listener, array calls, data answers, erased census names and text scorers. (w20_c05_steps)	inferred	active
+rust/crates/plan/src/physical_step.rs	number_bound	verus	keep	r-w4-query	Require a complete numeric order and replayable input for a physical row-number limit (number_bound)	design	active
 rust/crates/plan/src/physical_step.rs	w19_c16_steps	verus	keep	r-w1-core	W19-C16: Buffer sampling, physical planning, lost erases, index routing, runtime selection and move settlement. (w19_c16_steps)	design	active
 rust/crates/plan/src/physical_step.rs	w20_c05_steps	verus	keep	r-w4-query	Window order slots, scan replay, projection inheritance and recursive lowering stack growth (w20_c05_steps)	design	active
 rust/crates/plan/src/plan_shape.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active
@@ -15244,12 +15245,12 @@ verification/verus/node_walk/area.json	-	verus	keep	r-w4-query	The list of a pla
 verification/verus/node_walk/area.json	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
 verification/verus/node_walk/proof.rs	-	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
 verification/verus/node_walk/proof.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
-verification/verus/number_bound/area.json	-	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
-verification/verus/number_bound/area.json	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
-verification/verus/number_bound/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
-verification/verus/number_bound/laws.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
-verification/verus/number_bound/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
-verification/verus/number_bound/proof.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/area.json	-	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/area.json	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/laws.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
+verification/verus/number_bound/proof.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
 verification/verus/numbered_edit/area.json	-	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active
 verification/verus/numbered_edit/area.json	numbered_edit	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active
 verification/verus/numbered_edit/laws.rs	-	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active

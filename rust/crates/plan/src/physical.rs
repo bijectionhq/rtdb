@@ -9,7 +9,7 @@ use rtdb_value::{
 use crate::{
     AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
-    WindowFunction, WindowNumericOrderColumn, number_bound::{Compared, partition_limit},
+    WindowFunction, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit, number_bound::{Compared, partition_limit},
     physical_step::{self, Operand, Replay, ReplaySource, Storage}, sorted_prefix::{Key, prefix_width, sorted_by},
 };
 
@@ -137,28 +137,11 @@ impl WindowNumericOrderColumn {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WindowNumericOrder {
-    Single([WindowNumericOrderColumn; 1]),
-    Pair([WindowNumericOrderColumn; 2]),
-}
-
 impl WindowNumericOrder {
     fn bind(schema: &Schema, order: &[SortExpr]) -> Option<Self> {
         let bind = |key| WindowNumericOrderColumn::bind(schema, key);
-        match order {
-            [first] => Some(Self::Single([bind(first)?])),
-            [first, second] => Some(Self::Pair([bind(first)?, bind(second)?])),
-            _ => None,
-        }
+        physical_step::numeric_order(order.len(), order.first().and_then(bind), order.get(1).and_then(bind))
     }
-}
-
-/// Physical planner decision to answer `Filter(Window(ROW_NUMBER()), rn <= k)` with bounded top-k selection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WindowRowNumberLimit {
-    pub count: usize,
-    pub order: WindowNumericOrder,
 }
 
 impl WindowRowNumberLimit {
@@ -186,7 +169,7 @@ impl WindowRowNumberLimit {
         let count = partition_limit(id, field.id.0, partition_by.len(), test, number_first, bound)?;
         let input = window.children().first()?;
         let order = WindowNumericOrder::bind(input.schema(), order_by)?;
-        replayable(input).then_some(Self { count, order })
+        physical_step::replayable_limit(count, order, replayable(input))
     }
 }
 

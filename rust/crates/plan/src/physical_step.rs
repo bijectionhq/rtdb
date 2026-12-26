@@ -68,6 +68,51 @@ pub(crate) fn numeric_kind(
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum WindowNumericOrder {
+    Single([WindowNumericOrderColumn; 1]),
+    Pair([WindowNumericOrderColumn; 2]),
+}
+
+/// Retain the complete order in the written order, including both independent null placements.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out matches Some(WindowNumericOrder::Single(_))) <==> (width == 1 && first is Some),
+    (out matches Some(WindowNumericOrder::Pair(_))) <==> (width == 2 && first is Some && second is Some),
+    out matches Some(WindowNumericOrder::Single(keys)) ==> first == Some(keys@[0]),
+    out matches Some(WindowNumericOrder::Pair(keys)) ==> first == Some(keys@[0]) && second == Some(keys@[1]),
+))]
+pub(crate) fn numeric_order(
+    width: usize, first: Option<WindowNumericOrderColumn>, second: Option<WindowNumericOrderColumn>,
+) -> Option<WindowNumericOrder> {
+    match (width, first, second) {
+        (1, Some(key), _) => Some(WindowNumericOrder::Single([key])),
+        (2, Some(a), Some(b)) => Some(WindowNumericOrder::Pair([a, b])),
+        _ => None,
+    }
+}
+
+/// Physical planner decision to answer `Filter(Window(ROW_NUMBER()), rn <= k)` with bounded top-k selection.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct WindowRowNumberLimit {
+    pub count: usize,
+    pub order: WindowNumericOrder,
+}
+
+/// The heap may run out of memory and reopen its input, so it needs an identical second execution.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> replayable,
+    out matches Some(limit) ==> limit.count == count && limit.order == order,
+))]
+pub(crate) fn replayable_limit(
+    count: usize, order: WindowNumericOrder, replayable: bool,
+) -> Option<WindowRowNumberLimit> {
+    if replayable { Some(WindowRowNumberLimit { count, order }) } else { None }
+}
+
+#[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Operand { Column(u32), Bound(i64), Other }
 
@@ -180,6 +225,21 @@ mod tests {
         assert!(is_whole_sort(false, false));
         assert!(!is_whole_sort(true, false));
         assert!(!is_whole_sort(false, true));
+    }
+
+    #[test]
+    fn top_k_requires_the_entire_numeric_order_and_a_replayable_input() {
+        let a = WindowNumericOrderColumn { position: 4, float: true, descending: true, nulls_first: false };
+        let b = WindowNumericOrderColumn { position: 0, float: false, descending: false, nulls_first: true };
+        let order = WindowNumericOrder::Pair([a, b]);
+        assert_eq!(numeric_order(0, None, None), None);
+        assert_eq!(numeric_order(1, Some(a), None), Some(WindowNumericOrder::Single([a])));
+        assert_eq!(numeric_order(2, Some(a), Some(b)), Some(order));
+        assert_eq!(numeric_order(2, Some(a), None), None);
+        assert_eq!(numeric_order(2, None, Some(b)), None);
+        assert_eq!(numeric_order(3, Some(a), Some(b)), None);
+        assert_eq!(replayable_limit(7, order, true), Some(WindowRowNumberLimit { count: 7, order }));
+        assert_eq!(replayable_limit(7, order, false), None);
     }
 
     #[test]

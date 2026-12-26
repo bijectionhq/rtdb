@@ -56,9 +56,8 @@ pub use relation::*;
 pub use access_step::{PlaceDemand, ScanPath};
 pub use physical::{
     EmissionMode, PhysicalNode, PhysicalOperator, WindowInputOrder, WindowKeyLayout,
-    WindowNumericOrder, WindowRowNumberLimit,
 };
-pub use physical_step::WindowNumericOrderColumn;
+pub use physical_step::{WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit};
 pub use statement::*;
 pub use control::*;
 pub use patch::{PatchDateTime, PatchEndpoint};
