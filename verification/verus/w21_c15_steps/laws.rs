@@ -1,9 +1,29 @@
 //! Composition laws for the steps mounted by this area.
 
-use crate::{asked_dues_step, change_feed_step, decimal_text_step, readings_step, terminal_segments_step};
+use crate::{asked_dues_step, change_feed_step, decimal_text_step, ipc_decimal_step, readings_step, terminal_segments_step};
 use vstd::prelude::*;
 
 verus! {
+
+fn ipc_width_is_an_integral_number_of_coefficient_bytes(width: i32) {
+    let fits = ipc_decimal_step::supported_width(width);
+    let wire = ipc_decimal_step::wire_width(width);
+    assert(fits == (wire is Some));
+    if let Some(bits) = wire {
+        assert(bits == width && bits % 8 == 0);
+        assert(bits / 8 == 4 || bits / 8 == 8 || bits / 8 == 16 || bits / 8 == 32);
+    }
+}
+
+fn nesting_stops_at_the_first_excess_level(depth: usize) {
+    let admitted = ipc_decimal_step::depth_allowed(depth);
+    let child = ipc_decimal_step::child_depth(depth);
+    assert(child is Some <==> admitted && depth != 64);
+    if let Some(next) = child {
+        let fits = ipc_decimal_step::depth_allowed(next);
+        assert(fits && next == depth + 1);
+    }
+}
 
 fn a_restricted_reader_cannot_open_a_raw_feed() {
     let public = change_feed_step::raw_feed(change_feed_step::Audience::PublicOnly);

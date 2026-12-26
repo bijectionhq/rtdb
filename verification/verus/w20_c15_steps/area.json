@@ -79,7 +79,7 @@
   "controls": {
     "w20_c15_decimal_nesting": {
       "defect": "A field at the deepest legal level can have another child.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "if depth < 64 {", "replace": "if depth <= 64 {"}],
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "if depth_allowed(child) {", "replace": "if depth_allowed(depth) {"}],
       "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "child_depth", "category": "postcondition not satisfied"}]
     },
     "w20_c15_decimal_width": {

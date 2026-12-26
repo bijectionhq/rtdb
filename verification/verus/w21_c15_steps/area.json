@@ -68,14 +68,14 @@
     "proof::asked_dues_step::same_founder": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
     "proof::asked_dues_step::reviewable": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
     "proof::asked_dues_step::attachment": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
-    "proof::ipc_decimal_wire_step::depth_allowed": "rust/crates/format/src/ipc_decimal_wire_step.rs",
-    "proof::ipc_decimal_wire_step::child_depth": "rust/crates/format/src/ipc_decimal_wire_step.rs",
-    "proof::ipc_decimal_wire_step::supported_width": "rust/crates/format/src/ipc_decimal_wire_step.rs",
-    "proof::ipc_decimal_wire_step::wire_width": "rust/crates/format/src/ipc_decimal_wire_step.rs",
-    "proof::ipc_decimal_wire_step::needs_copy": "rust/crates/format/src/ipc_decimal_wire_step.rs",
-    "proof::ipc_decimal_wire_step::all_consumed": "rust/crates/format/src/ipc_decimal_wire_step.rs",
-    "proof::ipc_decimal_wire_step::reserved_key": "rust/crates/format/src/ipc_decimal_wire_step.rs",
-    "proof::ipc_decimal_wire_step::root_size": "rust/crates/format/src/ipc_decimal_wire_step.rs",
+    "proof::ipc_decimal_step::depth_allowed": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::child_depth": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::supported_width": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::wire_width": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::needs_copy": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::all_consumed": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::reserved_key": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::root_size": "rust/crates/format/src/ipc_decimal_step.rs",
     "proof::laws::ordinary_fraction_has_bounded_padding": "verification/verus/w21_c15_steps/laws.rs",
     "proof::laws::ipc_width_is_an_integral_number_of_coefficient_bytes": "verification/verus/w21_c15_steps/laws.rs",
     "proof::laws::nesting_stops_at_the_first_excess_level": "verification/verus/w21_c15_steps/laws.rs",
@@ -88,6 +88,31 @@
     "proof::laws::disposal_requires_a_local_terminal_observation": "verification/verus/w21_c15_steps/laws.rs"
   },
   "controls": {
+    "decimal_depth_excludes_leaf": {
+      "defect": "The deepest permitted leaf is refused.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "depth <= 64 }", "replace": "depth < 64 }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "depth_allowed", "category": "postcondition not satisfied"}]
+    },
+    "decimal_width_is_truncated": {
+      "defect": "A large signed width with the low bits of a supported carrier is accepted.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "if supported_width(width) {", "replace": "if supported_width(width) || width == 65_568 {"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "wire_width", "category": "postcondition not satisfied"}]
+    },
+    "decimal_first_patch_is_lost": {
+      "defect": "A schema with one replacement is read without a copy.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "replacements != 0 }", "replace": "replacements > 1 }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "needs_copy", "category": "postcondition not satisfied"}]
+    },
+    "decimal_one_parameter_remains": {
+      "defect": "One extra decimal parameter passes validation.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "remaining == 0 }", "replace": "remaining <= 1 }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "all_consumed", "category": "postcondition not satisfied"}]
+    },
+    "decimal_short_root": {
+      "defect": "The schema has no room for the last byte of the root offset.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "if size >= 4 { Some(4) }", "replace": "if size >= 3 { Some(4) }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "root_size", "category": "postcondition not satisfied"}]
+    },
     "decimal_padding_is_dropped": {
       "defect": "The leading fractional zeroes are omitted.",
       "mutate": [{"file":"rust/crates/value/src/decimal_text_step.rs","find":"Layout::Leading((-point) as u8)","replace":"Layout::Leading(0)"}],

@@ -80,24 +80,28 @@ pub fn decode(schema: arrow_ipc::Schema<'_>) -> Result<Schema> {
     let mut replacements = Vec::new();
     visit(schema, |field| {
         if let Some(decimal) = field.type_as_decimal() {
-            decimals.push(DecimalParameters { precision: decimal.precision(), scale: decimal.scale(), bit_width: decimal.bitWidth() as u16 });
+            let bit_width = step::wire_width(decimal.bitWidth()).ok_or_else(|| invalid("Arrow decimal bit width is unsupported"))?;
+            decimals.push(DecimalParameters { precision: decimal.precision(), scale: decimal.scale(), bit_width });
             append(&mut replacements, decimal, patch::native(decimal.precision(), decimal.scale()))?;
         }
         Ok(())
     })?;
-    let native = if replacements.is_empty() { arrow_ipc::convert::checked_schema(schema).map_err(invalid_schema)? } else {
+    let native = if step::needs_copy(replacements.len()) {
         let mut bytes = schema._tab.buf().to_vec();
         apply(&mut bytes, &replacements)?;
         let root = u32::try_from(schema._tab.loc()).map_err(invalid)?.to_le_bytes();
-        bytes.get_mut(..4).ok_or_else(|| invalid("Arrow schema has no root offset"))?.copy_from_slice(&root);
+        let end = step::root_size(bytes.len()).ok_or_else(|| invalid("Arrow schema has no root offset"))?;
+        bytes[..end].copy_from_slice(&root);
         arrow_ipc::convert::checked_schema(arrow_ipc::root_as_schema(&bytes).map_err(invalid)?).map_err(invalid_schema)?
+    } else {
+        arrow_ipc::convert::checked_schema(schema).map_err(invalid_schema)?
     };
     let mut decimals = decimals.into_iter();
     let restored = map_schema_fields(&native, |field| {
         if decimal_parameters(field.data_type()).is_some() { with_decimal_parameters(field, decimals.next().ok_or_else(|| invalid("Decimal schema field count differs"))?) }
         else { Ok(field) }
     })?;
-    if decimals.next().is_some() { return Err(invalid("Decimal schema field count differs")); }
+    if !step::all_consumed(decimals.len()) { return Err(invalid("Decimal schema field count differs")); }
     Ok(restored)
 }
 
@@ -114,7 +118,7 @@ fn patches(schema: arrow_ipc::Schema<'_>, decimals: &[DecimalParameters]) -> Res
         }
         Ok(())
     })?;
-    if decimals.next().is_some() { return Err(invalid("Decimal wire field count differs")); }
+    if !step::all_consumed(decimals.len()) { return Err(invalid("Decimal wire field count differs")); }
     Ok(patches)
 }
 fn append(patches: &mut Vec<(usize, i32)>, decimal: arrow_ipc::Decimal<'_>, replacements: patch::Replacements) -> Result<()> {
