@@ -5,12 +5,16 @@
     "rust/crates/typed/src/model.rs",
     "rust/crates/typed/src/submit.rs",
     "rust/crates/typed/src/judge.rs",
+    "rust/crates/typed/src/judge/stage_rights.rs",
     "rust/crates/typed/src/changes.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::edit_time::written": "rust/crates/typed/src/submit/edit_time.rs",
+    "proof::edit_time::deleted": "rust/crates/typed/src/submit/edit_time.rs",
+    "proof::edit_time::or_always": "rust/crates/typed/src/submit/edit_time.rs",
     "proof::valid_time::kept_parts": "rust/crates/typed/src/model/valid_time.rs",
     "proof::valid_time::one_more_part": "rust/crates/typed/src/model/valid_time.rs",
     "proof::laws::a_write_changes_only_the_instants_it_covers": "verification/verus/valid_selection/laws.rs",
@@ -38,6 +42,45 @@
     "proof::valid_time::ValidTime::stored": "rust/crates/typed/src/model/valid_time.rs"
   },
   "controls": {
+    "a_put_accepts_an_end_on_a_timeless_table": {
+      "defect": "A put ignores its explicit end on a table without valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "find": "return if from.is_none() && to.is_none()",
+          "replace": "return if from.is_none()"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/submit/edit_time.rs", "function": "written", "category": "postcondition not satisfied" }
+      ]
+    },
+    "a_delete_takes_the_past_too": {
+      "defect": "A valid-time delete reaches versions that ended before the commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "find": "from: if valid_time { time } else { i64::MIN }",
+          "replace": "from: i64::MIN"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/submit/edit_time.rs", "function": "deleted", "category": "postcondition not satisfied" }
+      ]
+    },
+    "a_refused_edit_skips_negative_instants": {
+      "defect": "When publication cannot form the edit interval, Stage checks only versions from the epoch on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "find": "None => ValidTime { from: i64::MIN, to: None },",
+          "replace": "None => ValidTime { from: 0, to: None },"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/submit/edit_time.rs", "function": "or_always", "category": "postcondition not satisfied" }
+      ]
+    },
     "the_writes_leave_nothing": {
       "defect": "no slice is left after the writes",
       "mutate": [

@@ -89,7 +89,7 @@ mod tests {
     use rtdb_value::labels::{LabelScope, ReaderScope};
 
     use super::*;
-    use crate::{model::Value, submit::Term};
+    use crate::{model::{ValidTime, Value}, submit::Term};
 
     const NOW: Timestamp = Timestamp(10);
 

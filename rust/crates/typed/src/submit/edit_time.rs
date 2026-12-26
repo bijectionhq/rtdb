@@ -58,7 +58,10 @@ pub(crate) fn deleted(valid_time: bool, time: i64) -> ValidTime {
 }
 
 /// What a Stage judges for an edit whose time the publication will refuse: every version at the key.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match covered { Some(valid) => valid, None => always() }))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match covered { Some(valid) => valid, None => always() },
+    forall|at: i64| covered is None ==> #[trigger] holds(out, at),
+))]
 pub(crate) fn or_always(covered: Option<ValidTime>) -> ValidTime {
     match covered {
         Some(valid) => valid,
@@ -70,7 +73,6 @@ pub(crate) fn or_always(covered: Option<ValidTime>) -> ValidTime {
 mod tests {
     use super::*;
 
-    /// Unrun.
     #[test]
     fn an_edit_covers_its_commit_unless_it_names_an_edge() {
         let at = Some(Instant::At(3));
@@ -78,6 +80,12 @@ mod tests {
         assert_eq!(written(true, at, None, Timestamp(7)), Some(ValidTime { from: 3, to: None }));
         assert_eq!((written(true, None, at, Timestamp(7)), written(false, at, None, Timestamp(7))), (None, None));
         assert_eq!(written(false, None, None, Timestamp(7)), Some(ValidTime::ALWAYS));
+        assert_eq!(written(false, None, at, Timestamp(7)), None);
+        let overflow = Some(Instant::CommitTime { plus_micros: 2 });
+        let invalid = written(true, overflow, None, Timestamp(i64::MAX - 1));
+        assert_eq!(invalid, None);
+        assert!(or_always(invalid).contains(i64::MIN));
+        assert!(!deleted(true, 7).contains(6));
         assert_eq!((deleted(true, 7), deleted(false, 7)), (ValidTime { from: 7, to: None }, ValidTime::ALWAYS));
         assert_eq!((or_always(None), or_always(Some(deleted(true, 7)))), (ValidTime::ALWAYS, deleted(true, 7)));
     }

@@ -4850,7 +4850,7 @@ rust/crates/typed/src/submit/decision.rs	rust/crates/typed	kernel+test	8	0	0	2	0
 rust/crates/typed/src/submit/decision/layout.rs	rust/crates/typed	kernel	18	0	16	0	0	0	0	0	0	2	16	0	-
 rust/crates/typed/src/submit/decision/leaf.rs	rust/crates/typed	kernel	7	0	0	4	0	3	0	0	0	0	0	0	-
 rust/crates/typed/src/submit/disclosure.rs	rust/crates/typed	kernel	2	1	0	0	0	0	0	0	0	1	1	0	arm_disclosure
-rust/crates/typed/src/submit/edit_time.rs	rust/crates/typed	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
+rust/crates/typed/src/submit/edit_time.rs	rust/crates/typed	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	valid_selection
 rust/crates/typed/src/submit/envelope.rs	rust/crates/typed	kernel+test	25	0	0	5	0	0	1	14	5	0	0	0	-
 rust/crates/typed/src/submit/envelope_step.rs	rust/crates/typed	kernel	17	14	0	0	0	0	0	0	0	3	14	0	w22_c06_steps
 rust/crates/typed/src/submit/erase_only.rs	rust/crates/typed	kernel	2	1	1	0	0	0	0	0	0	0	2	0	erase_only
