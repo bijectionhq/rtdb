@@ -83,6 +83,15 @@ pub fn asked(operator: Operator, required: bool, read: bool) -> bool {
 // lean-link: column_need = RTDB.Query.Columns.keepsOutput
 pub fn stays(required: bool, volatile: bool) -> bool { required || volatile }
 
+/// An ORDER BY reference names a projection output by identity, independent of its display name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if requested == declared { Some(source) } else { None },
+))]
+// lean-link: column_need = RTDB.Query.Columns.orderSource
+pub(crate) fn order_source<T>(requested: u32, declared: u32, source: T) -> Option<T> {
+    if declared == requested { Some(source) } else { None }
+}
+
 /// An otherwise unused join input still contributes its row multiplicities.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (operator is Join && requested == 0)))]
 // lean-link: column_need = RTDB.Query.Columns.needsWitness

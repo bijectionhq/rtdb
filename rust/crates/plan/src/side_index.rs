@@ -5,6 +5,7 @@ use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::bound_reach::{Step, beneath, literal_rows, scan_rows};
+use crate::column_need::order_source;
 use crate::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SortExpr, TableBinding};
 
 /// The shape of a side-index access claim placed on a `Scan`.
@@ -264,8 +265,9 @@ fn substitute_named(expr: &Expr, expressions: &[NamedExpr]) -> Expr {
     match expr {
         Expr::Column { id, .. } => expressions
             .iter()
-            .find(|named| named.field.id == *id)
-            .map_or_else(|| expr.clone(), |named| named.expr.clone()),
+            .find_map(|named| order_source(id.0, named.field.id.0, &named.expr))
+            .unwrap_or(expr)
+            .clone(),
         Expr::Unary { op, expr } => Expr::Unary {
             op: *op,
             expr: Box::new(substitute_named(expr, expressions)),
@@ -287,7 +289,10 @@ fn substitute_named(expr: &Expr, expressions: &[NamedExpr]) -> Expr {
         Expr::List(items) => Expr::List(
             items.iter().map(|item| substitute_named(item, expressions)).collect(),
         ),
-        _ => expr.clone(),
+        Expr::Literal(_) | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_)
+        | Expr::Case { .. } | Expr::SimpleCase { .. } | Expr::Between { .. } | Expr::Coalesce(_)
+        | Expr::Field { .. } | Expr::Subscript { .. } | Expr::Struct(_) | Expr::RowCopy(_)
+        | Expr::In { .. } | Expr::Like { .. } => expr.clone(),
     }
 }
 
@@ -301,6 +306,28 @@ mod tests {
         value::Value,
     };
     use crate::{QualifiedTable, Scan, ScanAccess, TemporalFilter};
+
+    #[test]
+    fn order_translation_uses_the_first_identity_once_and_preserves_both_flags() {
+        let field = |id| Field {
+            id: ColumnId(id),
+            name: "same".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        };
+        let outputs = [
+            NamedExpr { field: field(1), expr: Expr::Literal(Value::I64(10)) },
+            NamedExpr { field: field(2), expr: field(1).expression() },
+            NamedExpr { field: field(2), expr: Expr::Literal(Value::I64(20)) },
+        ];
+        let key = |id, descending, nulls_first| SortExpr {
+            expr: field(id).expression(), descending, nulls_first,
+        };
+        let order = [key(2, false, true), key(3, true, false)];
+        assert_eq!(translate_order(&order, &outputs), vec![key(1, false, true), key(3, true, false)]);
+    }
 
     struct StaticProvider {
         kind: KindId,

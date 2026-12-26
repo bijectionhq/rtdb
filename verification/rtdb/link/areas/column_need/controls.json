@@ -14,6 +14,13 @@
     "theorem": "link_stays"
   },
   {
+    "name": "substitute_a_different_projection_output",
+    "file": "rust/crates/plan/src/column_need.rs",
+    "find": "ensures out == if requested == declared { Some(source) } else { None }",
+    "replace": "ensures out == if requested != declared { Some(source) } else { None }",
+    "theorem": "link_order_source"
+  },
+  {
     "name": "keep_a_witness_for_an_already_used_input",
     "file": "rust/crates/plan/src/column_need.rs",
     "find": "operator is Join && requested == 0",

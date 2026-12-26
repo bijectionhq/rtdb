@@ -52,6 +52,36 @@ def keepsOutput (required volatile : Bool) : Bool := required || volatile
 
 def needsWitness (join : Bool) (requested : Nat) : Bool := join && decide (requested = 0)
 
+def orderSource {α : Type} (requested declared : Nat) (source : α) : Option α :=
+  if requested = declared then some source else none
+
+/-- Resolve a sort reference in one projection without substituting again inside its source. -/
+def resolveOrder {α : Type} (requested : Nat) (original : α) : List (Nat × α) → α
+  | [] => original
+  | (declared, source) :: rest =>
+    match orderSource requested declared source with
+    | some found => found
+    | none => resolveOrder requested original rest
+
+theorem unrelated_outputs_preserve_order {α : Type} (requested : Nat) (original : α)
+    (unrelated rest : List (Nat × α)) (miss : ∀ entry ∈ unrelated, requested ≠ entry.1) :
+    resolveOrder requested original (unrelated ++ rest) = resolveOrder requested original rest := by
+  induction unrelated with
+  | nil => rfl
+  | cons entry tail ih =>
+    rcases entry with ⟨declared, source⟩
+    have ne : requested ≠ declared := miss (declared, source) (by simp)
+    have later : ∀ e ∈ tail, requested ≠ e.1 := fun e h => miss e (List.mem_cons_of_mem _ h)
+    simp [resolveOrder, orderSource, ne, ih later]
+
+theorem first_order_source {α : Type} (requested : Nat) (original source : α)
+    (unrelated rest : List (Nat × α)) (miss : ∀ entry ∈ unrelated, requested ≠ entry.1) :
+    resolveOrder requested original (unrelated ++ ((requested, source) :: rest)) = source := by
+  rw [unrelated_outputs_preserve_order requested original unrelated _ miss]
+  simp [resolveOrder, orderSource]
+
+#print axioms first_order_source
+
 /-- Every operator keeps the sequence of inputs it reads, including repeated uses. -/
 theorem pruning_preserves_reads {α : Type} (mode : InputUse) (columns : List α)
     (required read : α → Bool) :

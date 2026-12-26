@@ -69998,6 +69998,7 @@
         "rtdb_plan::catalog_step::two_part_checks_database": "rust/crates/plan/src/catalog_step.rs",
         "rtdb_plan::catalog_step::user_column_name_valid": "rust/crates/plan/src/catalog_step.rs",
         "rtdb_plan::column_need::asked": "rust/crates/plan/src/column_need.rs",
+        "rtdb_plan::column_need::order_source": "rust/crates/plan/src/column_need.rs",
         "rtdb_plan::column_need::needs_witness": "rust/crates/plan/src/column_need.rs",
         "rtdb_plan::column_need::stays": "rust/crates/plan/src/column_need.rs",
         "rtdb_plan::constants::constants_step::advance": "rust/crates/plan/src/constants_step.rs",
@@ -71160,6 +71161,12 @@
           "file": "rust/crates/plan/src/physical_step.rs",
           "find": "(128 * 1024, 2 * 1024 * 1024)",
           "replace": "(128 * 1024, 1024 * 1024)"
+        },
+        "plan_order_rebinds_an_unrelated_column": {
+          "function": "rtdb_plan::column_need::order_source",
+          "file": "rust/crates/plan/src/column_need.rs",
+          "find": "if declared == requested { Some(source) }",
+          "replace": "if declared != requested { Some(source) }"
         },
         "plan_unused_join_side_has_no_column": {
           "function": "rtdb_plan::column_need::needs_witness",

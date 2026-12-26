@@ -26,8 +26,13 @@ theorem link_needs_witness (op : Operator) (requested : Nat) :
     needs_witness op requested ↔ needsWitness (isJoin op) requested = true := by
   cases op <;> simp [needs_witness, needsWitness, isJoin]
 
+theorem link_order_source {T : Type} [Nonempty T] (requested declared : Nat) (source : T) :
+    order_source requested declared source = orderSource requested declared source := by
+  simp [order_source, orderSource]
+
 #print axioms link_asked_spec
 #print axioms link_stays
 #print axioms link_needs_witness
+#print axioms link_order_source
 
 end RTDB.Link.column_need
