@@ -10261,6 +10261,12 @@
         "rtdb_cell::head_access::ended::ended_step::order_stands": "rust/crates/cell/src/head_access/ended/ended_step.rs",
         "rtdb_cell::head_access::ended::ended_step::time_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
         "rtdb_cell::head_access::filter_step::filter_head": "rust/crates/cell/src/head_access/filter_step.rs",
+        "rtdb_cell::head_access::head_access_step::needs_birth": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::starting_floor": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::fits_survey": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::target": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::lowest_birth": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::head_stood_still": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::joined": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::has_reads": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::page_part": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -12119,6 +12125,42 @@
           "file": "rust/crates/cell/src/decide/decide_step.rs",
           "find": "    is_writer && permit_reaches\n}",
           "replace": "    permit_reaches\n}"
+        },
+        "raised_head_reopens_birth": {
+          "function": "rtdb_cell::head_access::head_access_step::needs_birth",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    position == 0\n",
+          "replace": "    position <= 1\n"
+        },
+        "cold_cap_overrides_present_birth": {
+          "function": "rtdb_cell::head_access::head_access_step::starting_floor",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "(None, Some(cap)) => FloorCut { position: cap, time: original_time },",
+          "replace": "(_, Some(cap)) => FloorCut { position: cap, time: original_time },"
+        },
+        "retired_fills_live_slot": {
+          "function": "rtdb_cell::head_access::head_access_step::fits_survey",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Survey::Retired(n) => n < maximum,",
+          "replace": "Survey::Retired(n) => n <= maximum,"
+        },
+        "root_included_as_direct_child": {
+          "function": "rtdb_cell::head_access::head_access_step::target",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if child == root { Target::Root }",
+          "replace": "if child == root { Target::Direct }"
+        },
+        "latest_birth_wins_on_tie": {
+          "function": "rtdb_cell::head_access::head_access_step::lowest_birth",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some(current) => floor_bound(current, Some(next)),",
+          "replace": "Some(current) => floor_bound(next, Some(current)),"
+        },
+        "newer_head_confirms_restore_set": {
+          "function": "rtdb_cell::head_access::head_access_step::head_stood_still",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    observed == current\n",
+          "replace": "    observed <= current\n"
         },
         "held_join_loses_a_waiter": {
           "function": "rtdb_cell::head_access::head_access_step::joined",

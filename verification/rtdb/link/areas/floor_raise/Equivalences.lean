@@ -11,6 +11,12 @@ open RTDB.Serve.RestorableFloor
 
 def cutOf (cut : FloorCut) : Cut := ⟨cut.position, cut.time⟩
 
+theorem link_survey_fits (retired : Bool) (count maximum : Nat) :
+    survey_fits retired count maximum ↔ surveyFits retired count maximum := by
+  cases retired <;> simp [survey_fits, surveyFits] <;> omega
+
+#print axioms link_survey_fits
+
 theorem link_floor_bound_spec (current : FloorCut) (bound : Option FloorCut) :
     cutOf (floor_bound_spec current bound) = lowerCut (cutOf current) (bound.map cutOf) := by
   cases bound with

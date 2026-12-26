@@ -2,6 +2,14 @@ import Std
 
 namespace RTDB.Serve.RestorableFloor
 
+/-- Retired markers share a budget with the live writer. Descendant targets have their own budget. -/
+def surveyFits (retired : Bool) (count maximum : Nat) : Prop :=
+  count + (if retired then 1 else 0) ≤ maximum
+
+theorem only_targets_can_fill_the_last_slot (maximum : Nat) :
+    surveyFits false maximum maximum ∧ ¬ surveyFits true maximum maximum := by
+  simp [surveyFits]
+
 structure Cut where
   position : Nat
   time : Option Int

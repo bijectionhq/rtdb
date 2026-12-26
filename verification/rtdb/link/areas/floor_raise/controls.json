@@ -19,5 +19,12 @@
     "find": "    found.floor < target && !found.ended && (found.same_authority || found.directly_parked)\n        && match",
     "replace": "    found.floor <= target && !found.ended && (found.same_authority || found.directly_parked)\n        && match",
     "theorem": "link_may_raise"
+  },
+  {
+    "name": "retired_markers_consume_every_slot",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "if retired { count < maximum } else { count <= maximum }",
+    "replace": "count <= maximum",
+    "theorem": "link_survey_fits"
   }
 ]

@@ -2,6 +2,17 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/head_access/floors.rs"
+      ],
+      "require": {
+        "an unraised floor distinguishes a missing birth from a known fork with no point": "let floor = RestorableFloor::from_head\\(\\&observed\\.head\\)\\.map_err\\(keeper_refusal\\)\\?;\\s*if !head_access_step::needs_birth\\(floor\\.position\\) \\{ return Ok\\(floor\\); \\}\\s*let birth = match observed\\.fork_birth\\(\\&log\\.db\\)\\.map_err\\(keeper_refusal\\)\\? \\{\\s*Some\\(birth\\) => \\{\\s*let fork = birth\\.forked\\(log\\.facts\\(\\)\\)\\?\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s*Some\\(fork\\.point\\(\\)\\.map\\(\\|cut\\| FloorCut \\{ position: cut\\.cut\\.basis\\.version\\.0, time: cut\\.time_micros\\(\\) \\}\\)\\)\\s*\\}\\s*None => None,\\s*\\};\\s*let cold_cap = match \\&observed\\.head\\.value \\{\\s*Head::Cold\\(logkeeper_contract::ColdImage \\{ basis: RootBasis::Fork \\{ cap, \\.\\. \\}, \\.\\. \\}\\) => Some\\(cap\\.0\\),\\s*_ => None,\\s*\\};\\s*let selected = head_access_step::starting_floor\\(floor\\.time_micros, birth, cold_cap\\);\\s*Ok\\(RestorableFloor \\{ position: selected\\.position, time_micros: selected\\.time \\}\\)",
+        "the restore chain leaves a slot for its live incarnation": "restores\\.push\\(ChainRestore::of\\(entry, history, \\&log\\)\\.await\\?\\);\\s*\\}\\s*if !head_access_step::fits_survey\\(Survey::Retired\\(restores\\.len\\(\\)\\), MAX_INCARNATIONS\\) \\{\\s*return Err\\(too_many\\(\\)\\.into\\(\\)\\);",
+        "only direct linked fork births bound the floor and the root is never a restore target": "let target = head_access_step::target\\(database\\.as_u128\\(\\), parent\\.as_u128\\(\\), child\\.as_u128\\(\\)\\);\\s*if matches!\\(target, Target::Root\\) \\|\\| !targets\\.insert\\(child\\) \\{ continue; \\}\\s*if !head_access_step::fits_survey\\(Survey::Targets\\(targets\\.len\\(\\)\\), MAX_RESTORE_TARGETS\\) \\{\\s*return Err\\(too_many\\(\\)\\.into\\(\\)\\);\\s*\\}\\s*if matches!\\(target, Target::Direct\\)\\s*\\&\\& let Some\\(Parent \\{ birth: Birth::Fork \\{ at, as_of \\} \\| Birth::BitemporalFork \\{ at, as_of, \\.\\. \\}, \\.\\. \\}\\) = lineage::lineage\\(store, child\\)\\.await\\?\\.born_of\\s*\\{\\s*lowest_birth = Some\\(head_access_step::lowest_birth\\(lowest_birth, FloorCut \\{ position: at, time: as_of \\}\\)\\);\\s*\\}\\s*pending\\.push\\(child\\);",
+        "the same observed head confirms the enumerated floors and the selected time witness": "let current = log\\.observe_head\\(\\)\\.await\\.map_err\\(keeper_refusal\\)\\?\\.head\\.version;\\s*if !head_access_step::head_stood_still\\(observed\\.head\\.version\\.0, current\\.0\\) \\{\\s*return Err\\(keeper_refusal\\(Refusal::HeadMoved \\{ current: Box::new\\(observed\\.head\\) \\}\\)\\.into\\(\\)\\);\\s*\\}\\s*let lowest_birth = lowest_birth\\.map\\(\\|cut\\| RestorableFloor \\{ position: cut\\.position, time_micros: cut\\.time \\}\\);\\s*Ok\\(IncarnationFloors::of_chain\\(observed\\.head\\.version\\.0, own, live_marker, \\&restores, lowest_birth, targets\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "note": "SHARD-v2 §1. The registered publication establishes awake restore coverage by version.",

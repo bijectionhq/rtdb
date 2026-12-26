@@ -5349,6 +5349,7 @@ rust/crates/cell/src/head_access/ended.rs	stated_end	shell	hears_end, state_end,
 rust/crates/cell/src/head_access/floors.rs	of	shell	reads the indexed predecessor and returns the signed restore fields after predecessor_descends checks both physical markers
 rust/crates/cell/src/head_access/floors.rs	of_chain	shell	projects the live marker and each retired marker with its cap and shared fork birth into incarnation_floor
 rust/crates/cell/src/head_access/floors.rs	opened_by	shell	maps an optional restore marker to the corresponding incarnation
+rust/crates/cell/src/head_access/floors.rs	own_floor	shell	reads the annex and, only when needs_birth requests it, passes the optional signed point and the cold cap to starting_floor
 rust/crates/cell/src/head_access/floors.rs	too_many	shell	constructs RESTORE_TARGETS for an oversized answer
 rust/crates/cell/src/head_access/footprint.rs	retained_floor	shell	ended_or_moved and check_head decide; RetainedHistory::from_head reads the floor; open callees: ended_or_moved (cell/src/head_access/logical_census.rs)
 rust/crates/cell/src/head_access/logical_census.rs	awake	shell	reads the totals at the durable end on a copy and refuses where masks are pending

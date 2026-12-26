@@ -25,7 +25,7 @@ use rtdb_value::coord::Version;
 use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 
 use super::*;
-use super::head_access_step::FloorCut;
+use super::head_access_step::{FloorCut, Survey, Target};
 
 pub use rtdb_history::history_pin::{MAX_INCARNATIONS, MAX_RESTORE_TARGETS};
 
@@ -147,18 +147,21 @@ impl IncarnationFloors {
 /// The database's own restorable floor: the head annex's, or for a fork that has not raised it, its birth cut.
 pub(super) fn own_floor(observed: &rtdb_log::scoped_head::HeadObservation, log: &DatabaseLog) -> Result<RestorableFloor> {
     use logkeeper_contract::RootBasis;
-    let mut floor = RestorableFloor::from_head(&observed.head).map_err(keeper_refusal)?;
-    if floor.position == 0 {
-        if let Some(birth) = observed.fork_birth(&log.db).map_err(keeper_refusal)? {
+    let floor = RestorableFloor::from_head(&observed.head).map_err(keeper_refusal)?;
+    if !head_access_step::needs_birth(floor.position) { return Ok(floor); }
+    let birth = match observed.fork_birth(&log.db).map_err(keeper_refusal)? {
+        Some(birth) => {
             let fork = birth.forked(log.facts())?.ok_or_else(rtdb_log::seal_pack::malformed)?;
-            if let Some(cut) = fork.point() {
-                floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
-            }
-        } else if let Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Fork { cap, .. }, .. }) = &observed.head.value {
-            floor.position = cap.0;
+            Some(fork.point().map(|cut| FloorCut { position: cut.cut.basis.version.0, time: cut.time_micros() }))
         }
-    }
-    Ok(floor)
+        None => None,
+    };
+    let cold_cap = match &observed.head.value {
+        Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Fork { cap, .. }, .. }) => Some(cap.0),
+        _ => None,
+    };
+    let selected = head_access_step::starting_floor(floor.time_micros, birth, cold_cap);
+    Ok(RestorableFloor { position: selected.position, time_micros: selected.time })
 }
 
 fn too_many() -> Anomaly {
@@ -191,7 +194,7 @@ impl HeadAccess {
             for entry in &page.entries {
                 restores.push(ChainRestore::of(entry, history, &log).await?);
             }
-            if restores.len() >= MAX_INCARNATIONS {
+            if !head_access_step::fits_survey(Survey::Retired(restores.len()), MAX_INCARNATIONS) {
                 return Err(too_many().into());
             }
             match page.end {
@@ -202,27 +205,29 @@ impl HeadAccess {
 
         let store = history.store();
         let mut targets = BTreeSet::new();
-        let mut lowest_birth = None::<RestorableFloor>;
+        let mut lowest_birth = None::<FloorCut>;
         let mut pending = vec![database];
         while let Some(parent) = pending.pop() {
             for child in lineage::children(store, parent).await? {
-                if child == database || !targets.insert(child) { continue; }
-                if targets.len() > MAX_RESTORE_TARGETS {
+                let target = head_access_step::target(database.as_u128(), parent.as_u128(), child.as_u128());
+                if matches!(target, Target::Root) || !targets.insert(child) { continue; }
+                if !head_access_step::fits_survey(Survey::Targets(targets.len()), MAX_RESTORE_TARGETS) {
                     return Err(too_many().into());
                 }
-                if parent == database
+                if matches!(target, Target::Direct)
                     && let Some(Parent { birth: Birth::Fork { at, as_of } | Birth::BitemporalFork { at, as_of, .. }, .. }) = lineage::lineage(store, child).await?.born_of
-                    && lowest_birth.is_none_or(|lowest| at < lowest.position)
                 {
-                    lowest_birth = Some(RestorableFloor { position: at, time_micros: as_of });
+                    lowest_birth = Some(head_access_step::lowest_birth(lowest_birth, FloorCut { position: at, time: as_of }));
                 }
                 pending.push(child);
             }
         }
 
-        if log.observe_head().await.map_err(keeper_refusal)?.head.version != observed.head.version {
+        let current = log.observe_head().await.map_err(keeper_refusal)?.head.version;
+        if !head_access_step::head_stood_still(observed.head.version.0, current.0) {
             return Err(keeper_refusal(Refusal::HeadMoved { current: Box::new(observed.head) }).into());
         }
+        let lowest_birth = lowest_birth.map(|cut| RestorableFloor { position: cut.position, time_micros: cut.time });
         Ok(IncarnationFloors::of_chain(observed.head.version.0, own, live_marker, &restores, lowest_birth, targets))
     }
 }
@@ -245,6 +250,31 @@ mod tests {
     fn floors(database: u64, restores: &[ChainRestore], lowest_birth: Option<u64>) -> Vec<(Incarnation, u64)> {
         IncarnationFloors::of_chain(1, floor(database), restores.first().map(|restore| restore.retirement.marker), restores, lowest_birth.map(floor), BTreeSet::new())
             .incarnations.iter().map(|entry| (entry.incarnation, entry.floor.position)).collect()
+    }
+
+    #[test]
+    fn only_a_missing_birth_yields_to_the_cold_cap() {
+        let cap = head_access_step::starting_floor(Some(7), None, Some(11));
+        assert_eq!((cap.position, cap.time), (11, Some(7)));
+        let blank = head_access_step::starting_floor(Some(7), Some(None), Some(11));
+        assert_eq!((blank.position, blank.time), (0, Some(7)));
+        let fork = FloorCut { position: 19, time: None };
+        let signed = head_access_step::starting_floor(Some(7), Some(Some(fork)), Some(11));
+        assert_eq!((signed.position, signed.time), (19, None));
+    }
+
+    #[test]
+    fn the_live_incarnation_takes_one_slot_and_the_root_is_not_a_target() {
+        assert!(!head_access_step::fits_survey(Survey::Retired(3), 3));
+        assert!(head_access_step::fits_survey(Survey::Retired(2), 3));
+        assert!(head_access_step::fits_survey(Survey::Targets(3), 3));
+        assert!(matches!(head_access_step::target(1, 2, 1), Target::Root));
+        assert!(matches!(head_access_step::target(1, 1, 2), Target::Direct));
+        assert!(matches!(head_access_step::target(1, 2, 3), Target::Indirect));
+        let next = FloorCut { position: 7, time: Some(44) };
+        let first = FloorCut { position: 7, time: None };
+        assert_eq!(head_access_step::lowest_birth(Some(first), next).time, None);
+        assert!(!head_access_step::head_stood_still(1, 2));
     }
 
     #[test]

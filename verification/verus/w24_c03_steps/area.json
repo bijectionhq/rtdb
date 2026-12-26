@@ -35,15 +35,9 @@
     "proof::read_reservation_step::scratch_request": "rust/crates/blob/src/read_reservation_step.rs",
     "proof::read_reservation_step::is_whole": "rust/crates/blob/src/read_reservation_step.rs",
     "proof::read_reservation_step::passed_on": "rust/crates/blob/src/read_reservation_step.rs",
-    "proof::floors_step::lowered": "rust/crates/cell/src/head_access/floors_step.rs",
-    "proof::floors_step::retired_floor": "rust/crates/cell/src/head_access/floors_step.rs",
-    "proof::floors_step::lowest_birth": "rust/crates/cell/src/head_access/floors_step.rs",
-    "proof::floors_step::is_unraised": "rust/crates/cell/src/head_access/floors_step.rs",
-    "proof::floors_step::chain_is_full": "rust/crates/cell/src/head_access/floors_step.rs",
-    "proof::floors_step::has_too_many_targets": "rust/crates/cell/src/head_access/floors_step.rs",
-    "proof::floors_step::is_descendant": "rust/crates/cell/src/head_access/floors_step.rs",
-    "proof::floors_step::is_born_of": "rust/crates/cell/src/head_access/floors_step.rs",
-    "proof::floors_step::head_stood_still": "rust/crates/cell/src/head_access/floors_step.rs",
+    "proof::head_access_step::floor_bound": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::incarnation_floor": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::predecessor_descends": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::leaving_step::told_millis": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
     "proof::leaving_step::is_same_break": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
     "proof::leaving_step::standing": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
@@ -66,7 +60,14 @@
     "proof::laws::only_the_same_break_stands": "verification/verus/w24_c03_steps/laws.rs",
     "proof::laws::a_rebuilt_operator_holds_what_the_rewrite_gave": "verification/verus/w24_c03_steps/laws.rs",
     "proof::laws::the_highest_id_ignores_the_order_of_names": "verification/verus/w24_c03_steps/laws.rs",
-    "proof::laws::a_moved_member_is_not_on_its_seat": "verification/verus/w24_c03_steps/laws.rs"
+    "proof::laws::a_moved_member_is_not_on_its_seat": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::head_access_step::needs_birth": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::starting_floor": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::fits_survey": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::target": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::lowest_birth": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::head_stood_still": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::laws::room_for_a_retired_incarnation_always_leaves_a_live_slot": "verification/verus/w24_c03_steps/laws.rs"
   },
   "controls": {
     "w24_c03_pending_may_fire": {
@@ -524,6 +525,159 @@
         {
           "file": "rust/crates/cell-membership/src/membership/control_step.rs",
           "function": "is_same_registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_w12_ha_equal_cut_loses_witness": {
+      "defect": "An equal bound overwrites the current floor's witnessed time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some(cut) if current.position > cut.position => cut,",
+          "replace": "Some(cut) if current.position >= cut.position => cut,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "floor_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_w12_ha_ignores_fork_birth": {
+      "defect": "Leaves a fork's retained cuts below the reported floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    floor_bound(shared, birth)",
+          "replace": "    floor_bound(shared, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "incarnation_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c03_w12_ha_accepts_cyclic_predecessor": {
+      "defect": "A restore marker may name itself as its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    previous < marker\n}",
+          "replace": "    previous <= marker\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "predecessor_descends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "raised_head_reopens_birth": {
+      "defect": "An already raised floor can be replaced by an earlier birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    position == 0\n",
+          "replace": "    position <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "needs_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_cap_overrides_present_birth": {
+      "defect": "A birth with no point is treated as absent and falls through to the cold cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "(None, Some(cap)) => FloorCut { position: cap, time: original_time },",
+          "replace": "(_, Some(cap)) => FloorCut { position: cap, time: original_time },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "starting_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retired_fills_live_slot": {
+      "defect": "A restore chain leaves no slot for the live writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Survey::Retired(n) => n < maximum,",
+          "replace": "Survey::Retired(n) => n <= maximum,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "fits_survey",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "root_included_as_direct_child": {
+      "defect": "A cycle back to the root supplies a birth bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if child == root { Target::Root }",
+          "replace": "if child == root { Target::Direct }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "latest_birth_wins_on_tie": {
+      "defect": "The later child changes the time witness at a tied position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some(current) => floor_bound(current, Some(next)),",
+          "replace": "Some(current) => floor_bound(next, Some(current)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "lowest_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "newer_head_confirms_restore_set": {
+      "defect": "An advance is mistaken for a confirmation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    observed == current\n",
+          "replace": "    observed <= current\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "head_stood_still",
           "category": "postcondition not satisfied"
         }
       ]

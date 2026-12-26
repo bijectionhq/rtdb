@@ -1,5 +1,7 @@
 //! Composition laws for the decisions of the six production callers.
 
+use crate::{control_step, head_access_step as floors, leaving_step, pending_step, read_reservation_step};
+use crate::head_access_step::FloorCut;
 use vstd::prelude::*;
 
 verus! {
@@ -44,7 +46,30 @@ proof fn an_admitted_range_is_read_whole(start: u64, end: u64, received: usize, 
 {
 }
 
+fn a_retired_floor_is_below_every_bound(database: FloorCut, cap: FloorCut, birth: Option<FloorCut>) {
+    let floor = floors::incarnation_floor(database, Some(cap), birth);
+    assert(floor.position <= database.position);
+    assert(floor.position <= cap.position);
+    assert(birth matches Some(bound) ==> floor.position <= bound.position);
+    assert(floor == database || floor == cap || birth == Some(floor));
+}
 
+/// Equal positions retain the first witness. Only the position is independent of traversal order.
+fn the_lowest_birth_ignores_the_order_of_children(first: FloorCut, second: FloorCut) {
+    let a = floors::lowest_birth(Some(first), second);
+    let b = floors::lowest_birth(Some(second), first);
+    assert(a.position == b.position);
+    assert(first.position == second.position ==> a == first && b == second);
+    assert(first.position != second.position ==> a == b);
+}
+
+fn room_for_a_retired_incarnation_always_leaves_a_live_slot(count: usize, maximum: usize) {
+    let retired = floors::fits_survey(floors::Survey::Retired(count), maximum);
+    let targets = floors::fits_survey(floors::Survey::Targets(count), maximum);
+    assert(retired ==> targets);
+    assert(retired ==> count < usize::MAX);
+    assert(count == maximum ==> targets && !retired);
+}
 
 /// A break that is over, or that another one followed, never counts for the one that was asked about.
 proof fn only_the_same_break_stands(now: u64, asked: u64, lasted: u64)

@@ -441,6 +441,92 @@ pub fn floor_bound(current: FloorCut, bound: Option<FloorCut>) -> FloorCut {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: floor_raise = RTDB.Serve.RestorableFloor.surveyFits
+pub open spec fn survey_fits(retired: bool, count: usize, maximum: usize) -> bool {
+    if retired { count < maximum } else { count <= maximum }
+}
+}
+
+/// A raised head already carries the authoritative position and witness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> position == 0))]
+pub fn needs_birth(position: u64) -> bool {
+    position == 0
+}
+
+/// A missing birth permits the recorded cold cap. A known birth without a point does not.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    birth matches Some(Some(cut)) ==> out == cut,
+    birth == Some(None) ==> out.position == 0 && out.time == original_time,
+    birth is None ==> out.time == original_time && out.position == match cold_cap { Some(cap) => cap, None => 0u64 },
+))]
+pub fn starting_floor(original_time: Option<i64>, birth: Option<Option<FloorCut>>, cold_cap: Option<u64>) -> FloorCut {
+    match (birth, cold_cap) {
+        (Some(Some(cut)), _) => cut,
+        (None, Some(cap)) => FloorCut { position: cap, time: original_time },
+        (Some(None), _) | (None, None) => FloorCut { position: 0, time: original_time },
+    }
+}
+
+/// One slot is reserved for the live incarnation. A target set contains descendants only.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Survey {
+    Retired(usize),
+    Targets(usize),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    count matches Survey::Retired(n) ==> out == survey_fits(true, n, maximum),
+    count matches Survey::Targets(n) ==> out == survey_fits(false, n, maximum),
+    count matches Survey::Retired(n) ==> (out <==> n + 1 <= maximum),
+    count matches Survey::Targets(n) ==> (out <==> n <= maximum),
+))]
+pub fn fits_survey(count: Survey, maximum: usize) -> bool {
+    match count {
+        Survey::Retired(n) => n < maximum,
+        Survey::Targets(n) => n <= maximum,
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Target {
+    Root,
+    Direct,
+    Indirect,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Root <==> child == root,
+    out is Direct <==> child != root && parent == root,
+    out is Indirect <==> child != root && parent != root,
+))]
+pub fn target(root: u128, parent: u128, child: u128) -> Target {
+    if child == root { Target::Root }
+    else if parent == root { Target::Direct }
+    else { Target::Indirect }
+}
+
+/// The first time witness at the lowest position wins, just as when a cap ties a fork bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    lowest is None ==> out == next,
+    lowest matches Some(current) ==> out == floor_bound_spec(current, Some(next)),
+    out.position <= next.position,
+    lowest matches Some(current) ==> out.position <= current.position,
+))]
+pub fn lowest_birth(lowest: Option<FloorCut>, next: FloorCut) -> FloorCut {
+    match lowest {
+        Some(current) => floor_bound(current, Some(next)),
+        None => next,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> observed == current))]
+pub fn head_stood_still(observed: u64, current: u64) -> bool {
+    observed == current
+}
+
 /// A retired incarnation first takes its restore cap. A lower fork birth applies to every incarnation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == incarnation_floor_spec(database, cap, birth), out.position <= database.position,

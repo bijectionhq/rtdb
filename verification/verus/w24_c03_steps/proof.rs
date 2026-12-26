@@ -9,6 +9,9 @@ mod leaving_step;
 #[path = "../../../rust/crates/cell-membership/src/membership/control_step.rs"]
 mod control_step;
 
+#[path = "../../../rust/crates/cell/src/head_access/head_access_step.rs"]
+mod head_access_step;
+
 mod laws;
 
 fn main() {}

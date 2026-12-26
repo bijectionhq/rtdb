@@ -10,6 +10,27 @@ from shell_tests.base import ShellCase
 
 
 class LogShellTests(ShellCase):
+    def test_restore_survey(self):
+        for law, original, mutant in (
+            ("an unraised floor distinguishes a missing birth from a known fork with no point",
+             "if !head_access_step::needs_birth(floor.position)", "if false"),
+            ("an unraised floor distinguishes a missing birth from a known fork with no point",
+             "starting_floor(floor.time_micros, birth, cold_cap)", "starting_floor(floor.time_micros, None, cold_cap)"),
+            ("the restore chain leaves a slot for its live incarnation",
+             "Survey::Retired(restores.len())", "Survey::Targets(restores.len())"),
+            ("only direct linked fork births bound the floor and the root is never a restore target",
+             "matches!(target, Target::Root)", "false"),
+            ("only direct linked fork births bound the floor and the root is never a restore target",
+             "matches!(target, Target::Direct)", "true"),
+            ("only direct linked fork births bound the floor and the root is never a restore target",
+             "head_access_step::lowest_birth(lowest_birth,", "head_access_step::lowest_birth(None,"),
+            ("the same observed head confirms the enumerated floors and the selected time witness",
+             "head_stood_still(observed.head.version.0, current.0)", "head_stood_still(current.0, current.0)"),
+            ("the same observed head confirms the enumerated floors and the selected time witness",
+             "position: cut.position, time_micros: cut.time", "position: cut.position, time_micros: None"),
+        ):
+            self.check_rejected_replacements("restore-scales", law, original, (mutant,))
+
     def test_kept_evidence_preserves_the_submitted_seal_and_checked_checkpoint(self):
         for law, original, replacement in (
             ("only a present seal is appended to the complete genesis",
