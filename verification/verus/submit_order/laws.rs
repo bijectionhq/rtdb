@@ -1,8 +1,38 @@
+use crate::arm::{AfterPass, Next, Pass, after_pass, after_scope, binds_later};
 use crate::guard_order::{Part, begins, part_of, start};
 use crate::order::{Lane, select, selects};
+use crate::page::{is_alone, tells_only_its_cut};
 use vstd::prelude::*;
 
 verus! {
+
+/// A candidate can choose the alternative. A later change of evidence can only invalidate the binding pass.
+fn only_the_candidate_can_switch(fits: bool, still_fits: bool) {
+    let decision = after_scope(Pass::ScopedCandidate, fits);
+    let following = after_pass(Pass::ScopedCandidate, matches!(decision, Next::Alternative), true);
+    if fits {
+        assert(decision is Again);
+        assert(following == AfterPass::Go(Pass::ScopedPrimary));
+        if let AfterPass::Go(last) = following {
+            let result = after_scope(last, still_fits);
+            assert(result == (if still_fits { Next::Primary } else { Next::Moved }));
+        }
+    } else {
+        assert(decision is Alternative);
+        assert(following is Take);
+    }
+}
+
+/// Neither a standalone maintenance page nor a cut-only erase receipt admits a competing arm.
+fn deferred_bindings_require_a_choice(
+    operations: usize, guards: usize, alternative: bool, timed: bool, cancelled: usize, erases: bool,
+    primary: bool, conditional: bool, binds: bool,
+) {
+    let alone = is_alone(operations, guards, alternative, timed);
+    let cut = tells_only_its_cut(guards, alternative, cancelled, erases);
+    let deferred = binds_later(primary, alternative, conditional, binds);
+    assert(alone || cut ==> !deferred);
+}
 
 /// Resolving a refusal index and rebasing it within its own part loses no position.
 /// A saturated offset for an unreachable alternative cannot become a real guard.

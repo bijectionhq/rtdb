@@ -1,6 +1,7 @@
 {
-  "summary": "Typed routing preserves each submitted slot in its lane and keeps terminal erases after ordinary and deadline edits. Guard refusals recover the original position within the selected part.",
+  "summary": "Typed routing preserves each submitted slot in its lane and keeps terminal erases after ordinary and deadline edits. Guard refusals recover the original position within the selected part. The judge resolves mandatory and unique conditions before binding the selected arm.",
   "caller_sources": [
+    "rust/crates/typed/src/judge.rs",
     "rust/crates/typed/src/submit.rs",
     "rust/crates/typed/src/submit/envelope.rs",
     "rust/crates/typed/src/submit/ordinal.rs",
@@ -8,6 +9,14 @@
   ],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::arm::mandatory": "rust/crates/typed/src/judge/arm.rs",
+    "proof::arm::chosen": "rust/crates/typed/src/judge/arm.rs",
+    "proof::arm::after_scope": "rust/crates/typed/src/judge/arm.rs",
+    "proof::arm::after_pass": "rust/crates/typed/src/judge/arm.rs",
+    "proof::arm::takes": "rust/crates/typed/src/judge/arm.rs",
+    "proof::arm::binds_later": "rust/crates/typed/src/judge/arm.rs",
+    "proof::laws::only_the_candidate_can_switch": "verification/verus/submit_order/laws.rs",
+    "proof::laws::deferred_bindings_require_a_choice": "verification/verus/submit_order/laws.rs",
     "proof::page::is_alone": "rust/crates/typed/src/submit/page.rs",
     "proof::page::is_filled": "rust/crates/typed/src/submit/page.rs",
     "proof::page::ascends": "rust/crates/typed/src/submit/page.rs",
@@ -26,6 +35,36 @@
     "proof::laws::partition": "verification/verus/submit_order/laws.rs"
   },
   "controls": {
+    "mandatory_refusal_is_a_duplicate": {
+      "defect": "The first mandatory refusal becomes a duplicate.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "Checked::Refused => Together::Refused,", "replace": "Checked::Refused => Together::Duplicate,"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "mandatory", "category": "postcondition not satisfied"}]
+    },
+    "duplicate_beats_missing_evidence": {
+      "defect": "A duplicate can choose the alternative while another check lacks evidence.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "if unread { Together::Unread } else if duplicate { Together::Duplicate }", "replace": "if duplicate { Together::Duplicate } else if unread { Together::Unread }"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "chosen", "category": "postcondition not satisfied"}]
+    },
+    "switch_during_binding": {
+      "defect": "Changed evidence sends a binding pass to the alternative.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "Pass::ScopedPrimary => if fits { Next::Primary } else { Next::Moved }", "replace": "Pass::ScopedPrimary => if fits { Next::Primary } else { Next::Alternative }"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "after_scope", "category": "postcondition not satisfied"}]
+    },
+    "skip_candidate": {
+      "defect": "The mandatory pass goes directly to binding without checking the candidate.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "if held { AfterPass::Go(Pass::ScopedCandidate) }", "replace": "if held { AfterPass::Go(Pass::ScopedPrimary) }"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "after_pass", "category": "postcondition not satisfied"}]
+    },
+    "skip_a_scoped_table": {
+      "defect": "The candidate pass omits a table that contributes to its conditions.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "Reach::Table { scoped } => scoped,", "replace": "Reach::Table { scoped } => !scoped,"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "takes", "category": "postcondition not satisfied"}]
+    },
+    "defer_alternative_bindings": {
+      "defect": "The alternative can postpone its own bindings.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/arm.rs", "find": "    primary && alternative && conditional && binds\n", "replace": "    alternative && conditional && binds\n"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/arm.rs", "function": "binds_later", "category": "postcondition not satisfied"}]
+    },
     "timed_maintenance": {
       "defect": "A maintenance page carries a client time window.",
       "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "    operations == 1 && guards == 0 && !alternative && !within\n", "replace": "    operations == 1 && guards == 0 && !alternative\n"}],

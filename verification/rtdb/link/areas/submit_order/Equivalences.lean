@@ -18,6 +18,13 @@ theorem link_tells_only_its_cut (guards : Nat) (alternative : Bool) (cancelled :
       Submission.cutOnly guards alternative cancelled erases := by
   cases alternative <;> cases erases <;> simp [tells_only_its_cut, Submission.cutOnly, and_assoc]
 
+theorem link_binds_later (primary alternative conditional binds : Bool) :
+    binds_later primary alternative conditional binds ↔
+      Submission.defersBindings primary alternative conditional binds := by
+  simp [binds_later, Submission.defersBindings, and_assoc]
+
+#print axioms link_binds_later
+#print axioms Submission.a_single_arm_never_defers
 #print axioms link_is_alone
 #print axioms link_is_filled
 #print axioms link_tells_only_its_cut

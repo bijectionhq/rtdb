@@ -225,6 +225,7 @@ pub(super) fn takes(whole: bool, reach: Reach) -> bool {
 /// Whether the units of an arm are bound in a second pass: only where a condition can still turn to the alternative, since a
 /// refused binding would hide it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (primary && alternative && conditional && binds)))]
+// lean-link: submit_order = RTDB.Transaction.Submission.defersBindings
 pub(super) fn binds_later(primary: bool, alternative: bool, conditional: bool, binds: bool) -> bool {
     primary && alternative && conditional && binds
 }
@@ -232,6 +233,15 @@ pub(super) fn binds_later(primary: bool, alternative: bool, conditional: bool, b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bindings_wait_only_while_a_condition_can_select_the_alternative() {
+        assert!(binds_later(true, true, true, true));
+        assert!(!binds_later(false, true, true, true));
+        assert!(!binds_later(true, false, true, true));
+        assert!(!binds_later(true, true, false, true));
+        assert!(!binds_later(true, true, true, false));
+    }
 
     /// Unrun.
     #[test]

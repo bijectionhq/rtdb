@@ -38,4 +38,16 @@ theorem no_disclosed_rows {G D : Type} (guards : List G) (cancelled : List D)
       guards = [] ∧ cancelled = [] ∧ alternative = false ∧ erases = true := by
   simp [cutOnly, and_assoc]
 
+/-- Binding can be postponed only while the primary arm can lose to an alternative. -/
+def defersBindings (primary alternative conditional binds : Bool) : Prop :=
+  primary = true ∧ alternative = true ∧ conditional = true ∧ binds = true
+
+theorem a_single_arm_never_defers {ops guards cancelled : Nat}
+    {primary alternative timed erases conditional binds : Bool}
+    (single : isolated ops guards alternative timed ∨ cutOnly guards alternative cancelled erases) :
+    ¬ defersBindings primary alternative conditional binds := by
+  intro deferred
+  have absent : alternative = false := single.elim (fun h => h.2.2.1) (fun h => h.2.1)
+  exact Bool.false_ne_true (absent.symm.trans deferred.2.1)
+
 end RTDB.Transaction.Submission

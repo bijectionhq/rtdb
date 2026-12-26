@@ -1,5 +1,12 @@
 [
   {
+    "name": "binding_waits_without_an_alternative",
+    "file": "rust/crates/typed/src/judge/arm.rs",
+    "find": "out == (primary && alternative && conditional && binds)",
+    "replace": "out == (primary && conditional && binds)",
+    "theorem": "link_binds_later"
+  },
+  {
     "name": "another_operation_on_the_page",
     "file": "rust/crates/typed/src/submit/page.rs",
     "find": "out == (operations == 1 && guards == 0",
