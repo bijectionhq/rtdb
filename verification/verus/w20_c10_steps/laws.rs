@@ -5,6 +5,30 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The offset of the terminal word is the size of all earlier words.
+fn offsets_leave_one_terminal_word(rows: usize, width: usize) {
+    if let Some((count, bytes)) = spans::offset_storage(rows, width) {
+        proof {
+            assert(count * width == rows * width + width) by (nonlinear_arith)
+                requires count == rows + 1;
+            assert(rows * width <= bytes);
+        }
+        match spans::fixed_span(rows, 1, width) {
+            Some((start, length)) => assert(start + length == bytes && length == width),
+            None => assert(false),
+        }
+    }
+}
+
+/// A Boolean column needs room for two independent bitmaps, including both partial final bytes.
+fn packed_column_keeps_both_bitmaps(sources: usize, rows: usize) {
+    let bitmap = spans::bitmap_bytes(rows);
+    match spans::column_allocation(sources, rows, true) {
+        Some(total) => assert(total == 4096 + 512 * sources + 2 * bitmap),
+        None => assert(4096 + 512 * sources + 2 * bitmap > usize::MAX),
+    }
+}
+
 fn boolean_scratch_pays_for_every_row(rows: usize, alignment: spans::Alignment)
     -> (out: (usize, Option<usize>))
     ensures

@@ -41473,6 +41473,10 @@
         "rtdb_format::ipc::read_step::zstd_buffer_valid": "rust/crates/format/src/ipc/read_step.rs",
         "rtdb_format::ipc::record_spans_step::all_valid": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::bitmap_bytes": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::column_allocation": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::fixed_span": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::offset_storage": "rust/crates/format/src/ipc/record_spans_step.rs",
+        "rtdb_format::ipc::record_spans_step::page_descriptors": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::descriptor_columns": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::inspect_tail": "rust/crates/format/src/ipc/record_spans_step.rs",
         "rtdb_format::ipc::record_spans_step::needs_validity": "rust/crates/format/src/ipc/record_spans_step.rs",
@@ -42932,6 +42936,30 @@
           "file": "rust/crates/format/src/fsst/stream.rs",
           "find": "Some(rest) => rest.is_empty(), None => false",
           "replace": "Some(rest) => rest.is_empty(), None => true"
+        },
+        "span_empty_schema_is_free": {
+          "function": "rtdb_format::ipc::record_spans_step::page_descriptors",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "block.checked_mul(descriptor_columns(columns))",
+          "replace": "block.checked_mul(columns)"
+        },
+        "span_column_loses_marks": {
+          "function": "rtdb_format::ipc::record_spans_step::column_allocation",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "descriptors.checked_add(marks)?.checked_add(payload)",
+          "replace": "descriptors.checked_add(payload)"
+        },
+        "span_terminal_offset_omitted": {
+          "function": "rtdb_format::ipc::record_spans_step::offset_storage",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "let count = rows.checked_add(1)?;",
+          "replace": "let count = rows;"
+        },
+        "span_fixed_slice_restarts": {
+          "function": "rtdb_format::ipc::record_spans_step::fixed_span",
+          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "find": "let start = offset.checked_mul(width)?;",
+          "replace": "let start = 0usize;"
         },
         "omit_boolean_bitmap": {
           "function": "rtdb_format::ipc::record_spans_step::value_scratch",

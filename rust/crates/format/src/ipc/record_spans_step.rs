@@ -43,6 +43,16 @@ pub(super) fn descriptor_columns(columns: usize) -> usize {
     if columns == 0 { 1 } else { columns }
 }
 
+/// One descriptor per page and field, including the slot for a page with no columns.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> pages * 512 <= usize::MAX && pages * 512 * columns <= usize::MAX,
+    out matches Some(total) ==> total == pages * 512 * (if columns == 0 { 1int } else { columns as int }),
+))]
+pub(super) fn page_descriptors(pages: usize, columns: usize) -> Option<usize> {
+    let block = pages.checked_mul(512)?;
+    block.checked_mul(descriptor_columns(columns))
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     rows as int <= 8 * out as int < rows as int + 8,
 ))]
@@ -57,6 +67,41 @@ pub(super) fn bitmap_bytes(rows: usize) -> usize {
 ))]
 pub(super) fn value_scratch(boolean: bool, rows: usize) -> usize {
     if boolean { bitmap_bytes(rows) } else { 0 }
+}
+
+/// The validity bitmap and any Boolean payload round up separately.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures ({
+    let marks = (rows as int + 7) / 8;
+    let bound = 4096 + 512 * sources + marks + (if boolean { marks } else { 0int });
+    match out { Some(total) => total == bound, None => bound > usize::MAX }
+})))]
+pub(super) fn column_allocation(sources: usize, rows: usize, boolean: bool) -> Option<usize> {
+    let descriptors = sources.checked_mul(512)?.checked_add(4096)?;
+    let marks = bitmap_bytes(rows);
+    let payload = value_scratch(boolean, rows);
+    descriptors.checked_add(marks)?.checked_add(payload)
+}
+
+/// An offset vector needs one terminal word even when it describes no rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> rows < usize::MAX && (rows + 1) * width <= usize::MAX,
+    out matches Some((count, bytes)) ==> count == rows + 1 && bytes == count * width,
+))]
+pub(super) fn offset_storage(rows: usize, width: usize) -> Option<(usize, usize)> {
+    let count = rows.checked_add(1)?;
+    let bytes = count.checked_mul(width)?;
+    Some((count, bytes))
+}
+
+/// Arrow slices take a starting position and a length, both in units of the stored element.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> offset * width <= usize::MAX && rows * width <= usize::MAX,
+    out matches Some((start, length)) ==> start == offset * width && length == rows * width,
+))]
+pub(super) fn fixed_span(offset: usize, rows: usize, width: usize) -> Option<(usize, usize)> {
+    let start = offset.checked_mul(width)?;
+    let length = rows.checked_mul(width)?;
+    Some((start, length))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> nulls > 0))]

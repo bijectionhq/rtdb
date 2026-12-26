@@ -10,7 +10,7 @@ use rtdb_value::error::Result;
 
 use rtdb_columnar::ipc::{message_frame::placed_buffer, schema_translation_bound};
 
-use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, buffer_of, canonical, child_of, column_shape::ColumnShape, funded::sole_grant, invalid,
+use super::{STREAM_ALIGNMENT, addressable, allocation_add, allocation_mul, buffer_of, canonical, child_of, column_shape::ColumnShape, funded::sole_grant, invalid,
     record_spans_step as step,
     slice_rules::{moved_offset, span_bitmap_matches}, zeros};
 
@@ -68,7 +68,7 @@ impl RecordSpans {
             return Ok(None);
         }
         let schema_bound = schema_translation_bound(first.schema_ref())?;
-        let page_bound = allocation_mul(allocation_mul(pages.len(), 512)?, step::descriptor_columns(first.num_columns()))?;
+        let page_bound = addressable(step::page_descriptors(pages.len(), first.num_columns()))?;
         let mut plan = Self {
             alignment,
             rows: pages.iter().try_fold(0usize, |rows, page| allocation_add(rows, page.num_rows()))?,
@@ -94,9 +94,7 @@ impl RecordSpans {
             None => sources.iter().try_fold(0usize, |count, source| allocation_add(count, source.null_count()))?,
         };
         let charge = sole_grant(&mut self.charge)?;
-        let descriptors = allocation_add(4096, allocation_mul(sources.len(), 512)?)?;
-        let scratch = step::value_scratch(data_type == &DataType::Boolean, rows);
-        let bound = allocation_add(descriptors, allocation_add(scratch, step::bitmap_bytes(rows))?)?;
+        let bound = addressable(step::column_allocation(sources.len(), rows, data_type == &DataType::Boolean))?;
         charge.extend(bound)?;
         self.nodes.push(arrow_ipc::FieldNode::new(
             i64::try_from(rows).map_err(invalid)?, i64::try_from(nulls).map_err(invalid)?,
@@ -127,9 +125,9 @@ impl RecordSpans {
                 self.buffers.push(vec![bits.finish().into_inner()]);
             }
             DataType::Utf8 | DataType::Binary | DataType::List(_) | DataType::Map(_, _) =>
-                return self.offset_column::<i32>(sources, rows, true),
+                return self.offset_column::<i32>(sources, rows),
             DataType::LargeUtf8 | DataType::LargeBinary | DataType::LargeList(_) =>
-                return self.offset_column::<i64>(sources, rows, true),
+                return self.offset_column::<i64>(sources, rows),
             DataType::Struct(fields) => {
                 for index in 0..fields.len() {
                     let children = sources.iter().map(|source| child_of(source, index).cloned()).collect::<Result<Vec<_>>>()?;
@@ -139,7 +137,9 @@ impl RecordSpans {
             DataType::FixedSizeList(_, width) => {
                 let width = usize::try_from(*width).map_err(invalid)?;
                 let children = sources.iter().map(|source| {
-                    Ok(child_of(source, 0)?.slice(allocation_mul(source.offset(), width)?, allocation_mul(source.len(), width)?))
+                    let child = child_of(source, 0)?;
+                    let (start, length) = addressable(step::fixed_span(source.offset(), source.len(), width))?;
+                    Ok(child.slice(start, length))
                 }).collect::<Result<Vec<_>>>()?;
                 return self.column(&children);
             }
@@ -149,9 +149,9 @@ impl RecordSpans {
                     _ => data_type.primitive_width().ok_or_else(|| invalid("Arrow span planning has no width for this type"))?,
                 };
                 let values = sources.iter().map(|source| {
-                    Ok(buffer_of(source, 0)?.slice_with_length(
-                        allocation_mul(source.offset(), width)?, allocation_mul(source.len(), width)?,
-                    ))
+                    let buffer = buffer_of(source, 0)?;
+                    let (start, length) = addressable(step::fixed_span(source.offset(), source.len(), width))?;
+                    Ok(buffer.slice_with_length(start, length))
                 }).collect::<Result<Vec<_>>>()?;
                 self.buffers.push(values);
             }
@@ -159,9 +159,8 @@ impl RecordSpans {
         Ok(true)
     }
 
-    fn offset_column<O: OffsetSizeTrait>(&mut self, sources: &[ArrayData], rows: usize, reserve_offsets: bool) -> Result<bool> {
-        let count = allocation_add(rows, 1)?;
-        let bytes = allocation_mul(count, size_of::<O>())?;
+    fn offset_column<O: OffsetSizeTrait>(&mut self, sources: &[ArrayData], rows: usize) -> Result<bool> {
+        let (count, bytes) = addressable(step::offset_storage(rows, size_of::<O>()))?;
         let shared = match sources {
             [source] if step::share_offsets(source.len(), source.buffer::<O>(0).first().map(|first| first.as_usize())) => Some(
                 buffer_of(source, 0)?.slice_with_length(allocation_mul(source.offset(), size_of::<O>())?, bytes),
@@ -170,9 +169,7 @@ impl RecordSpans {
         };
         let mut offsets = Vec::<O>::new();
         if shared.is_none() {
-            if reserve_offsets {
-                sole_grant(&mut self.charge)?.extend(bytes)?;
-            }
+            sole_grant(&mut self.charge)?.extend(bytes)?;
             offsets.reserve_exact(count);
             offsets.push(O::usize_as(0));
         }
@@ -362,6 +359,26 @@ mod tests {
         assert!(!step::share_offsets(0, Some(0)));
         assert!(!step::share_offsets(2, Some(1)));
         assert!(step::share_offsets(2, Some(0)));
+    }
+
+    #[test]
+    fn span_charges_cover_partial_bitmaps_terminal_offsets_and_empty_schemas() {
+        assert_eq!(step::page_descriptors(3, 0), Some(1536));
+        assert_eq!(step::page_descriptors(3, 2), Some(3072));
+        assert_eq!(step::page_descriptors(usize::MAX / 512 + 1, 0), None);
+        assert_eq!(step::column_allocation(2, 9, false), Some(5122));
+        assert_eq!(step::column_allocation(2, 9, true), Some(5124));
+        assert_eq!(step::column_allocation(usize::MAX, 0, true), None);
+        for width in [4, 8] {
+            let count = usize::MAX / width;
+            assert_eq!(step::offset_storage(0, width), Some((1, width)));
+            assert_eq!(step::offset_storage(count - 1, width), Some((count, count * width)));
+            assert_eq!(step::offset_storage(count, width), None);
+            assert_eq!(step::offset_storage(usize::MAX, width), None);
+            assert_eq!(step::fixed_span(2, 3, width), Some((2 * width, 3 * width)));
+            assert_eq!(step::fixed_span(count + 1, 1, width), None);
+            assert_eq!(step::fixed_span(0, count + 1, width), None);
+        }
     }
 
     #[test]
