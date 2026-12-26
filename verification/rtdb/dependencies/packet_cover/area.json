@@ -191,6 +191,7 @@
     "proof::header::Header::exact_match": "rust/crates/log/src/seal_pack/header.rs",
     "proof::header::Header::birth": "rust/crates/log/src/seal_pack/header.rs",
     "proof::header::Header::prefix": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::opening_cuts": "rust/crates/log/src/seal_pack/header.rs",
     "proof::header::Header::openings": "rust/crates/log/src/seal_pack/header.rs",
     "proof::header::Header::indexed": "rust/crates/log/src/seal_pack/header.rs",
     "proof::header::Header::index": "rust/crates/log/src/seal_pack/header.rs",
@@ -251,6 +252,24 @@
     "proof::carried::carried_end_is_carried": "rust/crates/log/src/segment_continuity/carried.rs"
   },
   "controls": {
+    "opening_loses_last_frame": {
+      "defect": "Refuse a request ending exactly at the final archived frame.",
+      "mutate": [
+        {"file": "rust/crates/log/src/seal_pack/header.rs", "find": "first.0 > last.0 || last.0 > self.last.0", "replace": "first.0 > last.0 || last.0 >= self.last.0"}
+      ],
+      "expect": [
+        {"file": "rust/crates/log/src/seal_pack/header.rs", "function": "opening_cuts", "category": "postcondition not satisfied"}
+      ]
+    },
+    "opening_reuses_first_cut": {
+      "defect": "Fetch only the first frame's offsets for a multi-frame interval.",
+      "mutate": [
+        {"file": "rust/crates/log/src/seal_pack/header.rs", "find": "self.openings().span(from, to)?", "replace": "self.openings().span(from, from)?"}
+      ],
+      "expect": [
+        {"file": "rust/crates/log/src/seal_pack/header.rs", "function": "opening_cuts", "category": "postcondition not satisfied"}
+      ]
+    },
     "clock_join_keeps_the_first": {
       "defect": "The join of two bounds leaves the second out.",
       "mutate": [

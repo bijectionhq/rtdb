@@ -156,6 +156,30 @@ impl Header {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.marks_birth()))]
     pub fn birth(&self) -> bool { self.birth }
 
+    /// Translate the inclusive physical interval before narrowing either endpoint.
+    /// The two outer cuts are implicit, so a singleton pack needs no offset words.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.bounds(),
+        ensures
+            out.is_some() == (self.first.0 <= first.0 <= last.0 <= self.last.0),
+            out matches Some((from, to, a, b)) ==> {
+                &&& self.first.0 + from == first.0
+                &&& self.first.0 + to == last.0
+                &&& from <= to < self.frames()
+                &&& a == if from == 0 { 0int } else { from - 1 }
+                &&& b == if to + 1 == self.frames() { to as int } else { to + 1 }
+                &&& a <= b < self.frames()
+                &&& (a == b) == (self.first.0 == self.last.0)
+            },
+    ))]
+    pub(super) fn opening_cuts(&self, first: Lsn, last: Lsn) -> Option<(u32, u32, u32, u32)> {
+        if first.0 < self.first.0 || first.0 > last.0 || last.0 > self.last.0 { return None; }
+        let from = (first.0 - self.first.0) as u32;
+        let to = (last.0 - self.first.0) as u32;
+        let (a, b) = self.openings().span(from, to)?;
+        Some((from, to, a, b))
+    }
+
     /// Fetch genesis and the sparse index together, splitting at the
     /// returned length even when the index occupies no bytes.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

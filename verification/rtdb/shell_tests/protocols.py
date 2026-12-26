@@ -982,6 +982,8 @@ class ProtocolsShellTests(ShellCase):
             ("the archive seek binds the selected block boundaries to its exact byte range",
              "index.as_chunks::<4>()", "index.as_chunks::<8>()"),
             ("the opening reader interprets only the exact requested interior cuts",
+             "self.opening_cuts(first, last)", "self.opening_cuts(first, first)"),
+            ("the opening reader interprets only the exact requested interior cuts",
              "self.openings().interval(words, a, piece)", "self.openings().interval(words, 0, piece)"),
             ("the opening reader interprets only the exact requested interior cuts",
              "words.len() != (b - a) as usize", "words.len() < (b - a) as usize"),

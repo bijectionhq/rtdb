@@ -36109,6 +36109,7 @@
         "rtdb_log::seal_pack::header::Header::matched": "rust/crates/log/src/seal_pack/header.rs",
         "rtdb_log::seal_pack::header::Header::measured": "rust/crates/log/src/seal_pack/header.rs",
         "rtdb_log::seal_pack::header::Header::offsets_end": "rust/crates/log/src/seal_pack/header.rs",
+        "rtdb_log::seal_pack::header::Header::opening_cuts": "rust/crates/log/src/seal_pack/header.rs",
         "rtdb_log::seal_pack::header::Header::openings": "rust/crates/log/src/seal_pack/header.rs",
         "rtdb_log::seal_pack::header::Header::parse": "rust/crates/log/src/seal_pack/header.rs",
         "rtdb_log::seal_pack::header::Header::prefix": "rust/crates/log/src/seal_pack/header.rs",

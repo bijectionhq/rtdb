@@ -16828,6 +16828,9 @@ rust/crates/log/src/scoped_head/installed_keepers.rs	read_installed_keepers	shel
 rust/crates/log/src/scoped_head/installed_keepers.rs	record	shell	applies draft_step::once to the map and inserts only on First
 rust/crates/log/src/scoped_head/installed_keepers.rs	segment	shell	projects the stored head comparison and segment into draft_step::recorded_segment
 rust/crates/log/src/scoped_head/replaced.rs	head_object	shell	one tagged read of the key
+rust/crates/log/src/seal_pack.rs	decode	shell	dispatches a typed frame range to its decoder or maps Header::matched refusal to malformed
+rust/crates/log/src/seal_pack.rs	opening_slice	shell	translates Header::opening_cuts refusal into the archive anomaly
+rust/crates/log/src/seal_pack.rs	range	shell	clones the byte range from either kind of opening
 rust/crates/log/src/sealed_frame.rs	authenticates_fork_birth	shell	compares the decoded fork coordinates with the requested child and point
 rust/crates/log/src/sealed_frame.rs	births_range	shell	checks the child and filter with range_birth
 rust/crates/log/src/sealed_frame.rs	branch	shell	takes the branch of the fork, if there is one

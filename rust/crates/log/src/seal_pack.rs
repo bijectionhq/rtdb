@@ -57,11 +57,7 @@ impl Header {
     }
 
     fn opening_slice(&self, first: Lsn, last: Lsn) -> Result<(u32, u32, u32, u32)> {
-        if first < self.first || first > last || last > self.last { return Err(malformed()); }
-        let from = (first.0 - self.first.0) as u32;
-        let to = (last.0 - self.first.0) as u32;
-        let (a, b) = self.openings().span(from, to).ok_or_else(malformed)?;
-        Ok((from, to, a, b))
+        self.opening_cuts(first, last).ok_or_else(malformed)
     }
 
     pub fn opening_offsets(&self, first: Lsn, last: Lsn) -> Result<Range<u64>> {
@@ -246,6 +242,22 @@ pub(crate) mod tests {
         let length = HEADER_BYTES + u64::from(genesis_bytes) + u64::from((count - 1) / 256) * 4
             + (last - first) * 4 + u64::from(opening_bytes) + u64::from(count) * BATCH_SEAL_BYTES as u64;
         Header::decode(&bytes, length, Lsn(first), Lsn(last))
+    }
+
+    #[test]
+    fn opening_cuts_rebase_before_narrowing_and_omit_both_outer_endpoints() {
+        let end = u64::MAX;
+        let mut h = Header {
+            first: Lsn(end - 2), last: Lsn(end), count: 1, genesis_bytes: 1, opening_bytes: 1000, birth: false,
+        };
+        assert_eq!(h.opening_cuts(h.first, h.last), Some((0, 2, 0, 2)));
+        assert_eq!(h.opening_cuts(h.last, h.last), Some((2, 2, 1, 2)));
+        assert_eq!(h.opening_cuts(Lsn(end - 1), Lsn(end - 1)), Some((1, 1, 0, 2)));
+        assert_eq!(h.opening_cuts(h.last, h.first), None);
+        assert_eq!(h.opening_cuts(Lsn(end - 3), h.last), None);
+        h.last = h.first;
+        assert_eq!(h.opening_cuts(h.first, h.last), Some((0, 0, 0, 0)));
+        assert_eq!(h.opening_cuts(h.first, Lsn(end)), None);
     }
 
     #[test]

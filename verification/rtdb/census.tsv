@@ -2756,9 +2756,9 @@ rust/crates/log/src/scoped_head/replaced_members.rs	rust/crates/log	kernel	4	0	0
 rust/crates/log/src/scoped_head/restore.rs	rust/crates/log	kernel	28	25	1	0	0	0	0	0	0	2	26	0	segment_collection
 rust/crates/log/src/scoped_head/restore_debt.rs	rust/crates/log	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	restore_spans
 rust/crates/log/src/scoped_head/revision.rs	rust/crates/log	kernel	5	4	0	0	0	0	0	0	0	1	4	0	restore_spans;segment_collection
-rust/crates/log/src/seal_pack.rs	rust/crates/log	kernel+test	23	0	0	0	0	11	0	0	11	1	0	0	-
+rust/crates/log/src/seal_pack.rs	rust/crates/log	kernel+test	24	0	0	0	0	7	0	4	12	1	0	0	-
 rust/crates/log/src/seal_pack/cuts.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	packet_cover
-rust/crates/log/src/seal_pack/header.rs	rust/crates/log	kernel	11	11	0	0	0	0	0	0	0	0	11	0	packet_cover
+rust/crates/log/src/seal_pack/header.rs	rust/crates/log	kernel	12	12	0	0	0	0	0	0	0	0	12	0	packet_cover
 rust/crates/log/src/seal_pack/seek.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	packet_cover
 rust/crates/log/src/seal_pack/window.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	0	0	0	2	0	packet_cover
 rust/crates/log/src/sealed_frame.rs	rust/crates/log	kernel+test	62	0	0	19	0	1	0	33	9	0	0	0	-
