@@ -16,7 +16,7 @@ use prost_types::{
 };
 
 use crate::{
-    fields_rule::{self, FieldMemory, FieldRoute, RECURSION_LIMIT},
+    fields_rule::{self, FieldMemory, FieldRoute, FrameFault, RECURSION_LIMIT},
     told::table::{Outside, field_at},
 };
 
@@ -145,8 +145,11 @@ impl<E> Schemas<E> {
                 FieldRoute::Skip => skip_value(wire, tag, &mut fields, memory, &mut walked.memory)?,
                 FieldRoute::TooDeep => return Err(Fault::TooDeep),
                 FieldRoute::Descend { index, remaining } => {
-                    let length = usize::try_from(decode_varint(&mut fields).map_err(Fault::Malformed)?).map_err(|_| Fault::TooLarge)?;
-                    let (body, rest) = fields_rule::nested_frame(fields, length).ok_or(Fault::Truncated)?;
+                    let length = decode_varint(&mut fields).map_err(Fault::Malformed)?;
+                    let (body, rest) = fields_rule::nested_frame(fields, length).map_err(|fault| match fault {
+                        FrameFault::TooLarge => Fault::TooLarge,
+                        FrameFault::Truncated => Fault::Truncated,
+                    })?;
                     let inner = self.check(body, &self.messages[index], admits, remaining)?;
                     walked = fields_rule::merge_walks(walked, inner);
                     fields = rest;
@@ -189,8 +192,8 @@ fn skip_value<'a, E>(wire: WireType, tag: u32, fields: &mut &[u8], memory: Field
 }
 
 fn admit_message<'a, E>(admits: bool, admit: Option<Admit<E>>, bytes: &[u8]) -> Result<(), Fault<'a, E>> {
-    if let (true, Some(admit)) = (admits, admit) {
-        admit(bytes).map_err(Fault::Refused)?;
+    if let Some((check, body)) = fields_rule::admission_input(admits, admit, bytes) {
+        check(body).map_err(Fault::Refused)?;
     }
     Ok(())
 }
@@ -267,10 +270,25 @@ mod tests {
     fn nested_frame_returns_only_the_declared_prefix() {
         let bytes = [0x08, 0x01, 0x10, 0x02];
         for width in 0..=bytes.len() {
-            assert_eq!(crate::fields_rule::nested_frame(&bytes, width), Some(bytes.split_at(width)));
+            assert_eq!(fields_rule::nested_frame(&bytes, width as u64), Ok(bytes.split_at(width)));
         }
-        assert_eq!(crate::fields_rule::nested_frame(&bytes, 5), None);
-        assert_eq!(crate::fields_rule::nested_frame(&bytes, usize::MAX), None);
+        assert_eq!(fields_rule::nested_frame(&bytes, 5), Err(FrameFault::Truncated));
+        assert_eq!(fields_rule::nested_frame(&bytes, usize::MAX as u64), Err(FrameFault::Truncated));
+        for width in [1u64 << 32, u64::MAX] {
+            let fault = if usize::try_from(width).is_err() { FrameFault::TooLarge } else { FrameFault::Truncated };
+            assert_eq!(fields_rule::nested_frame(&bytes, width), Err(fault));
+        }
+    }
+
+    #[test]
+    fn only_a_checking_walk_delivers_the_exact_child_to_its_rule() {
+        let check: Admit<u8> = |bytes| if bytes == [0x08, 0x01] { Err(1) } else { Err(2) };
+        let bytes = [0x08, 0x01, 0x10, 0x02];
+        let (body, rest) = fields_rule::nested_frame(&bytes, 2).unwrap();
+        assert_eq!(admit_message(false, Some(check), body), Ok(()));
+        assert_eq!(admit_message::<u8>(true, None, body), Ok(()));
+        assert_eq!(admit_message(true, Some(check), body), Err(Fault::Refused(1)));
+        assert_eq!(rest, [0x10, 0x02]);
     }
 
     #[test]

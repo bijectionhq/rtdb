@@ -54,7 +54,9 @@
     "proof::fields_rule::field_route": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::child_route_preserves_index": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
+    "proof::fields_rule::admission_input": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::nested_frame_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::child_admission_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::laws::row_bound_preserves_identity": "verification/verus/wire_rules/laws.rs",
     "proof::laws::malformed_event_key_never_crosses": "verification/verus/wire_rules/laws.rs",
     "proof::laws::evidence_requires_a_witness": "verification/verus/wire_rules/laws.rs",
@@ -574,6 +576,21 @@
         }
       ]
     },
+    "frame_confuses_truncation_with_overflow": {
+      "defect": "A representable length past the available bytes is reported as an index overflow.",
+      "mutate": [{"file":"rust/crates/wire/src/fields_rule.rs","find":"return Err(FrameFault::Truncated);","replace":"return Err(FrameFault::TooLarge);"}],
+      "expect": [{"file":"rust/crates/wire/src/fields_rule.rs","function":"nested_frame","category":"postcondition not satisfied"}]
+    },
+    "sizing_delivers_a_message": {
+      "defect": "A sizing walk invokes a registered rule before the checking walk.",
+      "mutate": [{"file":"rust/crates/wire/src/fields_rule.rs","find":"match (admits, rule) {","replace":"match (true, rule) {"}],
+      "expect": [{"file":"rust/crates/wire/src/fields_rule.rs","function":"admission_input","category":"postcondition not satisfied"}]
+    },
+    "admission_loses_original_bytes": {
+      "defect": "A callback may receive a different field of the same size.",
+      "mutate": [{"file":"rust/crates/wire/src/fields_rule.rs","find":"rule == Some(pair.0) && pair.1@ == bytes@","replace":"rule == Some(pair.0) && pair.1@.len() == bytes@.len()"}],
+      "expect": [{"file":"verification/verus/wire_rules/laws.rs","function":"child_admission_round_trip","category":"assertion failed"}]
+    },
     "frame_rejects_last_child": {
       "defect": "An exact final frame is refused.",
       "mutate": [
@@ -596,8 +613,8 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/fields_rule.rs",
-          "find": "Some(input.split_at(width))",
-          "replace": "Some(input.split_at(input.len()))"
+          "find": "Ok(input.split_at(width))",
+          "replace": "Ok(input.split_at(input.len()))"
         }
       ],
       "expect": [

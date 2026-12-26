@@ -9603,7 +9603,7 @@ rust/crates/wire/src/error_codec/table.rs	error_table	verus	keep	r-w1-core	Error
 rust/crates/wire/src/fields.rs	told	verus	keep	r-w11-adapter	Reject placed certificate fields before descriptor lookup (told)	design	active
 rust/crates/wire/src/fields.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of fields_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/fields_rule.rs	analytical_admission	verus	keep	r-w11-adapter	The nested walk contributes both count and allocation to analytical page admission (analytical_admission)	design	active
-rust/crates/wire/src/fields_rule.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: protobuf field memory and traversal bounds (Verus wire_rules)	design	active
+rust/crates/wire/src/fields_rule.rs	wire_rules	verus	keep	r-w11-adapter	Protobuf field memory, traversal bounds and M59 length-delimited child and callback byte preservation (Verus wire_rules)	design	active
 rust/crates/wire/src/grpc/pool.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of pool_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/pool_rule.rs	wire_rules	verus	keep	r-w11-adapter	Only the sole pool-target selector reaches decoding, unchanged (wire_rules)	design	active
 rust/crates/wire/src/requirement.rs	codec	verus	keep	r-w11-adapter	Caller of codec: require exact canonical bytes for wire admissions and served revision requirements	inferred	active

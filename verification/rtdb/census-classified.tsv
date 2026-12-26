@@ -34940,7 +34940,7 @@ rust/crates/wire/src/error_codec.rs	proto_duration	shell	passes Duration parts t
 rust/crates/wire/src/error_codec.rs	route_form	shell	maps prost RouteRefusal oneof into table::RouteForm
 rust/crates/wire/src/error_codec.rs	wire_remedy	shell	packs verified table::remedy_form into prost WireRemedy
 rust/crates/wire/src/error_codec.rs	wire_route	shell	maps table::RouteForm into prost RouteRefusal oneof
-rust/crates/wire/src/fields.rs	admit_message	shell	invokes optional message admit callback
+rust/crates/wire/src/fields.rs	admit_message	shell	invokes the selected admission_input callback on exactly the returned frame and maps its typed refusal
 rust/crates/wire/src/fields.rs	check	shell	walks prost wire keys against verified told::table::field_at and fields_rule
 rust/crates/wire/src/fields.rs	collect	shell	indexes nested prost DescriptorProto entries into BTreeMap
 rust/crates/wire/src/fields.rs	collect_descriptor	shell	decodes embedded prost FileDescriptorSet into BTreeMap

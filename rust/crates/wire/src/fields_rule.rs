@@ -238,18 +238,44 @@ pub fn count_step(prior: usize, most: usize) -> (usize, bool) {
     (next, next > most)
 }
 
-/// Partition the remaining input after the length varint without consuming a sibling field.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum FrameFault {
+    TooLarge,
+    Truncated,
+}
+
+/// Check the full varint value before narrowing it to a slice index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        (out is Some) <==> width <= input@.len(),
-        out matches Some(pair) ==> pair.0@ == input@.subrange(0, width as int)
+        (out == Err(FrameFault::TooLarge)) <==> width as int > usize::MAX as int,
+        (out == Err(FrameFault::Truncated)) <==> input@.len() < width && width as int <= usize::MAX as int,
+        (out is Ok) <==> width <= input@.len(),
+        out matches Ok(pair) ==> pair.0@ == input@.subrange(0, width as int)
             && pair.1@ == input@.subrange(width as int, input@.len() as int),
 ))]
-pub fn nested_frame(input: &[u8], width: usize) -> Option<(&[u8], &[u8])> {
-    if width > input.len() {
-        return None;
+pub fn nested_frame(input: &[u8], width: u64) -> Result<(&[u8], &[u8]), FrameFault> {
+    if width as u128 > usize::MAX as u128 {
+        return Err(FrameFault::TooLarge);
     }
-    Some(input.split_at(width))
+    let width = width as usize;
+    if width > input.len() {
+        return Err(FrameFault::Truncated);
+    }
+    Ok(input.split_at(width))
+}
+
+/// The checking walk gives the registered rule the original message. A sizing walk never invokes it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) <==> admits && rule is Some,
+    out matches Some(pair) ==> rule == Some(pair.0) && pair.1@ == bytes@,
+))]
+pub(crate) fn admission_input<T>(admits: bool, rule: Option<T>, bytes: &[u8]) -> Option<(T, &[u8])> {
+    match (admits, rule) {
+        (true, Some(check)) => Some((check, bytes)),
+        (false, _) | (true, None) => None,
+    }
 }
 
 #[derive(Clone, Copy)]

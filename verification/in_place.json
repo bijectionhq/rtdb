@@ -104274,6 +104274,7 @@
         "rtdb_wire::fields_rule::listed_bytes": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::memory_of": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
+        "rtdb_wire::fields_rule::admission_input": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::told::cut::named_form": "rust/crates/wire/src/told/cut.rs",
@@ -104299,6 +104300,18 @@
         "rtdb_wire::told::unit::unit_of": "rust/crates/wire/src/told/unit.rs"
       },
       "controls": {
+        "wire_child_sizing_calls_rule": {
+          "function": "rtdb_wire::fields_rule::admission_input",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "match (admits, rule) {",
+          "replace": "match (true, rule) {"
+        },
+        "wire_child_truncation_as_overflow": {
+          "function": "rtdb_wire::fields_rule::nested_frame",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "return Err(FrameFault::Truncated);",
+          "replace": "return Err(FrameFault::TooLarge);"
+        },
         "admission_rule_accepts_named_as_proved": {
           "function": "rtdb_wire::admission_rule::is_proved_wire",
           "file": "rust/crates/wire/src/admission_rule.rs",

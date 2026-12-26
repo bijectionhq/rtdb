@@ -7,6 +7,7 @@ use crate::admission_rule::{FootprintEvidence, permits_footprint, permits_record
 use crate::admission_rule::{PositionForm, position_form, read_position};
 use crate::admission_rule::{AuthorityForm, authority_form, read_authority};
 use crate::fields_rule::{charge_bytes, charge_each, count_step, descend_depth, field_kind_of, memory_of, WireFieldKind};
+use crate::fields_rule::{admission_input, nested_frame, FrameFault};
 use crate::pool_rule::{check_sole_header, SoleHeaderFault};
 use vstd::prelude::*;
 
@@ -97,21 +98,47 @@ fn admission_proof_separation(is_local: bool)
 }
 
 /// Every valid boundary reconstructs the original bytes and fixes the next field's offset.
-fn nested_frame_round_trip<const N: usize>(input: &[u8], width: usize) {
-    match crate::fields_rule::nested_frame(input, width) {
-        Some((child, rest)) => {
+fn nested_frame_round_trip<const N: usize>(input: &[u8], width: u64) {
+    match nested_frame(input, width) {
+        Ok((child, rest)) => {
             assert(child@.len() == width);
             assert(child@ + rest@ =~= input@);
             match crate::admission_rule::exact_bytes::<N>(child) {
-                None => { assert(width != N); }
+                None => { assert(width as int != N as int); }
                 Some(value) => {
-                    assert(width == N);
+                    assert(width as int == N as int);
                     assert(value@ == child@);
                     assert(value@ + rest@ =~= input@);
                 }
             }
         },
-        None => { assert(width > input@.len()); },
+        Err(FrameFault::TooLarge) => { assert(width as int > usize::MAX as int); },
+        Err(FrameFault::Truncated) => { assert(input@.len() < width as int <= usize::MAX as int); },
+    }
+}
+
+/// M59 at the length-delimited boundary. Reopen an encoded prefix with arbitrary following fields.
+/// The selected rule receives precisely the original child, including an empty one.
+fn child_admission_round_trip(input: &[u8], child: &[u8], following: &[u8], width: u64, rule: u32)
+    requires input@ == child@ + following@, width == child@.len(),
+{
+    match nested_frame(input, width) {
+        Ok((body, rest)) => {
+            assert(body@ =~= child@);
+            assert(rest@ =~= following@);
+            let sizing = admission_input(false, Some(rule), body);
+            let absent = admission_input(true, None::<u32>, body);
+            assert(sizing is None && absent is None);
+            match admission_input(true, Some(rule), body) {
+                Some((selected, delivered)) => {
+                    assert(selected == rule);
+                    assert(delivered@ == child@);
+                    assert(delivered@ + rest@ =~= input@);
+                },
+                None => assert(false),
+            }
+        },
+        Err(_) => assert(false),
     }
 }
 
