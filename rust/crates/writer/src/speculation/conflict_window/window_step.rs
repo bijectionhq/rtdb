@@ -21,8 +21,9 @@ pub(crate) enum WindowVerdict {
 
 /// A write of the receipts table excludes a conflict only with a batch that misses this iid.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> batch_hit == Some(false),
+    ensures out == (batch_hit != Some(false)),
 ))]
+// lean-link: kept_run = RTDB.Writer.KeptRun.receiptConflict
 pub(super) fn receipt_conflict(batch_hit: Option<bool>) -> bool {
     match batch_hit {
         None => true,

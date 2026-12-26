@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_skipped_decision_still_advances",
+    "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+    "find": "if position == at + 1 { Some(position) }",
+    "replace": "if position >= at + 1 { Some(position) }",
+    "theorem": "link_after"
+  },
+  {
+    "name": "a_broken_run_restarts",
+    "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+    "find": "        None => None,\n    }\n}",
+    "replace": "        None => Some(position),\n    }\n}",
+    "theorem": "link_after"
+  },
+  {
+    "name": "a_whole_table_write_counts_as_a_miss",
+    "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+    "find": "ensures out == (batch_hit != Some(false)),",
+    "replace": "ensures out == (batch_hit == Some(true)),",
+    "theorem": "link_receipt_conflict"
+  },
+  {
+    "name": "a_matching_iid_is_ignored",
+    "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+    "find": "ensures out == (batch_hit != Some(false)),",
+    "replace": "ensures out == (batch_hit != Some(true)),",
+    "theorem": "link_receipt_conflict"
+  }
+]

@@ -45,6 +45,7 @@ pub(super) struct KeptRun {
 verus! {
 
 /// The end of a walk after one more decision, at `position`.
+// lean-link: kept_run = RTDB.Writer.KeptRun.nextPosition
 pub(super) open spec fn after(end: Option<u64>, position: u64) -> Option<u64> {
     match end {
         Some(at) => if position == at + 1 { Some(position) } else { None },
