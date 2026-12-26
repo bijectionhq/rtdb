@@ -1871,6 +1871,10 @@ invariant AlignedBirth {
 -- Restoring an unchanged head leaves ancestry, receipt state, deadlines, observations and epochs intact even at the last available position.
 -- The optional retained copy is a distinct child born at that head and consumes one intake epoch without changing the parent.
 -- A family restore compares selection identity and time against the engine under the same exclusive borrow that commits the transition.
+-- It returns the exact displaced head observed under that borrow.
+-- A retained copy belongs to that source even if an inherited erase moved the suspended member beyond its original fence.
+-- The local rewind marker takes its position and logical commit stamp from that source.
+-- Recovery binds the live or retired copy to the exact source and compares the surviving marker with its derived position and stamp.
 -- A terminal split seals the published current head only after every child is distinct, live, directly forked at the named source and has the committed filter.
 -- Only attached forks qualify. A pending preparation, direct member, retired identity or terminal fork cannot qualify, even with a matching host receipt.
 -- Later ordinary drop preserves a terminal decision. Recovery rejects a child retired by expiry or discard before publication.

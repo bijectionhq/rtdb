@@ -464,8 +464,14 @@ impl Families {
 
     pub fn retired_birth(&self, id: Id) -> Option<Birth> { self.retired.get(&id)?.birth() }
 
-    pub fn matches_kept(&self, id: Id, source: FamilyCut) -> bool {
-        self.live_birth(id).or_else(|| self.retired_birth(id)) == Some(Birth::Kept(source))
+    /// An inherited purge can advance the suspended member. Only the exact
+    /// head displaced by this decision can have given birth to the copy.
+    pub fn matches_restore_source(&self, fence: FamilyCut, source: FamilyCut, copy: Option<Id>) -> bool {
+        source.database == fence.database
+            && (source == fence || (source.position > fence.position && source.time > fence.time))
+            && copy.is_none_or(|id| {
+                self.live_birth(id).or_else(|| self.retired_birth(id)) == Some(Birth::Kept(source))
+            })
     }
 
     pub fn len(&self) -> usize { self.members.len() }
@@ -1641,13 +1647,20 @@ mod tests {
         let genesis = db.family_cut();
         directory.control(&mut db, |db| db.publish_control(1, Timestamp(23))).unwrap();
         let prior = db.family_cut();
-        let mut copy = directory.restore(&mut db, genesis, Some(KeptCopy { id: child, token_key: [8; 32] })).unwrap()
-            .copy.unwrap();
+        let decision = directory.restore(&mut db, genesis, Some(KeptCopy { id: child, token_key: [8; 32] })).unwrap();
+        assert_eq!(decision.source, prior);
+        assert_eq!(decision.source.rewind_time(), db.restore_history().last().unwrap().marker_commit);
+        let mut copy = decision.copy.unwrap();
         let bytes = directory.export_full_snapshot_bytes([&db, &copy]).unwrap();
         let keys = BTreeMap::from([(root, [7; 32]), (child, [8; 32])]);
         let (mut opened, members) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
         assert_eq!(opened.parent_cut(root), None);
         assert_eq!(opened.parent_cut(child), Some(prior));
+        assert!(opened.matches_restore_source(genesis, decision.source, Some(child)));
+        assert!(opened.matches_restore_source(prior, decision.source, Some(child)));
+        assert!(!opened.matches_restore_source(genesis, genesis, Some(child)));
+        assert!(!opened.matches_restore_source(genesis, FamilyCut { time: Some(Timestamp(22)), ..prior }, Some(child)));
+        assert!(!opened.matches_restore_source(FamilyCut { database: child, ..genesis }, prior, None));
         assert_eq!(opened.fork_source(child), None);
         assert!(opened.listed_under(child, root));
         assert!(!opened.matches_fork(&members[&child], prior, ForkShare::Branch(None), None).unwrap());
@@ -1657,8 +1670,8 @@ mod tests {
         }
         directory.drop_member(&mut copy).unwrap();
         let retired = Families::reopen(&directory.snapshot().unwrap()).unwrap();
-        assert!(retired.matches_kept(child, prior));
-        assert!(!retired.matches_kept(child, genesis));
+        assert!(retired.matches_restore_source(genesis, prior, Some(child)));
+        assert!(!retired.matches_restore_source(genesis, genesis, Some(child)));
         assert!(!retired.listed_under(child, root));
     }
 

@@ -28,6 +28,12 @@ pub struct FamilyCut {
 }
 
 impl FamilyCut {
+    /// Local family rewinds always take one logical tick from the displaced
+    /// head. The cap's reading belongs to the restored data, not this stamp.
+    pub fn rewind_time(self) -> Option<Timestamp> {
+        LocalClock::Logical.next_stamp(self.time)
+    }
+
     fn agrees(self, other: Self) -> bool {
         family_step::same_family_cut(
             u128::from_be_bytes(self.database), self.position, self.time.map(|stamp| stamp.0),
@@ -268,6 +274,9 @@ impl MemoryDatabase {
 }
 
 pub struct FamilyRestore {
+    /// The exact head under the exclusive borrow immediately before restoring.
+    /// Retain it with the decision, even if a suspension named an older cut.
+    pub source: FamilyCut,
     /// Absent for an unchanged parent even if a copy was requested.
     pub marker: Option<TimedCut>,
     pub copy: Option<MemoryDatabase>,
@@ -699,6 +708,7 @@ impl Families {
     ) -> Result<FamilyRestore, Anomaly> {
         self.require_published(db.id)?;
         self.check_member(db)?;
+        let source = db.family_cut();
         let time = match db.restore_target(selected) {
             RestoreTarget::Invalid => return Err(invalid("Restore selection changed")),
             RestoreTarget::Retired => return Err(Anomaly::from_code(
@@ -706,21 +716,20 @@ impl Families {
             )),
             RestoreTarget::Exhausted => return Err(invalid("Restore position exhausted")),
             RestoreTarget::Unchanged => None,
-            RestoreTarget::Rewind(_) => Some(LocalClock::Logical.next_stamp(db.state.time)
+            RestoreTarget::Rewind(_) => Some(source.rewind_time()
                 .ok_or_else(|| invalid("Restore time exhausted"))?),
         };
         if let Some(copy) = &keep { self.check_child(copy.id)?; }
         let changed = transition_step::takes_turn(time.is_some(), keep.is_some());
         if changed { self.check_turn()?; }
-        let prior = db.family_cut();
         let (cut, copy) = db.restore_member(selected.position, transition_step::named_or(time, Timestamp::MIN), keep)?;
         if changed {
             // Membership, capacity and prior head were checked under the same exclusive borrow.
             let mut turn = self.begin()?;
             turn.observe(db.id, db.head, db.retention.floor)?;
-            if let Some(child) = &copy { turn.register(child, Origin::Kept(prior))?; }
+            if let Some(child) = &copy { turn.register(child, Origin::Kept(source))?; }
         }
-        Ok(FamilyRestore { marker: transition_step::restore_marker(time.is_some(), cut), copy })
+        Ok(FamilyRestore { source, marker: transition_step::restore_marker(time.is_some(), cut), copy })
     }
 }
 

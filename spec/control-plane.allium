@@ -407,7 +407,11 @@ enum RegisterClass {
 -- Recovery consumes each key once and rejects a missing, repeated, changed or unindexed decision.
 -- Starting at the original epoch, each fence belongs to the current writer and each lift consumes that fence at its recorded cut or later.
 -- Repeating the latest lift under a new key keeps its original receipt and writer.
--- An unchanged restore keeps its suspension and a rewind under it advances to the immediate successor at a later marker.
+-- An admitted local restore journals the exact displaced database, position and reading separately from its custody fence.
+-- An inherited erase can advance that source under the same suspension.
+-- An unchanged restore keeps its suspension only at the fence.
+-- A rewind under it advances to the immediate successor with a marker exactly one position after the displaced source.
+-- Recovery also checks the birth of every requested copy against that source, even after the copy retires.
 -- The replayed register must agree with the captured writer and exact standing receipt, or with the writer and position at retirement.
 -- The host checks its seals, custody and the retained native restore markers before serving any retry.
 value SuspensionId {

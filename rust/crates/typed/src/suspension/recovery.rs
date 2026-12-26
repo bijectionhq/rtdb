@@ -90,12 +90,21 @@ impl<W: Writer, S: Clone + Eq, R: Eq> Recovery<W, S, R> {
 
     /// The unchanged order leaves its writer suspended. A rewind installs
     /// the immediate successor and retires the old suspension and lift.
-    pub fn restore(&mut self, writer: W, fence: &S, rewind: Option<(W, u64)>) -> bool {
-        if self.register.writer != writer || self.register.held() != Some(fence) { return false; }
+    /// The journal binds the pre-restore head. Only inherited erases can
+    /// advance it under the fence. A rewind appends exactly one marker.
+    pub fn restore(&mut self, writer: W, fence: &S, cap: u64, source: u64, rewind: Option<(W, u64)>) -> bool {
+        if self.register.writer != writer || self.register.held() != Some(fence)
+            || cap > self.through || source < self.through
+        {
+            return false;
+        }
         if let Some((next, marker)) = rewind {
-            if marker <= self.through || self.register.successor() != Ok(next) { return false; }
+            if cap == source || source.checked_add(1) != Some(marker) || self.register.successor() != Ok(next) { return false; }
             self.register = Standing::serving(next);
             self.through = marker;
+        } else if source != cap {
+            // Custody authorized at most the fence, so a later head cannot be unchanged.
+            return false;
         }
         true
     }
@@ -133,11 +142,27 @@ mod tests {
     }
 
     #[test]
+    fn a_rewind_follows_the_displaced_head_even_when_the_fence_is_older() {
+        let mut turn = Recovery::<Epoch, u8, u8>::begin(Epoch(1));
+        assert!(turn.suspend(Epoch(1), 10, 15));
+        let rewind = Some((Epoch(2), 12));
+        assert!(!turn.restore(Epoch(1), &15, 10, 11, None));
+        assert!(!turn.restore(Epoch(1), &15, 8, 9, Some((Epoch(2), 10))));
+        assert!(!turn.restore(Epoch(1), &15, 8, u64::MAX, Some((Epoch(2), 0))));
+        assert!(!turn.restore(Epoch(1), &15, 8, 10, rewind));
+        assert!(!turn.restore(Epoch(1), &15, 8, 12, rewind));
+        assert!(!turn.restore(Epoch(1), &15, 10, 10, Some((Epoch(2), 11))));
+        assert!(!turn.restore(Epoch(1), &15, 11, 12, Some((Epoch(2), 13))));
+        assert!(turn.restore(Epoch(1), &15, 8, 11, rewind));
+        assert!(turn.matches(&Standing::serving(Epoch(2)), 12));
+    }
+
+    #[test]
     fn recovery_preserves_the_original_lift_and_requires_the_live_fence() {
         let mut turn = Recovery::begin(Epoch(1));
         assert!(turn.suspend(Epoch(1), 5, 15));
-        assert!(!turn.restore(Epoch(1), &16, None));
-        assert!(turn.restore(Epoch(1), &15, None));
+        assert!(!turn.restore(Epoch(1), &16, 5, 5, None));
+        assert!(turn.restore(Epoch(1), &15, 5, 5, None));
         assert!(!turn.resume(Epoch(1), &15, Epoch(3), 5, 10, |_, _| false));
         assert!(turn.resume(Epoch(1), &15, Epoch(2), 5, 10, |_, _| false));
         assert!(!turn.resume(Epoch(1), &17, Epoch(2), 5, 11, |_, _| true));
@@ -148,7 +173,7 @@ mod tests {
         assert!(!turn.suspend(Epoch(2), 4, 17));
         assert!(turn.suspend(Epoch(2), 5, 17));
         assert!(!turn.resume(Epoch(1), &15, Epoch(2), 5, 12, |_, _| true));
-        assert!(turn.restore(Epoch(2), &17, Some((Epoch(3), 6))));
+        assert!(turn.restore(Epoch(2), &17, 4, 5, Some((Epoch(3), 6))));
         assert!(turn.matches(&Standing::serving(Epoch(3)), 6));
         assert!(!turn.ended(Epoch(3), 5));
     }

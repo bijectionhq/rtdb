@@ -871,11 +871,22 @@ structure Register where
   mode : Mode
   deriving DecidableEq
 
+/-- The family directory supplies the exact birth of the named copy, live or
+retired. The authenticated order supplies the displaced source. -/
+structure Source where
+  database : Nat
+  position : Nat
+  reading : Option Int
+  deriving DecidableEq
+
+def matchesCopy (source : Source) (copy : Option Source) : Bool :=
+  decide (copy = none ∨ copy = some source)
+
 inductive Decision where
   | suspend (epoch position fence : Nat)
   | resume (epoch position fence receipt : Nat)
-  | keep (epoch fence : Nat)
-  | rewind (epoch marker fence : Nat)
+  | keep (epoch fence cap : Nat) (source : Source) (copy : Option Source)
+  | rewind (epoch marker fence cap : Nat) (source : Source) (copy : Option Source)
 
 def step (r : Register) (d : Decision) : Option Register :=
   match d with
@@ -887,9 +898,13 @@ def step (r : Register) (d : Decision) : Option Register :=
   | .resume e p f a =>
     if r.mode = .held f ∧ e = r.epoch ∧ r.through ≤ p then some ⟨e + 1, p, .lifted f a⟩
     else if r = ⟨e + 1, p, .lifted f a⟩ then some r else none
-  | .keep e f => if r.epoch = e ∧ r.mode = .held f then some r else none
-  | .rewind e p f =>
-    if r.epoch = e ∧ r.mode = .held f ∧ r.through < p then some ⟨e + 1, p, .serving⟩ else none
+  | .keep e f cap source copy =>
+    if r.epoch = e ∧ r.mode = .held f ∧ r.through = cap ∧ cap = source.position ∧ matchesCopy source copy
+    then some r else none
+  | .rewind e p f cap source copy =>
+    if r.epoch = e ∧ r.mode = .held f ∧ cap ≤ r.through ∧ r.through ≤ source.position ∧ cap < source.position ∧
+        p = source.position + 1 ∧ matchesCopy source copy
+    then some ⟨e + 1, p, .serving⟩ else none
 
 structure Entry where
   key : Nat
@@ -959,6 +974,21 @@ theorem rewind_retires_lift (e p f a : Nat) :
     step ⟨e + 1, p, .serving⟩ (.resume e p f a) = none := by
   simp [step]
 
+/-- Even if an erase advanced the suspended member, the actual birth must
+match the displaced head exactly. An older fence cannot stand in for it. -/
+theorem rewind_copy_iff (e held f cap marker : Nat) (source birth : Source) :
+    step ⟨e, held, .held f⟩ (.rewind e marker f cap source (some birth)) =
+        some ⟨e + 1, marker, .serving⟩ ↔
+      cap ≤ held ∧ held ≤ source.position ∧ cap < source.position ∧ marker = source.position + 1 ∧ birth = source := by
+  simp [step, matchesCopy]
+
+theorem advanced_head_cannot_stay_unchanged (e held f : Nat) (source : Source)
+    (copy : Option Source) (advanced : held < source.position) :
+    step ⟨e, held, .held f⟩ (.keep e f held source copy) = none := by
+  simp [step, Nat.ne_of_lt advanced]
+
+#print axioms rewind_copy_iff
+#print axioms advanced_head_cannot_stay_unchanged
 #print axioms recovery_iff
 #print axioms missing_refused
 #print axioms alias_keeps_writer
