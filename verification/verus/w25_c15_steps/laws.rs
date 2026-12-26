@@ -1,10 +1,45 @@
 //! Consequences of composing the production decisions.
 
+use crate::{duty_step, errors_step, lex, limits, parked_floor_step, range, reads_step, zone_map_step};
 use vstd::prelude::*;
 
 verus! {
 
+fn raw_overflow_wins_even_with_two_bounds(index: usize, lower: &[u8], upper: &[u8]) -> (out: range::Check)
+    requires index + lower@.len() + upper@.len() > 1024,
+    ensures out is Coarsen,
+{
+    range::range_check(index, Some(lower), Some(upper))
+}
 
+fn unbounded_range_still_needs_measurement(index: usize, encoded: usize)
+    requires index <= 1024,
+{
+    let check = range::range_check(index, None, None);
+    assert(check is Measure);
+    let too_large = range::encoded_too_large(Some(encoded));
+    assert(too_large == (encoded > 1024));
+}
+
+fn equal_bounds_survive_but_reversed_bounds_do_not(index: usize, lower: &[u8], upper: &[u8])
+    requires index + lower@.len() + upper@.len() <= 1024,
+{
+    let check = range::range_check(index, Some(lower), Some(upper));
+    assert((check is Coarsen) == lex::precedes(upper@, lower@));
+    proof {
+        if lower@ == upper@ {
+            lex::before_is_precedes(upper@, lower@);
+            lex::order(upper@, lower@);
+            assert(check is Measure);
+        }
+    }
+}
+
+fn a_missing_measurement_never_certifies_the_final_footprint() {
+    let oversized = range::encoded_too_large(None);
+    let fits = limits::footprint_fits(None);
+    assert(!oversized && !fits);
+}
 
 proof fn a_missing_head_is_an_answer_but_not_a_page()
     ensures

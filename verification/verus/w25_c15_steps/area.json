@@ -48,13 +48,15 @@
     "proof::errors_step::size_error": "rust/crates/pg-codec/src/errors_step.rs",
     "proof::errors_step::numeric_overflow": "rust/crates/pg-codec/src/errors_step.rs",
     "proof::errors_step::temporal_overflow": "rust/crates/pg-codec/src/errors_step.rs",
-    "proof::claim_step::bound_bytes": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::range_sizes": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::paired": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::range_check": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::reversed": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::encoded_size": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::measured": "rust/crates/value/src/claim_step.rs",
+    "proof::lex::before_is_precedes": "rust/crates/value/src/lex.rs",
+    "proof::lex::compare": "rust/crates/value/src/lex.rs",
+    "proof::limits::region_fits": "rust/crates/value/src/claim/limits.rs",
+    "proof::limits::footprint_fits": "rust/crates/value/src/claim/limits.rs",
+    "proof::range::charge": "rust/crates/value/src/claim/range.rs",
+    "proof::range::range_check": "rust/crates/value/src/claim/range.rs",
+    "proof::range::encoded_too_large": "rust/crates/value/src/claim/range.rs",
+    "proof::claim_step::bound_size": "rust/crates/value/src/claim_step.rs",
+    "proof::claim_step::bad_range": "rust/crates/value/src/claim_step.rs",
     "proof::claim_step::oversized": "rust/crates/value/src/claim_step.rs",
     "proof::parked_floor_step::cold_image": "rust/crates/writer/src/parked_floor_step.rs",
     "proof::parked_floor_step::end_refusal": "rust/crates/writer/src/parked_floor_step.rs",
@@ -66,6 +68,8 @@
     "proof::parked_floor_step::history_versions": "rust/crates/writer/src/parked_floor_step.rs",
     "proof::laws::raw_overflow_wins_even_with_two_bounds": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::unbounded_range_still_needs_measurement": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::equal_bounds_survive_but_reversed_bounds_do_not": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::a_missing_measurement_never_certifies_the_final_footprint": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::a_missing_head_is_an_answer_but_not_a_page": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::only_one_reader_accepts_a_hold": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::repeating_a_label_preserves_the_mask": "verification/verus/w25_c15_steps/laws.rs",
@@ -76,6 +80,69 @@
     "proof::laws::missing_address_and_bad_wake_key_stay_distinct": "verification/verus/w25_c15_steps/laws.rs"
   },
   "controls": {
+    "w25_c15_unbounded_cost": {
+      "defect": "Charges an absent endpoint as one byte.",
+      "mutate": [{
+        "file": "rust/crates/value/src/claim/range.rs",
+        "find": "Some(bytes) => Some(bytes.len()), None => None",
+        "replace": "Some(bytes) => Some(bytes.len()), None => Some(1)"
+      }],
+      "expect": [{"file": "rust/crates/value/src/claim/range.rs", "function": "charge", "category": "postcondition not satisfied"}]
+    },
+    "w25_c15_upper_cost": {
+      "defect": "Charges the lower bound twice and skips the upper bound.",
+      "mutate": [{
+        "file": "rust/crates/value/src/claim/range.rs",
+        "find": "charge(lower), charge(upper)",
+        "replace": "charge(lower), charge(lower)"
+      }],
+      "expect": [{"file": "rust/crates/value/src/claim/range.rs", "function": "range_check", "category": "postcondition not satisfied"}]
+    },
+    "w25_c15_equal_range": {
+      "defect": "Coarsens a bounded point lookup as if its endpoints were reversed.",
+      "mutate": [{
+        "file": "rust/crates/value/src/claim/range.rs",
+        "find": "Some(matches!(lex::compare(lo, hi), Ordering::Greater))",
+        "replace": "Some(!matches!(lex::compare(lo, hi), Ordering::Less))"
+      }],
+      "expect": [{"file": "rust/crates/value/src/claim/range.rs", "function": "range_check", "category": "postcondition not satisfied"}]
+    },
+    "w25_c15_raw_overflow": {
+      "defect": "Lets a missing order comparison override the raw byte limit.",
+      "mutate": [{
+        "file": "rust/crates/value/src/claim_step.rs",
+        "find": "!fits || match reversed",
+        "replace": "false || match reversed"
+      }],
+      "expect": [{"file": "rust/crates/value/src/claim_step.rs", "function": "bad_range", "category": "postcondition not satisfied"}]
+    },
+    "w25_c15_encoded_size": {
+      "defect": "Counts an extra byte against each serialized region.",
+      "mutate": [{
+        "file": "rust/crates/value/src/claim/range.rs",
+        "find": "limits::region_fits(bytes, 0, 0)",
+        "replace": "limits::region_fits(bytes, 0, 1)"
+      }],
+      "expect": [{"file": "rust/crates/value/src/claim/range.rs", "function": "encoded_too_large", "category": "postcondition not satisfied"}]
+    },
+    "w25_c15_unknown_region_size": {
+      "defect": "Treats a missing region measurement as a measured overflow.",
+      "mutate": [{
+        "file": "rust/crates/value/src/claim_step.rs",
+        "find": "Some(fits) => !fits, None => false",
+        "replace": "Some(fits) => !fits, None => true"
+      }],
+      "expect": [{"file": "rust/crates/value/src/claim_step.rs", "function": "oversized", "category": "postcondition not satisfied"}]
+    },
+    "w25_c15_unknown_footprint": {
+      "defect": "Certifies the final footprint after serialization failed.",
+      "mutate": [{
+        "file": "rust/crates/value/src/claim/limits.rs",
+        "find": "None => false,",
+        "replace": "None => true,"
+      }],
+      "expect": [{"file": "rust/crates/value/src/claim/limits.rs", "function": "footprint_fits", "category": "postcondition not satisfied"}]
+    },
     "w25_c15_duty_require": {
       "defect": "Collapses all missing inputs to the address refusal.",
       "mutate": [

@@ -8649,6 +8649,8 @@ rust/crates/value/src/claim.rs	w24_c18_steps	verus	keep	r-w1-core	W24-C18: Pure 
 rust/crates/value/src/claim.rs	w25_c15_steps	verus	keep	r-w1-core	W25-C15: Claim bounds, desk replies, zone masks, codec diagnostics, parked retention and custody mutations. (w25_c15_steps)	inferred	active
 rust/crates/value/src/claim/limits.rs	claim_limits	verus	keep	r-w1-core	Per-table coarsening and inclusive byte limits for transaction read footprints (claim_limits)	design	active
 rust/crates/value/src/claim/limits.rs	w24_c18_steps	verus	keep	r-w1-core	Shared table admission at the claim boundary (w24_c18_steps)	design	active
+rust/crates/value/src/claim/limits.rs	w25_c15_steps	verus	keep	r-w1-core	Inclusive limits for raw ranges and encoded claims (w25_c15_steps)	design	active
+rust/crates/value/src/claim/range.rs	w25_c15_steps	verus	keep	r-w1-core	Index bounds use stored byte order and each surviving region pays for its full JSON encoding (w25_c15_steps)	design	active
 rust/crates/value/src/claim_step.rs	w24_c18_steps	verus	keep	r-w1-core	W24-C18: Pure decisions for held copies, storage roots, late erases, persisted edits, family images and claim footprints. (w24_c18_steps)	design	active
 rust/crates/value/src/claim_step.rs	w25_c15_steps	verus	keep	r-w1-core	W25-C15: Claim bounds, desk replies, zone masks, codec diagnostics, parked retention and custody mutations. (w25_c15_steps)	design	active
 rust/crates/value/src/codec.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
@@ -9494,6 +9496,7 @@ rust/crates/value/src/lex.rs	w22_c10_steps	verus	keep	r-w1-core	Shared byte orde
 rust/crates/value/src/lex.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	inferred	active
 rust/crates/value/src/lex.rs	w25_c10_steps	verus	keep	r-w1-core	W25-C10: Pure steps for the build side and row counts of a join, the lane that a request names and the rest before a pass, and the exact order of two numbers. (w25_c10_steps)	design	active
 rust/crates/value/src/lex.rs	w25_c11_steps	verus	keep	r-w1-core	Byte order of shortest ordered components (w25_c11_steps)	inferred	active
+rust/crates/value/src/lex.rs	w25_c15_steps	verus	keep	r-w1-core	Stored byte order of the endpoints of a claimed range (w25_c15_steps)	inferred	active
 rust/crates/value/src/lex.rs	walk_ranges	verus	keep	r-w4-query	WALK-RANGES-1: the pages over the rows of a table show each selected row once, in the order of the walk	design	active
 rust/crates/value/src/lex.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active
 rust/crates/value/src/lex.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active

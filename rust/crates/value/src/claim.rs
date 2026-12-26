@@ -35,6 +35,8 @@ impl ClaimRegion {
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod limits;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod range;
 pub use limits::{MAX_FOOTPRINT_BYTES, MAX_REGIONS_PER_TABLE, coarsen_table};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,14 +90,14 @@ fn finish_footprint(tables: BTreeMap<TableRef, Option<BTreeSet<ClaimRegion>>>) -
 }
 
 fn oversized_or_invalid(region: &ClaimRegion) -> bool {
-    if let ClaimRegion::IndexRange { index, lower, upper, .. } = region {
-        let fits = limits::region_fits(
-            index.len(), claim_step::bound_size(lower.as_ref().map(Vec::len)), claim_step::bound_size(upper.as_ref().map(Vec::len)),
-        );
-        let reversed = lower.as_ref().zip(upper.as_ref()).map(|(lower, upper)| lower > upper);
-        if claim_step::bad_range(fits, reversed) { return true; }
+    let check = match region {
+        ClaimRegion::IndexRange { index, lower, upper, .. } => range::range_check(index.len(), lower.as_deref(), upper.as_deref()),
+        ClaimRegion::Table(_) | ClaimRegion::Row { .. } => range::Check::Measure,
+    };
+    match check {
+        range::Check::Coarsen => true,
+        range::Check::Measure => range::encoded_too_large(encoded_len(region).ok()),
     }
-    claim_step::oversized(encoded_len(region).ok().map(|len| limits::region_fits(len, 0, 0)))
 }
 
 fn fits_footprint(regions: &BTreeSet<ClaimRegion>) -> bool {
@@ -149,6 +151,20 @@ mod tests {
         assert!(limits::footprint_fits(Some(16384)));
         assert!(!limits::footprint_fits(Some(16385)));
         assert!(!limits::footprint_fits(None));
+    }
+
+    #[test]
+    fn raw_bounds_precede_the_encoded_region_limit() {
+        use range::{Check, encoded_too_large, range_check};
+        assert_eq!(range_check(1024, None, None), Check::Measure);
+        assert_eq!(range_check(1024, None, Some(b"x")), Check::Coarsen);
+        assert_eq!(range_check(1022, Some(b"x"), Some(b"x")), Check::Measure);
+        assert_eq!(range_check(1021, Some(b"x"), Some(b"x\0")), Check::Measure);
+        assert_eq!(range_check(1021, Some(b"x\0"), Some(b"x")), Check::Coarsen);
+        assert_eq!(range_check(usize::MAX, Some(b"x"), Some(b"y")), Check::Coarsen);
+        assert!(!encoded_too_large(Some(1024)));
+        assert!(encoded_too_large(Some(1025)));
+        assert!(!encoded_too_large(None));
     }
 
     #[test]

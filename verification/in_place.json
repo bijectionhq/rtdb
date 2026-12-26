@@ -104701,6 +104701,9 @@
         "rtdb_value::claim::limits::footprint_fits": "rust/crates/value/src/claim/limits.rs",
         "rtdb_value::claim::limits::may_open_table": "rust/crates/value/src/claim/limits.rs",
         "rtdb_value::claim::limits::region_fits": "rust/crates/value/src/claim/limits.rs",
+        "rtdb_value::claim::range::charge": "rust/crates/value/src/claim/range.rs",
+        "rtdb_value::claim::range::encoded_too_large": "rust/crates/value/src/claim/range.rs",
+        "rtdb_value::claim::range::range_check": "rust/crates/value/src/claim/range.rs",
         "rtdb_value::codec::codec_step::first_byte": "rust/crates/value/src/codec/codec_step.rs",
         "rtdb_value::codec::codec_step::high_word": "rust/crates/value/src/codec/codec_step.rs",
         "rtdb_value::codec::codec_step::holds": "rust/crates/value/src/codec/codec_step.rs",
@@ -110324,6 +110327,24 @@
           "file": "rust/crates/value/src/claim_step.rs",
           "find": "    !fits || match reversed { Some(backwards) => backwards, None => false }\n",
           "replace": "    !fits\n"
+        },
+        "an_unbounded_endpoint_costs_a_byte": {
+          "function": "rtdb_value::claim::range::charge",
+          "file": "rust/crates/value/src/claim/range.rs",
+          "find": "Some(bytes) => Some(bytes.len()), None => None",
+          "replace": "Some(bytes) => Some(bytes.len()), None => Some(1)"
+        },
+        "a_claim_charges_its_lower_bound_twice": {
+          "function": "rtdb_value::claim::range::range_check",
+          "file": "rust/crates/value/src/claim/range.rs",
+          "find": "charge(lower), charge(upper)",
+          "replace": "charge(lower), charge(lower)"
+        },
+        "a_measured_claim_costs_one_extra_byte": {
+          "function": "rtdb_value::claim::range::encoded_too_large",
+          "file": "rust/crates/value/src/claim/range.rs",
+          "find": "limits::region_fits(bytes, 0, 0)",
+          "replace": "limits::region_fits(bytes, 0, 1)"
         },
         "w24_c18_claim_bound_size": {
           "function": "rtdb_value::claim::claim_step::bound_size",
