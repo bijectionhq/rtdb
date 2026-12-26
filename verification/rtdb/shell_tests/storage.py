@@ -296,6 +296,13 @@ class StorageShellTests(ShellCase):
 
     def test_surviving_recovery_holds_after_a_changed_loss_view(self):
         for law, original, mutants in (
+            ("the loss fence needs a live request and a receipt covering that loss before witness confirmation",
+             "loss_step::grant_live(view.now.0, admitted.reader_expires_at.0)", ("true",)),
+            ("the loss fence needs a live request and a receipt covering that loss before witness confirmation",
+             "receipt.fence.loss == *loss, admitted.reader_expires_at.0, receipt.expires_at.0",
+             ("true, admitted.reader_expires_at.0, receipt.expires_at.0", "receipt.fence.loss == *loss, receipt.expires_at.0, receipt.expires_at.0")),
+            ("the loss fence needs a live request and a receipt covering that loss before witness confirmation",
+             "verify.await.map_err(Anomaly::with_prior_use_unknown)?;", ("verify.await?;",)),
             ("surviving evidence checks the exact settled loss and reopens its Cell witness after checking the image",
              "require_same_loss_view(&first, &view)?;", ("",)),
             ("a fenced database cut opens the latest exact manifest and checks the settled generation, judging no time",

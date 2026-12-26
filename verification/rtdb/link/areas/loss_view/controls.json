@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_fence_starts_at_expiry",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+    "find": "    now < requested\n",
+    "replace": "    now <= requested\n",
+    "theorem": "link_may_request"
+  },
+  {
+    "name": "a_renewal_for_another_loss_covers_this_request",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+    "find": "    same_loss && requested <= recorded",
+    "replace": "    requested <= recorded",
+    "theorem": "link_covers_request"
+  },
+  {
     "name": "a_moved_manifest_is_still_accepted",
     "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
     "find": "if head && manifest && writer {",

@@ -1,10 +1,16 @@
 //! What a region calls covered can be imported there, and an operator hears of what can't.
 
 use crate::pass_step::*;
-use crate::loss_step::recheck_spec;
+use crate::loss_step::{covers_request, may_request, recheck_spec};
 use vstd::prelude::*;
 
 verus! {
+
+proof fn fence_covers_the_admitted_interval(now: i64, requested: i64, recorded: i64, same_loss: bool)
+    requires may_request(now, requested), covers_request(same_loss, requested, recorded),
+    ensures same_loss && now < requested <= recorded && now < recorded,
+{
+}
 
 proof fn two_rechecks_keep_the_same_cut(first_head: bool, first_manifest: bool, first_writer: bool, first_cell: bool,
     last_head: bool, last_manifest: bool, last_writer: bool, last_cell: bool,

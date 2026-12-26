@@ -11484,6 +11484,8 @@
         "rtdb_cell::lifecycle::region_recovery::installer::installer_step::route_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
         "rtdb_cell::lifecycle::region_recovery::installer::installer_step::source_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
         "rtdb_cell::lifecycle::region_recovery::installer::installer_step::take_claim": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::loss_step::grant_live": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::loss_step::receipt_covers": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
         "rtdb_cell::lifecycle::region_recovery::loss_step::recheck": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
         "rtdb_cell::lifecycle::region_recovery::partner::partner_step::destination": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
         "rtdb_cell::lifecycle::region_recovery::partner::partner_step::first_segment": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
@@ -11797,6 +11799,18 @@
         "rtdb_cell::store_admission::store_admission_step::turns": "rust/crates/cell/src/store_admission_step.rs"
       },
       "controls": {
+        "loss_fence_at_expiry": {
+          "function": "rtdb_cell::lifecycle::region_recovery::loss_step::grant_live",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "find": "    requested > now",
+          "replace": "    requested >= now"
+        },
+        "loss_fence_accepts_a_shorter_grant": {
+          "function": "rtdb_cell::lifecycle::region_recovery::loss_step::receipt_covers",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "find": "    same_loss && recorded >= requested",
+          "replace": "    same_loss && recorded <= requested"
+        },
         "loss_recheck_forgets_the_writer": {
           "function": "rtdb_cell::lifecycle::region_recovery::loss_step::recheck",
           "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",

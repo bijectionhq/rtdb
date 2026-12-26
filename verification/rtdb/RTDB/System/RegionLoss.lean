@@ -57,6 +57,23 @@ theorem changed_writer_withholds_the_certificate (head manifest cell : Bool) (be
 #print axioms recheck_stable_iff
 #print axioms changed_writer_withholds_the_certificate
 
+/-- Requesting a fence checks the witness observation before the write. -/
+def mayRequest (now requested : Int) : Bool := decide (now < requested)
+
+/-- A later renewal for this loss can cover a shorter request. -/
+def coversRequest (sameLoss : Bool) (requested recorded : Int) : Bool :=
+  sameLoss && decide (requested ≤ recorded)
+
+theorem a_fence_covers_the_admitted_interval {now requested recorded : Int} {sameLoss : Bool}
+    (live : mayRequest now requested = true)
+    (covers : coversRequest sameLoss requested recorded = true) :
+    sameLoss = true ∧ now < recorded := by
+  simp [mayRequest] at live
+  simp [coversRequest] at covers
+  exact ⟨covers.1, Int.lt_of_lt_of_le live covers.2⟩
+
+#print axioms a_fence_covers_the_admitted_interval
+
 open RTDB.Read.ReturnedRegion (Observation observed State.answers a_replaced_region_answers_only_within_the_bound)
 open RTDB.Erase.ReplacedRegion (purges outstanding imported every_loss_of_the_chain_is_recorded
   a_purged_erase_has_no_copy_after_any_number_of_losses)

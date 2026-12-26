@@ -311,14 +311,14 @@ impl RegionalRecovery for RecoveryLifecycle {
         let view = self.view.read_index(&certificate.manifest).await?;
         let cut = verify_cell_cut(&certificate, &loss.source_cell, &view)?;
         loss.check(&cut)?;
-        if admitted.reader_expires_at <= view.now {
+        if !loss_step::grant_live(view.now.0, admitted.reader_expires_at.0) {
             return Err(Anomaly::from_code(
                 Kind::NotFound(NotFoundKind::KeyExpired).code(), "The admitted loss's reader grant has already expired",
             ));
         }
         let receipt = self.writer.fence(&admitted).await?;
         let verify = async {
-            if receipt.fence.loss != *loss || receipt.expires_at < admitted.reader_expires_at {
+            if !loss_step::receipt_covers(receipt.fence.loss == *loss, admitted.reader_expires_at.0, receipt.expires_at.0) {
                 return Err(out_of_scope("The writer receipt belongs to a different declared loss"));
             }
             let view = self.view.read_index(cut.manifest()).await?;
