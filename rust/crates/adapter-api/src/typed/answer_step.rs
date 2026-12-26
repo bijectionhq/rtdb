@@ -21,6 +21,25 @@ pub open spec fn ranked(ranks: Seq<Option<u32>>, components: nat, window: u32) -
 }
 }
 
+/// A Count cursor states both coordinates even for a zero start or delivery count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0@ == key@, out.1 == Some(start), out.2 == Some(delivered),
+))]
+pub(super) fn contributor_fields(key: &[u8], start: i64, delivered: u64) -> (&[u8], Option<i64>, Option<u64>) {
+    (key, Some(start), Some(delivered))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (start is Some && delivered is Some),
+        out matches Some(cursor) ==> cursor.0@ == key@ && Some(cursor.1) == start && Some(cursor.2) == delivered,
+))]
+pub(super) fn contributor_cursor(
+    key: &[u8], start: Option<i64>, delivered: Option<u64>,
+) -> Option<(&[u8], i64, u64)> {
+    Some((key, start?, delivered?))
+}
+
 /// Whether the read asked for no witness. `None` where the answer says so and still carries something to present.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

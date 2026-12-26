@@ -676,18 +676,14 @@ fn contributors_from_wire(page: &proto::CountContributorPage) -> Result<Page, St
 }
 
 pub(crate) fn contributor_position_to_wire(position: &count_contributors::Position) -> proto::query::ContributorPosition {
-    proto::query::ContributorPosition {
-        key: Bytes::copy_from_slice(&position.key),
-        valid_from_micros: Some(position.valid_from),
-        delivered: Some(position.delivered),
-    }
+    let (key, valid_from_micros, delivered) = step::contributor_fields(&position.key, position.valid_from, position.delivered);
+    proto::query::ContributorPosition { key: Bytes::copy_from_slice(key), valid_from_micros, delivered }
 }
 
 pub(crate) fn contributor_position_from_wire(position: &proto::query::ContributorPosition) -> Result<count_contributors::Position, Status> {
-    let (Some(valid_from), Some(delivered)) = (position.valid_from_micros, position.delivered) else {
-        return Err(invalid("a contributor position must name each of its parts"));
-    };
-    Ok(count_contributors::Position { key: position.key.to_vec(), valid_from, delivered })
+    let (key, valid_from, delivered) = step::contributor_cursor(&position.key, position.valid_from_micros, position.delivered)
+        .ok_or_else(|| invalid("a contributor position must name each of its parts"))?;
+    Ok(count_contributors::Position { key: key.to_vec(), valid_from, delivered })
 }
 
 fn ordered_footprint(
@@ -977,6 +973,20 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+
+    #[test]
+    fn contributor_positions_preserve_zero_and_reject_either_missing_coordinate() {
+        for (valid_from, delivered) in [(0, 0), (i64::MIN, u64::MAX), (i64::MAX, 1)] {
+            let cursor = count_contributors::Position { key: vec![0, 255, 0], valid_from, delivered };
+            let mut wire = contributor_position_to_wire(&cursor);
+            assert_eq!(contributor_position_from_wire(&wire).unwrap(), cursor);
+            wire.valid_from_micros = None;
+            assert!(contributor_position_from_wire(&wire).is_err());
+            wire.valid_from_micros = Some(valid_from);
+            wire.delivered = None;
+            assert!(contributor_position_from_wire(&wire).is_err());
+        }
+    }
 
     #[test]
     fn an_empty_nearest_answer_preserves_its_score_schema_and_served_metadata() {

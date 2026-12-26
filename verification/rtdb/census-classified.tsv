@@ -469,8 +469,8 @@ rust/crates/adapter-api/src/typed/answer.rs	check_contributors	shell	Typed answe
 rust/crates/adapter-api/src/typed/answer.rs	check_empty_range	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	check_evidence	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	columnar_answer_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
-rust/crates/adapter-api/src/typed/answer.rs	contributor_position_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
-rust/crates/adapter-api/src/typed/answer.rs	contributor_position_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
+rust/crates/adapter-api/src/typed/answer.rs	contributor_position_from_wire	shell	projects key, valid start and delivered into contributor_cursor and maps absence to a typed refusal
+rust/crates/adapter-api/src/typed/answer.rs	contributor_position_to_wire	shell	copies the three outputs of contributor_fields to the shared page and continuation message
 rust/crates/adapter-api/src/typed/answer.rs	contributors_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	contributors_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	corpus_mode	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer

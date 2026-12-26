@@ -6,6 +6,25 @@ use crate::row_admission_step as rows;
 
 verus! {
 
+/// M59 at the protobuf field boundary for both the answer's next and the request's after.
+fn contributor_round_trip(key: &[u8], start: i64, delivered: u64) {
+    let (bytes, time, count) = answer_step::contributor_fields(key, start, delivered);
+    let opened = answer_step::contributor_cursor(bytes, time, count);
+    assert(opened is Some);
+    if let Some((again, from, seen)) = opened {
+        assert(again@ == key@ && from == start && seen == delivered);
+    }
+}
+
+fn contributor_reencodes(key: &[u8], start: Option<i64>, delivered: Option<u64>) {
+    let opened = answer_step::contributor_cursor(key, start, delivered);
+    assert((opened is None) <==> (start is None || delivered is None));
+    if let Some((bytes, time, count)) = opened {
+        let (again, from, seen) = answer_step::contributor_fields(bytes, time, count);
+        assert(again@ == key@ && from == start && seen == delivered);
+    }
+}
+
 /// No source may claim a full-recall page on an approximate route or after an approximate prefix.
 fn full_recall_binds_the_route(
     route: answer_admission::VectorRouteKind, bound: u64, examined: u64, beyond: u64,

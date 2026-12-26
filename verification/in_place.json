@@ -227,6 +227,8 @@
         "rtdb_adapter_api::status::anomaly::anomaly_step::root_versions": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::same_text": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::components_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "rtdb_adapter_api::typed::answer::answer_step::contributor_cursor": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "rtdb_adapter_api::typed::answer::answer_step::contributor_fields": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::corpus_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::empty_range_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::frequency_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
@@ -1374,6 +1376,18 @@
           "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
           "find": "    2 <= components && components <= most",
           "replace": "    1 <= components && components <= most"
+        },
+        "w14_c01_answer_contributor_cursor": {
+          "function": "rtdb_adapter_api::typed::answer::answer_step::contributor_cursor",
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "Some((key, start?, delivered?))",
+          "replace": "Some((key, start?, match delivered { Some(n) => n, None => 0 }))"
+        },
+        "w14_c01_answer_contributor_fields": {
+          "function": "rtdb_adapter_api::typed::answer::answer_step::contributor_fields",
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "(key, Some(start), Some(delivered))",
+          "replace": "(key, if start == 0 { None } else { Some(start) }, Some(delivered))"
         },
         "w14_c01_answer_corpus_sound": {
           "function": "rtdb_adapter_api::typed::answer::answer_step::corpus_sound",

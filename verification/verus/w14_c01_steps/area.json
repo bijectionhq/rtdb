@@ -69,6 +69,8 @@
     "proof::mover_step::has_room": "rust/crates/cell/src/agent/mover_step.rs",
     "proof::mover_step::moves_before": "rust/crates/cell/src/agent/mover_step.rs",
     "proof::mover_step::left_why": "rust/crates/cell/src/agent/mover_step.rs",
+    "proof::answer_step::contributor_cursor": "rust/crates/adapter-api/src/typed/answer_step.rs",
+    "proof::answer_step::contributor_fields": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::unwitnessed": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::empty_range_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::part_belongs": "rust/crates/adapter-api/src/typed/answer_step.rs",
@@ -109,6 +111,8 @@
     "proof::answer_admission::valid_distance": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::vector_domain": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::vector_consistent": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::laws::contributor_round_trip": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::laws::contributor_reencodes": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::full_recall_binds_the_route": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::nearest_request_matches_answer_bounds": "verification/verus/w14_c01_steps/laws.rs",
     "proof::answer_admission::nearest_cursor_clean": "rust/crates/typed/src/query/answer_admission.rs",
@@ -839,6 +843,32 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w14_c01_answer_contributor_cursor": {
+      "defect": "Open a cursor with no delivery count as a fresh count.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "find": "Some((key, start?, delivered?))",
+        "replace": "Some((key, start?, match delivered { Some(n) => n, None => 0 }))"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "function": "contributor_cursor",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w14_c01_answer_contributor_fields": {
+      "defect": "Lose a stated zero valid start when issuing the next cursor.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "find": "(key, Some(start), Some(delivered))",
+        "replace": "(key, if start == 0 { None } else { Some(start) }, Some(delivered))"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "function": "contributor_fields",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w14_c01_answer_unwitnessed": {
       "defect": "Takes an answer for unwitnessed that carries a record.",

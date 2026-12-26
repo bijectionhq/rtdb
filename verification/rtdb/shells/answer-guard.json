@@ -514,6 +514,8 @@
         "rust/crates/adapter-api/src/typed/answer.rs"
       ],
       "require": {
+        "a count page issues the exact contributor position offered for continuation": "next: page\\.next\\.as_ref\\(\\)\\.map\\(contributor_position_to_wire\\),[\\s\\S]*?fn contributor_position_to_wire\\(position: &count_contributors::Position\\) -> proto::query::ContributorPosition \\{\\s*let \\(key, valid_from_micros, delivered\\) = step::contributor_fields\\(&position\\.key, position\\.valid_from, position\\.delivered\\);\\s*proto::query::ContributorPosition \\{ key: Bytes::copy_from_slice\\(key\\), valid_from_micros, delivered \\}\\s*\\}",
+        "a count page reopens every field of its contributor position before admission": "count_contributors::open\\(&page\\.frames, page\\.next\\.as_ref\\(\\)\\.map\\(contributor_position_from_wire\\)\\.transpose\\(\\)\\?\\)[\\s\\S]*?fn contributor_position_from_wire\\(position: &proto::query::ContributorPosition\\) -> Result<count_contributors::Position, Status> \\{\\s*let \\(key, valid_from, delivered\\) = step::contributor_cursor\\(&position\\.key, position\\.valid_from_micros, position\\.delivered\\)\\s*\\.ok_or_else\\(\\|\\| invalid\\(\"a contributor position must name each of its parts\"\\)\\)\\?;\\s*Ok\\(count_contributors::Position \\{ key: key\\.to_vec\\(\\), valid_from, delivered \\}\\)\\s*\\}",
         "the typed answer codec round trips the opaque recorded answer": "(?s)pub fn answer_to_wire.*?answer\\.recorded_answer\\.clone\\(\\)\\.unwrap_or_default\\(\\),.*?Ok\\(proto::Answer \\{\\s*answer: Some\\(wire\\),\\s*recorded_answer,.*?recorded_answer: \\(!wire\\.recorded_answer\\.is_empty\\(\\)\\)\\.then\\(\\|\\| wire\\.recorded_answer\\.clone\\(\\)\\),"
       }
     },
