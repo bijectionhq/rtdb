@@ -215,7 +215,13 @@ async fn a_pass_that_misses_a_database_keeps_its_cut_and_cannot_drop_it() {
         let shipped = cuts.into_iter().map(ShippedDatabaseCut::for_test).collect();
         publish_cell_cut(&activation_for_test(), CELL, barrier, shipped, serving.as_ref()).await
     };
-    let whole = pass(1, &[(1, 10), (2, 10)], &[]).await.unwrap().manifest;
+    let first = pass(1, &[(1, 10), (2, 10)], &[]).await.unwrap();
+    let whole = first.manifest;
+    let digest = whole.digest().unwrap();
+    let mut wrong = digest;
+    wrong[0] ^= 1;
+    assert!(serving.publish(&whole, wrong).await.is_err());
+    assert_eq!(serving.publish(&whole, digest).await.unwrap(), first.before);
     pass(2, &[], &[Uuid::from_u128(1), damaged]).await.unwrap_err();
     assert_eq!(serving.newest(CELL).await.unwrap().unwrap(), whole, "a pass that certified nothing moves nothing");
 

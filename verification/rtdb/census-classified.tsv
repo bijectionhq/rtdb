@@ -19731,6 +19731,8 @@ rust/crates/keys/src/family_head/recovery/witness.rs	next_barrier	shell	thin rec
 rust/crates/keys/src/family_head/recovery/witness.rs	now	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	parked_cut	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	publication	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/keys/src/family_head/recovery/witness.rs	publish	shell	opens the checked barrier, replays the original mark on both reads and checks its exact pass over the newest point under recovery-certificate
+rust/crates/keys/src/family_head/recovery/witness.rs	publish_manifest	shell	applies publication_step and the predecessor and live bucket checks before advancing the observed record under recovery-certificate
 rust/crates/keys/src/family_head/recovery/witness.rs	published_manifest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	read_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	read_family_revision	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot

@@ -124,4 +124,15 @@ theorem link_declares (unheld newest : Bool) :
 #print axioms link_published
 #print axioms link_declares
 
+theorem link_checked_barrier {B : Type} [Nonempty B] (same : Bool) (barrier : B) :
+    checked_barrier same barrier = RTDB.System.RegionReturn.checkedBarrier same barrier := by
+  cases same <;> simp [checked_barrier, RTDB.System.RegionReturn.checkedBarrier]
+
+theorem link_replay_mark_spec {M : Type} [Nonempty M] (previous : Option (Bool × M)) :
+    replay_mark_spec previous = RTDB.System.RegionReturn.replayMark previous := by
+  rcases previous with _ | ⟨(_ | _), mark⟩ <;> simp [replay_mark_spec, RTDB.System.RegionReturn.replayMark]
+
+#print axioms link_checked_barrier
+#print axioms link_replay_mark_spec
+
 end RTDB.Link.witness_record

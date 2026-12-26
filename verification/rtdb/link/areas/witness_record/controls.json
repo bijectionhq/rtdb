@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_malformed_publication_opens_the_reserved_barrier",
+    "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "find": "if digest_eq { Some(barrier) } else { None }",
+    "replace": "Some(barrier)",
+    "theorem": "link_checked_barrier"
+  },
+  {
+    "name": "publication_replays_another_digest",
+    "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "find": "if entry.0 { Some(entry.1) } else { None }",
+    "replace": "Some(entry.1)",
+    "theorem": "link_replay_mark_spec"
+  },
+  {
     "name": "a_duplicate_listing_confirms_itself",
     "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
     "find": "if !fresh { Registration::Repeated }",

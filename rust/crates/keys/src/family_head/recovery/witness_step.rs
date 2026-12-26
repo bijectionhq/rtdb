@@ -34,14 +34,20 @@ pub enum GiveUpStep {
     WriteGiveUp,
 }
 
-/// Precheck decision before publishing a Cell manifest to the witness.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum PublishPrecheck {
-    BadDigest,
-    Replayed,
-    Proceed,
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: witness_record = RTDB.System.RegionReturn.checkedBarrier
+pub open spec fn checked_barrier<T>(digest_eq: bool, barrier: T) -> Option<T> {
+    if digest_eq { Some(barrier) } else { None }
+}
+
+// lean-link: witness_record = RTDB.System.RegionReturn.replayMark
+pub open spec fn replay_mark_spec<T>(previous: Option<(bool, T)>) -> Option<T> {
+    match previous {
+        Some(entry) => if entry.0 { Some(entry.1) } else { None },
+        None => None,
+    }
+}
 }
 
 /// Overall structural validation verdict for a canonical `FamilyState`.
@@ -189,20 +195,18 @@ pub fn give_up_exposure_step(
     }
 }
 
-/// Precheck for `RecoveryWitness::publish`: refuses mismatched digest and short-circuits exact replay.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is BadDigest <==> !digest_eq,
-        out is Replayed <==> digest_eq && has_previous && prev_digest_eq,
-        out is Proceed <==> digest_eq && !(has_previous && prev_digest_eq),
-))]
-pub fn publish_precheck(digest_eq: bool, has_previous: bool, prev_digest_eq: bool) -> PublishPrecheck {
-    if !digest_eq {
-        PublishPrecheck::BadDigest
-    } else if has_previous && prev_digest_eq {
-        PublishPrecheck::Replayed
-    } else {
-        PublishPrecheck::Proceed
+/// A malformed publication cannot read or replay a reserved barrier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == checked_barrier(digest_eq, barrier)))]
+pub fn publish_precheck<T>(digest_eq: bool, barrier: T) -> Option<T> {
+    if !digest_eq { None } else { Some(barrier) }
+}
+
+/// Both the initial read and a competing publication return the original predecessor on an exact replay.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == replay_mark_spec(previous)))]
+pub fn replay_mark<T>(previous: Option<(bool, T)>) -> Option<T> {
+    match previous {
+        Some((true, before)) => Some(before),
+        Some((false, _)) | None => None,
     }
 }
 

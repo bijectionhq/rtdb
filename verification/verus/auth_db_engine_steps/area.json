@@ -37,6 +37,7 @@
     "proof::witness_step::loss_already_covered": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
     "proof::witness_step::exposure_scope_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
     "proof::witness_step::give_up_exposure_step": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::replay_mark": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
     "proof::witness_step::publish_precheck": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
     "proof::witness_step::barrier_record_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
     "proof::witness_step::publication_record_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
@@ -88,6 +89,40 @@
     "proof::laws::selectivity_bps_floors_at_one": "verification/verus/auth_db_engine_steps/laws.rs"
   },
   "controls": {
+    "witness_replays_another_digest": {
+      "defect": "A different publication returns the held predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "Some((true, before)) => Some(before),\n        Some((false, _)) | None => None,",
+          "replace": "Some((_, before)) => Some(before),\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "replay_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "witness_fails_to_replay": {
+      "defect": "An exact retry loses its original mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "Some((true, before)) => Some(before),",
+          "replace": "Some((true, _)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "function": "replay_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cidr_prefix_max_wrong_v4": {
       "defect": "IPv4 max prefix returns 128.",
       "mutate": [
@@ -467,8 +502,8 @@
       "mutate": [
         {
           "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-          "find": "if !digest_eq {\n        PublishPrecheck::BadDigest",
-          "replace": "if false && !digest_eq {\n        PublishPrecheck::BadDigest"
+          "find": "if !digest_eq { None } else { Some(barrier) }",
+          "replace": "Some(barrier)"
         }
       ],
       "expect": [

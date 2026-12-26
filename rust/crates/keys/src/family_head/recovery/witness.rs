@@ -20,7 +20,7 @@
 //! It destroys nothing either: a bucket's keys go only on a keeper round past its expiry ([`super::buckets::ExpiredBucket`]),
 //! and only such a round rules out the newest publication of a database.
 
-use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt, stream};
@@ -436,6 +436,31 @@ enum CellChange<'a> {
 }
 
 impl CellRecord {
+    fn publish_manifest(
+        &mut self, manifest: &CellManifest, digest: [u8; 32], over: Option<[u8; 32]>,
+        live: &BTreeMap<Uuid, Vec<&LiveBucket>>, now: Timestamp,
+    ) -> Result<IssuerMark> {
+        let lost = !matches!(self.writer, WriterRecord::Serving { admitted: None, .. });
+        let latest = self.latest.as_ref().map(|latest| latest.barrier.get());
+        match record_step::publication_step(lost, latest, manifest.barrier.get()) {
+            PublicationStep::Publish => {}
+            PublicationStep::Stale => return Err(fault("The Cell manifest does not advance the current publication")),
+            PublicationStep::Lost => return Err(writer_fenced()),
+        }
+        if self.latest.as_ref().map(|latest| latest.digest) != over {
+            return Err(Anomaly::from_code(
+                Kind::Conflict(ConflictKind::Conflict).code(), "The newest point of the Cell changed under this publication",
+            ));
+        }
+        let judged: Vec<_> = manifest.certified_here().map(|cut| live_end(cut, live, now)).collect();
+        one_lives(&judged)?;
+        let before = self.head;
+        let position = next_u64(before.position, || fault("Cell witness position exhausted"))?;
+        self.head = ClosureLink { before, position, effect: digest }.after()?;
+        self.latest = Some(PublicationRecord { digest, barrier: manifest.barrier, before, successors: Vec::new() });
+        Ok(before)
+    }
+
     /// Append one non-publication change to the issuer chain and to the latest publication's successors.
     fn link(&mut self, change: &CellChange<'_>) -> Result<()> {
         let effect = Sha256::digest(canonical(CHANGE, change)?).into();
@@ -1092,20 +1117,15 @@ impl CoverageJournal for RecoveryWitness {
     }
 
     async fn publish(&self, manifest: &CellManifest, digest: [u8; 32]) -> Result<IssuerMark> {
-        let digest_eq = manifest.digest()? == digest;
-        let barrier = if digest_eq { self.barrier(&manifest.cell, manifest.barrier).await? } else {
-            return Err(fault("The Cell manifest digest does not check"));
-        };
-        let previous = self.enrolled_cell(&manifest.cell).await?.0.latest;
-        let prev_eq = previous.as_ref().is_some_and(|latest| latest.digest == digest);
-        match witness_step::publish_precheck(digest_eq, previous.is_some(), prev_eq) {
-            witness_step::PublishPrecheck::BadDigest => return Err(fault("The Cell manifest digest does not check")),
-            witness_step::PublishPrecheck::Replayed => {
-                if let Some(latest) = previous { return Ok(latest.before); }
-            }
-            witness_step::PublishPrecheck::Proceed => {}
-        }
-        let over = previous.map(|latest| latest.digest);
+        let requested = witness_step::publish_precheck(manifest.digest()? == digest, manifest.barrier)
+            .ok_or_else(|| fault("The Cell manifest digest does not check"))?;
+        let barrier = self.barrier(&manifest.cell, requested).await?;
+        let replay = |record: &CellRecord| witness_step::replay_mark(
+            record.latest.as_ref().map(|latest| (latest.digest == digest, latest.before)),
+        );
+        let observed = self.enrolled_cell(&manifest.cell).await?.0;
+        if let Some(before) = replay(&observed) { return Ok(before); }
+        let over = observed.latest.map(|latest| latest.digest);
         let previous = match over {
             Some(digest) => Some(self.published_manifest(&manifest.cell, digest).await?),
             None => None,
@@ -1120,26 +1140,8 @@ impl CoverageJournal for RecoveryWitness {
         let live = self.live_buckets_of(&manifest.cell, covered_databases(manifest)).await?;
         let live = super::cell::buckets_by_database(&live);
         self.change_cell(&manifest.cell, |record, now| {
-            let lost = !matches!(record.writer, WriterRecord::Serving { admitted: None, .. });
-            let latest = record.latest.as_ref().map(|latest| latest.barrier.get());
-            match record_step::publication_step(lost, latest, manifest.barrier.get()) {
-                PublicationStep::Publish => {}
-                PublicationStep::Stale => return Err(fault("The Cell manifest does not advance the current publication")),
-                PublicationStep::Lost => return Err(writer_fenced()),
-            }
-            if record.latest.as_ref().map(|latest| latest.digest) != over {
-                return Err(Anomaly::from_code(
-                    Kind::Conflict(ConflictKind::Conflict).code(), "The newest point of the Cell changed under this publication",
-                ));
-            }
-            let judged: Vec<_> = manifest.certified_here().map(|cut| live_end(cut, &live, now)).collect();
-            one_lives(&judged)?;
-            let before = record.head;
-            let position = next_u64(before.position, || fault("Cell witness position exhausted"))?;
-            record.head = ClosureLink { before, position, effect: digest }.after()?;
-            record.latest = Some(PublicationRecord { digest, barrier: manifest.barrier, before, successors: Vec::new() });
-            Ok(before)
-        }, |record| record.latest.as_ref().filter(|latest| latest.digest == digest).map(|latest| latest.before)).await
+            record.publish_manifest(manifest, digest, over, &live, now)
+        }, replay).await
     }
 }
 

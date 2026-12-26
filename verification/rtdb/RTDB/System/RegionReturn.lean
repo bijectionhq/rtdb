@@ -118,6 +118,20 @@ def Pass.over (pass : Pass) (previous : Option Pass) : Pass :=
   { pass with answers := pass.answers.map fun answer =>
       (answer.1, answer.2.or (previous.bind fun point => (point.answers.lookup answer.1).join)) }
 
+/-- A manifest can open only its own reserved barrier.
+The digest check precedes both barrier lookup and replay. -/
+def checkedBarrier {B : Type} (same : Bool) (barrier : B) : Option B :=
+  if same then some barrier else none
+
+/-- Only the newest publication of the exact digest can return its original predecessor. -/
+def replayMark {M : Type} : Option (Bool × M) → Option M
+  | some (true, before) => some before
+  | _ => none
+
+theorem replay_returns_the_original_predecessor {M : Type} (previous : Option (Bool × M)) (before : M) :
+    replayMark previous = some before ↔ previous = some (true, before) := by
+  rcases previous with _ | ⟨(_ | _), mark⟩ <;> simp [replayMark]
+
 inductive Publication where
   | publish
   | stale

@@ -62858,6 +62858,7 @@
         "rtdb_keys::family_head::recovery::witness_step::parked_record_step": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
         "rtdb_keys::family_head::recovery::witness_step::publication_record_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
         "rtdb_keys::family_head::recovery::witness_step::publish_precheck": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+        "rtdb_keys::family_head::recovery::witness_step::replay_mark": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
         "rtdb_keys::family_head::recovery::witness_step::record_size_admitted": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
         "rtdb_keys::family_head::retired_floor::expired": "rust/crates/keys/src/family_head/retired_floor.rs",
         "rtdb_keys::family_head::retired_floor::finite": "rust/crates/keys/src/family_head/retired_floor.rs",
@@ -64576,6 +64577,24 @@
           "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
           "find": "    time <= capture\n",
           "replace": "    time < capture\n"
+        },
+        "witness_replays_another_digest": {
+          "function": "rtdb_keys::family_head::recovery::witness_step::replay_mark",
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "Some((true, before)) => Some(before),\n        Some((false, _)) | None => None,",
+          "replace": "Some((_, before)) => Some(before),\n        None => None,"
+        },
+        "witness_fails_to_replay": {
+          "function": "rtdb_keys::family_head::recovery::witness_step::replay_mark",
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "Some((true, before)) => Some(before),",
+          "replace": "Some((true, _)) => None,"
+        },
+        "witness_publish_precheck_skips_digest": {
+          "function": "rtdb_keys::family_head::recovery::witness_step::publish_precheck",
+          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "find": "if !digest_eq { None } else { Some(barrier) }",
+          "replace": "Some(barrier)"
         },
         "witness_step_barrier_census_ignores_order": {
           "function": "rtdb_keys::family_head::recovery::witness_step::barrier_census_valid",

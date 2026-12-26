@@ -2869,7 +2869,7 @@ rust/crates/keys/src/family_head/recovery/succession_step.rs	rust/crates/keys	ke
 rust/crates/keys/src/family_head/recovery/tests.rs	rust/crates/keys	test	71	0	0	0	0	0	0	0	71	0	0	0	-
 rust/crates/keys/src/family_head/recovery/verified.rs	rust/crates/keys	kernel	21	0	0	11	0	0	0	10	0	0	0	0	-
 rust/crates/keys/src/family_head/recovery/verified_step.rs	rust/crates/keys	kernel+test	10	5	2	0	0	0	0	0	2	1	7	0	w25_c16_steps
-rust/crates/keys/src/family_head/recovery/witness.rs	rust/crates/keys	kernel	90	0	0	17	0	1	0	66	0	6	0	0	-
+rust/crates/keys/src/family_head/recovery/witness.rs	rust/crates/keys	kernel	91	0	0	17	0	0	0	68	0	6	0	0	-
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	rust/crates/keys	kernel	26	0	0	3	0	0	0	23	0	0	0	0	-
 rust/crates/keys/src/family_head/recovery/witness/authority_step.rs	rust/crates/keys	kernel+test	13	10	1	0	0	0	0	0	1	1	11	0	w20_c19_steps;w21_c11_steps
 rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs	rust/crates/keys	kernel	3	2	0	0	0	0	0	0	0	1	2	0	exposure_slot
@@ -2878,7 +2878,7 @@ rust/crates/keys/src/family_head/recovery/witness/memory.rs	rust/crates/keys	out
 rust/crates/keys/src/family_head/recovery/witness/record_step.rs	rust/crates/keys	kernel	29	10	10	0	0	0	0	0	0	9	20	0	witness_record
 rust/crates/keys/src/family_head/recovery/witness/tenure.rs	rust/crates/keys	kernel	10	0	0	2	0	0	0	8	0	0	0	0	-
 rust/crates/keys/src/family_head/recovery/witness/tests.rs	rust/crates/keys	test	45	0	0	0	0	0	0	0	45	0	0	0	-
-rust/crates/keys/src/family_head/recovery/witness_step.rs	rust/crates/keys	kernel	20	15	0	0	0	0	0	0	0	5	15	0	auth_db_engine_steps
+rust/crates/keys/src/family_head/recovery/witness_step.rs	rust/crates/keys	kernel	20	14	2	0	0	0	0	0	0	4	16	0	auth_db_engine_steps
 rust/crates/keys/src/family_head/retired_floor.rs	rust/crates/keys	kernel	10	2	5	0	0	0	0	0	0	3	7	0	retired_floor
 rust/crates/keys/src/family_head/tests.rs	rust/crates/keys	test	38	0	0	0	0	0	0	0	38	0	0	0	-
 rust/crates/keys/src/family_key_run.rs	rust/crates/keys	kernel	5	2	0	0	0	0	0	0	0	3	1	0	family_key_run
