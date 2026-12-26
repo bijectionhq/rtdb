@@ -3844,7 +3844,7 @@ rust/crates/session/src/capture/capture_step.rs	rust/crates/session	kernel	4	1	2
 rust/crates/session/src/capture/kind.rs	rust/crates/session	kernel	3	2	0	0	0	0	0	0	0	1	2	0	session_values
 rust/crates/session/src/capture_context.rs	rust/crates/session	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/session/src/connection/attached_connection.rs	rust/crates/session	kernel	71	0	0	5	0	1	2	62	0	1	0	0	-
-rust/crates/session/src/connection/attached_connection/attached_connection_step.rs	rust/crates/session	kernel	17	13	0	0	0	0	0	0	0	4	13	0	w12_csde_steps
+rust/crates/session/src/connection/attached_connection/attached_connection_step.rs	rust/crates/session	kernel	15	12	0	0	0	0	0	0	0	3	12	0	w12_csde_steps
 rust/crates/session/src/connection/attached_connection/placement_step.rs	rust/crates/session	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	statement_choices
 rust/crates/session/src/connection/attached_session.rs	rust/crates/session	kernel	4	0	0	2	0	1	1	0	0	0	0	0	-
 rust/crates/session/src/connection/client.rs	rust/crates/session	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
@@ -3871,8 +3871,8 @@ rust/crates/session/src/node_runtime/metrics.rs	rust/crates/session	kernel	3	0	0
 rust/crates/session/src/node_runtime/node_step.rs	rust/crates/session	kernel	11	8	0	0	0	0	0	0	0	3	8	0	w18_c10_steps
 rust/crates/session/src/node_runtime/registry.rs	rust/crates/session	kernel+test	28	0	0	1	0	0	0	13	12	2	0	0	-
 rust/crates/session/src/node_runtime/registry/lease_step.rs	rust/crates/session	kernel	9	9	0	0	0	0	0	0	0	0	9	0	handle_lease
-rust/crates/session/src/portable.rs	rust/crates/session	kernel+test	28	0	0	12	0	6	0	4	5	1	0	0	-
-rust/crates/session/src/portable/floor_step.rs	rust/crates/session	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	session_floor
+rust/crates/session/src/portable.rs	rust/crates/session	kernel+test	28	0	0	12	0	4	0	6	5	1	0	0	-
+rust/crates/session/src/portable/floor_step.rs	rust/crates/session	kernel+test	7	0	3	0	0	0	0	0	2	2	3	0	-
 rust/crates/session/src/restart.rs	rust/crates/session	kernel+test	20	0	0	0	0	0	0	10	10	0	0	0	-
 rust/crates/session/src/restart/step.rs	rust/crates/session	kernel+test	11	1	4	0	0	0	0	0	3	3	5	0	read_restarts
 rust/crates/session/src/restart/told_step.rs	rust/crates/session	kernel+test	6	0	3	0	0	0	0	0	1	2	3	0	-

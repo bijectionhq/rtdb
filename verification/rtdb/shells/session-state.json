@@ -2,6 +2,24 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/connection/attached_connection.rs"
+      ],
+      "require": {
+        "await visibility uses the catalog entry and its own read authorization": "let database = self\\.node\\.catalog\\(\\)\\.database\\(name\\)\\.ok\\(\\);\\s*let same_session = name == self\\.database;\\s*let read_auth = database\\.as_ref\\(\\)\\.is_some_and\\(\\|held\\| \\{\\s*!same_session && self\\.node\\.authorize_attachment\\(held, Right::Read, &self\\.identity\\)\\.is_ok\\(\\)\\s*\\}\\);\\s*let named = await_token_db_visibility\\(database\\.is_some\\(\\), same_session, read_auth\\);\\s*\\(database, named\\)",
+        "only authorized per-database maxima become await floors": "self\\.require_progress_authority\\(\\)\\?;\\s*let mut floor = ReadFloor::default\\(\\);\\s*for \\(name, ids\\) in decode_tx_basis\\(token\\)\\?\\.databases \\{\\s*let \\(database, named\\) = self\\.classify_await_database\\(&name\\);\\s*match \\(floor_named\\(named, ids\\.iter\\(\\)\\.max\\(\\)\\.map\\(\\|id\\| id\\.0\\)\\), database\\) \\{\\s*\\(FloorNamed::Skipped, _\\) \\| \\(_, None\\) => \\{\\}\\s*\\(FloorNamed::BeforeLog, _\\) => return Err\\(Anomaly::from_code\\(crate::errors::INVALID_AWAIT_TOKEN, [^\\n]+\\),\\s*\\(FloorNamed::At\\(version\\), Some\\(database\\)\\) => floor\\.advance\\(Basis::new\\(database\\.database_id\\(\\), version\\)\\),\\s*\\}\\s*\\}\\s*Ok\\(floor\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/portable.rs"
+      ],
+      "require": {
+        "an advance joins the old and new positions of the same database": "let held = self\\.versions\\.get\\(&basis\\.database_id\\(\\)\\)\\.map\\(\\|version\\| version\\.0\\);\\s*if let Some\\(version\\) = raised\\(held, Some\\(basis\\.version\\(\\)\\.0\\)\\) \\{\\s*self\\.versions\\.insert\\(basis\\.database_id\\(\\), Version\\(version\\)\\);\\s*\\}",
+        "every merged floor retains its own database key": "pub fn merge\\(&mut self, other: &Self\\) \\{\\s*for \\(&database, &version\\) in &other\\.versions \\{\\s*self\\.advance\\(Basis::new\\(database, version\\.0\\)\\);\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/visibility.rs"
       ],
       "require": {

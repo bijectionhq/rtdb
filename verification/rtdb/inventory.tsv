@@ -6420,8 +6420,8 @@ rust/crates/session/src/node_runtime/node_step.rs	w18_c10_steps	verus	keep	r-w1-
 rust/crates/session/src/node_runtime/registry.rs	handle_lease	verus	keep	r-w4-query	A vacant slot receives a lease. An unexpired lookup renews it at the clock sample used to test expiry.	design	active
 rust/crates/session/src/node_runtime/registry/lease_step.rs	handle_lease	verus	keep	r-w4-query	A lease charges its identity without wrapping and expires only without a user. Presentation switches from the first to the idle limit and expiry notices preserve fractional seconds.	design	active
 rust/crates/session/src/portable.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
-rust/crates/session/src/portable.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	inferred	active
-rust/crates/session/src/portable/floor_step.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active
+rust/crates/session/src/portable.rs	transaction_basis	verus	keep	r-w1-core	Join every offered floor with the position already held for its own database.	design	active
+rust/crates/session/src/portable/floor_step.rs	session_floor	verus	keep	r-w4-query	Classify visibility before inspecting signed positions and release only the exact floor named in a CutUndone refusal (session_floor)	design	active
 rust/crates/session/src/portable/stored.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
 rust/crates/session/src/restart.rs	loss_told	verus	keep	r-w4-query	LOSS-TOLD	design	active
 rust/crates/session/src/restart.rs	read_restarts	verus	keep	r-w4-query	RTDB.Query: a read that loses a file restarts a bounded number of times, and any other failure is told at once [spec/read.allium; rtdb-session restart]	inferred	active

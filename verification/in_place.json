@@ -83367,7 +83367,6 @@
         "rtdb_session::capture::capture_step::asks_anew": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::capture::capture_step::cleared": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::capture::capture_step::is_stopped": "rust/crates/session/src/capture/capture_step.rs",
-        "rtdb_session::connection::attached_connection::attached_connection_step::await_token_db_visibility": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::caller_issues_snapshot_token": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::check_open_vacant_reopen": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::encoded_await_token_present": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
@@ -83453,6 +83452,7 @@
         "rtdb_session::node_runtime::registry::lease_step::released": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::renew": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::reservation_bytes": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+        "rtdb_session::portable::floor_step::await_token_db_visibility": "rust/crates/session/src/portable/floor_step.rs",
         "rtdb_session::portable::floor_step::floor_named": "rust/crates/session/src/portable/floor_step.rs",
         "rtdb_session::portable::floor_step::lets_go": "rust/crates/session/src/portable/floor_step.rs",
         "rtdb_session::restart::step::coded_loss": "rust/crates/session/src/restart/step.rs",
@@ -84479,11 +84479,23 @@
           "find": "pub fn submit_needs_default_tz(default_tz_empty: bool) -> bool {\n    default_tz_empty\n}",
           "replace": "pub fn submit_needs_default_tz(default_tz_empty: bool) -> bool {\n    !default_tz_empty\n}"
         },
+        "await_token_rejects_the_first_transaction": {
+          "function": "rtdb_session::portable::floor_step::floor_named",
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "find": "if id < 0 { FloorNamed::BeforeLog }",
+          "replace": "if id <= 0 { FloorNamed::BeforeLog }"
+        },
+        "await_token_releases_a_different_floor": {
+          "function": "rtdb_session::portable::floor_step::lets_go",
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "find": "Some(refused) => undone && refused == held,",
+          "replace": "Some(refused) => undone && refused <= held,"
+        },
         "w12_ac_await_db_exposes_hidden": {
-          "function": "rtdb_session::connection::attached_connection::attached_connection_step::await_token_db_visibility",
-          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
-          "find": "    } else {\n        AwaitDbVisibility::Hidden\n    }",
-          "replace": "    } else {\n        AwaitDbVisibility::Readable\n    }"
+          "function": "rtdb_session::portable::floor_step::await_token_db_visibility",
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "find": "    } else {\n        Named::Hidden\n    }",
+          "replace": "    } else {\n        Named::Readable\n    }"
         },
         "w12_ac_check_open_ignores_absent": {
           "function": "rtdb_session::connection::attached_connection::attached_connection_step::check_open_vacant_reopen",

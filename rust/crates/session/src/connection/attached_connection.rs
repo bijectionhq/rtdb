@@ -5,7 +5,7 @@ use rtdb_database::attached::AttachmentGeneration;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::{Cut as Basis, DatabaseId};
 use crate::txn::unasked_step::unasked;
-use crate::portable::{ReadFloor, floor_step::{FloorNamed, Named, floor_named}};
+use crate::portable::{ReadFloor, floor_step::{FloorNamed, Named, await_token_db_visibility, floor_named}};
 use crate::statement::SessionWrites;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryAdmission, QueryContext, ReadSettings};
 use rtdb_sql::RowUse;
@@ -604,11 +604,7 @@ impl SessionPlacement {
         let read_auth = database.as_ref().is_some_and(|held| {
             !same_session && self.node.authorize_attachment(held, Right::Read, &self.identity).is_ok()
         });
-        let named = match attached_connection_step::await_token_db_visibility(database.is_some(), same_session, read_auth) {
-            attached_connection_step::AwaitDbVisibility::Absent => Named::Absent,
-            attached_connection_step::AwaitDbVisibility::Readable => Named::Readable,
-            attached_connection_step::AwaitDbVisibility::Hidden => Named::Hidden,
-        };
+        let named = await_token_db_visibility(database.is_some(), same_session, read_auth);
         (database, named)
     }
 

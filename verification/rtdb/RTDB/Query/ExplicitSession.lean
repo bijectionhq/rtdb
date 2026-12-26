@@ -489,6 +489,40 @@ def zoneTarget : Stands → ZoneTarget
   | .staged _ => .fixed
   | _ => .transaction
 
+inductive AwaitVisibility where
+  | absent
+  | hidden
+  | readable
+
+def awaitVisibility : Bool → Bool → Bool → AwaitVisibility
+  | false, _, _ => .absent
+  | true, true, _ | true, false, true => .readable
+  | true, false, false => .hidden
+
+def awaitedPosition : AwaitVisibility → Option Int → Option Int
+  | .readable, highest => highest
+  | .absent, _ | .hidden, _ => none
+
+def releasesFloor (undone : Bool) (refused : Option Nat) (held : Nat) : Prop :=
+  undone = true ∧ refused = some held
+
+theorem an_await_token_cannot_disclose_an_unreadable_database (present : Bool) (highest : Option Int) :
+    awaitedPosition (awaitVisibility present false false) highest = none := by
+  cases present <;> rfl
+
+theorem an_authorized_await_token_keeps_the_signed_position (same authorized : Bool)
+    (canRead : same = true ∨ authorized = true) (highest : Option Int) :
+    awaitedPosition (awaitVisibility true same authorized) highest = highest := by
+  cases same <;> cases authorized <;> simp_all [awaitedPosition, awaitVisibility]
+
+theorem another_refused_snapshot_cannot_drop_the_session_floor (undone : Bool) (refused : Option Nat)
+    (held : Nat) (other : refused ≠ some held) : ¬ releasesFloor undone refused held := by
+  exact fun release => other release.2
+
+#print axioms an_await_token_cannot_disclose_an_unreadable_database
+#print axioms an_authorized_await_token_keeps_the_signed_position
+#print axioms another_refused_snapshot_cannot_drop_the_session_floor
+
 inductive TokenRequest where
   | absent
   | clear

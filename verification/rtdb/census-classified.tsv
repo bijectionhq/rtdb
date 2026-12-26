@@ -26875,11 +26875,11 @@ rust/crates/session/src/connection/attached_connection.rs	cancelled	shell	thin o
 rust/crates/session/src/connection/attached_connection.rs	check_floor_kept	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
 rust/crates/session/src/connection/attached_connection.rs	check_open	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
 rust/crates/session/src/connection/attached_connection.rs	check_submission_basis	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
-rust/crates/session/src/connection/attached_connection.rs	classify_await_database	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
+rust/crates/session/src/connection/attached_connection.rs	classify_await_database	shell	Projects catalog presence, session identity and authorization of this attachment into await_token_db_visibility.
 rust/crates/session/src/connection/attached_connection.rs	commit_transaction	shell	passes the call to submit with the session's identity and placement; open callees: submit (this file), placement (this file)
 rust/crates/session/src/connection/attached_connection.rs	database	shell	passes the placement to attached_database, which decides; open callees: attached_database (this file), placement (this file)
 rust/crates/session/src/connection/attached_connection.rs	database_id	shell	takes the id of the database that database gives
-rust/crates/session/src/connection/attached_connection.rs	decode_await_token	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
+rust/crates/session/src/connection/attached_connection.rs	decode_await_token	shell	Checks progress authority and passes the maximum id to floor_named for each classified database, advancing just that entry.
 rust/crates/session/src/connection/attached_connection.rs	encode_await_token	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
 rust/crates/session/src/connection/attached_connection.rs	finalize_captured_admission	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
 rust/crates/session/src/connection/attached_connection.rs	fresh_prepare_basis	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
@@ -27120,10 +27120,12 @@ rust/crates/session/src/node_runtime/database.rs	require_writable	shell	samples 
 rust/crates/session/src/node_runtime/database.rs	submitted_bytes	shell	one atomic load
 rust/crates/session/src/node_runtime/database.rs	validate_index_spec	shell	passes the registered codec to codec and delegates validation to the plugin
 rust/crates/session/src/node_runtime/metrics.rs	overflow	shell	constructs METRIC_ALLOCATION with fixed wording
+rust/crates/session/src/portable.rs	advance	shell	Projects the held and offered positions into raised and stores the join under the same database. The session-state law binds both table accesses.
 rust/crates/session/src/portable.rs	basis_for	shell	looks the database up in the floor
 rust/crates/session/src/portable.rs	digest	shell	encodes the floor and takes its digest
 rust/crates/session/src/portable.rs	forget	shell	removes the database from the versions map
 rust/crates/session/src/portable.rs	invalid_state	shell	wraps the supplied message in INVALID_PORTABLE_STATE
+rust/crates/session/src/portable.rs	merge	shell	Passes each database and its own version to advance. The session-state law checks the entire traversal.
 rust/crates/session/src/restart.rs	judged_loss	shell	Passes the actual guard to loss_judged_by or reports Told from an unasked lookup. The session-state gate checks the two paths.
 rust/crates/session/src/restart.rs	loss	shell	Projects the typed failure and passes the two code observations to coded_loss. The session-state gate checks the complete projection.
 rust/crates/session/src/restart.rs	loss_judged_by	shell	examines_file gates the lookup, newest_answer interprets it and told chooses the diagnostic. The session-state gate binds both calls to the same loss.

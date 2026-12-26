@@ -2,7 +2,7 @@
 //!
 //! Covers writable-session admission, snapshot-token issuance and restoration checking,
 //! read-selector source routing, key-lookup receipt sourcing, reopen continuation
-//! admission, linearizable inspection detection, await-token visibility and encoding,
+//! admission, linearizable inspection detection, await-token encoding,
 //! open-placement vacancy checking, submission-basis checks, scheduled placement mode,
 //! and linearizable no-writer error mapping.
 //!
@@ -31,16 +31,6 @@ pub enum SelectorSourceKind {
 pub enum LookupReceiptSource {
     Elsewhere,
     OwnLedger,
-}
-
-/// Visibility of a database named in an await token.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum AwaitDbVisibility {
-    Absent,
-    Readable,
-    Hidden,
 }
 
 /// How `SessionPlacement::submit_scheduled` obtains its target attachment.
@@ -129,27 +119,6 @@ pub fn reopen_continues_admitted(generation_continues: bool, read_authorized: bo
 ))]
 pub fn inspection_is_linearizable(has_capture: bool, has_resume_token: bool) -> bool {
     !has_capture && !has_resume_token
-}
-
-/// Classifies a database entry named in an await token as `Absent`, `Readable`, or `Hidden`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        !present ==> (out is Absent),
-        (present && (same_as_session || read_authorized)) ==> (out is Readable),
-        (present && !same_as_session && !read_authorized) ==> (out is Hidden),
-))]
-pub fn await_token_db_visibility(
-    present: bool,
-    same_as_session: bool,
-    read_authorized: bool,
-) -> AwaitDbVisibility {
-    if !present {
-        AwaitDbVisibility::Absent
-    } else if same_as_session || read_authorized {
-        AwaitDbVisibility::Readable
-    } else {
-        AwaitDbVisibility::Hidden
-    }
 }
 
 /// Whether `encode_await_token` produces a non-empty token string.

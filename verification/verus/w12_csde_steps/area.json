@@ -45,7 +45,6 @@
     "proof::attached_connection_step::lookup_receipt_source": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
     "proof::attached_connection_step::reopen_continues_admitted": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
     "proof::attached_connection_step::inspection_is_linearizable": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
-    "proof::attached_connection_step::await_token_db_visibility": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
     "proof::attached_connection_step::encoded_await_token_present": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
     "proof::attached_connection_step::check_open_vacant_reopen": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
     "proof::attached_connection_step::submission_basis_checks_attachment": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
@@ -536,23 +535,6 @@
         {
           "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
           "function": "inspection_is_linearizable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ac_await_db_exposes_hidden": {
-      "defect": "Marks unauthorized database as Readable instead of Hidden.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
-          "find": "    } else {\n        AwaitDbVisibility::Hidden\n    }",
-          "replace": "    } else {\n        AwaitDbVisibility::Readable\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
-          "function": "await_token_db_visibility",
           "category": "postcondition not satisfied"
         }
       ]

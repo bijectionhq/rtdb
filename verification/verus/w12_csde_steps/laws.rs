@@ -84,7 +84,7 @@ fn statement_read_step_invariants_hold(hint_count: usize, param_count: usize) {
 
 /// Attached-connection steps enforce writable checks across node/db/auth, reject
 /// mismatched restored tokens, issue snapshot tokens only to unrestricted session
-/// readers, and hide unauthorized databases in await tokens.
+/// readers, and suppress empty await tokens.
 fn attached_connection_step_invariants_hold(mapped: usize) {
     let mw_ok = attached_connection_step::may_write_admitted(true, true, true);
     let mw_no = attached_connection_step::may_write_admitted(true, false, true);
@@ -100,9 +100,6 @@ fn attached_connection_step_invariants_hold(mapped: usize) {
     let reop_no = attached_connection_step::reopen_continues_admitted(true, false);
     let insp_lin = attached_connection_step::inspection_is_linearizable(false, false);
     let insp_cap = attached_connection_step::inspection_is_linearizable(true, false);
-    let aw_abs = attached_connection_step::await_token_db_visibility(false, true, true);
-    let aw_hid = attached_connection_step::await_token_db_visibility(true, false, false);
-    let aw_rd = attached_connection_step::await_token_db_visibility(true, false, true);
     let enc_emp = attached_connection_step::encoded_await_token_present(true, mapped);
     let open_reop = attached_connection_step::check_open_vacant_reopen(false, true, true);
     let open_occ = attached_connection_step::check_open_vacant_reopen(false, false, true);
@@ -114,7 +111,7 @@ fn attached_connection_step_invariants_hold(mapped: usize) {
     assert(mw_ok && !mw_no && tok_rej && !tok_ok && !iss_wire && iss_sess);
     assert(sel_rest is RestoredToken && sel_exp is ExplicitSelector && sel_asof is AsOfTime);
     assert(lk_else is Elsewhere && lk_own is OwnLedger && !reop_no && insp_lin && !insp_cap);
-    assert(aw_abs is Absent && aw_hid is Hidden && aw_rd is Readable && !enc_emp);
+    assert(!enc_emp);
     assert(open_reop && !open_occ && sub_chk && sched_own is SessionOwn && sched_tgt is AdmitTarget);
     assert(lost_lin && !lost_nonlin);
 }

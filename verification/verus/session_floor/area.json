@@ -8,11 +8,29 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::floor_step::await_token_db_visibility": "rust/crates/session/src/portable/floor_step.rs",
     "proof::floor_step::floor_named": "rust/crates/session/src/portable/floor_step.rs",
     "proof::floor_step::lets_go": "rust/crates/session/src/portable/floor_step.rs",
     "proof::laws::a_hidden_database_is_answered_as_an_absent_one": "verification/verus/session_floor/laws.rs"
   },
   "controls": {
+    "w12_ac_await_db_exposes_hidden": {
+      "defect": "Marks unauthorized database as Readable instead of Hidden.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "find": "    } else {\n        Named::Hidden\n    }",
+          "replace": "    } else {\n        Named::Readable\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/portable/floor_step.rs",
+          "function": "await_token_db_visibility",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_hidden_database_is_told": {
       "defect": "A token that names a database of others is refused if it awaits a transaction before the log, and is passed over if the database is not here.",
       "mutate": [
@@ -35,8 +53,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/portable/floor_step.rs",
-          "find": "if id < 0 {",
-          "replace": "if id < -1 {"
+          "find": "if id < 0 { FloorNamed::BeforeLog }",
+          "replace": "if id < -1 { FloorNamed::BeforeLog }"
         }
       ],
       "expect": [
@@ -69,8 +87,8 @@
       "mutate": [
         {
           "file": "verification/verus/session_floor/laws.rs",
-          "find": "floor_named(Named::Hidden, highest)",
-          "replace": "floor_named(Named::Readable, highest)"
+          "find": "floor_named(hidden, highest)",
+          "replace": "floor_named(readable, highest)"
         }
       ],
       "expect": [

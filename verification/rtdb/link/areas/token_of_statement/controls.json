@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_present_database_is_automatically_readable",
+    "file": "rust/crates/session/src/portable/floor_step.rs",
+    "find": "else if same || authorized { Named::Readable }",
+    "replace": "else if present { Named::Readable }",
+    "theorem": "link_await_token_db_visibility_spec"
+  },
+  {
+    "name": "a_hidden_database_contributes_a_floor",
+    "file": "rust/crates/session/src/portable/floor_step.rs",
+    "find": "if named is Readable { highest }",
+    "replace": "if !(named is Absent) { highest }",
+    "theorem": "link_floor_named_spec"
+  },
+  {
+    "name": "a_refusal_alone_undoes_the_floor",
+    "file": "rust/crates/session/src/portable/floor_step.rs",
+    "find": "refused == Some(held) && undone",
+    "replace": "refused == Some(held)",
+    "theorem": "link_lets_go_spec"
+  },
+  {
     "name": "a_null_setting_names_a_token",
     "file": "rust/crates/session/src/statement_settings/token_step.rs",
     "find": "if present { Asks::Token } else { Asks::NoToken }",

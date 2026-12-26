@@ -5,6 +5,30 @@ namespace RTDB.Link.token_of_statement
 
 open RTDB.Query
 
+private def visibilityOf : ExplicitSession.AwaitVisibility → Named
+  | .absent => .Absent
+  | .hidden => .Hidden
+  | .readable => .Readable
+
+theorem link_await_token_db_visibility_spec (present same authorized : Bool) :
+    await_token_db_visibility_spec present same authorized =
+      visibilityOf (ExplicitSession.awaitVisibility present same authorized) := by
+  cases present <;> cases same <;> cases authorized <;>
+    simp [await_token_db_visibility_spec, visibilityOf, ExplicitSession.awaitVisibility]
+
+theorem link_floor_named_spec (visibility : ExplicitSession.AwaitVisibility) (highest : Option Int) :
+    floor_named_spec (visibilityOf visibility) highest =
+      ExplicitSession.awaitedPosition visibility highest := by
+  cases visibility <;> simp [floor_named_spec, visibilityOf, ExplicitSession.awaitedPosition]
+
+theorem link_lets_go_spec (undone : Bool) (refused : Option Nat) (held : Nat) :
+    lets_go_spec undone refused held ↔ ExplicitSession.releasesFloor undone refused held := by
+  simp [lets_go_spec, ExplicitSession.releasesFloor, and_comm]
+
+#print axioms link_await_token_db_visibility_spec
+#print axioms link_floor_named_spec
+#print axioms link_lets_go_spec
+
 private def asksOf : ExplicitSession.TokenRequest → Asks
   | .absent => .Nothing
   | .clear => .NoToken

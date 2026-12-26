@@ -137,6 +137,23 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("session-state", law, original, (mutant,))
 
+    def test_a_hidden_database_cannot_supply_a_floor_or_disclose_a_negative_id(self):
+        authorize = "await visibility uses the catalog entry and its own read authorization"
+        select = "only authorized per-database maxima become await floors"
+        advance = "an advance joins the old and new positions of the same database"
+        merge = "every merged floor retains its own database key"
+        for law, original, mutant in (
+            (authorize, "same_session = name == self.database", "same_session = true"),
+            (authorize, "await_token_db_visibility(database.is_some(), same_session, read_auth)", "Named::Readable"),
+            (select, "floor_named(named, ids.iter().max()", "floor_named(Named::Readable, ids.iter().max()"),
+            (select, "ids.iter().max().map(|id| id.0)", "ids.iter().min().map(|id| id.0)"),
+            (select, "floor.advance(Basis::new(database.database_id(), version))", "floor.advance(Basis::new([0; 16], version))"),
+            (advance, "raised(held, Some(basis.version().0))", "Some(basis.version().0)"),
+            (advance, "insert(basis.database_id(), Version(version))", "insert([0; 16], Version(version))"),
+            (merge, "self.advance(Basis::new(database, version.0))", "self.advance(Basis::new(database, 0))"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_idle_session_creation_and_commit_report(self):
         diagnose = "commit reports the retained abort diagnosis before synthesizing a missing reason"
         opening = "a new session wraps its own placement and parent cancellation"
