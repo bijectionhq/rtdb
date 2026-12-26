@@ -307,8 +307,9 @@ pub fn told_before(database: DatabaseId, root: u64, after: Option<u64>) -> ToldT
 verus! {
 
 /// An erase that the line of a database committed itself, after it began at `born`, and that was told.
+// lean-link: erase_mark = RTDB.System.Compose.EraseMark.ownTold
 pub open spec fn own_told(born: Option<u64>, told: u64, at: u64) -> bool {
-    born matches Some(born) && born < at && at <= told
+    match born { Some(start) => start < at && at <= told, None => false }
 }
 
 }
@@ -347,10 +348,10 @@ pub fn newest_told(born: Option<u64>, told: ToldThrough, named: &[u64]) -> Optio
 
 /// The erase to look for where a ledger reads as one that never erased: `known`, the newest one that the head shows as told
 /// ([`newest_told`]). A reader that took an entry, listed or retired, found a ledger that is not silent.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(at) ==> read is None && known == Some(at),
-    out is None ==> read is Some || known is None,
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match read { None => known, Some(_) => None }),
 ))]
+// lean-link: erase_mark = RTDB.System.Compose.EraseMark.silentErase
 pub fn silent_erase(read: Option<u64>, known: Option<u64>) -> Option<u64> {
     match read { Some(_) => None, None => known }
 }
@@ -725,6 +726,10 @@ mod tests {
         assert_eq!(silent_erase(None, Some(7)), Some(7));
         assert_eq!(silent_erase(Some(2), Some(7)), None, "a retired entry was read");
         assert_eq!(silent_erase(None, None), None);
+        let newest = newest_told(Some(4), told(9), &[9, 4, 12, 7]);
+        assert_eq!(silent_erase(None, newest), Some(9));
+        assert_eq!(silent_erase(Some(0), newest), None);
+        assert_eq!(silent_erase(None, newest_told(Some(4), told(9), &[4, 10])), None);
     }
 
     #[test]

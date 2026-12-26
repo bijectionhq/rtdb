@@ -122,6 +122,46 @@ theorem root_is_told {l : Ledger} {owed : Option Nat} {through : Nat} (covered :
 
 /-! ## A mark that was lost -/
 
+/-- The erase is strictly after this database's birth and no later than its told cut. -/
+def ownTold (born : Option Nat) (through position : Nat) : Bool :=
+  match born with
+  | none => false
+  | some start => decide (start < position) && decide (position ≤ through)
+
+/-- A listed or retired entry makes the ledger nonempty even at position zero. -/
+def silentErase (read known : Option Nat) : Option Nat :=
+  match read with
+  | none => known
+  | some _ => none
+
+/-- `source` and `latest` express the two directions of `newest_told` for the supplied catalog positions.
+The comparison identifies which erase to investigate.
+Completeness of the catalog is a separate premise. -/
+theorem silent_loss_iff {read known born : Option Nat} {through : Nat} {named : Nat → Prop}
+    (source : ∀ p, known = some p → named p ∧ ownTold born through p = true)
+    (latest : ∀ p, named p → ownTold born through p = true → ∃ q, known = some q ∧ p ≤ q)
+    (q : Nat) :
+    silentErase read known = some q ↔
+      read = none ∧ named q ∧ ownTold born through q = true ∧
+        ∀ p, named p → ownTold born through p = true → p ≤ q := by
+  constructor
+  · intro found
+    cases read with
+    | some _ => simp [silentErase] at found
+    | none =>
+      have same : known = some q := found
+      obtain ⟨member, own⟩ := source q same
+      refine ⟨rfl, member, own, ?_⟩
+      intro p namedP ownP
+      obtain ⟨r, hr, below⟩ := latest p namedP ownP
+      have eq : r = q := Option.some.inj (hr.symm.trans same)
+      exact Nat.le_trans below (Nat.le_of_eq eq)
+  · rintro ⟨rfl, member, own, high⟩
+    obtain ⟨r, hr, below⟩ := latest q member own
+    obtain ⟨namedR, ownR⟩ := source r hr
+    have eq : r = q := Nat.le_antisymm (high r namedR ownR) below
+    exact hr.trans (congrArg some eq)
+
 /-- Lean form of `honest`. -/
 def honestMark (mark : Option Nat) (entries : Nat) (told : Bool) : Bool :=
   mark.isSome || (decide (entries ≤ 1) && !told)
@@ -336,6 +376,7 @@ theorem half_put_back :
   ⟨⟨Or.inr rfl, by decide⟩, fun read => absurd read.2 (by decide)⟩
 
 #print axioms raised_covers
+#print axioms silent_loss_iff
 #print axioms honest_run
 #print axioms put_back
 #print axioms told_is_read

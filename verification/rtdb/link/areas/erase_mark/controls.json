@@ -23,6 +23,27 @@
     "theorem": "link_tells"
   },
   {
+    "name": "birth_belongs_to_child",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "Some(start) => start < at && at <= told, None => false",
+    "replace": "Some(start) => start <= at && at <= told, None => false",
+    "theorem": "link_own_told"
+  },
+  {
+    "name": "exclude_told_cut",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "Some(start) => start < at && at <= told, None => false",
+    "replace": "Some(start) => start < at && at < told, None => false",
+    "theorem": "link_own_told"
+  },
+  {
+    "name": "treat_read_as_silent",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "match read { None => known, Some(_) => None }",
+    "replace": "match read { None => known, Some(_) => known }",
+    "theorem": "link_silent_erase"
+  },
+  {
     "name": "honest_over_two_entries",
     "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "find": "mark is Some || (entries <= 1 && !told)",

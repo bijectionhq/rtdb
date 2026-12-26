@@ -24,6 +24,14 @@ theorem link_tells (mark owed : Option Nat) (at_ : Nat) :
   cases mark <;> cases owed <;>
     simp [tells, reaches, EraseMark.mayTell, EraseMark.reachesTo]
 
+theorem link_own_told (born : Option Nat) (through position : Nat) :
+    own_told born through position ↔ EraseMark.ownTold born through position = true := by
+  cases born <;> simp [own_told, EraseMark.ownTold]
+
+theorem link_silent_erase (read known : Option Nat) :
+    silent_erase read known = EraseMark.silentErase read known := by
+  cases read <;> simp [silent_erase, EraseMark.silentErase]
+
 theorem link_honest (mark : Option Nat) (entries : Nat) (told : Bool) :
     honest mark entries told ↔ EraseMark.honestMark mark entries told = true := by
   cases mark <;> cases told <;> simp [honest, EraseMark.honestMark]
@@ -40,6 +48,8 @@ theorem link_numbers (entries gone listed : Nat) :
 #print axioms link_reaches
 #print axioms link_passes
 #print axioms link_tells
+#print axioms link_own_told
+#print axioms link_silent_erase
 #print axioms link_honest
 #print axioms link_enters
 #print axioms link_numbers

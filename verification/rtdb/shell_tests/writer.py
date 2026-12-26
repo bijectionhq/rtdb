@@ -2084,6 +2084,20 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("shard-flush-erasure", law, original, (replacement,))
 
+    def test_silent_ledger_comparison_uses_the_own_read_and_told_cut(self):
+        read = "silent ledger comparison checks the newest own entry before attempting to restore the mark"
+        candidate = "the silent ledger candidate uses the catalog erases with the recorded birth and the told cut"
+        for law, original, replacement in (
+            (read, "decision::silent_erase(self.newest_read_entry(),", "decision::silent_erase(None,"),
+            (read, "self.told_entry().await?).is_none()", "self.told_entry().await?).is_some()"),
+            (candidate, "head.catalog().last_erases().map(", "head.catalog().last_erases().skip(1).map("),
+            (candidate, "self.born_at().await?.map(|born| born.0),", "Some(0),"),
+            (candidate, "self.told_by_the_log()?, &named",
+             "decision::told_before(DatabaseId::from_uuid(self.database.options.database), u64::MAX, None), &named"),
+            (candidate, "self.told_by_the_log()?, &named", "self.told_by_the_log()?, &[]"),
+        ):
+            self.check_rejected_replacements("shard-flush-erasure", law, original, (replacement,))
+
     def test_flush_merges_and_applies_home_masking_marks(self):
         shell = "shard-flush-erasure"
         for law, original, replacement in (
