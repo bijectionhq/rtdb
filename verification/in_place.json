@@ -24977,6 +24977,7 @@
         "rtdb_database::delivery::egress::egress_step::while_live": "rust/crates/database/src/delivery/egress_step.rs",
         "rtdb_database::delivery::egress::gate::admits_cutoff": "rust/crates/database/src/delivery/egress/gate.rs",
         "rtdb_database::delivery::egress::gate::admits_egress": "rust/crates/database/src/delivery/egress/gate.rs",
+        "rtdb_database::delivery::egress::gate::checked_frame": "rust/crates/database/src/delivery/egress/gate.rs",
         "rtdb_database::delivery::egress::gate::bounded_relay": "rust/crates/database/src/delivery/egress/gate.rs",
         "rtdb_database::feeds::adapter_changes_step::batch_time_source": "rust/crates/database/src/feeds/adapter_changes_step.rs",
         "rtdb_database::feeds::adapter_changes_step::erased_label_reader_may_have_read": "rust/crates/database/src/feeds/adapter_changes_step.rs",
@@ -26459,6 +26460,12 @@
           "file": "rust/crates/database/src/delivery/egress/gate.rs",
           "find": "    !closed && new_live && prior_live",
           "replace": "    !closed && prior_live"
+        },
+        "egress_lapsed_batch_emits": {
+          "function": "rtdb_database::delivery::egress::gate::checked_frame",
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
+          "find": "        None => None,\n        Some(Err(error)) => Some(Err(error)),",
+          "replace": "        None => Some(Ok(frame)),\n        Some(Err(error)) => Some(Err(error)),"
         },
         "egress_a_single_window_is_insufficient": {
           "function": "rtdb_database::delivery::egress::gate::bounded_relay",

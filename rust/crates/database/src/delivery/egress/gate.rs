@@ -22,6 +22,11 @@ pub(super) open spec fn admits_cutoff_spec(closed: bool, new_live: bool, prior_l
 pub(super) open spec fn relay_allowed(windows: usize, limited: bool) -> bool {
     windows > 0 && limited
 }
+
+// lean-link: answer_egress = RTDB.Read.Changes.egressAllowed
+pub(super) open spec fn frame_allowed(inspection: Option<bool>) -> bool {
+    inspection == Some(true)
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
@@ -48,4 +53,22 @@ pub(super) fn admits_cutoff(closed: bool, new_live: bool, prior_live: bool) -> b
 pub(super) fn bounded_relay<T>(windows: usize, limited: Option<T>) -> Option<T> {
     if windows == 0 { return None; }
     limited
+}
+
+/// A lapsed window permits no inspection. A live one preserves the first custody refusal or the original frame.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> inspection is None,
+    (out matches Some(Ok(_))) <==> frame_allowed(match inspection {
+        None => None,
+        Some(check) => Some(check is Ok),
+    }),
+    out matches Some(Ok(sent)) ==> sent == frame,
+    inspection matches Some(Err(error)) ==> out == Some(Err(error)),
+))]
+pub(super) fn checked_frame<T, E>(frame: T, inspection: Option<Result<(), E>>) -> Option<Result<T, E>> {
+    match inspection {
+        None => None,
+        Some(Err(error)) => Some(Err(error)),
+        Some(Ok(())) => Some(Ok(frame)),
+    }
 }

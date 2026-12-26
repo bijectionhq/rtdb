@@ -8353,7 +8353,7 @@ rust/crates/database/src/confirmed_head.rs	of	shell	passes the head that confirm
 rust/crates/database/src/confirmed_head.rs	place_row	shell	passes the confirmed fold, table and key to the transaction placer
 rust/crates/database/src/confirmed_head.rs	require_keyed_history	shell	projects placement and signature availability into handle_step::keyed_history and maps refusal to INCOMPLETE
 rust/crates/database/src/delivery.rs	answer_window	shell	wraps DeliveryDeadline::answer_window on the supplied clocks
-rust/crates/database/src/delivery.rs	bounded_by	shell	delegates clock and window comparisons to DeliveryDeadline
+rust/crates/database/src/delivery.rs	bounded_by	shell	clock_changed checks the port and DeliveryDeadline::limited_to intersects each accepted window
 rust/crates/database/src/delivery.rs	check	shell	forwards the custody check
 rust/crates/database/src/delivery.rs	covers	shell	forwards both deadlines to DeliveryDeadline::covers
 rust/crates/database/src/delivery.rs	deliver	shell	passes the deadline of release_deadline to the inner deliver; open callees: release_deadline (this file)
@@ -8390,7 +8390,9 @@ rust/crates/database/src/delivery/egress.rs	install	shell	After admits_cutoff, s
 rust/crates/database/src/delivery/egress.rs	is_live	shell	stands and admits_egress decide; asks each cutoff and grant
 rust/crates/database/src/delivery/egress.rs	routed_answer_cutoff	shell	meeting decides which cutoffs hold; opens the window and joins two
 rust/crates/database/src/delivery/egress.rs	transport	shell	formats the supplied transport error as ANSWER_EGRESS
+rust/crates/database/src/delivery/egress/stream.rs	cleared	shell	Checks the supplied custody and uses bounded_by to intersect the local answer window with the consumed release.
 rust/crates/database/src/delivery/egress/stream.rs	lapsed	shell	constructs ANSWER_EGRESS for a lapsed release
+rust/crates/database/src/delivery/egress/stream.rs	next_frame	shell	Samples custody only within the cutoff, asks checked_frame and discards the queued tail on either refusal.
 rust/crates/database/src/delivery/egress/stream.rs	unbounded	shell	constructs ANSWER_EGRESS for an unbounded release
 rust/crates/database/src/errors.rs	broken_read	shell	wraps the supplied message in QUERY_EXECUTION_FAILED
 rust/crates/database/src/errors.rs	incomplete_family_member	shell	wraps the supplied message in INCOMPLETE

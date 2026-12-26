@@ -75,8 +75,8 @@
         "rust/crates/database/src/delivery/egress/stream.rs"
       ],
       "require": {
-        "a long-lived stream's batch is bounded by its release and one answer window": "let window = DeliveryCutoff::answer_window\\(Arc::clone\\(&monotonic\\), Arc::clone\\(&wall\\)\\);\\s*let cutoff = release\\.into_bounds\\(\\)\\.into_iter\\(\\)\\.try_fold\\(window, \\|earliest, bound\\| \\{\\s*if !bound\\.applies_to\\(&monotonic\\) \\{\\s*return Err\\(unbounded\\(\\)\\);\\s*\\}[\\s\\S]*?\\.ok_or_else\\(unbounded\\)\\?;\\s*Ok::<_, Anomaly>\\(earliest\\.earlier\\(&cutoff\\)\\)",
-        "no frame of a batch enters its stream after the release lapses": "let frame = self\\.frames\\.pop_front\\(\\)\\?;\\s*if !self\\.cutoff\\.is_live\\(\\) \\{\\s*self\\.frames\\.clear\\(\\);\\s*return Some\\(Err\\(lapsed\\(\\)\\)\\);\\s*\\}\\s*if let Err\\(error\\) = self\\.custody\\.iter\\(\\)\\.try_for_each\\(DeliveryGrant::check\\) \\{\\s*self\\.frames\\.clear\\(\\);\\s*return Some\\(Err\\(error\\)\\);\\s*\\}\\s*Some\\(Ok\\(frame\\)\\)"
+        "a long-lived stream's batch is bounded by its release and one answer window": "let \\(frames, custody\\) = frames\\.into_parts\\(\\);\\s*custody\\.iter\\(\\)\\.try_for_each\\(DeliveryGrant::check\\)\\?;\\s*let window = DeliveryCutoff::answer_window\\(monotonic, wall\\);\\s*let cutoff = window\\.bounded_by\\(&release\\)\\.ok_or_else\\(unbounded\\)\\?;\\s*Ok\\(Self \\{ custody, \\.\\.Self::under\\(frames, cutoff\\) \\}\\)",
+        "no frame of a batch enters its stream after the release lapses": "let frame = self\\.frames\\.pop_front\\(\\)\\?;\\s*let inspection = self\\.cutoff\\.is_live\\(\\)\\.then\\(\\|\\| self\\.custody\\.iter\\(\\)\\.try_for_each\\(DeliveryGrant::check\\)\\);\\s*let result = gate::checked_frame\\(frame, inspection\\)\\.unwrap_or_else\\(\\|\\| Err\\(lapsed\\(\\)\\)\\);\\s*if result\\.is_err\\(\\) \\{\\s*self\\.frames\\.clear\\(\\);\\s*\\}\\s*Some\\(result\\)"
       }
     },
     {
@@ -357,7 +357,7 @@
         "rust/crates/database/src/delivery.rs"
       ],
       "require": {
-        "remote cutoffs keep every authority window": "pub fn bounded_by\\(&self, release: &AnswerRelease\\) \\-> Option<Self> \\{[\\s\\S]*?release\\.windows\\(\\)\\.iter\\(\\)\\.try_fold\\(self\\.clone\\(\\), \\|cutoff, window\\| \\{\\s*if !window\\.applies_to\\(cutoff\\.0\\.monotonic\\(\\)\\) \\{\\s*return None;\\s*\\}\\s*cutoff\\.0\\.limited_to\\(window\\.sampled, window\\.clock, window\\.allowance\\)\\.map\\(Self\\)"
+        "remote cutoffs keep every authority window": "pub fn bounded_by\\(&self, release: &AnswerRelease\\) \\-> Option<Self> \\{[\\s\\S]*?release\\.windows\\(\\)\\.iter\\(\\)\\.try_fold\\(self\\.clone\\(\\), \\|cutoff, window\\| \\{\\s*if delivery_step::clock_changed\\(window\\.applies_to\\(cutoff\\.0\\.monotonic\\(\\)\\)\\) \\{\\s*return None;\\s*\\}\\s*cutoff\\.0\\.limited_to\\(window\\.sampled, window\\.clock, window\\.allowance\\)\\.map\\(Self\\)"
       }
     },
     {

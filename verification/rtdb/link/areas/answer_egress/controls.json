@@ -19,5 +19,12 @@
     "find": "windows > 0 && limited",
     "replace": "limited",
     "theorem": "link_relay_allowed"
+  },
+  {
+    "name": "a_lapsed_batch_skips_inspection_and_emits",
+    "file": "rust/crates/database/src/delivery/egress/gate.rs",
+    "find": "inspection == Some(true)",
+    "replace": "inspection != Some(false)",
+    "theorem": "link_frame_allowed"
   }
 ]

@@ -1,7 +1,8 @@
 {
   "summary": "Fences stream answer-egress admission and deadline tightening on open streams with live deadlines and grants.",
   "caller_sources": [
-    "rust/crates/database/src/delivery/egress.rs"
+    "rust/crates/database/src/delivery/egress.rs",
+    "rust/crates/database/src/delivery/egress/stream.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -10,6 +11,7 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::egress_gate::checked_frame": "rust/crates/database/src/delivery/egress/gate.rs",
     "proof::egress_gate::bounded_relay": "rust/crates/database/src/delivery/egress/gate.rs",
     "proof::egress_gate::admits_egress": "rust/crates/database/src/delivery/egress/gate.rs",
     "proof::egress_gate::admits_cutoff": "rust/crates/database/src/delivery/egress/gate.rs",
@@ -17,6 +19,23 @@
     "proof::cutoff_requires_open_stream_and_live_deadlines": "verification/verus/retained_store_delivery/proof.rs"
   },
   "controls": {
+    "a_frame_ignores_its_custody_refusal": {
+      "defect": "A live window overrides the first failed grant check.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
+          "find": "Some(Err(error)) => Some(Err(error)),",
+          "replace": "Some(Err(_)) => Some(Ok(frame)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
+          "function": "checked_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "relay_reuses_an_unbounded_release": {
       "defect": "The empty intersection is treated as authority to forward a remote cutoff.",
       "mutate": [

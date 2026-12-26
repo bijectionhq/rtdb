@@ -15,6 +15,7 @@ use bijection_effects::{Monotonic, WallClock};
 use rtdb_trust::release::AnswerRelease;
 use rtdb_value::error::{Anomaly, Result};
 
+use super::gate;
 use crate::delivery::{DeliveryCutoff, DeliveryGrant, cleared::Cleared};
 
 /// One batch of a long-lived answer stream's frames, released together by the authority minted for them.
@@ -33,15 +34,8 @@ impl<T> ReleasedFrames<T> {
     ) -> Result<Self> {
         let (frames, custody) = frames.into_parts();
         custody.iter().try_for_each(DeliveryGrant::check)?;
-        let window = DeliveryCutoff::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
-        let cutoff = release.into_bounds().into_iter().try_fold(window, |earliest, bound| {
-            if !bound.applies_to(&monotonic) {
-                return Err(unbounded());
-            }
-            let cutoff = DeliveryCutoff::from_sample(bound.sampled, bound.clock, bound.allowance, Arc::clone(&monotonic), &wall)
-                .ok_or_else(unbounded)?;
-            Ok::<_, Anomaly>(earliest.earlier(&cutoff))
-        })?;
+        let window = DeliveryCutoff::answer_window(monotonic, wall);
+        let cutoff = window.bounded_by(&release).ok_or_else(unbounded)?;
         Ok(Self { custody, ..Self::under(frames, cutoff) })
     }
 
@@ -59,15 +53,12 @@ impl<T> ReleasedFrames<T> {
     /// left.
     pub fn next_frame(&mut self) -> Option<Result<T>> {
         let frame = self.frames.pop_front()?;
-        if !self.cutoff.is_live() {
+        let inspection = self.cutoff.is_live().then(|| self.custody.iter().try_for_each(DeliveryGrant::check));
+        let result = gate::checked_frame(frame, inspection).unwrap_or_else(|| Err(lapsed()));
+        if result.is_err() {
             self.frames.clear();
-            return Some(Err(lapsed()));
         }
-        if let Err(error) = self.custody.iter().try_for_each(DeliveryGrant::check) {
-            self.frames.clear();
-            return Some(Err(error));
-        }
-        Some(Ok(frame))
+        Some(result)
     }
 }
 
@@ -85,6 +76,13 @@ mod tests {
 
     use super::*;
     use crate::delivery::cleared::NoErasable;
+
+    #[test]
+    fn a_frame_keeps_the_custody_refusal_distinct_from_a_lapsed_window() {
+        assert_eq!(gate::checked_frame(13, Some(Err(7))), Some(Err(7)));
+        assert_eq!(gate::checked_frame::<_, u8>(13, None), None);
+        assert_eq!(gate::checked_frame::<_, u8>(13, Some(Ok(()))), Some(Ok(13)));
+    }
 
     #[test]
     fn a_configured_release_still_ends_within_one_answer_window() {

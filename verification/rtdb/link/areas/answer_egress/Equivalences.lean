@@ -23,8 +23,16 @@ theorem link_relay_allowed (windows : List Nat) (limited : Bool) :
     relay_allowed windows.length limited ↔ boundedRelay windows limited := by
   cases windows <;> simp [relay_allowed, boundedRelay]
 
+theorem link_frame_allowed (window : Nat) (bounds : List Nat) (grantsLive : Bool) (now : Nat) :
+    frame_allowed (if now < bounds.foldl min window then some grantsLive else none) ↔
+      egressAllowed false (window :: bounds) grantsLive now := by
+  rw [← held_cutoff_exact]
+  by_cases live : now < bounds.foldl min window <;>
+    simp [frame_allowed, heldAdmits, heldCutoff, live]
+
 #print axioms link_admits_egress_spec
 #print axioms link_admits_cutoff_spec
 #print axioms link_relay_allowed
+#print axioms link_frame_allowed
 
 end RTDB.Link.answer_egress
