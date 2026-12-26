@@ -1537,7 +1537,7 @@ rust/crates/fold-persisted/src/history/named_line/judged_step.rs	rust/crates/fol
 rust/crates/fold-persisted/src/history/named_line/named_step.rs	rust/crates/fold-persisted	kernel	2	1	0	0	0	0	0	0	0	1	1	0	lane_birth;named_step;stated_loss
 rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	named_step
 rust/crates/fold-persisted/src/history/owner_counters.rs	rust/crates/fold-persisted	kernel	29	0	0	3	0	5	0	19	0	2	0	0	-
-rust/crates/fold-persisted/src/history/owner_counters/step.rs	rust/crates/fold-persisted	kernel+test	21	12	0	0	0	0	0	0	4	5	12	0	owner_counter_step
+rust/crates/fold-persisted/src/history/owner_counters/step.rs	rust/crates/fold-persisted	kernel+test	27	16	0	0	0	0	0	0	6	5	16	0	owner_counter_step
 rust/crates/fold-persisted/src/history/owner_counters/tests.rs	rust/crates/fold-persisted	test	12	0	0	0	0	0	0	0	12	0	0	0	-
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	rust/crates/fold-persisted	kernel	13	0	0	0	0	7	0	6	0	0	0	0	-
 rust/crates/fold-persisted/src/history/pins.rs	rust/crates/fold-persisted	kernel+test	47	0	0	0	0	16	0	8	23	0	0	0	-
@@ -4418,7 +4418,7 @@ rust/crates/value/src/algebra/join.rs	rust/crates/value	kernel+test	3	2	0	0	0	0	
 rust/crates/value/src/aligned.rs	rust/crates/value	kernel+test	19	0	0	2	0	9	0	0	7	1	0	0	-
 rust/crates/value/src/aligned/layout.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	aligned_frame
 rust/crates/value/src/bare_variant.rs	rust/crates/value	kernel+test	3	0	0	0	0	1	0	0	2	0	0	0	-
-rust/crates/value/src/big_endian.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	adapter_submit_judge;backfill_span;batch_key;byte_fields;byte_reader;cbor_items;change_reach;codec;cut_line;decided_once;decision_encoding;der_form;domain_epoch;entity_handle;epoch_mask;event_page;event_time;frame_keys;generation_floor;header_image;key_reading;key_state;keyed_message;ordered_selection;own_cut;ranked_answer;reaction_key;receipt_lifetime;reply_inputs;restore_pages;restore_spans;retained_watch_ack;retry_identity;root_frame;row_identity;run_read;schema_text;sealed_place;segment_collection;signed_envelope;staged_payload;stored_keyring;stored_values;system_time;timeline_tree;token_place;unit_set;value_bytes;view_overlay
+rust/crates/value/src/big_endian.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	adapter_submit_judge;backfill_span;batch_key;byte_fields;byte_reader;cbor_items;change_reach;codec;cut_line;decided_once;decision_encoding;der_form;domain_epoch;entity_handle;epoch_mask;event_page;event_time;frame_keys;generation_floor;header_image;key_reading;key_state;keyed_message;ordered_selection;own_cut;owner_counter_step;ranked_answer;reaction_key;receipt_lifetime;reply_inputs;restore_pages;restore_spans;retained_watch_ack;retry_identity;root_frame;row_identity;run_read;schema_text;sealed_place;segment_collection;signed_envelope;staged_payload;stored_keyring;stored_values;system_time;timeline_tree;token_place;unit_set;value_bytes;view_overlay
 rust/crates/value/src/bin_start.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	bin_start;time_bins
 rust/crates/value/src/built_in_schema.rs	rust/crates/value	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
 rust/crates/value/src/byte_difference.rs	rust/crates/value	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
@@ -4633,7 +4633,7 @@ rust/crates/value/src/schema.rs	rust/crates/value	kernel+test	8	0	0	0	0	3	0	0	5	
 rust/crates/value/src/schema/frame.rs	rust/crates/value	kernel	6	5	0	0	0	0	0	0	0	1	5	0	codec;entry;own_cut
 rust/crates/value/src/scratch.rs	rust/crates/value	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
 rust/crates/value/src/settle.rs	rust/crates/value	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
-rust/crates/value/src/signed_bytes.rs	rust/crates/value	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	stored_values;value_bytes
+rust/crates/value/src/signed_bytes.rs	rust/crates/value	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	owner_counter_step;stored_values;value_bytes
 rust/crates/value/src/slice_bound.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	slice_bound
 rust/crates/value/src/span_walk.rs	rust/crates/value	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	pack_walk;whole_walk
 rust/crates/value/src/spatial_geometry.rs	rust/crates/value	kernel+test	5	0	0	0	0	3	0	0	1	1	0	0	-

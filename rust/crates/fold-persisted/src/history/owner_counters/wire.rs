@@ -215,14 +215,14 @@ impl Schema for OwnerCounterSnapshot {
                                     due_micros,
                                     attempt,
                                 } => (
-                                    amount.to_be_bytes().to_vec(),
+                                    step::write_total(*amount),
                                     State::Pending(Pending {
                                         due_micros: *due_micros,
                                         attempt: Some(*attempt),
                                     }),
                                 ),
                                 Image::Parked { amount, cause } => {
-                                    (amount.to_be_bytes().to_vec(), State::Parked(cause.clone()))
+                                    (step::write_total(*amount), State::Parked(cause.clone()))
                                 }
                                 Image::Retired => (Vec::new(), State::Retired(true)),
                             };
@@ -255,30 +255,15 @@ impl Schema for OwnerCounterSnapshot {
             }
             let mut images: ValueLine<Image> = ValueLine::new();
             for wire in counter.images {
-                if wire.version == 0
-                    || images.last().is_some_and(|(previous, image)| {
-                        previous.0 >= wire.version
-                            || matches!(image, Image::Retired | Image::Parked { .. })
-                    })
-                {
+                let previous = images.last().map(|(version, image)| (version.0, matches!(image, Image::Pending { .. })));
+                if !step::follows(previous, wire.version) {
                     return Err(invalid("Invalid owner counter snapshot revision"));
                 }
-                let amount = || -> Result<u128> {
-                    let bytes = wire
-                        .amount
-                        .as_slice()
-                        .try_into()
-                        .map_err(|_| invalid("Invalid owner counter total"))?;
-                    let total = u128::from_be_bytes(bytes);
-                    if total == 0 {
-                        return Err(invalid("Invalid owner counter total"));
-                    }
-                    Ok(total)
-                };
+                let amount = || step::read_total(&wire.amount).ok_or_else(|| invalid("Invalid owner counter total"));
                 let image = match wire.state {
                     Some(State::Pending(pending)) => {
                         let attempt = SNAPSHOT.required(pending.attempt, "the attempt of a pending counter")?;
-                        if pending.due_micros <= 0 || (attempt == 0 && pending.due_micros != close_at_micros) {
+                        if !step::pending_time(pending.due_micros, attempt, close_at_micros) {
                             return Err(invalid("Invalid owner counter snapshot state"));
                         }
                         Image::Pending {

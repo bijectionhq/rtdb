@@ -1,5 +1,5 @@
 {
-  "summary": "When an owner counter is due and what a decision may do with it. A counter that a page gives as closed is one that a settlement at the same floor accepts, for both take its due time from one function. A settlement that ends a counter of another tenure waits for no retry. The page names the earliest time at which another one closes. A retry is the next attempt at a time that fits. An actor opens no counter above its quota, and an add to one that stands is never refused for it.",
+  "summary": "When an owner counter is due and what a decision may do with it. A counter that a page gives as closed is one that a settlement at the same floor accepts, for both take its due time from one function. A settlement that ends a counter of another tenure waits for no retry. The page names the earliest time at which another one closes. A retry is the next attempt at a time that fits. An actor opens no counter above its quota, and an add to one that stands is never refused for it. A snapshot preserves all 128 bits of a positive total and accepts only its canonical bytes. Only pending images can have successors, at strictly increasing revisions, and the first attempt is due at the closing time.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/fold-persisted/src/history/owner_counters/wire.rs"
@@ -17,7 +17,13 @@
     "proof::step::visit_pending": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::retried": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::next_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
-    "proof::step::has_room": "rust/crates/fold-persisted/src/history/owner_counters/step.rs"
+    "proof::step::has_room": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::write_total": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::read_total": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::follows": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::pending_time": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::total_round_trip": "verification/verus/owner_counter_step/proof.rs",
+    "proof::total_canonical": "verification/verus/owner_counter_step/proof.rs"
   },
   "controls": {
     "settlement_discards_adds": {
@@ -186,6 +192,91 @@
         {
           "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
           "function": "next_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "total_truncated": {
+      "defect": "The snapshot writes only the low 64 bits of a counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "signed_bytes::encode(total as i128)",
+          "replace": "signed_bytes::encode(total as u64 as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "write_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_total": {
+      "defect": "A zero amount is accepted as an outstanding debt.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if total == 0 { None } else { Some(total) }",
+          "replace": "Some(total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "read_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_retired": {
+      "defect": "A new revision can follow a terminal counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "pending && revision > last",
+          "replace": "revision > last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_revision": {
+      "defect": "A snapshot rewrites a counter at the same revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "pending && revision > last",
+          "replace": "pending && revision >= last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_first_attempt": {
+      "defect": "A first attempt can precede the closing time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "attempt != 0 || due_micros == close_at",
+          "replace": "attempt != 0 || due_micros <= close_at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "pending_time",
           "category": "postcondition not satisfied"
         }
       ]

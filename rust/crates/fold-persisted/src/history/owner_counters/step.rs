@@ -3,6 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::signed_bytes;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -43,6 +44,56 @@ fn edits_keep_their_payload_and_refuse_mixed_batches() {
     assert!(edit(None::<u8>, false, Some(9), Some(-1)).is_none());
     assert!(edit(Some(7), false, Some(9), Some(-1)).is_none());
     assert!(edit(Some(7), true, None::<u8>, None).is_none());
+}
+
+/// A total uses all 128 bits of the big-endian word, including its high bit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == signed_bytes::bytes(total as i128),
+    out@.len() == 16,
+))]
+pub(super) fn write_total(total: u128) -> Vec<u8> {
+    #[cfg(verus_keep_ghost)]
+    proof! { signed_bytes::sixteen_bytes(total as i128); }
+    signed_bytes::encode(total as i128)
+}
+
+/// Only a positive total can be pending or parked. A retired counter has no amount field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> data@.len() == 16 && data@ != signed_bytes::bytes(0i128),
+    out matches Some(total) ==> total > 0 && data@ == signed_bytes::bytes(total as i128),
+))]
+pub(super) fn read_total(data: &[u8]) -> Option<u128> {
+    let Some(word) = signed_bytes::read(data) else { return None };
+    let total = word as u128;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((word as u128) as i128 == word) by (bit_vector);
+        if data@ == signed_bytes::bytes(0i128) { signed_bytes::one_number(word, 0i128); }
+    }
+    if total == 0 { None } else { Some(total) }
+}
+
+/// Snapshot histories start at a positive revision and never resume after retirement or parking.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (revision > 0 && match previous {
+        None => true,
+        Some((last, pending)) => pending && last < revision,
+    }),
+))]
+pub(super) fn follows(previous: Option<(u64, bool)>, revision: u64) -> bool {
+    if revision == 0 { return false; }
+    match previous {
+        None => true,
+        Some((last, pending)) => pending && revision > last,
+    }
+}
+
+/// Before the first attempt a counter comes due exactly at its closing time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> due_micros > 0 && (attempt == 0 ==> due_micros == close_at),
+))]
+pub(super) fn pending_time(due_micros: i64, attempt: u32, close_at: i64) -> bool {
+    due_micros > 0 && (attempt != 0 || due_micros == close_at)
 }
 
 /// When a counter is due. One that no attempt settled yet is due at once under another tenure than the one that it was opened in,
@@ -283,6 +334,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn snapshot_totals_preserve_the_high_bit_and_require_a_positive_full_word() {
+        for total in [1, u64::MAX as u128, 1u128 << 64, 1u128 << 127, u128::MAX] {
+            assert_eq!(write_total(total), total.to_be_bytes());
+            assert_eq!(read_total(&total.to_be_bytes()), Some(total));
+        }
+        assert_eq!([read_total(&[]), read_total(&[1; 15]), read_total(&[0; 16]), read_total(&[1; 17])], [None; 4]);
+    }
+
+    #[test]
+    fn only_a_pending_snapshot_image_can_have_a_later_revision() {
+        assert!(!follows(None, 0) && follows(None, 1));
+        assert!(!follows(Some((1, false)), 2) && !follows(Some((1, true)), 1));
+        assert!(follows(Some((1, true)), 2));
+        assert!(pending_time(5, 0, 5) && !pending_time(6, 0, 5));
+        assert!(pending_time(6, 1, 5) && !pending_time(0, 1, 5));
+    }
+
+    #[test]
     fn a_counter_of_another_tenure_is_due_at_once_until_it_was_tried() {
         assert_eq!((due(true, 9, 0), due(true, 9, 1), due(false, 9, 0)), (i64::MIN, 9, 9));
         assert_eq!((settles_from(true, true, 9, 1), settles_from(false, true, 9, 1), settles_from(true, false, 9, 1)), (i64::MIN, 9, 9));
@@ -313,6 +382,6 @@ mod tests {
     fn a_retry_is_the_next_attempt_at_a_time_that_fits() {
         assert_eq!((retried(1, 2, 10, 5), retried(1, 3, 10, 5), retried(u32::MAX, 0, 10, 5)), (Some(15), None, None));
         assert_eq!((retried(0, 1, i64::MAX, 0), retried(0, 1, i64::MAX, 1), retried(0, 1, -1, u64::MAX)), (Some(i64::MAX), None, None));
-        assert!(has_room(3, 0, 2) && has_room(1, 1, 2) && !has_room(2, 1, 2) && !has_room(usize::MAX, 1, 2));
+        assert!(has_room(3, 0, 2) && has_room(1, 1, 2) && !has_room(2, 1, 2) && !has_room(u64::MAX, 1, 2));
     }
 }

@@ -6456,6 +6456,7 @@ rust/crates/value/src/big_endian.rs	keyed_message	verus	keep	r-w1-core	Keyed ide
 rust/crates/value/src/big_endian.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
 rust/crates/value/src/big_endian.rs	ordered_selection	verus	keep	r-w4-query	RTDB.Repr.Heap for the ordered page: comparator-decided ties, canonical order and conserved heads; injective, prefix-free and ordered index suffixes	design	active
 rust/crates/value/src/big_endian.rs	own_cut	verus	keep	r-w2-fold	Fixed signed time and pending fields in a recorded cut	design	active
+rust/crates/value/src/big_endian.rs	owner_counter_step	verus	keep	r-w2-fold	Shared input of owner_counter_step: the sixteen big-endian bytes of a snapshot total	inferred	active
 rust/crates/value/src/big_endian.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
 rust/crates/value/src/big_endian.rs	reaction_key	verus	keep	r-w4-query	Shared input of reaction_key: big-endian words of fixed width	inferred	active
 rust/crates/value/src/big_endian.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
@@ -7629,6 +7630,7 @@ rust/crates/value/src/sequence.rs	receipt_visibility	verus	keep	r-w1-core	Lemma 
 rust/crates/value/src/sequence.rs	value_columns	verus	keep	r-w4-query	Lemma library (no Lean rule): rank in a sequence, and the array that holds given bytes (value_columns)	design	active
 rust/crates/value/src/signed_bytes.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 rust/crates/value/src/signed_bytes.rs	group_key	verus	keep	r-w1-core	GROUP-KEY-1..3: two keys of one query, and two values of a distinct count, have the same bytes exactly where they are one group (group_key)	design	active
+rust/crates/value/src/signed_bytes.rs	owner_counter_step	verus	keep	r-w2-fold	Shared input of owner_counter_step: the sixteen big-endian bytes of a snapshot total	inferred	active
 rust/crates/value/src/signed_bytes.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
 rust/crates/value/src/signed_bytes.rs	value_bytes	verus	keep	r-w1-core	VALUE-BYTES-1..5: the bytes of a value end and say one thing, and two rows show the same bytes exactly where they are alike (value_bytes)	design	active
 rust/crates/value/src/signed_bytes.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
