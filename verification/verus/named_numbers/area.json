@@ -1,5 +1,5 @@
 {
-  "summary": "The names that one catalog holds, as numbers in packed words. A number that was added is found, none is lost by a later one, and no other is found. So a stored object that a root names is not taken for one that no root names. That each name keeps one number while a set is held, and that a walk that met a gap says so, stays with the caller.",
+  "summary": "The names that one catalog holds, as numbers in packed words. A number that was added is found, none is lost by a later one, and no other is found. A cached walk preserves any gap, including for names without an assigned number. The caller must keep each name under one number while a set is held.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection/root_names.rs"
   ],
@@ -10,12 +10,84 @@
     "proof::number_set::NumberSet::empty": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
     "proof::number_set::NumberSet::add": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
     "proof::number_set::NumberSet::holds": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+    "proof::number_set::answer": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+    "proof::number_set::cache_walk": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+    "proof::number_set::reset_required": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
     "proof::word_bits::marked": "rust/crates/value/src/word_bits.rs",
     "proof::word_bits::no_bit_of_zero": "rust/crates/value/src/word_bits.rs",
     "proof::laws::a_walk_is_remembered_as_it_was": "verification/verus/named_numbers/laws.rs",
-    "proof::laws::a_later_name_takes_none_away": "verification/verus/named_numbers/laws.rs"
+    "proof::laws::a_later_name_takes_none_away": "verification/verus/named_numbers/laws.rs",
+    "proof::laws::a_cached_gap_still_protects_the_object": "verification/verus/named_numbers/laws.rs"
   },
   "controls": {
+    "a_cached_gap_is_lost": {
+      "defect": "A partial catalog is stored as a complete one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "find": "Some(Walked::Gapped(names, gap))",
+          "replace": "Some(Walked::Whole(names))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "function": "cache_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unseen_name_is_taken_for_absent": {
+      "defect": "Lookup treats a gapped walk as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "find": "Walked::Gapped(_, ()) => Walked::Gapped(found, ())",
+          "replace": "Walked::Gapped(_, ()) => Walked::Whole(found)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_word_does_not_reset": {
+      "defect": "An exhausted word budget admits another catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "find": "incoming > names_limit - held || words >= words_limit",
+          "replace": "incoming > names_limit - held || words > words_limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "function": "reset_required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_gap_law_uses_only_seen_names": {
+      "defect": "An object that could be behind a missing page loses its protection.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_numbers/laws.rs",
+          "find": "answer(&walk, asked).may_hold()",
+          "replace": "*answer(&walk, asked).seen()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_numbers/laws.rs",
+          "function": "a_cached_gap_still_protects_the_object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_word_is_overwritten": {
       "defect": "A number is written over the 63 others of its word, and objects that a root names are deleted.",
       "mutate": [

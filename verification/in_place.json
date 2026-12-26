@@ -29438,6 +29438,9 @@
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::add": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::empty": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::holds": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+        "rtdb_erasure::passes::collection::root_names::number_set::answer": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+        "rtdb_erasure::passes::collection::root_names::number_set::cache_walk": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+        "rtdb_erasure::passes::collection::root_names::number_set::reset_required": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
         "rtdb_erasure::passes::collection::root_objects::root_objects_step::below_cut": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
         "rtdb_erasure::passes::collection::root_objects::root_objects_step::is_checkpoint": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
         "rtdb_erasure::passes::collection::root_objects::root_objects_step::reference_of": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
@@ -29983,6 +29986,24 @@
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "find": "    if !passed { return None; }\n    read",
           "replace": "    if !passed { return Some(0); }\n    read"
+        },
+        "a_cached_gap_is_lost": {
+          "function": "rtdb_erasure::passes::collection::root_names::number_set::cache_walk",
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "find": "Some(Walked::Gapped(names, gap))",
+          "replace": "Some(Walked::Whole(names))"
+        },
+        "an_unseen_name_is_taken_for_absent": {
+          "function": "rtdb_erasure::passes::collection::root_names::number_set::answer",
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "find": "Walked::Gapped(_, ()) => Walked::Gapped(found, ())",
+          "replace": "Walked::Gapped(_, ()) => Walked::Whole(found)"
+        },
+        "the_last_word_does_not_reset": {
+          "function": "rtdb_erasure::passes::collection::root_names::number_set::reset_required",
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "find": "incoming > names_limit - held || words >= words_limit",
+          "replace": "incoming > names_limit - held || words > words_limit"
         },
         "an_empty_number_set_holds_zero": {
           "function": "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::empty",

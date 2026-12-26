@@ -389,7 +389,7 @@ rust/crates/blob/src/object/listing_walk.rs	rust/crates/blob	kernel+test	9	4	0	0
 rust/crates/blob/src/object/object_step.rs	rust/crates/blob	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w13_c03_steps
 rust/crates/blob/src/object/provider_text.rs	rust/crates/blob	kernel	10	9	0	0	0	0	0	0	0	1	9	0	provider_text
 rust/crates/blob/src/object/reading.rs	rust/crates/blob	kernel+test	25	0	0	11	0	5	0	3	6	0	0	0	-
-rust/crates/blob/src/object/walked.rs	rust/crates/blob	kernel+test	11	7	0	0	0	2	0	0	1	1	6	0	blob_evidence
+rust/crates/blob/src/object/walked.rs	rust/crates/blob	kernel+test	11	7	0	0	0	2	0	0	1	1	6	0	blob_evidence;named_numbers
 rust/crates/blob/src/probe.rs	rust/crates/blob	kernel+test	48	0	0	9	0	0	0	34	5	0	0	0	-
 rust/crates/blob/src/probe_step.rs	rust/crates/blob	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w15_c06_steps
 rust/crates/blob/src/profile.rs	rust/crates/blob	kernel	14	0	0	4	0	4	0	2	0	4	0	0	-
@@ -1417,8 +1417,8 @@ rust/crates/erasure/src/passes/collection/pass_step.rs	rust/crates/erasure	kerne
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	rust/crates/erasure	kernel+test	8	0	0	0	0	1	0	5	2	0	0	0	-
 rust/crates/erasure/src/passes/collection/retirement_seals_step.rs	rust/crates/erasure	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w24_c19_steps
 rust/crates/erasure/src/passes/collection/ring_step.rs	rust/crates/erasure	kernel	15	14	0	0	0	0	0	0	0	1	14	0	collection_steps
-rust/crates/erasure/src/passes/collection/root_names.rs	rust/crates/erasure	kernel+test	8	0	0	0	0	2	0	0	5	1	0	0	-
-rust/crates/erasure/src/passes/collection/root_names/number_set.rs	rust/crates/erasure	kernel	4	3	0	1	0	0	0	0	0	0	3	0	named_numbers
+rust/crates/erasure/src/passes/collection/root_names.rs	rust/crates/erasure	kernel+test	9	0	0	0	0	0	0	2	6	1	0	0	-
+rust/crates/erasure/src/passes/collection/root_names/number_set.rs	rust/crates/erasure	kernel	7	6	0	1	0	0	0	0	0	0	6	0	named_numbers
 rust/crates/erasure/src/passes/collection/root_objects.rs	rust/crates/erasure	kernel+test	10	0	0	0	0	1	0	7	2	0	0	0	-
 rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w25_c04_steps
 rust/crates/erasure/src/passes/collection/rooted.rs	rust/crates/erasure	kernel+test	7	0	0	1	0	1	0	3	1	1	0	0	-

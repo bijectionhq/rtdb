@@ -5,6 +5,7 @@
 //! Verus area `named_numbers`.
 #![allow(unexpected_cfgs)]
 
+use rtdb_blob::Walked;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::word_bits::{bit, marked, no_bit_of_zero};
 #[cfg(verus_keep_ghost)]
@@ -22,6 +23,40 @@ impl NumberSet {
     pub closed spec fn has(self, n: int) -> bool { 0 <= n < 64 * self.words@.len() && bit(self.words@, n) }
 }
 
+}
+
+/// An abandoned collection must be walked again. A retained one carries its gap into the cache.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> walk.names() is Some,
+    out matches Some(kept) ==> walk.names() == Some(kept.names()) && kept.gap() == walk.gap(),
+))]
+pub(super) fn cache_walk<T>(walk: Walked<Option<T>>) -> Option<Walked<T>> {
+    match walk {
+        Walked::Whole(Some(names)) => Some(Walked::Whole(names)),
+        Walked::Gapped(Some(names), gap) => Some(Walked::Gapped(names, gap)),
+        Walked::Whole(None) | Walked::Gapped(None, _) => None,
+    }
+}
+
+/// The count of incoming names is an upper bound on the number of new assignments.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (held as int + incoming as int > names_limit as int || words >= words_limit),
+))]
+pub(super) fn reset_required(held: usize, incoming: usize, words: usize, names_limit: usize, words_limit: usize) -> bool {
+    held > names_limit || incoming > names_limit - held || words >= words_limit
+}
+
+/// Even a name that has never been numbered can be behind a missing page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.gap() == walk.gap(),
+    out.names() == match number { Some(n) => walk.names().has(n as int), None => false },
+))]
+pub(super) fn answer(walk: &Walked<NumberSet>, number: Option<u32>) -> Walked<bool> {
+    let found = match number { Some(n) => walk.seen().holds(n), None => false };
+    match walk {
+        Walked::Whole(_) => Walked::Whole(found),
+        Walked::Gapped(_, ()) => Walked::Gapped(found, ()),
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

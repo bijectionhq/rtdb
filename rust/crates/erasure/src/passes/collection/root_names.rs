@@ -40,26 +40,29 @@ impl RootNames {
     /// `None` where the catalog was not walked yet, or was forgotten.
     pub(super) fn recall(&self, asked: &Asked, object: &ObjectKey) -> Option<Remembered> {
         let Some(names) = self.roots.get(asked)? else { return Some(Remembered::TooLarge) };
-        let named = self.numbers.get(object).is_some_and(|&number| names.seen().holds(number));
-        Some(Remembered::Names(Walked::new(named, names.is_gapped().then_some(()))))
+        Some(Remembered::Names(number_set::answer(names, self.numbers.get(object).copied())))
     }
 
     /// Keeps what the walk of a catalog collected, `None` where it names too many objects.
     pub(super) fn keep(&mut self, asked: Asked, names: Walked<Option<BTreeSet<ObjectKey>>>) {
-        let gapped = names.is_gapped();
-        let Some(names) = (match names { Walked::Whole(names) | Walked::Gapped(names, ()) => names }) else {
+        let Some(walk) = number_set::cache_walk(names) else {
             self.roots.insert(asked, None);
             return;
         };
-        if self.numbers.len() + names.len() > MAX_NAMES || self.words >= MAX_WORDS { *self = Self::default(); }
-        let mut set = NumberSet::empty();
-        for name in names {
-            // The bound above keeps every number far below the end of its type.
-            let next = self.numbers.len() as u32;
-            set.add(*self.numbers.entry(name).or_insert(next));
+        if number_set::reset_required(self.numbers.len(), walk.seen().len(), self.words, MAX_NAMES, MAX_WORDS) {
+            *self = Self::default();
         }
-        self.words += set.words();
-        self.roots.insert(asked, Some(Walked::new(set, gapped.then_some(()))));
+        let indexed = walk.map(|names| {
+            let mut set = NumberSet::empty();
+            for name in names {
+                // A fresh cache gets at most MAX_NAMES_OF_ROOT names, an existing cache at most MAX_NAMES in total.
+                let next = self.numbers.len() as u32;
+                set.add(*self.numbers.entry(name).or_insert(next));
+            }
+            set
+        });
+        self.words += indexed.seen().words();
+        self.roots.insert(asked, Some(indexed));
     }
 }
 
@@ -85,9 +88,20 @@ mod tests {
         assert_eq!(names.recall(&root(1), &name(301)), named(false), "no catalog names it");
         assert_eq!(names.recall(&root(2), &name(300)), Some(Remembered::Names(Walked::Gapped(true, ()))));
         assert_eq!(names.recall(&root(2), &name(8)), Some(Remembered::Names(Walked::Gapped(false, ()))));
+        assert_eq!(names.recall(&root(2), &name(301)), Some(Remembered::Names(Walked::Gapped(false, ()))));
         assert_eq!(names.recall(&root(3), &name(8)), Some(Remembered::TooLarge));
+        names.keep(root(2), Walked::Gapped(None, ()));
+        assert_eq!(names.recall(&root(2), &name(300)), Some(Remembered::TooLarge));
         let birth = (root(1).0, true);
         assert_eq!(names.recall(&birth, &name(1)), None, "the same root asked as a birth catalog is another question");
+    }
+
+    #[test]
+    fn reset_precedes_number_or_word_exhaustion() {
+        assert!(!number_set::reset_required(MAX_NAMES - 2, 2, MAX_WORDS - 1, MAX_NAMES, MAX_WORDS));
+        assert!(number_set::reset_required(MAX_NAMES - 2, 3, 0, MAX_NAMES, MAX_WORDS));
+        assert!(number_set::reset_required(0, 0, MAX_WORDS, MAX_NAMES, MAX_WORDS));
+        assert!(number_set::reset_required(1, usize::MAX, 0, MAX_NAMES, MAX_WORDS));
     }
 
     #[test]

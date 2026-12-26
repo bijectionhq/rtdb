@@ -9363,6 +9363,8 @@ rust/crates/domain/src/claim.rs	record	shell	applies the merge plan under the fo
 rust/crates/domain/src/claim.rs	record_database	shell	installs the database-wide footprint under the transaction lock
 rust/crates/domain/src/claim.rs	record_iids	shell	claim-reads binds the table and every standing row to iid_read and the shared recorder
 rust/crates/domain/src/claim.rs	record_table	shell	claim-reads checks one whole-table region goes to the same recorder
+rust/crates/erasure/src/passes/collection/root_names.rs	keep	shell	Stores the walk selected by cache_walk, clears the cache on reset_required and interns caller-bounded names via NumberSet::add and Walked::map
+rust/crates/erasure/src/passes/collection/root_names.rs	recall	shell	Looks up the catalog and its assigned number and delegates the gapped answer to number_set::answer
 rust/crates/erasure/src/passes/erasure/walks.rs	answered	shell	Rereads progress at the same erase and extends to_answer only with this pass when wrote says so. The answer-guard shell pins both the observation and insertion.
 rust/crates/erasure/src/passes/erasure/walks.rs	owe_root	shell	For each listed erase uses is_masked before reading the archive, then writes the debt result before counting it. The answer-guard shell pins the issuer, erase position and exact root.
 rust/crates/erasure/src/passes/erasure/walks.rs	proven	shell	Projects the birth record and owner into joins_clean. The answer-guard shell pins the ordered first debt for a newly clean parent and the named root for an audited one.

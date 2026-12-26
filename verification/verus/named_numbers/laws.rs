@@ -1,5 +1,5 @@
 // What a pass may conclude from the remembered names of a catalog.
-use crate::number_set::NumberSet;
+use crate::{Walked, number_set::{NumberSet, answer, cache_walk}};
 use vstd::prelude::*;
 
 verus! {
@@ -40,6 +40,16 @@ fn a_later_name_takes_none_away(set: &mut NumberSet, held: u32, later: u32)
     ensures final(set).has(held as int), final(set).has(later as int),
 {
     set.add(later);
+}
+
+/// NAMED-NUMBERS-3: no lookup of a gapped walk can supply negative evidence for deletion.
+fn a_cached_gap_still_protects_the_object(set: NumberSet, asked: Option<u32>) -> (keep: bool)
+    ensures keep,
+{
+    match cache_walk(Walked::Gapped(Some(set), ())) {
+        Some(walk) => answer(&walk, asked).may_hold(),
+        None => false,
+    }
 }
 
 }
