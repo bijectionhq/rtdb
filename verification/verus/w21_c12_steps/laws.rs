@@ -1,9 +1,27 @@
 //! Composition of the production steps at the boundaries between calls.
 
+use crate::{erasure_step, format_step, restoration_step, source_step, top_k_step};
 use vstd::prelude::*;
 
 verus! {
 
+fn worker_preserves_null_and_zero(word: Option<u64>) -> (restored: Option<u64>)
+    ensures restored == word,
+{
+    let (bits, is_null) = top_k_step::pack_word(word);
+    top_k_step::unpack_word(bits, is_null)
+}
+
+/// All comparisons within an admitted batch break ties by original input position.
+fn worker_order_is_arrival_order(base: u64, rows: u64, first: u32, second: u32)
+    requires first < second < rows,
+{
+    if let Some(end) = top_k_step::next_arrival(base, rows) {
+        let left = top_k_step::occurrence(base, first);
+        let right = top_k_step::occurrence(base, second);
+        assert(base <= left < right < end);
+    }
+}
 
 proof fn adjacent_buckets_do_not_share_a_cut(start: i64, width: u64, next: i64, time: i64, end: Option<i64>)
     requires source_step::bound(start, width) == Some(next), source_step::covers(next, end, time),

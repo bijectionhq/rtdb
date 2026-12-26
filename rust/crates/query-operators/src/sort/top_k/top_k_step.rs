@@ -5,6 +5,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Growing a full allocation only helps while the selection can still gain a row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (used < limit && used == capacity),
+))]
+pub(super) fn reserve_selection(used: usize, capacity: usize, limit: usize) -> bool {
+    used == capacity && used < limit
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if limit < 1024 { limit } else { 1024usize },
 ))]
@@ -26,6 +34,34 @@ pub(super) fn numbers_rows(rows: usize) -> bool {
 ))]
 pub(super) fn next_arrival(base: u64, rows: u64) -> Option<u64> {
     base.checked_add(rows)
+}
+
+/// Both a worker and the serial path use the original row's position in the admitted batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires base + row <= u64::MAX,
+    ensures out == base + row,
+))]
+pub(super) fn occurrence(base: u64, row: u32) -> u64 {
+    base + row as u64
+}
+
+/// The compact worker item stores nullness independently of the first sort word.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 <==> word is None,
+    out.0 == if word is Some { word->0 } else { 0u64 },
+))]
+pub(super) fn pack_word(word: Option<u64>) -> (u64, bool) {
+    match word {
+        None => (0, true),
+        Some(bits) => (bits, false),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if is_null { None } else { Some(bits) },
+))]
+pub(super) fn unpack_word(bits: u64, is_null: bool) -> Option<u64> {
+    if is_null { None } else { Some(bits) }
 }
 
 /// Reuse only slots freed before the first comparison of this batch.
@@ -78,6 +114,14 @@ pub(super) fn released(held: usize, removed: usize) -> usize {
     held.saturating_sub(removed)
 }
 
+/// After discarding the heap, only the source table and the run's fixed overhead remain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if slots * item + 256 <= usize::MAX { slots * item + 256 } else { usize::MAX as int },
+))]
+pub(super) fn remaining_charge(slots: usize, item: usize) -> usize {
+    slots.saturating_mul(item).saturating_add(256)
+}
+
 /// Grow the table and free list together, reserving one extra slot for the incoming batch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> (capacity <= limit && limit < usize::MAX),
@@ -106,6 +150,26 @@ pub(super) fn skipped(offset: usize, rows: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worker_preserves_zero_null_and_the_last_admitted_occurrence() {
+        for word in [None, Some(0), Some(u64::MAX)] {
+            let (bits, is_null) = pack_word(word);
+            assert_eq!(unpack_word(bits, is_null), word);
+        }
+        assert_eq!(next_arrival(u64::MAX - 2, 2), Some(u64::MAX));
+        assert_eq!(occurrence(u64::MAX - 2, 1), u64::MAX - 1);
+    }
+
+    #[test]
+    fn selection_growth_stops_at_the_limit_and_the_run_retains_its_sources() {
+        assert!(reserve_selection(1, 1, 2));
+        assert!(!reserve_selection(1, 2, 2));
+        assert!(!reserve_selection(2, 2, 2));
+        assert_eq!(remaining_charge(3, 10), 286);
+        assert_eq!(remaining_charge(usize::MAX, 2), usize::MAX);
+        assert_eq!(remaining_charge(usize::MAX - 255, 1), usize::MAX);
+    }
 
     #[test]
     fn a_rejected_page_returns_only_an_existing_slot() {

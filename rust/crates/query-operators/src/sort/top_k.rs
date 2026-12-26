@@ -88,7 +88,7 @@ impl RowOrder<'_> {
     /// Offers a row to the first `limit` rows in `kept`. `whole` gives what an item leaves out.
     #[inline]
     fn offer<T: Copy>(&self, kept: &mut Vec<T>, limit: usize, item: T, whole: impl Fn(T) -> HeapItem + Copy) -> Offer<T> {
-        if kept.len() < limit && kept.len() == kept.capacity() {
+        if step::reserve_selection(kept.len(), kept.capacity(), limit) {
             let target = top_rows::selection_capacity(kept.len(), limit);
             kept.reserve_exact(target - kept.len());
         }
@@ -184,10 +184,11 @@ impl TopKHeap {
         let base_seq = self.next_seq;
         let next_seq = step::next_arrival(base_seq, batch.len as u64).ok_or_else(sort_size_error)?;
         let item = |row: usize| HeapItem {
-            batch: incoming, row: row as u32, seq: base_seq + row as u64, word: leading.word(row),
+            batch: incoming, row: row as u32, seq: step::occurrence(base_seq, row as u32), word: leading.word(row),
         };
         let whole = |item: IncomingItem| HeapItem {
-            batch: incoming, row: item.row, seq: base_seq + u64::from(item.row), word: (!item.is_null).then_some(item.word),
+            batch: incoming, row: item.row, seq: step::occurrence(base_seq, item.row),
+            word: step::unpack_word(item.word, item.is_null),
         };
 
         let workers = config.effective_threads(batch.len);
@@ -226,7 +227,8 @@ impl TopKHeap {
                         work.check_cancelled_at(row)?;
                         let item = item(row);
                         if cutoff.is_some_and(|last| order.compare(last, item) != Ordering::Greater) { continue; }
-                        let item = IncomingItem { word: item.word.unwrap_or(0), row: item.row, is_null: item.word.is_none() };
+                        let (word, is_null) = step::pack_word(item.word);
+                        let item = IncomingItem { word, row: item.row, is_null };
                         order.offer(&mut state.items, limit, item, whole);
                     }
                     Ok(MorselOutcome::Done(()))
@@ -434,9 +436,9 @@ impl TopKHeap {
         drop(self.free_slots);
         drop(self.keys);
         drop(self.key_columns);
-        let source_bytes = self.sources.capacity().saturating_mul(size_of::<Option<Source>>());
+        let charge = step::remaining_charge(self.sources.capacity(), size_of::<Option<Source>>());
         let lease = crate::sole(&mut self.reservation)?;
-        lease.settle_to(source_bytes.saturating_add(256))?;
+        lease.settle_to(charge)?;
         lease.absorb(crate::sole(&mut output)?)?;
         Ok(MemoryRun {
             batches: self.sources,

@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/query-operators/src/sort/top_k/top_k_step.rs"]
+mod top_k_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/source_step.rs"]
 mod source_step;
 #[path = "../../../rust/crates/keys/src/keyrings/keyring/format_step.rs"]
