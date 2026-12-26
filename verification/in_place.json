@@ -122196,6 +122196,12 @@
           "find": "Some(id) => Some(copied(id.as_slice())),",
           "replace": "Some(_id) => None,"
         },
+        "wire_rejects_last_allowed_occurrence": {
+          "function": "rtdb_wire::fields_rule::count_step",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "(next, next > most)",
+          "replace": "(next, next >= most)"
+        },
         "wire_prefix_excludes_exact_fit": {
           "function": "rtdb_wire::fields_rule::frame_fits",
           "file": "rust/crates/wire/src/fields_rule.rs",

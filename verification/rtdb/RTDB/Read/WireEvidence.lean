@@ -300,6 +300,24 @@ theorem framed_child_budget {left right : Bool} {frame memory width remaining ch
     (allocation : childMemory ≤ memory) : decoderBudget right width childMemory :=
   child_budget whole (Nat.le_trans fits tail) allocation
 
+/-- A repeated tag spends an occurrence even when the child body is empty.
+The machine counter saturates before the rule compares it with the field limit. -/
+def nextExceeds (prior most ceiling : Nat) : Prop := most < min (prior + 1) ceiling
+
+theorem counted_child_budget {left over : Bool} {frame memory width remaining childMemory prior most ceiling : Nat}
+    (whole : decoderBudget (left || over) frame memory)
+    (tail : remaining ≤ frame) (fits : frameFits width remaining)
+    (allocation : childMemory ≤ memory)
+    (flag : over = true ↔ nextExceeds prior most ceiling) (bounded : most < ceiling) :
+    prior < most ∧ decoderBudget over width childMemory := by
+  have child := framed_child_budget whole tail fits allocation
+  refine ⟨?_, child⟩
+  apply Nat.lt_of_not_ge
+  intro full
+  have stopped := flag.mpr (Nat.lt_min.mpr ⟨by omega, bounded⟩)
+  exact Bool.noConfusion (child.1.symm.trans stopped)
+
+#print axioms counted_child_budget
 #print axioms consecutive_frames
 #print axioms framed_child_budget
 #print axioms child_budget

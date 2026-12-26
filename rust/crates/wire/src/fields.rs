@@ -255,6 +255,12 @@ mod tests {
         assert_eq!(fields_rule::merge_walks(second, first), combined);
         assert_eq!(fields_rule::charge_skipped(5, 3, true, 4), 17);
         assert_eq!(fields_rule::charge_skipped(5, 3, false, 4), 5);
+        assert_eq!(entries.get(&1), Some(&2));
+        assert!(!entries.contains_key(&2));
+        assert!(record_limit(&mut entries, 2, Some(0)));
+        assert_eq!(fields_rule::count_step(usize::MAX - 1, usize::MAX), (usize::MAX, false));
+        assert_eq!(fields_rule::count_step(usize::MAX, usize::MAX), (usize::MAX, false));
+        assert_eq!(fields_rule::count_step(usize::MAX, usize::MAX - 1), (usize::MAX, true));
     }
 
     #[test]

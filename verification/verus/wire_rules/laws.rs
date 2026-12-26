@@ -358,6 +358,20 @@ fn count_step_detects_limit(prior: usize, most: usize)
     assert(next == prior + 1 && over);
 }
 
+/// Two occurrences of the same field spend one shared count, including empty children.
+/// Saturation at the machine ceiling never wraps a rejected tag back into budget.
+fn counted_siblings(prior: usize, most: usize, each: usize, parent: crate::fields_rule::Walked) {
+    let (first, left) = count_step(prior, most);
+    let (second, right) = count_step(first, most);
+    let partial = crate::fields_rule::merge_walks(parent, crate::fields_rule::Walked { memory: each, too_many: left });
+    let total = crate::fields_rule::merge_walks(partial, crate::fields_rule::Walked { memory: each, too_many: right });
+    assert(second >= first && first >= prior);
+    assert(left ==> right);
+    assert(total.too_many <==> parent.too_many || second > most);
+    assert(!total.too_many ==> most == usize::MAX || prior as int + 2 <= most);
+    assert(total.memory >= parent.memory && total.memory >= each);
+}
+
 /// A message field is classified as Map iff its descriptor type is 11 and `map` is true.
 fn message_type_distinguishes_map(repeated: bool, size: usize, s: usize, b: usize)
 {

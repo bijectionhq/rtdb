@@ -56,6 +56,11 @@ pub open spec fn sat_mul(a: usize, b: usize) -> usize {
     if a as int * b as int <= usize::MAX as int { (a * b) as usize } else { usize::MAX }
 }
 
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.nextExceeds
+pub open spec fn next_exceeds(prior: usize, most: usize, ceiling: usize) -> bool {
+    prior >= most && most < ceiling
+}
+
 pub open spec fn ceil_div(n: usize, d: usize) -> usize
     recommends d > 0,
 {
@@ -232,6 +237,7 @@ pub(crate) fn charge_skipped(total: usize, per_byte: usize, delimited: bool, con
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.0 == sat_add(prior, 1),
     out.1 <==> (out.0 > most),
+    out.1 == next_exceeds(prior, most, usize::MAX),
 ))]
 pub fn count_step(prior: usize, most: usize) -> (usize, bool) {
     let next = prior.saturating_add(1);

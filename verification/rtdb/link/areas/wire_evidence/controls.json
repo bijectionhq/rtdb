@@ -236,5 +236,19 @@
     "find": "certificate is None || certificate == Some(true)",
     "replace": "certificate is None || certificate == Some(false)",
     "theorem": "link_known_opening"
+  },
+  {
+    "name": "repeated_tag_gets_one_extra_child",
+    "file": "rust/crates/wire/src/fields_rule.rs",
+    "find": "prior >= most && most < ceiling",
+    "replace": "prior > most && most < ceiling",
+    "theorem": "link_next_exceeds"
+  },
+  {
+    "name": "saturated_tag_invents_an_overflow",
+    "file": "rust/crates/wire/src/fields_rule.rs",
+    "find": "prior >= most && most < ceiling",
+    "replace": "prior >= most",
+    "theorem": "link_next_exceeds"
   }
 ]

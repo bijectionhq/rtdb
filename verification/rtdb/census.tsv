@@ -5385,7 +5385,7 @@ rust/crates/wire/src/admission_rule.rs	rust/crates/wire	kernel	26	12	7	0	0	0	0	0
 rust/crates/wire/src/error_codec.rs	rust/crates/wire	kernel+test	33	0	0	0	0	0	0	12	21	0	0	0	-
 rust/crates/wire/src/error_codec/table.rs	rust/crates/wire	kernel	31	29	0	0	0	0	0	0	0	2	22	0	error_table
 rust/crates/wire/src/fields.rs	rust/crates/wire	kernel+test	20	0	0	0	0	0	0	13	6	1	0	0	-
-rust/crates/wire/src/fields_rule.rs	rust/crates/wire	kernel	16	12	1	0	0	0	0	0	0	3	13	0	analytical_admission;wire_rules
+rust/crates/wire/src/fields_rule.rs	rust/crates/wire	kernel	16	11	2	0	0	0	0	0	0	3	13	0	analytical_admission;wire_rules
 rust/crates/wire/src/grpc.rs	rust/crates/wire	kernel+test	12	0	0	0	0	0	0	6	6	0	0	0	-
 rust/crates/wire/src/grpc/pool.rs	rust/crates/wire	kernel+test	7	0	0	0	0	0	0	5	2	0	0	0	-
 rust/crates/wire/src/lib.rs	rust/crates/wire	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-

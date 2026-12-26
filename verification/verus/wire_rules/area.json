@@ -55,6 +55,7 @@
     "proof::laws::depth_zero_refuses_and_positive_decreases": "verification/verus/wire_rules/laws.rs",
     "proof::laws::charges_are_monotone": "verification/verus/wire_rules/laws.rs",
     "proof::laws::count_step_detects_limit": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::counted_siblings": "verification/verus/wire_rules/laws.rs",
     "proof::laws::message_type_distinguishes_map": "verification/verus/wire_rules/laws.rs",
     "proof::laws::sole_header_requires_exactly_one": "verification/verus/wire_rules/laws.rs",
     "proof::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
@@ -438,7 +439,7 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/fields_rule.rs",
-          "find": "    out.0 == sat_add(prior, 1),\n    out.1 <==> (out.0 > most),",
+          "find": "    out.0 == sat_add(prior, 1),\n    out.1 <==> (out.0 > most),\n    out.1 == next_exceeds(prior, most, usize::MAX),",
           "replace": "    out.0 == sat_add(prior, 1),"
         }
       ],
@@ -447,8 +448,18 @@
           "file": "verification/verus/wire_rules/laws.rs",
           "function": "count_step_detects_limit",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "counted_siblings",
+          "category": "assertion failed"
         }
       ]
+    },
+    "restart_sibling_count": {
+      "defect": "The second sibling gets a fresh count despite sharing its field tag.",
+      "mutate": [{"file":"verification/verus/wire_rules/laws.rs","find":"let (second, right) = count_step(first, most);","replace":"let (second, right) = count_step(prior, most);"}],
+      "expect": [{"file":"verification/verus/wire_rules/laws.rs","function":"counted_siblings","category":"assertion failed"}]
     },
     "proof_wire_number_swaps_proved_and_named": {
       "defect": "`proof_wire_number` encodes `Named` as `Proved`.",

@@ -306,4 +306,22 @@ theorem admitted_child_fits (left right : Bool) (frame memory childFrame childMe
 #print axioms admitted_parts_are_empty
 #print axioms admitted_answer_has_no_witness
 
+theorem link_next_exceeds (prior most ceiling : Nat) :
+    next_exceeds prior most ceiling ↔ nextExceeds prior most ceiling := by
+  simp only [next_exceeds, nextExceeds, Nat.lt_min]
+  omega
+
+theorem admitted_occurrence {left over : Bool} {frame memory width remaining childMemory prior most ceiling : Nat}
+    (whole : within_budget (left || over) frame memory)
+    (tail : remaining ≤ frame) (fits : frame_fits width remaining)
+    (allocation : childMemory ≤ memory)
+    (flag : over = true ↔ next_exceeds prior most ceiling) (bounded : most < ceiling) :
+    prior < most ∧ within_budget over width childMemory := by
+  obtain ⟨room, child⟩ := counted_child_budget ((link_within_budget _ _ _).mp whole) tail
+    ((link_frame_fits _ _).mp fits) allocation (flag.trans (link_next_exceeds _ _ _)) bounded
+  exact ⟨room, (link_within_budget _ _ _).mpr child⟩
+
+#print axioms link_next_exceeds
+#print axioms admitted_occurrence
+
 end RTDB.Link.wire_evidence
