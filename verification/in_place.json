@@ -73641,6 +73641,7 @@
         "rtdb_query_operators::row_slice::RowSlice::offset": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::RowSlice::pass": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::RowSlice::take": "rust/crates/query-operators/src/row_slice.rs",
+        "rtdb_query_operators::row_slice::may_pass": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::complete_rows": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::ordinal_span": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::page_end": "rust/crates/query-operators/src/row_slice.rs",
@@ -74795,6 +74796,12 @@
           "file": "rust/crates/query-operators/src/sort/top_rows.rs",
           "find": "if limit <= 16 { return limit; }",
           "replace": "if limit <= 16 { return 16; }"
+        },
+        "skip_requires_leftover_offset": {
+          "function": "rtdb_query_operators::row_slice::may_pass",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "    rows <= offset\n}",
+          "replace": "    rows < offset\n}"
         },
         "short_list_skip": {
           "function": "rtdb_query_operators::row_slice::complete_rows",

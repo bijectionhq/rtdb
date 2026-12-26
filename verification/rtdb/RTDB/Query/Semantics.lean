@@ -2478,6 +2478,38 @@ theorem slice_append (offset : Nat) (fetch : Option Nat) (page rest : List α) :
       (page.drop offset).take count ++ (rest.drop (offset - page.length)).take (count - (page.length - offset))
     rw [List.drop_append, List.take_append, List.length_drop]
 
+/-- Ask for a skip exactly when some positive prefix can be left unread. -/
+def askToSkip (offset : Nat) : Bool := decide (0 < offset)
+
+def mayPass (offset rows : Nat) : Bool := decide (rows ≤ offset)
+
+theorem skip_can_progress (offset : Nat) :
+    askToSkip offset = true ↔ ∃ rows, 0 < rows ∧ mayPass offset rows = true := by
+  simp only [askToSkip, mayPass, decide_eq_true_eq]
+  constructor
+  · intro h
+    exact ⟨offset, h, Nat.le_refl _⟩
+  · rintro ⟨_, positive, bound⟩
+    exact Nat.lt_of_lt_of_le positive bound
+
+/-- Skipping complete pages leaves the original fetch and the exact suffix of the offset. -/
+theorem passed_prefix_keeps_fetch (offset : Nat) (fetch : Option Nat) (passed rest : List α)
+    (allowed : mayPass offset passed.length = true) :
+    fetchAfter offset fetch passed.length = fetch ∧
+      slice offset fetch (passed ++ rest) = slice (offsetAfter offset passed.length) fetch rest := by
+  have bound : passed.length ≤ offset := by simpa [mayPass] using allowed
+  have kept : fetchAfter offset fetch passed.length = fetch := by
+    cases fetch <;> simp [fetchAfter, Nat.sub_eq_zero_of_le bound]
+  refine ⟨kept, ?_⟩
+  rw [slice_append, kept]
+  have empty : slice offset fetch passed = [] := by
+    cases fetch <;> simp [slice, List.drop_eq_nil_of_le bound]
+  rw [empty, List.nil_append]
+
+theorem skipping_one_too_many_loses_a_row :
+    mayPass 1 2 = false ∧ slice 1 (some 1) [7, 8, 9] ≠ slice (offsetAfter 1 2) (some 1) [9] := by
+  decide
+
 /-- A projection moves past a slice, which is why a slice reaches a sort below one (`rules.rs` `bound_below_projection`). -/
 theorem slice_map (f : α → β) (offset : Nat) (fetch : Option Nat) (rows : List α) :
     slice offset fetch (rows.map f) = (slice offset fetch rows).map f := by
@@ -2893,6 +2925,9 @@ end KeyFilter
 #print axioms slice_is_a_range
 #print axioms slice_by_end
 #print axioms slice_append
+#print axioms skip_can_progress
+#print axioms passed_prefix_keeps_fetch
+#print axioms skipping_one_too_many_loses_a_row
 #print axioms fused_bounds
 #print axioms a_dropped_limit_is_enough
 #print axioms Enough.select

@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_single_skippable_row_never_advances",
+    "file": "rust/crates/query-operators/src/batches_step.rs",
+    "find": "ensures out == (offset > 0),",
+    "replace": "ensures out == (offset > 1),",
+    "theorem": "link_skip_pages"
+  },
+  {
+    "name": "refuse_an_exact_offset",
+    "file": "rust/crates/query-operators/src/row_slice.rs",
+    "find": "ensures out == (rows <= offset)",
+    "replace": "ensures out == (rows < offset)",
+    "theorem": "link_may_pass"
+  },
+  {
     "name": "a_list_page_ends_at_its_width",
     "file": "rust/crates/query-operators/src/row_slice.rs",
     "find": "    if offset + width <= len { offset + width } else { len }",

@@ -18,8 +18,9 @@ pub open spec fn spills(batch: usize, keys: usize, limit: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> offset > 0,
+    ensures out == (offset > 0),
 ))]
+// lean-link: row_slice = RTDB.Query.Semantics.askToSkip
 pub(crate) fn skip_pages(offset: u64) -> bool {
     offset != 0
 }

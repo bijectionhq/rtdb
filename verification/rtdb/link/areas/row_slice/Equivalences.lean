@@ -10,6 +10,14 @@ namespace RTDB.Link.row_slice
 
 open RTDB.Query
 
+theorem link_skip_pages (offset : Nat) :
+    skip_pages offset ↔ Semantics.askToSkip offset = true := by
+  simp [skip_pages, Semantics.askToSkip]
+
+theorem link_may_pass (offset rows : Nat) :
+    may_pass offset rows ↔ Semantics.mayPass offset rows = true := by
+  simp [may_pass, Semantics.mayPass]
+
 theorem link_less (count gone : Nat) : less count gone = Semantics.offsetAfter count gone := by
   unfold less Semantics.offsetAfter
   split
@@ -45,6 +53,8 @@ theorem link_fetch_after (offset : Nat) (fetch : Option Nat) (len : Nat) :
     simp only [fetch_after, Semantics.fetchAfter, Option.map_some, rest, left]
 
 #print axioms link_less
+#print axioms link_skip_pages
+#print axioms link_may_pass
 #print axioms link_slice_start
 #print axioms link_page_end_spec
 #print axioms link_slice_length

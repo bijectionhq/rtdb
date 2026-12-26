@@ -3455,7 +3455,7 @@ rust/crates/query-operators/src/batch_join_step.rs	rust/crates/query-operators	k
 rust/crates/query-operators/src/batch_keys_step.rs	rust/crates/query-operators	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w7_query_plan_steps
 rust/crates/query-operators/src/batch_shape.rs	rust/crates/query-operators	kernel+test	37	21	1	0	0	0	0	0	12	3	22	0	batch_shape
 rust/crates/query-operators/src/batches.rs	rust/crates/query-operators	kernel	20	0	0	3	0	9	0	6	0	2	0	0	-
-rust/crates/query-operators/src/batches_step.rs	rust/crates/query-operators	kernel	11	10	1	0	0	0	0	0	0	0	11	0	batch_shape;w19_c15_steps
+rust/crates/query-operators/src/batches_step.rs	rust/crates/query-operators	kernel	11	9	2	0	0	0	0	0	0	0	11	0	batch_shape;w19_c15_steps
 rust/crates/query-operators/src/cell_scan.rs	rust/crates/query-operators	kernel+test	10	7	0	0	0	0	0	0	3	0	7	0	cell_scan
 rust/crates/query-operators/src/column_table.rs	rust/crates/query-operators	kernel	16	0	0	0	0	0	0	16	0	0	0	0	-
 rust/crates/query-operators/src/column_table_step.rs	rust/crates/query-operators	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w23_c15_steps
@@ -3539,7 +3539,7 @@ rust/crates/query-operators/src/row_batch_policy.rs	rust/crates/query-operators	
 rust/crates/query-operators/src/row_batch_policy/demand.rs	rust/crates/query-operators	kernel+test	11	8	0	0	0	0	0	0	3	0	8	0	row_batch_policy
 rust/crates/query-operators/src/row_batch_policy_step.rs	rust/crates/query-operators	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w25_c12_steps
 rust/crates/query-operators/src/row_chains.rs	rust/crates/query-operators	kernel+test	17	16	0	0	0	0	0	0	1	0	13	0	row_chains;take_once
-rust/crates/query-operators/src/row_slice.rs	rust/crates/query-operators	kernel+test	14	6	3	0	0	0	0	0	5	0	9	0	row_slice
+rust/crates/query-operators/src/row_slice.rs	rust/crates/query-operators	kernel+test	16	6	4	0	0	0	0	0	6	0	10	0	row_slice
 rust/crates/query-operators/src/row_tiles.rs	rust/crates/query-operators	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	row_tiles
 rust/crates/query-operators/src/run_starts.rs	rust/crates/query-operators	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	run_starts
 rust/crates/query-operators/src/runtime_schema.rs	rust/crates/query-operators	kernel+test	47	0	0	9	0	2	0	27	8	1	0	0	-

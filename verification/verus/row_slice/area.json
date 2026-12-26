@@ -10,6 +10,7 @@
   "required_functions": {
     "proof::row_slice::RowSlice::a_page_moves_the_bounds": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::a_page_and_the_rest": "rust/crates/query-operators/src/row_slice.rs",
+    "proof::row_slice::may_pass": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::complete_rows": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::page_width": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::page_end": "rust/crates/query-operators/src/row_slice.rs",
@@ -22,6 +23,11 @@
     "proof::row_slice::RowSlice::take": "rust/crates/query-operators/src/row_slice.rs"
   },
   "controls": {
+    "skip_requires_leftover_offset": {
+      "defect": "A page ending exactly at the offset is rejected.",
+      "mutate": [{"file":"rust/crates/query-operators/src/row_slice.rs","find":"    rows <= offset\n}","replace":"    rows < offset\n}"}],
+      "expect": [{"file":"rust/crates/query-operators/src/row_slice.rs","function":"may_pass","category":"postcondition not satisfied"}]
+    },
     "zero_width_list_page": {
       "defect": "A zero width leaves rows unread.",
       "mutate": [
@@ -180,8 +186,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/row_slice.rs",
-          "find": "        if rows > self.offset { return false; }",
-          "replace": "        if rows > self.offset { self.offset = 0; return true; }"
+          "find": "        if !may_pass(self.offset, rows) { return false; }",
+          "replace": "        if !may_pass(self.offset, rows) { self.offset = 0; return true; }"
         }
       ],
       "expect": [

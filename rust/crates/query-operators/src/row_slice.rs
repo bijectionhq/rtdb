@@ -146,7 +146,7 @@ impl RowSlice {
             !out ==> *final(self) == *old(self),
     ))]
     pub fn pass(&mut self, rows: u64) -> bool {
-        if rows > self.offset { return false; }
+        if !may_pass(self.offset, rows) { return false; }
         self.offset = self.offset - rows;
         true
     }
@@ -171,6 +171,13 @@ impl RowSlice {
         };
         (start, count)
     }
+}
+
+/// A cursor may skip any prefix up to the offset without spending the fetch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (rows <= offset)))]
+// lean-link: row_slice = RTDB.Query.Semantics.mayPass
+pub(crate) fn may_pass(offset: u64, rows: u64) -> bool {
+    rows <= offset
 }
 
 /// Even a zero page request must make progress on a nonempty list.
@@ -281,6 +288,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_partial_skip_leaves_the_fetch_for_the_next_page() {
+        let mut slice = RowSlice::new(7, Some(2));
+        assert!(slice.pass(5));
+        assert!(!slice.pass(3));
+        assert_eq!(slice.take(3), (2, 1));
+        assert_eq!(slice.take(3), (0, 1));
+        assert!(slice.is_done());
+        assert!(slice.pass(0));
+        assert!(!slice.pass(1));
     }
 
     #[test]
