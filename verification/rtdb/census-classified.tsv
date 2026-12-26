@@ -35342,7 +35342,6 @@ rust/crates/value/src/key_range.rs	new	shell	key-range binds checked to the orig
 rust/crates/value/src/key_range.rs	try_from	shell	key-range requires decoded fields to pass through the checked constructor
 rust/crates/value/src/keyed.rs	bound	shell	gives an edge its bound of the standard library
 rust/crates/value/src/keyed.rs	bounds	shell	keyed_step decides whether a key can lie between and which end each bound is
-rust/crates/value/src/keyed.rs	into_stored	shell	gives the stored form of a key
 rust/crates/value/src/keyed.rs	with_ref	shell	lends the stored form of a key to one call
 rust/crates/value/src/labels.rs	admits	shell	sight::admits and named decide; looks the label up
 rust/crates/value/src/labels.rs	admits_cell	shell	admits decides; reads the label of the cell

@@ -2,11 +2,11 @@
 
 use crate::{
     id::Iid,
-    keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Shown, Stored, set_enter, set_leave, set_probe},
+    keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Shown, Stored, set_enter, set_leave, set_probe, stored_key, stored_pair},
     keyed_index::{Noted, _VERUS_VERIFIED_relist, asked_by, least_times, listed, no_empty_list, notes, reaches, relist, renote, requested, supplied},
 };
 use std::collections::{BTreeMap, BTreeSet};
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, obeys_clone_eq}, prelude::*, std_specs::btree::*};
 
 verus! {
 
@@ -201,6 +201,44 @@ fn standard_enter_then_leave<S: Ord, T: Stored<S>>(
         }
     }
     (found, fresh, removed)
+}
+
+/// A borrowed lookup and its owned insert reach the same name when the key clones faithfully.
+fn borrowed_key_round_trip<S: Ord + Clone>(set: &mut BTreeSet<S>, key: &S) -> (answers: (bool, bool, bool))
+    requires
+        obeys_cmp::<S>(), obeys_cmp_concrete_eq::<S>(), btree_set_inv(old(set)), obeys_clone_eq::<S>(),
+    ensures
+        btree_set_inv(final(set)),
+        answers.0 == old(set).has(key),
+        answers.1 == !answers.0 && answers.2,
+        forall|other: &S| #[trigger] final(set).has(other) == (old(set).has(other) && other != key),
+{
+    let owned = stored_key(key);
+    proof { assert(cloned::<S>(*key, owned)); }
+    standard_enter_then_leave(set, owned, key, Ghost(key))
+}
+
+/// Only the suffix is cloned. Another prefix of that suffix keeps its membership.
+fn borrowed_pair_round_trip<A: Ord + Copy, T: Ord + Clone>(
+    set: &mut BTreeSet<(A, T)>, prefix: A, suffix: &T,
+) -> (answers: (bool, bool, bool))
+    requires
+        obeys_cmp::<(A, T)>(), obeys_cmp_concrete_eq::<(A, T)>(), btree_set_inv(old(set)), obeys_clone_eq::<T>(),
+    ensures
+        btree_set_inv(final(set)),
+        answers.0 == old(set).has((prefix, suffix)),
+        answers.1 == !answers.0 && answers.2,
+        forall|other: (A, &T)| #[trigger] final(set).has(other) == (old(set).has(other) && other != (prefix, suffix)),
+{
+    let key = stored_pair((prefix, suffix));
+    let probe = stored_pair((prefix, suffix));
+    proof {
+        assert(cloned::<T>(*suffix, key.1));
+        assert(cloned::<T>(*suffix, probe.1));
+        assert(key.1 == *suffix);
+        assert(key == probe);
+    }
+    standard_enter_then_leave(set, key, &probe, Ghost((prefix, suffix)))
 }
 
 /// The calendar and the marks say of every key what its entry says.

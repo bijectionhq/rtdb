@@ -7,7 +7,8 @@
 //! Their standard collection laws derive lookup, insertion and set removal from the vstd operation contracts.
 //! The map and set laws compose the same edits and lookups that the standard adapters run.
 //! They require a valid tree and a lawful order in which only identical keys tie.
-//! Applying these laws to an adapter still requires those premises and faithful conversion of the caller's key.
+//! The borrowed-key laws derive faithful conversion when cloning the borrowed component preserves its value.
+//! Applying these laws to an adapter still requires its tree, order and clone premises.
 //! Ordered range search and the persistent collections remain premises as well.
 //! The tests compare the adapters with a plain list.
 
@@ -17,7 +18,7 @@
 use std::ops::Bound;
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, std_specs::btree::{
+use vstd::{pervasive::strictly_cloned, prelude::*, std_specs::btree::{
     btree_map_get_ensures, btree_map_insert_ensures,
     btree_set_contains_ensures, btree_set_insert_ensures, btree_set_remove_ensures,
 }};
@@ -269,6 +270,18 @@ pub(crate) fn set_leave<S: Ord>(set: &mut BTreeSet<S>, key: &S) -> bool {
     set.remove(key)
 }
 
+/// Only the borrowed component needs a clone, whose contract need not promise equality.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures strictly_cloned::<T>(*key, out)))]
+pub(crate) fn stored_key<T: Clone>(key: &T) -> T { T::clone(key) }
+
+/// Lookup and insertion of a borrowed pair use the same prefix and clone the same suffix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == key.0, strictly_cloned::<T>(*key.1, out.1),
+))]
+pub(crate) fn stored_pair<A: Copy, T: Clone>(key: (A, &T)) -> (A, T) {
+    (key.0, stored_key(key.1))
+}
+
 /// How a lookup or membership key maps to a stored key in a map or set of [`believed`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
@@ -288,14 +301,14 @@ impl<T> KeyOf<T> for T {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl<T: Clone> KeyOf<T> for &T {
     fn with_ref<R>(&self, f: impl FnOnce(&T) -> R) -> R { f(*self) }
-    fn into_stored(self) -> T { T::clone(self) }
+    fn into_stored(self) -> T { stored_key(self) }
 }
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl<A: Copy, T: Clone> KeyOf<(A, T)> for (A, &T) {
-    fn with_ref<R>(&self, f: impl FnOnce(&(A, T)) -> R) -> R { f(&(self.0, T::clone(self.1))) }
-    fn into_stored(self) -> (A, T) { (self.0, T::clone(self.1)) }
+    fn with_ref<R>(&self, f: impl FnOnce(&(A, T)) -> R) -> R { f(&stored_pair(*self)) }
+    fn into_stored(self) -> (A, T) { stored_pair(self) }
 }
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
@@ -578,6 +591,8 @@ mod tests {
         let equal = one.clone();
         assert!(!pairs.enter((1, &equal)) && pairs.leave(&(1, &equal)));
         assert!(!pairs.holds(&(1, &one)) && pairs.holds(&(2, &one)) && pairs.holds(&(1, &other)));
+        assert!(pairs.leave(&(2, &equal)) && !pairs.leave(&(2, &one)));
+        assert!(pairs.holds(&(1, &other)) && !pairs.holds(&(2, &other)));
     }
 
     #[test]

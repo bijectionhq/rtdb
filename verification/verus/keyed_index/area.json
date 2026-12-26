@@ -1,5 +1,5 @@
 {
-  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. Standard membership follows from vstd for a valid set, a faithful key conversion and an order whose ties mean identity. The adapters and imbl operations remain premises. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
+  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. Standard membership follows from vstd for a valid set, an order whose ties mean identity and a faithful clone of the borrowed component. The adapters and imbl operations remain premises. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/fold-persisted/src/history/text_epochs.rs",
@@ -12,6 +12,10 @@
     "alloc::collections::btree::set::BTreeSet::none": "rust/crates/value/src/keyed.rs",
     "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/value/src/keyed.rs",
     "proof::keyed::alter": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::stored_key": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::stored_pair": "rust/crates/value/src/keyed.rs",
+    "proof::laws::borrowed_key_round_trip": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::borrowed_pair_round_trip": "verification/verus/keyed_index/laws.rs",
     "proof::keyed::set_probe": "rust/crates/value/src/keyed.rs",
     "proof::keyed::set_enter": "rust/crates/value/src/keyed.rs",
     "proof::keyed::set_leave": "rust/crates/value/src/keyed.rs",
@@ -36,6 +40,57 @@
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
+    "a_clone_is_of_a_clone": {
+      "defect": "The stored key comes from cloning a temporary copy, which need not have the same clone contract as the borrowed input.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "{ T::clone(key) }",
+          "replace": "{ T::clone(&T::clone(key)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "stored_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_clones_a_substitute_suffix": {
+      "defect": "The pair clones the suffix from an intermediate key instead of the supplied name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "(key.0, stored_key(key.1))",
+          "replace": "(key.0, stored_key(&stored_key(key.1)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "stored_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_probe_drops_other_prefixes": {
+      "defect": "A removal is claimed to erase the same suffix under every other prefix.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "old(set).has(other) && other != (prefix, suffix)",
+          "replace": "old(set).has(other) && other.1 != suffix"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "borrowed_pair_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_standard_probe_inverts_the_tree_result": {
       "defect": "The stored-key probe inverts the library membership answer.",
       "mutate": [
@@ -100,6 +155,16 @@
         {
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "standard_enter_then_leave",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "borrowed_key_round_trip",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "borrowed_pair_round_trip",
           "category": "postcondition not satisfied"
         }
       ]
