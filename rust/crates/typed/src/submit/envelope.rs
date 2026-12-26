@@ -1,8 +1,19 @@
 //! Submission boundaries. The codec supplies the byte charge. Both arms share
 //! one guard allowance and one mutation allowance, including a terminal erase.
 use std::borrow::Cow;
+
+#[path = "envelope_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod envelope_step;
+
+use envelope_step::{self as step, Admission, GuardCharge, Recipes, Terminal};
 use super::order::{self, Lane};
 use super::{Condition, Guard, Mutation, SUBMIT_ENVELOPE, SubmissionOrdinals, Submit, reaction::ReactionMutation};
+
+pub use envelope_step::SubmissionPlan;
+
+const OPERATION_BYTES: usize = SUBMIT_ENVELOPE.max_bytes_per_operation as usize;
+const TOTAL_BYTES: usize = SUBMIT_ENVELOPE.max_bytes as usize;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SubmitRecords {
@@ -12,33 +23,7 @@ pub struct SubmitRecords {
 
 impl SubmitRecords {
     pub fn fits(self) -> bool {
-        self.guards <= SUBMIT_ENVELOPE.max_guards as usize
-            && self.mutations <= SUBMIT_ENVELOPE.max_mutations as usize
-    }
-}
-
-/// A terminal part is indivisible. A staged decision cannot carry a structural
-/// epoch premise. An inline erase that exceeds its allowance cannot be split.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SubmissionPlan {
-    Inline,
-    Staged,
-    Exceeded,
-}
-
-impl SubmissionPlan {
-    /// A cheap routing decision before encoding. An inline candidate must
-    /// still pass its codec's exact measurement before the first send.
-    pub fn candidate(guards: usize, mixed_erase: bool, repartition: bool, expects_epochs: bool) -> Self {
-        if mixed_erase || repartition || guards > SUBMIT_ENVELOPE.max_guards as usize {
-            if expects_epochs { Self::Exceeded } else { Self::Staged }
-        } else {
-            Self::Inline
-        }
-    }
-
-    pub fn oversized(erases: bool, expects_epochs: bool) -> Self {
-        if erases || expects_epochs { Self::Exceeded } else { Self::Staged }
+        step::records_fit(self.guards, self.mutations, SUBMIT_ENVELOPE.max_guards, SUBMIT_ENVELOPE.max_mutations)
     }
 }
 
@@ -50,26 +35,14 @@ pub struct PreparedSubmission<'a> {
     admission: Admission,
 }
 
-enum Admission {
-    Retained,
-    Inline { expects_epochs: bool },
-    Staged,
-}
-
 impl PreparedSubmission<'_> {
     pub fn request(&self) -> &Submit { self.request.as_ref() }
     pub fn ordinals(&self) -> &SubmissionOrdinals { &self.ordinals }
-    pub fn staged(&self) -> bool { matches!(self.admission, Admission::Staged) }
+    pub fn staged(&self) -> bool { step::is_staged(self.admission) }
 
     /// The ordering owner checks this again after routing the actual key.
     /// A replay preparation cannot authorize a different fresh request.
-    pub fn admits_fresh(&self, expects_epochs: bool) -> bool {
-        match self.admission {
-            Admission::Retained => false,
-            Admission::Inline { expects_epochs: measured } => measured == expects_epochs,
-            Admission::Staged => !expects_epochs,
-        }
-    }
+    pub fn admits_fresh(&self, expects_epochs: bool) -> bool { step::admits_fresh(self.admission, expects_epochs) }
 }
 
 impl Mutation {
@@ -93,14 +66,21 @@ fn terminal_order(ops: &mut Vec<Mutation>) -> Option<Vec<u32>> {
     ordinals.into_iter().map(|slot| u32::try_from(slot).ok()).collect()
 }
 
-fn size(item: &impl serde::Serialize) -> usize {
-    bincode::serialized_size(item).ok().and_then(|n| usize::try_from(n).ok()).unwrap_or(usize::MAX)
+fn size(item: &impl serde::Serialize) -> usize { step::measured(bincode::serialized_size(item).ok()) }
+
+fn guard_charge(guard: &Guard) -> GuardCharge {
+    let bytes = size(guard);
+    match guard {
+        Guard::Answer { recipe, .. } => GuardCharge::Answer { bytes, recipe: recipe.len() },
+        Guard::Unchanged { .. } | Guard::Absent { .. } => GuardCharge::Predicate { bytes },
+        Guard::Witnessed { .. } | Guard::Global { .. } => GuardCharge::Record { bytes },
+    }
 }
 
 impl Submit {
     pub fn records(&self) -> SubmitRecords {
         let guards = self.all_guards().count();
-        SubmitRecords { guards, mutations: self.decision_records().saturating_sub(guards) }
+        SubmitRecords { guards, mutations: step::remaining(self.decision_records(), guards) }
     }
 
     fn mixed_erase(&self) -> bool {
@@ -110,94 +90,85 @@ impl Submit {
             erases && self.ops.iter().any(|op| !matches!(op, Mutation::Erase(_))))
     }
 
+    fn repartitions(&self) -> bool {
+        self.all_ops().any(|op| matches!(op, Mutation::Reaction(ReactionMutation::Repartition { .. })))
+    }
+
+    /// The edits of both arms. An observation is charged as a guard.
+    fn edits(&self) -> impl Iterator<Item = &Mutation> { self.all_ops().filter(|op| op.observation().is_none()) }
+
+    /// The recipes that the guards carry, unless one guard alone is above its allowance.
+    fn charged_recipes(&self) -> Option<Recipes> {
+        self.all_guards().try_fold(Recipes { bytes: 0, largest: 0 }, |held, guard| {
+            step::take_guard(held, guard_charge(guard), OPERATION_BYTES, TOTAL_BYTES)
+        })
+    }
+
+    /// The erases of both arms, unless one edit alone is above its allowance.
+    fn charged_erases(&self) -> Option<Terminal> {
+        self.edits().try_fold(Terminal { count: 0, bytes: 0 }, |held, op| {
+            step::take_edit(held, matches!(op, Mutation::Erase(_)), size(op), OPERATION_BYTES)
+        })
+    }
+
+    /// The entries and the bytes of a condition that cannot be partitioned.
+    fn whole_condition(&self, records: SubmitRecords) -> Option<(usize, usize)> {
+        let arm = self.alternative.as_ref()?;
+        if matches!(arm.condition, Condition::Guards(_)) { return None; }
+        Some((step::remaining(records.mutations, self.edits().count()), size(&arm.condition)))
+    }
+
+    /// The plan that the whole request leaves of `plan`, once each part of it fits.
+    fn measured_plan(&self, plan: SubmissionPlan, recipes: Recipes, expects_epochs: bool) -> SubmissionPlan {
+        let records = self.records();
+        let within = plan != SubmissionPlan::Inline || step::whole_fits(records.fits(), recipes.bytes, size(self), TOTAL_BYTES);
+        let plan = step::settled(plan, within, self.erases(), expects_epochs);
+        // Staged recipes count against the whole operation. Only guard
+        // conditions can be partitioned across publication parts.
+        if plan == SubmissionPlan::Staged
+            && !step::staged_fits(recipes.largest, self.whole_condition(records), OPERATION_BYTES, SUBMIT_ENVELOPE.max_mutations)
+        {
+            return SubmissionPlan::Exceeded;
+        }
+        plan
+    }
+
     /// The local profile measures the typed encoding in memory. It needs no
     /// Arrow IPC stream, transport header or lease padding. A single native
     /// decision can realize a staged plan without a network exchange.
     pub fn local_plan(&self, expects_epochs: bool) -> SubmissionPlan {
-        let envelope = SUBMIT_ENVELOPE;
-        let operation = envelope.max_bytes_per_operation as usize;
-        let total = envelope.max_bytes as usize;
-        let mixed = self.mixed_erase();
-        let repartition = self.all_ops().any(|op| matches!(op, Mutation::Reaction(ReactionMutation::Repartition { .. })));
-        let mut plan = SubmissionPlan::candidate(self.guards.len(), mixed, repartition, expects_epochs);
+        let plan = step::candidate(self.guards.len(), SUBMIT_ENVELOPE.max_guards, self.mixed_erase(), self.repartitions(), expects_epochs);
         if plan == SubmissionPlan::Exceeded { return plan; }
-        let mut terminal = 0usize;
-        let mut terminal_bytes = 0usize;
-        let mut recipes = 0usize;
-        let mut largest_recipe_guard = 0usize;
-        for guard in self.all_guards() {
-            match guard {
-                Guard::Answer { recipe, .. } => {
-                    recipes = recipes.saturating_add(recipe.len());
-                    let bytes = size(guard);
-                    largest_recipe_guard = largest_recipe_guard.max(bytes);
-                    if bytes.saturating_sub(recipe.len()) > operation { return SubmissionPlan::Exceeded; }
-                }
-                Guard::Unchanged { .. } | Guard::Absent { .. } => {
-                    if size(guard) > total { return SubmissionPlan::Exceeded; }
-                }
-                Guard::Witnessed { .. } | Guard::Global { .. } => {
-                    if size(guard) > operation { return SubmissionPlan::Exceeded; }
-                }
-            }
+        let Some(recipes) = self.charged_recipes() else { return SubmissionPlan::Exceeded };
+        let Some(erases) = self.charged_erases() else { return SubmissionPlan::Exceeded };
+        if !step::terminal_fits(erases, SUBMIT_ENVELOPE.max_mutations, TOTAL_BYTES) { return SubmissionPlan::Exceeded; }
+        self.measured_plan(plan, recipes, expects_epochs)
+    }
+
+    /// The request in the order it is executed in, and the places of its operations before.
+    fn ordered(&self) -> Option<(Cow<'_, Submit>, SubmissionOrdinals)> {
+        let alternate = self.alternative.as_ref().map_or(0, |arm| arm.on_false.len());
+        u32::try_from(self.ops.len()).ok()?;
+        u32::try_from(alternate).ok()?;
+        if !self.mixed_erase() {
+            return Some((Cow::Borrowed(self), SubmissionOrdinals::identity(self.ops.len(), alternate)));
         }
-        for op in self.all_ops().filter(|op| op.observation().is_none()) {
-            let bytes = size(op);
-            if bytes > operation { return SubmissionPlan::Exceeded; }
-            if matches!(op, Mutation::Erase(_)) {
-                terminal = terminal.saturating_add(1);
-                terminal_bytes = terminal_bytes.saturating_add(bytes);
-            }
-        }
-        if terminal > envelope.max_mutations as usize || terminal_bytes > total {
-            return SubmissionPlan::Exceeded;
-        }
-        let records = self.records();
-        if plan == SubmissionPlan::Inline && (!records.fits() || recipes > total || size(self).saturating_sub(recipes) > total) {
-            plan = SubmissionPlan::oversized(self.erases(), expects_epochs);
-        }
-        if plan == SubmissionPlan::Staged {
-            // Staged recipes count against the whole operation. Only guard
-            // conditions can be partitioned across publication parts.
-            if largest_recipe_guard > operation { return SubmissionPlan::Exceeded; }
-            if let Some(arm) = &self.alternative
-                && !matches!(&arm.condition, Condition::Guards(_))
-            {
-                let entries = records.mutations.saturating_sub(self.all_ops().filter(|op| op.observation().is_none()).count());
-                if entries > envelope.max_mutations as usize || size(&arm.condition) > operation {
-                    return SubmissionPlan::Exceeded;
-                }
-            }
-        }
-        plan
+        let mut sorted = self.clone();
+        let primary = terminal_order(&mut sorted.ops)?;
+        let fallback = match &mut sorted.alternative {
+            Some(arm) => terminal_order(&mut arm.on_false)?,
+            None => Vec::new(),
+        };
+        Some((Cow::Owned(sorted), SubmissionOrdinals::permuted(primary, fallback)))
     }
 
     /// Compare retries over the executed order. Moving an erase past an
     /// ordinary edit preserves identity, changing order inside either group
     /// changes identity. Guard and condition positions are never permuted.
     pub fn prepare_local(&self, expects_epochs: bool, retained: bool) -> Option<PreparedSubmission<'_>> {
-        let admission = if retained { Admission::Retained } else {
-            match self.local_plan(expects_epochs) {
-                SubmissionPlan::Exceeded => return None,
-                SubmissionPlan::Staged => Admission::Staged,
-                SubmissionPlan::Inline => Admission::Inline { expects_epochs },
-            }
-        };
-        let alternate = self.alternative.as_ref().map_or(0, |arm| arm.on_false.len());
-        u32::try_from(self.ops.len()).ok()?;
-        u32::try_from(alternate).ok()?;
-        let mut request = Cow::Borrowed(self);
-        let ordinals = if self.mixed_erase() {
-            let sorted = request.to_mut();
-            let primary = terminal_order(&mut sorted.ops)?;
-            let fallback = match &mut sorted.alternative {
-                Some(arm) => terminal_order(&mut arm.on_false)?,
-                None => Vec::new(),
-            };
-            SubmissionOrdinals::permuted(primary, fallback)
-        } else {
-            SubmissionOrdinals::identity(self.ops.len(), alternate)
-        };
+        let plan = (!retained).then(|| self.local_plan(expects_epochs));
+        let admission = step::admission(plan, expects_epochs)?;
+        let (request, ordinals) = self.ordered()?;
         Some(PreparedSubmission { request, ordinals, admission })
     }
 }

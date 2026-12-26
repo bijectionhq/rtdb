@@ -1,3 +1,8 @@
+#[path = "planner_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod planner_step;
+use planner_step as step;
+
 use rtdb_format::event::EncodedEvent;
 use rtdb_format::{LeafTimes, event::PageEvent, metadata::MetadataNode};
 use rtdb_value::{id::Iid, error::Result};
@@ -29,7 +34,7 @@ fn expand<'a>(segment: usize, input: &'a InputMetadata, index: usize, output: &m
     Ok(())
 }
 
-pub(super) fn matches_path(iid: Iid, path: &[u8]) -> bool { path.iter().enumerate().all(|(depth, expected)| bucket(iid, depth) == *expected) }
+pub(super) fn matches_path(iid: Iid, path: &[u8]) -> bool { path.iter().enumerate().all(|(depth, expected)| step::same_digit(bucket(iid, depth), *expected)) }
 
 #[allow(clippy::expect_used, reason = "Every caller holds the depth below 64, and a row put in a made-up bucket would be lost.")]
 pub(super) fn bucket(iid: Iid, depth: usize) -> u8 {
@@ -37,40 +42,58 @@ pub(super) fn bucket(iid: Iid, depth: usize) -> u8 {
 }
 
 pub(super) fn plan(inputs: &[InputMetadata], part: &[u8]) -> Result<Vec<Task>> {
-    if part.len() > 64 || part.iter().any(|bucket| *bucket > 3) { return Err(crate::invalid("Compaction IID path is invalid")); }
+    if !step::valid_part(part) { return Err(crate::invalid("Compaction IID path is invalid")); }
+    let mut stack = vec![(Vec::new(), roots(inputs)?)];
+    let mut tasks = Vec::new();
+    while let Some((path, nodes)) = stack.pop() {
+        if !step::visit(nodes.len(), &path, part) { continue; }
+        if has_branches(&nodes) {
+            if !step::can_branch(path.len()) { return Err(crate::invalid("Metadata trie exceeds IID width")); }
+            for bucket in (0u8..4).rev() {
+                let children = branch_children(&nodes, bucket)?;
+                let mut child_path = path.clone();
+                child_path.push(bucket);
+                stack.push((child_path, children));
+            }
+        } else {
+            tasks.push(Task { path, pages: nodes.into_iter().map(leaf_page).collect::<Result<_>>()? });
+        }
+    }
+    Ok(tasks)
+}
+
+fn roots(inputs: &[InputMetadata]) -> Result<Vec<Found<'_>>> {
     let mut initial = Vec::new();
     for (segment, input) in inputs.iter().enumerate() {
         expand(segment, input, input.file.root_index(), &mut initial)?;
     }
-    let mut stack = vec![(Vec::new(), initial)];
-    let mut tasks = Vec::new();
-    while let Some((path, nodes)) = stack.pop() {
-        if nodes.is_empty() || path.iter().zip(part).any(|(left, right)| left != right) { continue; }
-        if nodes.iter().any(|found| matches!(found.node, MetadataNode::IidBranch(_))) {
-            if path.len() == 64 { return Err(crate::invalid("Metadata trie exceeds IID width")); }
-            for bucket in (0..4).rev() {
-                let mut children = Vec::new();
-                for found in &nodes {
-                    match found.node {
-                        MetadataNode::IidBranch(branch) => if let Some(child) = branch.get(bucket).copied().flatten() {
-                            expand(found.segment, found.input, child, &mut children)?;
-                        },
-                        _ => children.push(*found),
-                    }
+    Ok(initial)
+}
+
+fn has_branches(nodes: &[Found<'_>]) -> bool {
+    nodes.iter().any(|found| matches!(found.node, MetadataNode::IidBranch(_)))
+}
+
+fn branch_children<'a>(nodes: &[Found<'a>], bucket: u8) -> Result<Vec<Found<'a>>> {
+    let mut children = Vec::new();
+    for found in nodes {
+        match found.node {
+            MetadataNode::IidBranch(branch) => {
+                if let Some(child) = step::child_at(branch, bucket) {
+                    expand(found.segment, found.input, child, &mut children)?;
                 }
-                let mut path = path.clone();
-                path.push(bucket as u8);
-                stack.push((path, children));
             }
-        } else {
-            let pages = nodes.into_iter().map(|found| {
-                let MetadataNode::Leaf { data_page_index, columns } = found.node else { return Err(crate::invalid("Merge task has a non-leaf node")); };
-                Ok(Page { segment: found.segment, page: *data_page_index, times: columns.statistics()?.times() })
-            }).collect::<Result<_>>()?;
-            tasks.push(Task { path, pages });
+            _ => children.push(*found),
         }
     }
-    Ok(tasks)
+    Ok(children)
+}
+
+fn leaf_page(found: Found<'_>) -> Result<Page> {
+    let MetadataNode::Leaf { data_page_index, columns } = found.node else {
+        return Err(crate::invalid("Merge task has a non-leaf node"));
+    };
+    Ok(Page { segment: found.segment, page: *data_page_index, times: columns.statistics()?.times() })
 }
 
 pub(super) struct PageRows {

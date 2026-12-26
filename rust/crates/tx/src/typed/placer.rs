@@ -27,6 +27,11 @@ use rtdb_value::cell::{Cell};
 
 use rtdb_fold_persisted::head::HeadState;
 
+#[path = "placer_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placer_step;
+use placer_step as step;
+
 /// Locates the logical place `name` of `table` at a [`Place`], at `head`'s catalog: [`declared_place`] in every database.
 /// A writer holds it as the one function its tests replace, with the same signature, to put a place on another owner
 /// without hashing one.
@@ -77,9 +82,7 @@ pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {
 /// This derives a route for the storage key even if the row has never been written.
 pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[u8]) -> Result<Cell> {
     use rtdb_typed::model::MAX_KEY_BYTES;
-    if !rtdb_value::place::split_key(key).is_some_and(|(place, id)| {
-        (1..=MAX_KEY_BYTES).contains(&place.len()) && (1..=MAX_KEY_BYTES).contains(&id.len())
-    }) {
+    if !step::key_fits(rtdb_value::place::split_key(key).map(|(place, id)| (place.len(), id.len())), MAX_KEY_BYTES) {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "A typed storage key requires a place and an id"));
     }
     let table = table.table_ref();

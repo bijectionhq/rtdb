@@ -1,5 +1,10 @@
 //! R94 named globals and their generations over the retained version line.
 
+#[path = "global_generations_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod global_generations_step;
+use global_generations_step as step;
+
 use std::collections::BTreeMap;
 
 use prost::Message;
@@ -43,7 +48,7 @@ impl Schema for SetGlobals {
             }
             changes.insert(change.key, value);
         }
-        if changes.is_empty() { return Err(invalid("A named global edit must change at least one key")); }
+        if !step::has_entries(changes.len()) { return Err(invalid("A named global edit must change at least one key")); }
         Ok(Self(changes))
     }
 }
@@ -58,8 +63,8 @@ fn out_of_order(_: PastCut) -> Anomaly {
 }
 
 fn ordered_key<V>(map: &BTreeMap<Vec<u8>, V>, key: &[u8]) -> bool {
-    !key.is_empty() && key.len() <= rtdb_typed::model::MAX_KEY_BYTES
-        && map.last_key_value().is_none_or(|(last, _)| last.as_slice() < key)
+    let previous_less = map.last_key_value().map(|(last, _)| last.as_slice() < key);
+    step::ordered_key(key.len(), rtdb_typed::model::MAX_KEY_BYTES, previous_less)
 }
 
 impl GlobalGenerations {
@@ -86,7 +91,7 @@ impl GlobalGenerations {
     pub(super) fn rewind(&mut self, cap: Version) {
         self.0.retain(|_, history| {
             history.rewind(cap);
-            !history.is_empty()
+            step::keep_line(history.entries().len())
         });
     }
 
@@ -112,14 +117,14 @@ impl Schema for GlobalGenerations {
         let mut generations = BTreeMap::new();
         for key in wire.keys {
             let mut history = ValueLine::new();
-            if !ordered_key(&generations, &key.key) || key.versions.first().is_none_or(|first| *first == 0)
+            if !step::can_start(ordered_key(&generations, &key.key), key.versions.first().copied())
                 || !key.versions.into_iter().all(|version| history.enter(Version(version), ()))
             {
                 return Err(invalid("Global generations must name distinct ordered keys and increasing versions"));
             }
             generations.insert(key.key, history);
         }
-        if generations.is_empty() { return Err(invalid("An empty global generation snapshot must be absent")); }
+        if !step::has_entries(generations.len()) { return Err(invalid("An empty global generation snapshot must be absent")); }
         Ok(Self(generations))
     }
 }
@@ -160,8 +165,8 @@ impl super::DbHead {
 
     pub fn definition_generation(&self, table: &TableRef, through: Version) -> Option<Version> {
         self.index.definitions.tables.get(table)?.iter().rev()
-            .find(|defined| defined.basis.position() <= through.0)
-            .filter(|defined| !defined.definition.dropped)
+            .find(|defined| step::definition_reached(defined.basis.position(), through.0))
+            .filter(|defined| step::live_definition(defined.definition.dropped))
             .map(|defined| defined.basis.version())
     }
 

@@ -17,6 +17,9 @@ use rtdb_value::{
 use super::{OwnerSectionSource, RankedPageSource, ReadSections, held_windows::{Asked, contains, windows_of}};
 pub(crate) use super::held_windows::Reach;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_step;
+
 /// Disjoint windows covering `ranges` within `reach`, in key order.
 pub(crate) fn windows(ranges: &[KeyRange], reach: Reach) -> Vec<KeyRange> {
     let mut sorted: Vec<&KeyRange> = ranges.iter().collect();
@@ -86,8 +89,8 @@ impl<'s> Reads<'s> {
 
     /// The read whose window contains `range`.
     pub(crate) fn at(&self, range: &KeyRange) -> Result<&IndexRead<'s>> {
-        let after = self.windows.partition_point(|(window, _)| window.0 <= range.0);
-        after.checked_sub(1).and_then(|index| self.windows.get(index))
+        let starts = |index: usize| self.windows.get(index).is_some_and(|(window, _)| window.0 <= range.0);
+        held_step::last_start(self.windows.len(), starts).and_then(|index| self.windows.get(index))
             .filter(|(window, _)| contains(window, range))
             .map(|(_, read)| read)
             .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A sought range lies outside its held sections"))

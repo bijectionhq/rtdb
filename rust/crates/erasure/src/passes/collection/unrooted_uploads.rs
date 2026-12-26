@@ -14,6 +14,9 @@ use super::*;
 use rtdb_reclaim::kernel_step::{RootReach, TenuresEnded, UploadContent, UploadStep, upload_covered_step};
 use rtdb_value::lapse::{WitnessedLower, lapsed};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unrooted_step;
+
 /// How long an upload may wait for a root after its lease before a pass tells of it, and how often a pass looks again.
 const UNROOTED_MARGIN: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -37,9 +40,9 @@ impl RootCover {
     /// The end of the lease of `claim`, where only the missing root still holds it. The birth of a fork has its own rule.
     fn waits(&self, claim: &Claim, lower: Option<WitnessedLower>) -> Option<Timestamp> {
         let Claimant::WriterEpoch { epoch, expires, .. } = claim.claimant else { return None };
-        let expires = Timestamp(i64::try_from(expires).unwrap_or(i64::MAX));
-        let over = epoch.0 < self.registered_epoch || lapsed(expires, lower);
-        (epoch.0 != 0 && over && !self.reaches(claim)).then_some(expires)
+        let expires = Timestamp(unrooted_step::lease_end(expires));
+        if !unrooted_step::may_wait(epoch.0, self.registered_epoch, lapsed(expires, lower)) { return None; }
+        (!self.reaches(claim)).then_some(expires)
     }
 }
 
@@ -78,7 +81,7 @@ impl Reclamation<'_> {
             root_ref(db, rtdb_value::coord::Lsn(at), digest), Arc::clone(self.storage.store()), self.storage.object_names(db).await?,
             crate::storage::page_cache(self.storage.options()), self.storage.head_codec(),
         ).await?;
-        Ok(self.storage.open_head(&catalog)?.and_then(|head| head.witnessed_lo()).and_then(|time| u64::try_from(time.0).ok()))
+        Ok(self.storage.open_head(&catalog)?.and_then(|head| head.witnessed_lo()).and_then(|time| unrooted_step::known_time(time.0)))
     }
 
     /// Tells of the uploads that have waited for a root for longer than [`UNROOTED_MARGIN`] after their lease, and answers
@@ -88,18 +91,20 @@ impl Reclamation<'_> {
     ) -> Option<Timestamp> {
         let lower = tags.lower()?;
         let margin = UNROOTED_MARGIN.as_micros() as u64;
-        let (mut late, mut again) = (BTreeSet::new(), None::<Timestamp>);
+        let later = lower.as_timestamp().after_at_the_latest(margin).0;
+        let (mut late, mut again) = (BTreeSet::new(), None);
         for (key, claims) in tags.iter() {
             let Some(expires) = claims.iter().filter_map(|claim| cover.waits(claim, Some(lower))).min() else { continue };
             let due = expires.after_at_the_latest(margin);
-            let next = if lapsed(due, Some(lower)) { late.insert(key.clone()); lower.as_timestamp().after_at_the_latest(margin) } else { due };
-            again = Some(again.map_or(next, |at| at.min(next)));
+            let told = lapsed(due, Some(lower));
+            if told { late.insert(key.clone()); }
+            again = Some(unrooted_step::earliest(again, unrooted_step::next_look(told, due.0, later)));
         }
         if let Some(object) = late.first() {
             super::super::erasure::ErasureIncident::UploadUnrooted { database: db, object: object.clone(), uploads: late.len() }
                 .raise(self.storage.incidents());
         }
-        again
+        again.map(Timestamp)
     }
 }
 

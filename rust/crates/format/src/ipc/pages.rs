@@ -5,7 +5,7 @@
 //! Within a record-batch page, each top-level column's buffers are one chunk, so that a column opens under its own key.
 //! The writer selects this pager explicitly, so a malformed Arrow file is refused before sealing.
 
-use std::io::SeekFrom;
+use std::{io::SeekFrom, ops::Range};
 
 use arrow_schema::{DataType, Field};
 use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
@@ -14,6 +14,10 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{column_shape::ColumnShape, page_cut, read::file_block};
 use crate::arrow_tail::{TAIL_BYTES, footer_place};
 use crate::file_block::FileBlock;
+
+#[path = "pages_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pages_step;
 
 const ARROW_MAGIC: &[u8; 6] = b"ARROW1";
 
@@ -42,7 +46,12 @@ fn push_span(chunks: &mut Vec<Chunk>, of: ChunkOf, length: u64) {
 fn page_of(length: u64) -> Vec<Chunk> {
     let mut chunks = Vec::new();
     push_span(&mut chunks, ChunkOf::Page, length);
-    if chunks.is_empty() { chunks.push(Chunk { length: 0, of: ChunkOf::Page }); }
+    with_a_chunk(chunks)
+}
+
+/// A page without bytes has one chunk of no length.
+fn with_a_chunk(mut chunks: Vec<Chunk>) -> Vec<Chunk> {
+    if pages_step::lacks_chunk(chunks.len()) { chunks.push(Chunk { length: 0, of: ChunkOf::Page }); }
     chunks
 }
 
@@ -55,30 +64,49 @@ fn read_at(reader: &mut dyn ReadSeek, at: u64, length: usize) -> Result<Vec<u8>>
 
 /// The pages of an Arrow IPC file, refusing bytes that are not one.
 fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
-    if length < 2 * 8 + 10 { return Err(invalid("Arrow file shorter than its magic and footer length")); }
-    if &read_at(reader, 0, 6)?[..] != ARROW_MAGIC { return Err(invalid("Arrow file has no leading magic")); }
-    let tail: [u8; TAIL_BYTES] = read_at(reader, length - TAIL_BYTES as u64, TAIL_BYTES)?.try_into().map_err(|_| invalid("Arrow tail"))?;
-    let std::ops::Range { start: footer_start, end: footer_end } = footer_place(length, tail).map_err(invalid)?;
-    let footer_bytes = read_at(reader, footer_start, usize::try_from(footer_end - footer_start).map_err(invalid)?)?;
+    let place = footer_range(reader, length)?;
+    let footer_bytes = read_at(reader, place.start, usize::try_from(place.end - place.start).map_err(invalid)?)?;
     let footer = arrow_ipc::root_as_footer(&footer_bytes).map_err(invalid)?;
     let schema = arrow_ipc::convert::checked_schema(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?).map_err(invalid)?;
-    let mut blocks: Vec<(FileBlock, bool)> = footer.dictionaries().into_iter().flatten().map(|block| (block, false))
-        .chain(footer.recordBatches().into_iter().flatten().map(|block| (block, true)))
-        .map(|(block, record)| Ok((file_block(block, 0..footer_start).map_err(invalid)?, record)))
-        .collect::<Result<_>>()?;
-    blocks.sort_unstable();
+    let blocks = footer_blocks(footer, place.start)?;
     let places: Vec<(u64, u64)> = blocks.iter().map(|(block, _)| (block.range().start, block.range().end)).collect();
     // The schema prefix, a gap between blocks and the footer are pages of their own.
     let pieces = page_cut::cut_file(&places, length).ok_or_else(|| invalid("Arrow blocks overlap"))?;
     let mut pages = Vec::with_capacity(pieces.len());
     for (block, length) in pieces {
-        let columns = match block.and_then(|block| blocks.get(block)) {
-            Some((block, true)) => column_spans(reader, &schema.fields, block)?,
-            _ => None,
-        };
-        pages.push(columns.unwrap_or_else(|| page_of(length)));
+        pages.push(page_chunks(reader, &schema.fields, block.and_then(|block| blocks.get(block)), length)?);
     }
     PageLayout::new(pages)
+}
+
+/// Where the footer of an Arrow IPC file stands, after a check of the magics at its two ends.
+fn footer_range(reader: &mut dyn ReadSeek, length: u64) -> Result<Range<u64>> {
+    if !pages_step::holds_frame(length) { return Err(invalid("Arrow file shorter than its magic and footer length")); }
+    if &read_at(reader, 0, 6)?[..] != ARROW_MAGIC { return Err(invalid("Arrow file has no leading magic")); }
+    let at = pages_step::tail_start(length, TAIL_BYTES as u64).ok_or_else(|| invalid("Arrow tail"))?;
+    let tail: [u8; TAIL_BYTES] = read_at(reader, at, TAIL_BYTES)?.try_into().map_err(|_| invalid("Arrow tail"))?;
+    footer_place(length, tail).map_err(invalid)
+}
+
+/// The blocks that a footer names, by their place in the file, each with whether it holds a record batch.
+fn footer_blocks(footer: arrow_ipc::Footer<'_>, footer_start: u64) -> Result<Vec<(FileBlock, bool)>> {
+    let mut blocks: Vec<(FileBlock, bool)> = footer.dictionaries().into_iter().flatten().map(|block| (block, false))
+        .chain(footer.recordBatches().into_iter().flatten().map(|block| (block, true)))
+        .map(|(block, record)| Ok((file_block(block, 0..footer_start).map_err(invalid)?, record)))
+        .collect::<Result<_>>()?;
+    blocks.sort_unstable();
+    Ok(blocks)
+}
+
+/// The chunks of a page of `length` bytes, by column where it is a record batch that divides so.
+fn page_chunks(
+    reader: &mut dyn ReadSeek, fields: &arrow_schema::Fields, block: Option<&(FileBlock, bool)>, length: u64,
+) -> Result<Vec<Chunk>> {
+    let columns = match block {
+        Some((block, true)) => column_spans(reader, fields, block)?,
+        _ => None,
+    };
+    Ok(columns.unwrap_or_else(|| page_of(length)))
 }
 
 /// How many IPC buffers a field of `data_type` writes, its children's included; `None` for a type this layout does not
@@ -88,19 +116,23 @@ fn buffers(data_type: &DataType) -> Option<usize> {
         ColumnShape::Views | ColumnShape::ListViews => return None,
         shape => shape.buffers(false, 0)?,
     };
-    let below = match data_type {
+    pages_step::summed(own, buffers_below(data_type)?)
+}
+
+fn buffers_below(data_type: &DataType) -> Option<usize> {
+    match data_type {
         DataType::List(child) | DataType::LargeList(child) | DataType::Map(child, _) | DataType::FixedSizeList(child, _) =>
-            buffers(child.data_type())?,
-        DataType::Struct(fields) => children(fields.iter().map(|field| field.as_ref()))?,
-        DataType::Union(fields, _) => children(fields.iter().map(|(_, field)| field.as_ref()))?,
-        DataType::RunEndEncoded(ends, values) => buffers(ends.data_type())? + buffers(values.data_type())?,
-        _ => 0,
-    };
-    Some(own + below)
+            buffers(child.data_type()),
+        DataType::Struct(fields) => children(fields.iter().map(|field| field.as_ref())),
+        DataType::Union(fields, _) => children(fields.iter().map(|(_, field)| field.as_ref())),
+        DataType::RunEndEncoded(ends, values) => pages_step::summed(buffers(ends.data_type())?, buffers(values.data_type())?),
+        _ => Some(0),
+    }
 }
 
 fn children<'a>(fields: impl Iterator<Item = &'a Field>) -> Option<usize> {
-    fields.map(|field| buffers(field.data_type())).sum()
+    let counts: Option<Vec<usize>> = fields.map(|field| buffers(field.data_type())).collect();
+    pages_step::total_buffers(&counts?)
 }
 
 /// The chunks of one record-batch page: its metadata and any bytes before the first column's buffers, then each
@@ -113,28 +145,47 @@ fn column_spans(
     let message = super::block_root(&bytes)?;
     let Some(batch) = message.header_as_record_batch() else { return Ok(None) };
     let Some(spans) = batch.buffers() else { return Ok(None) };
-    let counts: Option<Vec<usize>> = fields.iter().map(|field| buffers(field.data_type())).collect();
-    let Some(counts) = counts else { return Ok(None) };
-    if counts.iter().sum::<usize>() != spans.len() || fields.len() > usize::from(u16::MAX) { return Ok(None); }
-    // Each column's first buffer offset within the body; a column without bytes starts where the next does.
+    let Some(counts) = column_buffers(fields, spans.len()) else { return Ok(None) };
+    let starts = column_starts(&counts, |index| {
+        let span = spans.get(index);
+        (span.offset(), span.length())
+    })?;
+    let Some(pieces) = page_cut::cut_record(metadata, body, &starts) else { return Ok(None) };
+    column_chunks(pieces).map(Some)
+}
+
+/// How many buffers each field has in a message that lists `listed` of them.
+fn column_buffers(fields: &arrow_schema::Fields, listed: usize) -> Option<Vec<usize>> {
+    let counts = fields.iter().map(|field| buffers(field.data_type())).collect::<Option<Vec<usize>>>()?;
+    pages_step::divides_by_column(pages_step::total_buffers(&counts), listed, fields.len()).then_some(counts)
+}
+
+/// Each column's first buffer offset within the body; a column without bytes starts where the next does.
+/// `span` answers the offset and the length of a buffer.
+fn column_starts(counts: &[usize], span: impl Fn(usize) -> (i64, i64)) -> Result<Vec<Option<u64>>> {
     let mut starts = Vec::with_capacity(counts.len());
     let mut buffer = 0;
-    for count in &counts {
-        let first = (buffer..buffer + count).map(|index| spans.get(index)).find(|span| span.length() > 0);
-        starts.push(first.map(|span| u64::try_from(span.offset())).transpose().map_err(invalid)?);
-        buffer += count;
+    for count in counts {
+        let end = pages_step::summed(buffer, *count).ok_or_else(|| invalid("Arrow message has too many buffers"))?;
+        let first = (buffer..end).map(&span).find(|(_, length)| pages_step::holds_bytes(*length));
+        starts.push(first.map(|(offset, _)| u64::try_from(offset)).transpose().map_err(invalid)?);
+        buffer = end;
     }
-    let Some(pieces) = page_cut::cut_record(metadata, body, &starts) else { return Ok(None) };
+    Ok(starts)
+}
+
+fn column_chunks(pieces: Vec<page_cut::Piece>) -> Result<Vec<Chunk>> {
     let mut chunks = Vec::with_capacity(pieces.len());
     for (column, length) in pieces {
         let of = match column {
-            Some(column) => ChunkOf::Column(u16::try_from(column).map_err(invalid)?),
+            Some(column) => ChunkOf::Column(
+                pages_step::column_number(column).ok_or_else(|| invalid("Arrow message has too many columns"))?,
+            ),
             None => ChunkOf::Page,
         };
         push_span(&mut chunks, of, length);
     }
-    if chunks.is_empty() { chunks.push(Chunk { length: 0, of: ChunkOf::Page }); }
-    Ok(Some(chunks))
+    Ok(with_a_chunk(chunks))
 }
 
 #[cfg(test)]

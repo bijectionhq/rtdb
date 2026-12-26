@@ -1,6 +1,11 @@
 use rtdb_value::{error::{Anomaly, Result}, id::EntityId, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value};
 use serde::{Deserialize, Serialize};
 
+#[path = "schema_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod schema_step;
+use schema_step::Field;
+
 /// Columns RTDB maintains on every row of a table; a schema never declares them.
 pub const TEMPORAL_COLUMNS: [&str; 4] = ["_valid_from", "_valid_to", "_system_from", "_system_to"];
 
@@ -51,33 +56,31 @@ impl TableSchema {
     /// Applies a schema declaration, which must name a non-null `_id`.
     /// A redeclaration keeps the key, may add columns, and leaves every existing column's type unchanged.
     pub fn declare(&self, fields: &StructFields<LogicalType>) -> Result<Self> {
-        let key = match fields.get("_id") {
-            None => return Err(Anomaly::from_code(crate::errors::SCHEMA_KEY, "A declared schema names a non-null _id field")),
-            Some(LogicalType::Scalar(key @ (ScalarType::Utf8 | ScalarType::Keyword | ScalarType::I64 | ScalarType::Uuid))) => key.clone(),
-            Some(_) => return Err(Anomaly::from_code(crate::errors::SCHEMA_KEY,
-                "The declared _id must be a non-null Utf8, keyword, Int64 or UUID field")),
-        };
-        let mut columns = match self {
-            Self::Open(_) => StructFields::new(),
-            Self::Declared(prior) if prior.key != key => {
-                return Err(Anomaly::from_code(crate::errors::SCHEMA_KEY_CHANGE, "A redeclaration keeps the table's _id type"));
-            }
-            Self::Declared(prior) => prior.columns.clone(),
-        };
+        let key = declared_key(fields)?;
+        let mut columns = self.columns_under(&key)?;
         for (name, ty) in fields {
-            if name == "_id" { continue; }
-            if TEMPORAL_COLUMNS.contains(&name.as_str()) {
-                return Err(Anomaly::from_code(crate::errors::RESERVED_FIELD, format!("RTDB maintains the temporal column {name}")));
-            }
-            match columns.get(name) {
-                Some(prior) if prior != ty => {
+            let prior = columns.get(name).map(|prior| prior == ty);
+            match schema_step::declared_field(name == "_id", is_temporal(name), prior) {
+                Field::Key | Field::Kept => {}
+                Field::Reserved => {
+                    return Err(Anomaly::from_code(crate::errors::RESERVED_FIELD, format!("RTDB maintains the temporal column {name}")));
+                }
+                Field::Changed => {
                     return Err(Anomaly::from_code(crate::errors::SCHEMA_TYPE_CHANGE, format!("A redeclaration keeps the type of column {name}")));
                 }
-                Some(_) => {}
-                None => { columns.insert(name.clone(), ty.clone()); }
+                Field::Added => { columns.insert(name.clone(), ty.clone()); }
             }
         }
         Ok(Self::Declared(DeclaredSchema { key, columns }))
+    }
+
+    /// The columns that a declaration with this key starts from. It must keep the key that was declared before.
+    fn columns_under(&self, key: &ScalarType) -> Result<StructFields<LogicalType>> {
+        let Self::Declared(prior) = self else { return Ok(StructFields::new()); };
+        if prior.key != *key {
+            return Err(Anomaly::from_code(crate::errors::SCHEMA_KEY_CHANGE, "A redeclaration keeps the table's _id type"));
+        }
+        Ok(prior.columns.clone())
     }
 
     /// Records the columns of a Classic declaration.
@@ -96,21 +99,25 @@ impl TableSchema {
     }
 
     pub fn admit_key(&self, id: &EntityId) -> Result<()> {
-        match self {
-            Self::Declared(schema) if id.as_value().logical_type() != LogicalType::Scalar(schema.key.clone()) => {
-                Err(Anomaly::from_code(crate::errors::SCHEMA_TYPE, "The row ID does not have the table's declared _id type"))
-            }
-            _ => Ok(()),
+        let compared = match self {
+            Self::Declared(schema) => Some(id.as_value().logical_type() == LogicalType::Scalar(schema.key.clone())),
+            Self::Open(_) => None,
+        };
+        if !schema_step::conforms(compared) {
+            return Err(Anomaly::from_code(crate::errors::SCHEMA_TYPE, "The row ID does not have the table's declared _id type"));
         }
+        Ok(())
     }
 
     /// Admits one written cell other than `_id`; a null cell conforms to any declared column.
     pub fn admit_value(&self, name: &str, value: &Value) -> Result<()> {
         let Self::Declared(schema) = self else { return Ok(()); };
         let ty = schema.columns.get(name).ok_or_else(|| undeclared(name))?;
-        if !matches!(value, Value::Null | Value::Undefined) && ty.join(&value.logical_type()) != *ty {
-            return Err(schema_type(name));
-        }
+        let compared = match value {
+            Value::Null | Value::Undefined => None,
+            value => Some(ty.join(&value.logical_type()) == *ty),
+        };
+        if !schema_step::conforms(compared) { return Err(schema_type(name)); }
         Ok(())
     }
 
@@ -119,22 +126,43 @@ impl TableSchema {
     pub fn admit_types(&self, types: &StructFields<LogicalType>) -> Result<()> {
         let Self::Declared(schema) = self else { return Ok(()); };
         for (name, observed) in types {
-            if TEMPORAL_COLUMNS.contains(&name.as_str()) || name == "_iid" { continue; }
-            let observed = observed.unencoded();
-            let admitted = if name == "_id" {
-                observed.legs().iter().all(|leg| match (leg, &schema.key) {
-                    (LogicalType::Null, _) => true,
-                    (LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64), ScalarType::I64) => true,
-                    (LogicalType::Scalar(scalar), key) => scalar == key,
-                    _ => false,
-                })
-            } else {
-                let declared = schema.columns.get(name).ok_or_else(|| undeclared(name))?.unencoded().maybe();
-                matches!(observed, LogicalType::Nothing | LogicalType::Null) || declared.join(&observed.maybe()) == declared
-            };
-            if !admitted { return Err(schema_type(name)); }
+            if schema_step::is_maintained(is_temporal(name), name == "_iid") { continue; }
+            if !schema.admits(name, observed.unencoded())? { return Err(schema_type(name)); }
         }
         Ok(())
+    }
+}
+
+impl DeclaredSchema {
+    /// Whether the type that was written to `name` conforms to the declared one. Refuses a name that was not declared.
+    fn admits(&self, name: &str, observed: LogicalType) -> Result<bool> {
+        if name == "_id" { return Ok(observed.legs().iter().all(|leg| self.admits_key_leg(leg))); }
+        let declared = self.columns.get(name).ok_or_else(|| undeclared(name))?.unencoded().maybe();
+        let compared = match observed {
+            LogicalType::Nothing | LogicalType::Null => None,
+            observed => Some(declared.join(&observed.maybe()) == declared),
+        };
+        Ok(schema_step::conforms(compared))
+    }
+
+    fn admits_key_leg(&self, leg: &LogicalType) -> bool {
+        match leg {
+            LogicalType::Null => true,
+            LogicalType::Scalar(scalar) => schema_step::admits_key(scalar, &self.key, *scalar == self.key),
+            _ => false,
+        }
+    }
+}
+
+fn is_temporal(name: &str) -> bool { TEMPORAL_COLUMNS.contains(&name) }
+
+/// The key type of a declaration, which must name a non-null `_id`.
+fn declared_key(fields: &StructFields<LogicalType>) -> Result<ScalarType> {
+    match fields.get("_id") {
+        None => Err(Anomaly::from_code(crate::errors::SCHEMA_KEY, "A declared schema names a non-null _id field")),
+        Some(LogicalType::Scalar(key)) if schema_step::is_key_type(key) => Ok(key.clone()),
+        Some(_) => Err(Anomaly::from_code(crate::errors::SCHEMA_KEY,
+            "The declared _id must be a non-null Utf8, keyword, Int64 or UUID field")),
     }
 }
 

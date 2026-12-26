@@ -1,3 +1,7 @@
+#[path = "cells_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cells_step;
+
 use arrow_array::Array;
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_budget::allocation::AllocationScope;
@@ -29,12 +33,22 @@ pub mod periods {
     use super::*;
 
     pub fn is_zoned_micros(ty: &LogicalType) -> bool {
-        matches!(
-            nonnull(ty),
-            LogicalType::Scalar(ScalarType::Timestamp {
-                unit: TimeUnit::Microsecond,
-                timezone: Some(_),
-            })
+        let LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) = nonnull(ty) else {
+            return false;
+        };
+        cells_step::zoned_micros(*unit == TimeUnit::Microsecond, timezone.is_some())
+    }
+
+    fn arrow_micros(field: &ArrowField) -> bool {
+        let DataType::Timestamp(unit, timezone) = field.data_type() else {
+            return false;
+        };
+        cells_step::zoned_micros(*unit == ArrowUnit::Microsecond, timezone.is_some())
+    }
+
+    fn null_field(field: &ArrowField, logical: Option<&LogicalType>) -> bool {
+        cells_step::null_cell(
+            field.data_type() == &DataType::Null, field.is_nullable(), logical.map(|ty| *ty == LogicalType::Null),
         )
     }
 
@@ -52,20 +66,13 @@ pub mod periods {
         let Some((array, field, logical, row)) = column.arrow_cell(row)? else {
             return Some(None);
         };
-        if array.data_type() != field.data_type() || !field.metadata().is_empty() {
+        if !cells_step::timestamp_field(array.data_type() == field.data_type(), field.metadata().is_empty()) {
             return None;
         }
-        if field.data_type() == &DataType::Null
-            && field.is_nullable()
-            && logical.is_none_or(|ty| *ty == LogicalType::Null)
-        {
+        if null_field(field, logical) {
             return Some(None);
         }
-        if !matches!(
-            field.data_type(),
-            DataType::Timestamp(ArrowUnit::Microsecond, Some(_))
-        ) || logical.is_some_and(|ty| !is_zoned_micros(ty))
-        {
+        if !cells_step::timestamp_cell(arrow_micros(field), logical.map(is_zoned_micros)) {
             return None;
         }
         ticks(&Cells::open(array).ok()??, row)
@@ -86,34 +93,32 @@ pub mod periods {
         logical: Option<&LogicalType>,
         row: usize,
     ) -> Option<Option<Period>> {
-        if array.data_type() != field.data_type() || row >= array.len() {
+        if !cells_step::period_row(array.data_type() == field.data_type(), row, array.len()) {
             return None;
         }
-        if field.data_type() == &DataType::Null
-            && field.is_nullable()
-            && logical.is_none_or(|ty| *ty == LogicalType::Null)
-        {
+        if null_field(field, logical) {
             return Some(None);
         }
-        let DataType::FixedSizeList(child, 2) = field.data_type() else {
+        let DataType::FixedSizeList(child, width) = field.data_type() else {
             return None;
         };
-        if field.extension_type_name() != Some(crate::ExtensionType::TimestampTzRange.name())
-            || logical.is_some_and(|ty| !is_period(ty))
-            || !child.metadata().is_empty()
-            || !matches!(
-                child.data_type(),
-                DataType::Timestamp(ArrowUnit::Microsecond, Some(_))
-            )
-        {
+        let extension = field.extension_type_name() == Some(crate::ExtensionType::TimestampTzRange.name());
+        if !cells_step::period_field(*width, extension, logical.map(is_period)) {
+            return None;
+        }
+        if !cells_step::endpoint_field(child.metadata().is_empty(), arrow_micros(child)) {
             return None;
         }
         if array.is_null(row) {
             return Some(None);
         }
+        read_period(array, field, row)
+    }
+
+    fn read_period(array: &dyn Array, field: &ArrowField, row: usize) -> Option<Option<Period>> {
         let (_, children, cells) = ArrowCell { field, array, row }.sequence_range()?;
         let endpoints = Cells::open(children).ok()??;
-        let (lower, upper) = (ticks(&endpoints, cells.start)??, ticks(&endpoints, cells.end.checked_sub(1)?)??);
+        let (lower, upper) = (ticks(&endpoints, cells.start)??, ticks(&endpoints, cells_step::last_endpoint(cells.end)?)??);
         Period::new(Some(lower), Some(upper)).map(Some)
     }
 

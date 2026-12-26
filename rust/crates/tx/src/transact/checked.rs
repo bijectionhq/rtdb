@@ -13,6 +13,11 @@
 //! [`Checked::left`] is what folding the record gives. The cuts of both are compared again when the state installs the
 //! records ([`super::held`]).
 
+#[path = "checked_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod checked_step;
+use checked_step as step;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
@@ -37,13 +42,14 @@ impl Appendable {
 /// disagree, so it is a fault of this build and an incident. Nothing was written, and the decision had found no receipt of the
 /// key. An error that is no fault keeps its meaning, such as a limit or a read that is still to come.
 pub(super) fn unrecordable(before: &HeadState, cause: Anomaly) -> Anomaly {
-    if cause.kind != Kind::Fault(FaultKind::Internal) { return cause; }
+    let internal = cause.kind == Kind::Fault(FaultKind::Internal);
+    let code = cause.code.name;
+    if let Some(original) = step::preserved_cause(internal, cause) { return original; }
     let basis = before.cut().basis;
     tracing::error!(target: "rtdb::incident", database = %DatabaseId(basis.database_id()), after = basis.position(),
-        code = UNRECORDABLE_DECISION.name, cause = cause.code.name,
+        code = UNRECORDABLE_DECISION.name, cause = code,
         "The check before the append refuses the record of a decision that this writer made. Nothing was written");
-    Anomaly::from_code(UNRECORDABLE_DECISION,
-        "Nothing was written. The writer could not append its own decision, which is a fault of the server and not of the request")
+    Anomaly::from_code(UNRECORDABLE_DECISION, step::writer_message())
 }
 
 /// What the caller hears where the stored rows of `table` contradict each other after `basis`. Nothing was written, and only this
@@ -52,8 +58,7 @@ pub(super) fn stored_contradiction(basis: Basis, table: &TableName) -> Anomaly {
     tracing::error!(target: "rtdb::incident", database = %DatabaseId(basis.database_id()), after = basis.position(),
         code = STORED_CONTRADICTION.name, table = %table,
         "The stored rows of a table contradict each other. The decision that read them wrote nothing");
-    Anomaly::from_code(STORED_CONTRADICTION, format!(
-        "Nothing was written. The stored rows of {table} contradict each other, which is a fault of the server and not of the request. Sending the request again does not help"))
+    Anomaly::from_code(STORED_CONTRADICTION, step::contradiction_message(&table.to_string()))
 }
 
 /// What the caller hears where the writer did not read a piece of `table` that its decision needs. Nothing was written. The
@@ -62,10 +67,14 @@ pub(super) fn evidence_not_read(basis: Basis, piece: Piece, table: &TableName, n
     tracing::error!(target: "rtdb::incident", database = %DatabaseId(basis.database_id()), after = basis.position(),
         code = EVIDENCE_NOT_READ.name, table = %table, piece = %piece,
         "A decision lacks a read that it needs. It wrote nothing");
-    let refused = |of: String| Anomaly::from_code(EVIDENCE_NOT_READ, format!(
-        "Nothing was written. The writer did not read the {piece} of {of} that this decision needs, which is a fault of the server and not of the request"))
-        .with_missing_evidence(piece);
-    if named.contains(table) { refused(table.to_string()).with_table(table) } else { refused("a table".to_owned()) }
+    let visible = step::visible_table(named.contains(table), table);
+    let name = visible.map(ToString::to_string);
+    let message = step::evidence_message(&piece.to_string(), name.as_deref());
+    let refused = Anomaly::from_code(EVIDENCE_NOT_READ, message).with_missing_evidence(piece);
+    match visible {
+        Some(table) => refused.with_table(table),
+        None => refused,
+    }
 }
 
 /// Refuses a row or a delete with a unit in a table that posts none. An erase by unit names the rows that it finds in the unit
@@ -90,7 +99,7 @@ fn units_are_posted(effects: &[Effect]) -> Result<()> {
 
 /// Whether the batch committed before its census moment. A grant starts at that moment, so no writer makes one, and
 /// [`crate::model::RecordOrder`] compares the moments of two records and not the two times of one.
-pub(super) fn is_early(tx: &ResolvedTransact) -> bool { tx.receipt.system_time < tx.census_moment }
+pub(super) fn is_early(tx: &ResolvedTransact) -> bool { step::early(tx.receipt.system_time.0, tx.census_moment.0) }
 
 /// One record that the log holds and that passed every check a holder without its read set can make, over one head.
 pub(super) struct Checked<'a> {
@@ -197,6 +206,16 @@ mod tests {
     use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, time::Interval, value::Value};
 
     use super::*;
+
+    #[test]
+    fn a_missing_read_names_only_a_requested_table() {
+        for (named, subject) in [(true, "app.docs"), (false, "a table")] {
+            let visible = step::visible_table(named, "app.docs");
+            assert_eq!(step::evidence_message("rows", visible), format!(
+                "Nothing was written. The writer did not read the rows of {subject} that this decision needs, which is a fault of the server and not of the request"
+            ));
+        }
+    }
 
     #[test]
     fn a_record_names_units_only_where_a_reader_finds_them() {

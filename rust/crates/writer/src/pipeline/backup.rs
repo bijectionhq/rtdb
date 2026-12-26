@@ -20,6 +20,10 @@ use rtdb_fold_persisted::persisted::history::basis_retired;
 use super::fork::{ForkHistory, Forks};
 use crate::retention::standing;
 
+#[path = "backup_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod backup_step;
+
 impl Forks<'_> {
     /// Admits or advances a cursor pin on the writer's ordered cut line.
     /// A consumer whose pin is near its lapse enrolls again at its current cursor.
@@ -136,7 +140,7 @@ impl Forks<'_> {
             let writer_epoch = self.database.authority()?;
             let range = self.database.fork_history().restorable_range().await?;
             // A feed hold's cursor was checked against the current log cut by its caller.
-            if time < range.from || (after.is_none() && time > range.through) {
+            if backup_step::is_outside(time.0, range.from.0, range.through.0, after.is_some()) {
                 return Err(basis_retired());
             }
             let head = self.database.require_prefix()?.transactions.head();
@@ -166,7 +170,7 @@ impl Forks<'_> {
                 rtdb_history::history_pin::require_feed_owner(name, meta.pin(name), terms)?;
                 // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
                 let original_at = self.database.applied_head()?.meta.pin(name)
-                    .filter(|held| held.time == time && held.after == after && held.class == class).and_then(|held| held.at);
+                    .filter(|held| backup_step::renews((held.time.0, held.after), (time.0, after), held.class == class)).and_then(|held| held.at);
                 let checked = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                     name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,
                     class,
@@ -188,8 +192,9 @@ impl Forks<'_> {
                     // Nothing was sent. If a newer witness reached the bound first, the pin is judged again under it.
                     Err(late) if late.code == crate::errors::SHARD_LATE => {
                         let newest = self.database.head_under_next_witness()?.index().witnessed_lower();
-                        if newest <= meta.index().witnessed_lower() {
-                            return Err(if before == expires { expiry_refusal(expires, newest) } else { late });
+                        let judged = meta.index().witnessed_lower();
+                        if backup_step::is_judged_again_in_vain(newest.map(|lower| lower.as_micros()), judged.map(|lower| lower.as_micros())) {
+                            return Err(if backup_step::is_expiry(before.0, expires.0) { expiry_refusal(expires, newest) } else { late });
                         }
                     }
                     appended => {
@@ -241,7 +246,12 @@ impl Forks<'_> {
                 request: rtdb_history::history_pin::settling_key(transaction_key),
             })?;
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
-            Ok(!placed || self.database.require_prefix()?.transactions.head().meta.pin_request_refused(transaction_key, None))
+            let refused = if placed {
+                Some(self.database.require_prefix()?.transactions.head().meta.pin_request_refused(transaction_key, None))
+            } else {
+                None
+            };
+            Ok(backup_step::is_definite(refused))
         }).await
     }
 
@@ -315,8 +325,8 @@ impl ForkHistory<'_> {
     pub async fn basis_time(&self, basis: Basis) -> Result<Timestamp> {
         let state = self.database.require_prefix()?;
         let head = state.capture_basis(state.transactions.head().clone())?;
-        let newest = head.ordering_position().max(head.cut().basis.position());
-        if basis.database_id() != self.database.database_id() || basis.position() > newest {
+        let newest = backup_step::last_position(head.ordering_position(), head.cut().basis.position());
+        if !backup_step::names_batch(basis.database_id() == self.database.database_id(), basis.position(), newest) {
             return Err(basis_retired());
         }
         rtdb_fold_persisted::persisted::batch_time(&head, &self.database.buffers, basis.version()).await

@@ -15,6 +15,8 @@ mod cuts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod header;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seal_pack_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seek;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -76,10 +78,10 @@ impl Header {
             let len = end - start;
             let range = base + u64::from(start)..base + u64::from(end);
             if self.birth && piece == 0 {
-                if (len as usize) < FrameOpening::MIN_GENESIS_BYTES { return Err(malformed()); }
+                if !seal_pack_step::opening_fits(len, FrameOpening::MIN_GENESIS_BYTES) { return Err(malformed()); }
                 Ok(OpeningRange::Genesis(range))
             } else {
-                if (len as usize) < FrameOpening::MIN_CONTINUING_BYTES { return Err(malformed()); }
+                if !seal_pack_step::opening_fits(len, FrameOpening::MIN_CONTINUING_BYTES) { return Err(malformed()); }
                 Ok(OpeningRange::Continuing(range))
             }
         }).collect()
@@ -97,20 +99,36 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
     let first = first_batch.previous_last.next().ok_or_else(malformed)?;
     let last = seals.last().ok_or_else(malformed)?.last;
     replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
-    let count = u32::try_from(seals.len()).map_err(|_| malformed())?;
+    let count = stated(seals.len())?;
     let frames = rtdb_value::stretch::Stretch::new(first.0, last.0).ok_or_else(malformed)?.len();
-    if frames == 0 || first < genesis.base || frames > MAX_RECORDS || frames != openings.len() as u64 || !genesis.well_formed_with_replication(replication) {
+    if !seal_pack_step::pack_admitted(frames, openings.len(), MAX_RECORDS, first.0, genesis.base.0)
+        || !genesis.well_formed_with_replication(replication)
+    {
         return Err(malformed());
     }
+    let birth = verify_batches(genesis, seals, openings, first, last)?;
+    let (payload, offsets) = opening_payload(openings)?;
+    let genesis_bytes = genesis.bytes();
+    let header = Header {
+        first, last, count, genesis_bytes: stated(genesis_bytes.len())?, opening_bytes: *offsets.last().ok_or_else(malformed)?, birth,
+    };
+    write_pack(&header, genesis_bytes, seals, offsets, payload)
+}
 
+/// A length as the header states it.
+fn stated(length: usize) -> Result<u32> { seal_pack_step::stated(length).ok_or_else(malformed) }
+
+/// Verifies each batch of a pack from `first` to `last` against the openings that it signed, and says whether the pack holds
+/// the birth of its segment.
+fn verify_batches(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOpening], first: Lsn, last: Lsn) -> Result<bool> {
+    let first_batch = seals.first().ok_or_else(malformed)?;
     let birth = openings.first().is_some_and(|opening| opening.header.is_genesis());
     let segment = genesis.id();
     let start = first_batch.previous_last;
     let window = Window { before: start, at: first, through: last };
     window.collect(seals, |batch| VerifiedSeal::verify(genesis, batch).ok(), |verified| {
         let batch = verified.seal();
-        let from = usize::try_from(batch.previous_last.0 - start.0).map_err(|_| malformed())?;
-        let end = usize::try_from(batch.last.0 - start.0).map_err(|_| malformed())?;
+        let (from, end) = seal_pack_step::batch_span(start.0, batch.previous_last.0, batch.last.0).ok_or_else(malformed)?;
         let commits = openings.get(from..end).ok_or_else(malformed)?.iter().enumerate().map(|(index, opening)| {
             if opening.header.segment() != segment || opening.batch_position(genesis, batch, index as u64).is_none() {
                 return Err(malformed());
@@ -120,18 +138,23 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
         if !batch.matches_plain_commits(commits.into_iter()) { return Err(malformed()); }
         Ok(())
     }, malformed)?;
+    Ok(birth)
+}
 
-    let genesis_bytes = genesis.bytes();
+/// The openings in their order, and where each of them ends.
+fn opening_payload(openings: &[FrameOpening]) -> Result<(Vec<u8>, Vec<u32>)> {
     let mut payload = Vec::new();
     let mut offsets = Vec::with_capacity(openings.len());
     for opening in openings {
         payload.extend(opening.encode()?);
         offsets.push(u32::try_from(payload.len()).map_err(|_| malformed())?);
     }
-    let header = Header {
-        first, last, count, genesis_bytes: u32::try_from(genesis_bytes.len()).map_err(|_| malformed())?,
-        opening_bytes: *offsets.last().ok_or_else(malformed)?, birth,
-    };
+    Ok((payload, offsets))
+}
+
+/// Writes a pack of verified batches in the layout that its header determines.
+fn write_pack(header: &Header, genesis_bytes: Vec<u8>, seals: &[BatchSeal], offsets: Vec<u32>, payload: Vec<u8>) -> Result<Bytes> {
+    let start = seals.first().ok_or_else(malformed)?.previous_last;
     let expected = header.measured(GENESIS_MIN, CONTINUING_MIN).ok_or_else(malformed)?;
     let length = usize::try_from(expected).map_err(|_| malformed())?;
     let mut bytes = Vec::with_capacity(length);
@@ -154,7 +177,7 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
 /// batch seals alone may differ.
 pub fn same_batches(kept: &[u8], offered: &[u8], first: Lsn, last: Lsn) -> Result<bool> {
     let unsigned = |pack: &[u8]| {
-        let prefix = pack.get(..HEADER_BYTES as usize).ok_or_else(malformed)?;
+        let prefix = seal_pack_step::header_end(pack.len(), HEADER_BYTES).and_then(|end| pack.get(..end)).ok_or_else(malformed)?;
         Header::decode(prefix, pack.len() as u64, first, last).map(|header| header.seals_start() as usize)
     };
     let (kept_end, offered_end) = (unsigned(kept)?, unsigned(offered)?);
@@ -169,17 +192,12 @@ pub fn evidence(
     let genesis = SegmentGenesis::decode(genesis).ok_or_else(malformed)?;
     replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
     if !genesis.well_formed_with_replication(replication) || genesis.id().0 != segment || genesis.base > header.first
-        || (header.birth && genesis.base != header.first)
+        || !seal_pack_step::birth_at_base(header.birth, genesis.base.0, header.first.0)
         || crate::log_address::database(&genesis.db) != database
     {
         return Err(malformed());
     }
-    let (batches, rest) = seals.as_chunks::<BATCH_SEAL_BYTES>();
-    if !rest.is_empty() { return Err(malformed()); }
-    let first = batches.partition_point(|batch| {
-        BatchSeal::decode(batch).is_some_and(|seal| seal.last < position)
-    });
-    let suffix = batches.get(first..).filter(|words| !words.is_empty()).ok_or_else(malformed)?;
+    let suffix = seals_from(seals, position)?;
     let window = Window { before: Lsn(header.first.0 - 1), at: position, through: header.last };
     let (offered, _) = suffix.split_at(max.min(suffix.len()));
     window.collect(offered, |bytes| {
@@ -187,6 +205,16 @@ pub fn evidence(
     }, |verified| {
         Ok(WriterSeal { genesis: genesis.clone(), seal: Some(*verified.seal()) })
     }, malformed)
+}
+
+/// The seals from the one that contains `position` on.
+fn seals_from(seals: &[u8], position: Lsn) -> Result<&[[u8; BATCH_SEAL_BYTES]]> {
+    let (batches, rest) = seals.as_chunks::<BATCH_SEAL_BYTES>();
+    if !rest.is_empty() { return Err(malformed()); }
+    let first = batches.partition_point(|batch| {
+        seal_pack_step::ends_before(BatchSeal::decode(batch).map(|seal| seal.last.0), position.0)
+    });
+    seal_pack_step::owner_at(first, batches.len()).and_then(|at| batches.get(at..)).ok_or_else(malformed)
 }
 
 pub fn malformed() -> Anomaly {

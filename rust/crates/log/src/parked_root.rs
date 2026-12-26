@@ -18,6 +18,8 @@ use crate::segment_log::ImageEnd;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod closing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rewind_step;
 
 use closing::{Fence, Packet, Place};
 
@@ -151,7 +153,7 @@ impl ParkedRoot {
     /// A rewind masks the packet it just committed. An inherited masking
     /// position belongs to a stamp and cannot finish a rewind.
     pub(crate) fn matches_rewind(&self, kept: &KeptEnd) -> bool {
-        self.end == kept.end() && self.last_masking == self.end.through
+        rewind_step::ends_rewind(self.end == kept.end(), self.last_masking.0, self.end.through.0)
     }
 
     /// The seal that parks the head on this root. The log gives the root its basis.

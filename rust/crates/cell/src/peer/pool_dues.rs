@@ -4,6 +4,10 @@
 //! ([`rtdb_cell_due::asked_dues`]), and that one decides from its own records
 //! ([`crate::lifecycle::seats::Seats::arm_asked_dues`]).
 
+#[path = "pool_dues_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_dues_step;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -32,7 +36,7 @@ pub struct PeerPoolDues {
 
 /// The milliseconds that passed since `origin`.
 fn millis_since(monotonic: &Arc<dyn Monotonic>, origin: Tick) -> u64 {
-    u64::try_from((monotonic.now() - origin).as_millis()).unwrap_or(u64::MAX)
+    pool_dues_step::clock_millis((monotonic.now() - origin).as_millis())
 }
 
 impl PeerPoolDues {
@@ -50,7 +54,9 @@ impl PeerPoolDues {
         let request = Request::ArmDues(asked.clone());
         let budget = DispatchBudget::standard(self.dialer.monotonic());
         let mut last = silent();
-        for node in view.writer_peers(&self.cell, pool, &asked.database.to_string(), now, None).into_iter().take(CANDIDATES) {
+        let peers = view.writer_peers(&self.cell, pool, &asked.database.to_string(), now, None);
+        let count = pool_dues_step::candidate_count(peers.len(), CANDIDATES);
+        for node in peers.into_iter().take(count) {
             last = match self.dialer.request_writer_peer(&node, &request, &budget).await {
                 Ok(Answer::Done) => return Ok(()),
                 Ok(Answer::Refused(error)) => error,
@@ -74,9 +80,9 @@ impl PeerPoolDues {
         refused.retain(|_, standing| standing.stands(now));
         let (standing, tells) = Refused::again(refused.get(&key).copied(), now);
         refused.insert(key, standing);
-        if tells {
+        if let Some(minutes) = pool_dues_step::incident_minutes(tells, now, standing.since) {
             tracing::error!(target: "rtdb::incident", database = %asked.database, asker = %asked.asker, pool = %pool, code = %error.code.name,
-                minutes = now.saturating_sub(standing.since) / 60_000,
+                minutes = minutes,
                 "A pool has not armed the dues that this node asked it for. Its erases and collections wait. Check that the pool runs, that it published its membership, and why its log refuses the request");
         }
     }
@@ -121,7 +127,7 @@ impl AskedWindows {
     /// Counts `works` against `pool`, all of them or none.
     pub(crate) fn take(&self, pool: &Pool, works: usize) -> Result<()> {
         let now = millis_since(&self.monotonic, self.origin);
-        let works = u32::try_from(works).unwrap_or(u32::MAX);
+        let works = pool_dues_step::work_count(works);
         let mut windows = self.windows.lock();
         let Some(window) = asked_step::take(windows.get(pool).copied(), now, works) else {
             return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "This pool asked for its share of dues for now; ask again in a minute"));

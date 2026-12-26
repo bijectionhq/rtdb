@@ -1,0 +1,345 @@
+{
+  "summary": "Pure decisions for Parquet page spans, sealed read bindings, checkpoint rotations, certificate issuance, column charges and installation calls.",
+  "caller_sources": [
+    "rust/crates/format/src/parquet/pages.rs",
+    "rust/crates/adapter-api/src/evidence/read_selection.rs",
+    "rust/crates/typed-memory/src/durable/checkpoint.rs",
+    "rust/crates/identity/src/issuance.rs",
+    "rust/crates/columnar/src/memory.rs",
+    "rust/crates/adapter-server/src/admin/mod.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pages_step::columns_fit": "rust/crates/format/src/parquet/pages/pages_step.rs",
+    "proof::pages_step::chunk_start": "rust/crates/format/src/parquet/pages/pages_step.rs",
+    "proof::pages_step::chunk_end": "rust/crates/format/src/parquet/pages/pages_step.rs",
+    "proof::pages_step::in_data": "rust/crates/format/src/parquet/pages/pages_step.rs",
+    "proof::pages_step::chunk_span": "rust/crates/format/src/parquet/pages/pages_step.rs",
+    "proof::pages_step::next_end": "rust/crates/format/src/parquet/pages/pages_step.rs",
+    "proof::pages_step::gap": "rust/crates/format/src/parquet/pages/pages_step.rs",
+    "proof::pages_step::page_end": "rust/crates/format/src/parquet/pages/pages_step.rs",
+    "proof::pages_step::next_chunk": "rust/crates/format/src/parquet/pages/pages_step.rs",
+    "proof::pages_step::tail_at": "rust/crates/format/src/parquet/pages/pages_step.rs",
+    "proof::selection_step::field_count": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::is_statement": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::whole": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::names_cut": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::may_seal": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::answers_each": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::attests": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::oid_stands": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::follows": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::binds": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::scan_stands": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::selection_step::one_oid_each": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::checkpoint_step::stamped": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::unstamped": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::after": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::may_install": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::switches": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::must_stop": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::covered": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::issuance_step::validity_seconds": "rust/crates/identity/src/issuance/issuance_step.rs",
+    "proof::issuance_step::is_task": "rust/crates/identity/src/issuance/issuance_step.rs",
+    "proof::issuance_step::is_whole": "rust/crates/identity/src/issuance/issuance_step.rs",
+    "proof::issuance_step::process_of": "rust/crates/identity/src/issuance/issuance_step.rs",
+    "proof::memory_step::descriptor_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
+    "proof::memory_step::added": "rust/crates/columnar/src/memory/memory_step.rs",
+    "proof::memory_step::owed_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
+    "proof::memory_step::built_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
+    "proof::memory_step::backing": "rust/crates/columnar/src/memory/memory_step.rs",
+    "proof::service_step::both_parts": "rust/crates/adapter-server/src/admin/service_step.rs",
+    "proof::service_step::ending": "rust/crates/adapter-server/src/admin/service_step.rs",
+    "proof::memory_step::a_part_weighs_no_more": "rust/crates/columnar/src/memory/memory_step.rs",
+    "proof::laws::a_gap_joins_two_spans": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::a_chunk_keeps_off_the_footer": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::a_dictionary_opens_its_chunk": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::windows_apart_stay_apart": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::a_certificate_answers_one_kind_of_read": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::what_was_told_is_read": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::only_a_settled_switch_goes_on": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::each_allocation_is_charged": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::a_charge_never_shrinks": "verification/verus/w22_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c09_pages_columns_fit": {
+      "defect": "Takes a row group without columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "        Err(Fault::NoColumns)\n",
+          "replace": "        Ok(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "function": "columns_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_pages_chunk_start": {
+      "defect": "Starts a chunk at its data although a dictionary stands before them.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "                Ok(first as u64)\n",
+          "replace": "                Ok(data as u64)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "function": "chunk_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_pages_chunk_end": {
+      "defect": "Ends a chunk where it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "else { Ok(start + bytes) }",
+          "replace": "else { Ok(start) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "function": "chunk_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_pages_in_data": {
+      "defect": "Lets a chunk reach into the footer.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "    start >= 4 && end <= footer\n",
+          "replace": "    start >= 4\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "function": "in_data",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_pages_chunk_span": {
+      "defect": "Reads a chunk of another file at its offsets in this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "    if external {\n        return Err(Fault::External);\n    }\n",
+          "replace": "    if external && data < 0 {\n        return Err(Fault::External);\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "function": "chunk_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_pages_next_end": {
+      "defect": "Lets two spans overlap.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "if start < before { None }",
+          "replace": "if end < before { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "function": "next_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_pages_gap": {
+      "defect": "Counts no bytes between two chunks.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "if from < to { to - from } else { 0 }\n}\n\n/// Where the page",
+          "replace": "if from < to { 0 } else { 0 }\n}\n\n/// Where the page"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "function": "gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_pages_page_end": {
+      "defect": "Ends a page before the bytes that no row group holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "        Some(start) => start,\n",
+          "replace": "        Some(_) => end,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_pages_next_chunk": {
+      "defect": "Drops what the first chunk does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "Some((u32::MAX, left - u32::MAX as u64))",
+          "replace": "Some((u32::MAX, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "function": "next_chunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_pages_tail_at": {
+      "defect": "Reads the end of a file that is too short for a footer.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "find": "if length < 12 { None }",
+          "replace": "if length < 8 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/pages/pages_step.rs",
+          "function": "tail_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_issuance_validity_seconds": {
+      "defect": "Signs for an hour.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuance/issuance_step.rs",
+          "find": "    86_400\n",
+          "replace": "    3_600\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuance/issuance_step.rs",
+          "function": "validity_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_issuance_is_task": {
+      "defect": "Signs a zone that the platform did not attest.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuance/issuance_step.rs",
+          "find": "    !zoned && placed\n",
+          "replace": "    placed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuance/issuance_step.rs",
+          "function": "is_task",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_issuance_is_whole": {
+      "defect": "Reads over the bytes behind a request.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuance/issuance_step.rs",
+          "find": "    trailing == 0 && distinct\n",
+          "replace": "    distinct\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuance/issuance_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_issuance_process_of": {
+      "defect": "Finds no process in the certificate of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuance/issuance_step.rs",
+          "find": "        Subject::Process(process) => Some(process),\n",
+          "replace": "        Subject::Process(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuance/issuance_step.rs",
+          "function": "process_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_service_both_parts": {
+      "defect": "Names the wrong absent part.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/service_step.rs",
+          "find": "        (Some(_), None) => Err(Absent::Lifecycle),\n",
+          "replace": "        (Some(_), None) => Err(Absent::Authority),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/service_step.rs",
+          "function": "both_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c09_service_ending": {
+      "defect": "Loses the answer of a call that was done.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/service_step.rs",
+          "find": "        Some(Ok(done)) => Ending::Done(done),\n",
+          "replace": "        Some(Ok(_)) => Ending::Lost,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/service_step.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

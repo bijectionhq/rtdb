@@ -6,6 +6,10 @@
 //! [`crate::replay::RecordedDecision`] is made only of one that passes. The request and frame decoded for it are the ones
 //! the acknowledged decision is folded with, so an append decodes them once.
 
+#[path = "opened_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod opened_step;
+
 use std::sync::{Arc, OnceLock};
 
 use rtdb_typed::{generation_floor::GenerationFloors, submit::{Evidence, batch_digest}};
@@ -31,7 +35,7 @@ impl Opened {
     }
 
     pub(super) fn leaving(self, left: super::left_counts::LeftCounts) -> Self {
-        Self { left: (!left.is_empty()).then(|| Arc::new(left)), ..self }
+        Self { left: opened_step::keep_counts(left.is_empty()).then(|| Arc::new(left)), ..self }
     }
 
     /// The record took another submit frame.
@@ -39,7 +43,7 @@ impl Opened {
 }
 
 fn once<T>(slot: &OnceLock<Arc<T>>, read: impl FnOnce() -> Result<T>) -> Result<&T> {
-    if slot.get().is_none() {
+    if opened_step::decode_needed(slot.get()) {
         let _ = slot.set(Arc::new(read()?));
     }
     slot.get().map(Arc::as_ref).ok_or_else(invalid_record)
@@ -48,7 +52,9 @@ fn once<T>(slot: &OnceLock<Arc<T>>, read: impl FnOnce() -> Result<T>) -> Result<
 impl ResolvedTransact {
     /// The submit frame the record carries, `None` for one without.
     pub(super) fn submit_frame(&self) -> Result<Option<&SubmitFrame>> {
-        self.adapter_frame.as_deref().map(|bytes| once(&self.opened.frame, || SubmitFrame::decode(bytes))).transpose()
+        opened_step::frame_result(self.adapter_frame.as_deref().map(|bytes| {
+            once(&self.opened.frame, || SubmitFrame::decode(bytes))
+        }))
     }
 
     /// The canonical length of the request this decision was made of, `None` for a record read from a log.
@@ -59,14 +65,18 @@ impl ResolvedTransact {
 
     /// What the record keeps of its request.
     pub(crate) fn decoded_request(&self) -> Result<&Recorded> {
-        once(&self.opened.request, || self.request.as_ref().ok_or_else(invalid_record)?.decode())
+        once(&self.opened.request, || {
+            opened_step::request_body(self.request.as_ref()).map_err(|()| invalid_record())?.decode()
+        })
     }
 
     /// The earliest time an erase of the record was asked for, where its request says one ([`rtdb_typed::submit::erase_requested`]).
     pub(crate) fn erase_requested(&self) -> Result<Option<rtdb_value::timestamp::Timestamp>> {
         // Only a typed submit has a frame, and only its erases say when they were asked for.
-        if self.adapter_frame.is_none() { return Ok(None); }
-        Ok(self.decoded_request()?.submission().and_then(|submission| rtdb_typed::submit::erase_requested(submission.kept_ops())))
+        let Some(request) = opened_step::erase_source(self.adapter_frame.is_some(), || self.decoded_request()) else {
+            return Ok(None);
+        };
+        Ok(request?.submission().and_then(|submission| rtdb_typed::submit::erase_requested(submission.kept_ops())))
     }
 
     /// Whether the record is one of RTDB's own expiry sweeps, read from the record alone: its sole submission is a sweep page
@@ -76,7 +86,11 @@ impl ResolvedTransact {
         use rtdb_typed::{judge::BatchOutcome, submit::{Submit, Write}};
 
         let Some(BatchOutcome::Writes { writes, .. }) = self.submit_frame()?.map(SubmitFrame::outcome) else { return Ok(false) };
-        if !writes.iter().all(|write| matches!(write, Write::Delete { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. })) {
+        if !writes.iter().all(|write| opened_step::sweep_write(
+            matches!(write, Write::Delete { .. }),
+            matches!(write, Write::EndExpiries { .. }),
+            matches!(write, Write::FoldExpired { .. }),
+        )) {
             return Ok(false);
         }
         Ok(self.decoded_request()?.submission().and_then(|submission| submission.maintenance()).and_then(Submit::sweep_entries).is_some())
@@ -96,9 +110,10 @@ impl ResolvedTransact {
             }
             _ => None,
         };
-        if restored.is_some() || self.receipt.sources_retired() { self.decoded_request()?; }
+        if opened_step::open_request(restored.is_some(), self.receipt.sources_retired()) { self.decoded_request()?; }
         let floors = restored_floors(restored.as_ref(), || self.decoded_request())?;
-        if self.receipt.adapter != restored || self.metadata.generation_floors() != (!floors.is_empty()).then_some(&floors) {
+        let expected = opened_step::expected_floors(floors.is_empty(), &floors);
+        if !opened_step::agrees(self.receipt.adapter == restored, self.metadata.generation_floors() == expected) {
             return Err(invalid_record());
         }
         Ok(())

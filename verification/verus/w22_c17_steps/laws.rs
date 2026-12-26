@@ -1,0 +1,90 @@
+//! Composition of the decisions used by the six production callers.
+
+use crate::{column_step, coverage_step, generation_floor_step, keeper_releases_step, purge_step, store_step};
+use vstd::prelude::*;
+
+verus! {
+
+proof fn appending_a_unit_preserves_framing(bytes: int)
+    ensures generation_floor_step::complete(bytes) == generation_floor_step::complete(bytes + 40),
+{
+}
+
+proof fn duplicate_protections_do_not_advance(key: Seq<u8>)
+    requires key.len() == 32,
+    ensures !generation_floor_step::earlier(key, key),
+{
+}
+
+proof fn a_complete_seal_has_no_room_for_an_extra_digest_byte(items: u64, size: int)
+    requires purge_step::seal_shape(items), purge_step::exact_tail(size, true),
+    ensures
+        !purge_step::seal_shape((items + 1) as u64),
+        !purge_step::exact_tail(size + 1, true),
+        !purge_step::exact_tail(size, false),
+{
+}
+
+proof fn absent_time_and_epoch_have_distinct_tags()
+    ensures purge_step::mark(false) != purge_step::mark(true),
+{
+}
+
+proof fn the_plain_string_oids_use_the_string_fallback(oid: u32)
+    requires oid == 25 || oid == 1042 || oid == 1043,
+    ensures
+        column_step::column(oid) == column_step::Layout::Other,
+        column_step::plain_text(oid, true),
+{
+}
+
+proof fn float_arrays_keep_the_child_type_even_when_all_null(oid: u32, len: usize)
+    requires oid == 1021 || oid == 1022,
+    ensures
+        column_step::column(oid) is Array,
+        !column_step::erase_type(true, len, len),
+{
+}
+
+proof fn either_invalid_digit_rejects_a_timer_byte(high: u8, low: u8)
+    ensures (store_step::pair(high, low) is Some) <==>
+        (store_step::digit(high) is Some && store_step::digit(low) is Some),
+{
+}
+
+proof fn a_capital_letter_is_never_canonical(c: u8, other: u8)
+    requires 65 <= c <= 70,
+    ensures store_step::pair(c, other) is None, store_step::pair(other, c) is None,
+{
+}
+
+proof fn a_fully_settled_window_resumes_at_its_first_row(first: nat, rows: nat, limit: nat)
+    ensures
+        keeper_releases_step::resume(first as int, keeper_releases_step::quota(rows as int, limit as int),
+            keeper_releases_step::quota(rows as int, limit as int)) == first,
+{
+}
+
+proof fn the_advance_counts_only_unsettled_rows(first: int, taken: int, settled: int)
+    requires 0 <= first, 0 <= settled <= taken,
+    ensures keeper_releases_step::resume(first, taken, settled)
+        == first + keeper_releases_step::remaining(taken, settled),
+{
+}
+
+proof fn a_drop_incident_is_specific_to_its_end(end: u64, other: u64)
+    requires other != end,
+    ensures
+        coverage_step::recorded(end, coverage_step::drop_position(Some(coverage_step::Ending::Drop(end)))),
+        !coverage_step::recorded(other, coverage_step::drop_position(Some(coverage_step::Ending::Drop(end)))),
+        !coverage_step::recorded(end, coverage_step::drop_position(Some(coverage_step::Ending::Other))),
+{
+}
+
+proof fn ordered_ranges_stay_ordered_across_a_middle_range(a: (u64, u64), b: (u64, u64), c: (u64, u64))
+    requires coverage_step::in_order(a, b), coverage_step::in_order(b, c),
+    ensures coverage_step::in_order(a, c),
+{
+}
+
+}

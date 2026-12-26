@@ -1,0 +1,587 @@
+{
+  "summary": "Bounds of spatial joins and requests, ended uploads, moved bounds, held copies and operator names.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/spatial_join.rs",
+    "rust/crates/erasure/src/passes/collection/unrooted_uploads.rs",
+    "rust/crates/geometry/src/spatial_read.rs",
+    "rust/crates/writer/src/pipeline/erasure/held_copies.rs",
+    "rust/crates/identity/src/operator.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::spatial_join_step::page_fits": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::distance_is_sound": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::names_places": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::cursor_is_on_page": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::is_inside": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::left_page_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::nearest_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::join_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::unrooted_step::lease_end": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "proof::unrooted_step::lease_is_over": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "proof::unrooted_step::may_wait": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "proof::unrooted_step::known_time": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "proof::unrooted_step::next_look": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "proof::unrooted_step::earliest": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "proof::spatial_read_step::radius_is_sound": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::misasked": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::is_readable": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::reference_bytes": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::is_within": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::is_ranked": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::is_near": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::spatial_read_step::is_operand": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::held_copies_step::unit_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+    "proof::held_copies_step::sum_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+    "proof::held_copies_step::copy_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+    "proof::held_copies_step::removal_subjects": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+    "proof::held_copies_step::with_subjects": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+    "proof::held_copies_step::is_last": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+    "proof::held_copies_step::takes_back": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+    "proof::held_copies_step::next_part": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+    "proof::operator_step::speaks_h2": "rust/crates/identity/src/operator/operator_step.rs",
+    "proof::operator_step::is_control_endpoint": "rust/crates/identity/src/operator/operator_step.rs",
+    "proof::operator_step::is_node": "rust/crates/identity/src/operator/operator_step.rs",
+    "proof::operator_step::is_worker": "rust/crates/identity/src/operator/operator_step.rs",
+    "proof::operator_step::is_follower": "rust/crates/identity/src/operator/operator_step.rs",
+    "proof::operator_step::is_analytical": "rust/crates/identity/src/operator/operator_step.rs",
+    "proof::operator_step::is_process": "rust/crates/identity/src/operator/operator_step.rs",
+    "proof::operator_step::may_name_operator": "rust/crates/identity/src/operator/operator_step.rs",
+    "proof::movement::agrees": "rust/crates/typed/src/judge/bounds/movement.rs",
+    "proof::movement::rises": "rust/crates/typed/src/judge/bounds/movement.rs",
+    "proof::movement::lent": "rust/crates/typed/src/judge/bounds/movement.rs",
+    "proof::movement::page_counts": "rust/crates/typed/src/judge/bounds/movement.rs",
+    "proof::movement::counted": "rust/crates/typed/src/judge/bounds/movement.rs",
+    "proof::movement::ends": "rust/crates/typed/src/judge/bounds/movement.rs",
+    "proof::movement::is_abandoned": "rust/crates/typed/src/judge/bounds/movement.rs",
+    "proof::movement::generation": "rust/crates/typed/src/judge/bounds/movement.rs",
+    "proof::laws::a_sound_nearest_read_has_a_left_page": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::laws::a_wider_ceiling_keeps_a_sound_join": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::laws::an_ended_epoch_stays_ended": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::laws::the_next_look_ignores_the_order_of_uploads": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::laws::only_a_read_by_distance_takes_a_radius": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::laws::a_radius_only_narrows_a_nearest_read": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::laws::a_row_that_ends_takes_back_what_it_moved": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::laws::a_plan_ignores_the_order_of_copies": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::laws::more_units_never_lower_a_removal": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::laws::reserved_names_stay_apart": "verification/verus/w22_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c05_unrooted_lease_end": {
+      "defect": "Ends a lease past the last instant at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "find": "{ expires as i64 } else { i64::MAX }",
+          "replace": "{ expires as i64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "function": "lease_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_unrooted_lease_is_over": {
+      "defect": "Takes the registered epoch for an ended one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "find": "    epoch < registered || lapsed\n",
+          "replace": "    epoch <= registered || lapsed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "function": "lease_is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_unrooted_may_wait": {
+      "defect": "Lets the birth of a fork wait for a root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "find": "    epoch != 0 && lease_is_over(epoch, registered, lapsed)\n",
+          "replace": "    lease_is_over(epoch, registered, lapsed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "function": "may_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_unrooted_known_time": {
+      "defect": "Tells a time before the epoch as the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "find": "{ Some(time as u64) } else { None }",
+          "replace": "{ Some(time as u64) } else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "function": "known_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_unrooted_next_look": {
+      "defect": "Looks again at once at an upload that it has told of.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "find": "    if told { later } else { due }\n",
+          "replace": "    due\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "function": "next_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_unrooted_earliest": {
+      "defect": "Keeps the later of two looks.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "find": "        Some(held) if held <= next => held,\n",
+          "replace": "        Some(held) if held >= next => held,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_copies_unit_bytes": {
+      "defect": "Counts an endless unit for nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "find": "{ 2 * len + 128 } else { u64::MAX }",
+          "replace": "{ 2 * len + 128 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "function": "unit_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_copies_sum_bytes": {
+      "defect": "Starts the count again where it leaves its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "find": "{ one + other } else { u64::MAX }",
+          "replace": "{ one + other } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "function": "sum_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_copies_copy_bytes": {
+      "defect": "Leaves out what the key of a copy takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "find": "    sum_bytes(sum_bytes(image, units), 1024)\n",
+          "replace": "    sum_bytes(image, units)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "function": "copy_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_copies_removal_subjects": {
+      "defect": "Counts one posting for two of a unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "find": "{ 3 + 2 * units } else",
+          "replace": "{ 3 + units } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "function": "removal_subjects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_copies_with_subjects": {
+      "defect": "Counts the removal of a copy for each version that makes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "find": "    if !first {\n        held\n",
+          "replace": "    if !first {\n        usize::MAX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "function": "with_subjects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_copies_is_last": {
+      "defect": "Takes the version before the last for the last.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "find": "    index < versions && versions - index == 1\n",
+          "replace": "    index < versions && versions - index == 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "function": "is_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_copies_takes_back": {
+      "defect": "Takes a copy back for a unit that marks none.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "find": "    held_unit && closing\n",
+          "replace": "    closing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "function": "takes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_copies_next_part": {
+      "defect": "Writes the same part again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "find": "{ part + 1 } else { part }",
+          "replace": "{ part } else { part }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+          "function": "next_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_operator_speaks_h2": {
+      "defect": "Takes every protocol of two letters that begins with h.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "find": "name.len() == 2 && name[0] == 104 && name[1] == 50",
+          "replace": "name.len() == 2 && name[0] == 104"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "function": "speaks_h2",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_operator_is_control_endpoint": {
+      "defect": "Takes an endpoint of another scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "find": "    same_scope && speaks_h2(protocol)\n",
+          "replace": "    speaks_h2(protocol)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "function": "is_control_endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_operator_is_node": {
+      "defect": "Takes a name that only begins as `node`.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "find": " && name[2] == 100 && name[3] == 101\n",
+          "replace": " && name[2] == 100\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "function": "is_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_operator_is_worker": {
+      "defect": "Takes a name that only begins as `worker`.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "find": " && name[4] == 101 && name[5] == 114\n",
+          "replace": " && name[4] == 101\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "function": "is_worker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_operator_is_follower": {
+      "defect": "Takes a name that only begins as `follower`.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "find": " && name[6] == 101 && name[7] == 114\n",
+          "replace": " && name[6] == 101\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "function": "is_follower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_operator_is_analytical": {
+      "defect": "Takes a name that only begins as `analytical`.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "find": " && name[8] == 97 && name[9] == 108\n",
+          "replace": " && name[8] == 97\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "function": "is_analytical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_operator_is_process": {
+      "defect": "Lets an operator be named as an analytical process.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "find": "    is_node(name) || is_worker(name) || is_follower(name) || is_analytical(name)\n",
+          "replace": "    is_node(name) || is_worker(name) || is_follower(name)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "function": "is_process",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_operator_may_name_operator": {
+      "defect": "Lets an operator have the name of a process.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "find": "    well_formed && !is_process(name)\n",
+          "replace": "    well_formed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/operator/operator_step.rs",
+          "function": "may_name_operator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_movement_agrees": {
+      "defect": "Accepts a block with a credit and spends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "!(exact && headroom != 0) && (credit == 0 || spent == 0)\n}",
+          "replace": "!(exact && headroom != 0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_movement_rises": {
+      "defect": "Tells a change of nothing as a rise.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "    let mut height: i128 = 0;",
+          "replace": "    if changes.len() == 1 && changes[0].1 == 0 {\n        let mut told = Vec::new();\n        told.push((changes[0].0, None, 0));\n        return Some(told);\n    }\n    let mut height: i128 = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "function": "rises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_movement_lent": {
+      "defect": "Leaves a credit lent by a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "    if exact || !(blocks || credits) {",
+          "replace": "    if exact || !blocks {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "function": "lent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_movement_page_counts": {
+      "defect": "Counts a page from another place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "    head == basis && !whole && at_start\n}",
+          "replace": "    head == basis && !whole\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "function": "page_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_movement_counted": {
+      "defect": "Counts a put that does not cover the commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "        Touch::Put { now: true } => Counted::Put,",
+          "replace": "        Touch::Put { .. } => Counted::Put,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_movement_ends": {
+      "defect": "Takes the quantity of a row back at the last instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "if to < i64::MAX { Some((to, -quantity)) } else { None }",
+          "replace": "Some((to, -quantity))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_movement_is_abandoned": {
+      "defect": "Ends a seed that is still staged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "    !staged && match declared",
+          "replace": "    match declared"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "function": "is_abandoned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c05_movement_generation": {
+      "defect": "Charges a table that is defined anew in its old generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "find": "(None, Some(number), _) => Some(Generation { number, fresh: true }),",
+          "replace": "(None, Some(number), _) => Some(Generation { number, fresh: false }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "function": "generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

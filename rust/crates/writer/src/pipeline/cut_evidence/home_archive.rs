@@ -1,5 +1,10 @@
 //! Single-log owner page evidence from Home's retained stream.
 
+#[path = "home_archive_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod home_archive_step;
+use home_archive_step as step;
+
 use logkeeper_contract::{Head, Lsn};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_history::{
@@ -37,11 +42,11 @@ impl HomeArchive {
         hint: Option<u32>, partial: bool,
     ) -> Result<CertifiedHomePage> {
         let missing = || owner_certificate_required(through);
-        let [window] = selection.windows.as_slice() else { return Err(missing()) };
-        let [_] = selection.tables.as_slice() else { return Err(missing()) };
+        let index = step::selected_window(selection.windows.len(), selection.tables.len()).ok_or_else(missing)?;
+        let window = selection.windows.get(index).ok_or_else(missing)?;
         let owner = single_log_scope_owner(window, hint)?;
         let limit = through.min(home.cut().basis.version());
-        let top = through.min(applied);
+        let top = Version(step::applied_top(through.0, applied.0));
         let marker = Version(home.meta.newest_incarnation());
         let idle = if home_step::shows_time_alone(partial, after.0, limit.0, top.0) {
             let checkpoint = self.idle_time_checkpoint().await?;
@@ -95,10 +100,10 @@ impl HomeArchive {
     async fn home_certificate_frame(&self, cut: Version) -> Result<Option<certificate::SealedFrame>> {
         let (floor, end) = home_certificate_extent(&self.log).await?;
         let from = cut.max(floor);
-        let (mut low, mut high) = (1, end.0);
+        let mut remaining = step::positions(1, end.0);
         let mut first = None;
-        while low <= high {
-            let middle = low + (high - low) / 2;
+        while let Some((low, high)) = remaining {
+            let middle = step::middle(low, high);
             let mut landed = None;
             for at in middle..=high {
                 if let Some(frame) = self.source.frame(&self.log, Lsn(at)).await?
@@ -110,13 +115,12 @@ impl HomeArchive {
             }
             if let Some((at, version, frame)) = landed {
                 if version < from {
-                    let Some(next) = at.checked_add(1) else { break };
-                    low = next;
+                    remaining = step::later(at, high);
                     continue;
                 }
                 first = Some((version, frame));
             }
-            high = middle - 1;
+            remaining = step::earlier(low, middle);
         }
         first.filter(|(version, _)| *version == cut).map(|(_, frame)| as_certificate_frame(frame)).transpose()
     }

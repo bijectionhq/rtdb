@@ -27,6 +27,12 @@ use crate::{
     section::{ContributorDigest, IndexRead, ScanDirection, SignedEntry, ValidSlice},
 };
 
+#[path = "coverage_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod coverage_step;
+use coverage_step as step;
+use step::{Asked, CountFault, Held, Route};
+
 /// System column names recognized by index-only coverage planning.
 pub const COL_ID: &str = "_id";
 pub const COL_PLACE: &str = "_place";
@@ -151,46 +157,21 @@ impl IndexCoverageDescriptor {
         table_has_expires: bool,
         mut fidelity: impl FnMut(&str) -> ColumnFidelity,
     ) -> Self {
-        let (row_exact, raw_keys) = match &projection.kind {
-            Kind::Ordered(
-                Ordered::Rows { columns }
-                | Ordered::SlicedRows { columns }
-                | Ordered::Total { group_by: columns }
-                | Ordered::KeptTotal { group_by: columns }
-                | Ordered::ExpiryFoldedTotal { group_by: columns, .. },
-            ) => (true, columns.as_slice()),
-            Kind::Ordered(Ordered::SqlRows { columns }) => (true, columns.as_slice()),
-            Kind::Text { .. }
-            | Kind::SqlText { .. }
-            | Kind::Spatial { .. }
-            | Kind::Vector { .. } => (false, &[][..]),
-        };
+        let (one_a_row, keys) = keyed_columns(&projection.kind);
         let is_sql_rows = matches!(projection.kind, Kind::Ordered(Ordered::SqlRows { .. }));
-        let mut classify = |name: &str| {
-            // `SqlRows` keys hold values `rtdb_value::index_key::split_ordered_field` does not decode;
-            // mark as Lossy at the generic `rtdb-index` level unless explicitly described otherwise.
-            if is_sql_rows {
-                ColumnFidelity::Lossy
-            } else {
-                fidelity(name)
-            }
+        let mut describe = |names: &[String]| -> Vec<IndexColumnDescriptor> {
+            names.iter().map(|name| IndexColumnDescriptor {
+                name: name.clone(),
+                // `SqlRows` keys hold values `rtdb_value::index_key::split_ordered_field` does not decode;
+                // mark as Lossy at the generic `rtdb-index` level unless explicitly described otherwise.
+                fidelity: if is_sql_rows { ColumnFidelity::Lossy } else { fidelity(name.as_str()) },
+            }).collect()
         };
-        let partitions = projection
-            .partitions
-            .iter()
-            .map(|name| IndexColumnDescriptor { name: name.clone(), fidelity: classify(name) })
-            .collect();
-        let key_columns = raw_keys
-            .iter()
-            .map(|name| IndexColumnDescriptor { name: name.clone(), fidelity: classify(name) })
-            .collect();
-        let filter_columns = projection
-            .filters
-            .iter()
-            .map(|name| IndexColumnDescriptor { name: name.clone(), fidelity: classify(name) })
-            .collect();
+        let partitions = describe(&projection.partitions);
+        let key_columns = describe(keys);
+        let filter_columns = describe(&projection.filters);
         Self {
-            row_exact: row_exact && ordered_entry_layout(projection).is_some(),
+            row_exact: step::is_exact(one_a_row, ordered_entry_layout(projection).is_some()),
             carries_valid_slices: carries_valid_slices(projection),
             table_has_valid_time,
             table_has_expires,
@@ -207,44 +188,29 @@ impl IndexCoverageDescriptor {
         match column {
             COL_ID => Some(CoveredColumn::Id),
             COL_PLACE => Some(CoveredColumn::Place),
-            COL_VALID_FROM => {
-                (!self.table_has_valid_time || self.carries_valid_slices).then_some(CoveredColumn::ValidFrom)
-            }
-            COL_VALID_TO => {
-                (!self.table_has_valid_time || self.carries_valid_slices).then_some(CoveredColumn::ValidTo)
-            }
-            COL_EXPIRES => {
-                (!self.table_has_expires || self.carries_valid_slices).then_some(CoveredColumn::Expires)
-            }
+            COL_VALID_FROM => self.held_time(self.table_has_valid_time, CoveredColumn::ValidFrom),
+            COL_VALID_TO => self.held_time(self.table_has_valid_time, CoveredColumn::ValidTo),
+            COL_EXPIRES => self.held_time(self.table_has_expires, CoveredColumn::Expires),
             COL_UNITS => None,
-            other => {
-                if let Some((ordinal, col)) = self
-                    .partitions
-                    .iter()
-                    .enumerate()
-                    .find(|(_, col)| col.name == other && col.fidelity.is_lossless())
-                {
-                    return Some(CoveredColumn::Partition { name: col.name.clone(), ordinal });
-                }
-                if let Some((ordinal, col)) = self
-                    .key_columns
-                    .iter()
-                    .enumerate()
-                    .find(|(_, col)| col.name == other && col.fidelity.is_lossless())
-                {
-                    return Some(CoveredColumn::Key { name: col.name.clone(), ordinal });
-                }
-                if let Some((ordinal, col)) = self
-                    .filter_columns
-                    .iter()
-                    .enumerate()
-                    .find(|(_, col)| col.name == other && col.fidelity.is_lossless())
-                {
-                    return Some(CoveredColumn::Filter { name: col.name.clone(), ordinal });
-                }
-                None
-            }
+            declared => self.declared_column(declared),
         }
+    }
+
+    fn held_time(&self, declared: bool, column: CoveredColumn) -> Option<CoveredColumn> {
+        step::holds_time(declared, self.carries_valid_slices).then_some(column)
+    }
+
+    fn declared_column(&self, column: &str) -> Option<CoveredColumn> {
+        let place = |columns: &[IndexColumnDescriptor]| {
+            columns.iter().position(|held| step::gives_back(held.name == column, held.fidelity.is_lossless()))
+        };
+        let held = step::first_held(place(&self.partitions), place(&self.key_columns), place(&self.filter_columns))?;
+        let name = column.to_owned();
+        Some(match held {
+            Held::Partition(ordinal) => CoveredColumn::Partition { name, ordinal },
+            Held::Key(ordinal) => CoveredColumn::Key { name, ordinal },
+            Held::Filter(ordinal) => CoveredColumn::Filter { name, ordinal },
+        })
     }
 
     /// Returns every column that this index can evaluate losslessly on an entry.
@@ -252,6 +218,21 @@ impl IndexCoverageDescriptor {
         [COL_ID, COL_PLACE, COL_VALID_FROM, COL_VALID_TO, COL_EXPIRES].into_iter()
             .chain(self.partitions.iter().chain(&self.key_columns).chain(&self.filter_columns).map(|column| column.name.as_str()))
             .filter(|name| self.resolve_covered(name).is_some()).map(str::to_owned).collect()
+    }
+}
+
+/// Whether each row version has at most one entry, and the columns that key it.
+fn keyed_columns(kind: &Kind) -> (bool, &[String]) {
+    match kind {
+        Kind::Ordered(
+            Ordered::Rows { columns }
+            | Ordered::SlicedRows { columns }
+            | Ordered::SqlRows { columns }
+            | Ordered::Total { group_by: columns }
+            | Ordered::KeptTotal { group_by: columns }
+            | Ordered::ExpiryFoldedTotal { group_by: columns, .. },
+        ) => (true, columns.as_slice()),
+        Kind::Text { .. } | Kind::SqlText { .. } | Kind::Spatial { .. } | Kind::Vector { .. } => (false, &[][..]),
     }
 }
 
@@ -293,60 +274,65 @@ pub fn plan_index_coverage(
     index: &IndexCoverageDescriptor,
     request: &CoverageRequest,
 ) -> IndexCoveragePlan {
-    let lossless_cols = index.lossless_column_names();
-    let index_evaluable_columns: BTreeSet<String> = request
-        .residual_predicate_columns
-        .intersection(&lossless_cols)
-        .cloned()
-        .collect();
-    let residual_columns: BTreeSet<String> = request
-        .residual_predicate_columns
-        .difference(&lossless_cols)
-        .cloned()
-        .collect();
+    let lossless = index.lossless_column_names();
+    let residual_columns: BTreeSet<String> = request.residual_predicate_columns.difference(&lossless).cloned().collect();
+    let covered = covered_output(index, &request.shape);
+    let answers = entries_answer(needs(index, request, !residual_columns.is_empty(), covered.is_none()));
+    match (step::route(asked(&request.shape), answers), covered) {
+        (Route::Count, _) => IndexCoveragePlan::IndexOnlyCount,
+        (Route::Exists, _) => IndexCoveragePlan::IndexOnlyExists,
+        (Route::Project, Some(covered_columns)) => IndexCoveragePlan::IndexOnlyProject { covered_columns },
+        (Route::Project, None) | (Route::Fetch, _) => late_materialize(index, request, &lossless, residual_columns),
+    }
+}
 
-    let all_output_columns = || -> BTreeSet<String> {
-        match &request.shape {
-            CoverageQueryShape::Count | CoverageQueryShape::Exists => BTreeSet::new(),
-            CoverageQueryShape::Project { requested_columns } => requested_columns.iter().cloned().collect(),
+fn asked(shape: &CoverageQueryShape) -> Asked {
+    match shape {
+        CoverageQueryShape::Count => Asked::Count,
+        CoverageQueryShape::Exists => Asked::Exists,
+        CoverageQueryShape::Project { .. } => Asked::Rows,
+    }
+}
+
+/// The output columns as the entries hold them. None where they lack one.
+fn covered_output(index: &IndexCoverageDescriptor, shape: &CoverageQueryShape) -> Option<Vec<CoveredColumn>> {
+    match shape {
+        CoverageQueryShape::Count | CoverageQueryShape::Exists => Some(Vec::new()),
+        CoverageQueryShape::Project { requested_columns } => {
+            requested_columns.iter().map(|name| index.resolve_covered(name)).collect()
         }
-    };
+    }
+}
 
-    let late_materialize = || IndexCoveragePlan::LateMaterialize {
-        index_filter: IndexFilterSpec {
-            predicate_in_ranges: request.predicate_in_ranges,
-            index_evaluable_columns: index_evaluable_columns.clone(),
-            use_zone_map_pruning: index.supports_zone_map,
-        },
-        residual_columns: residual_columns.clone(),
-        output_columns: all_output_columns(),
-    };
-
-    let mut needs = Needs {
+fn needs(index: &IndexCoverageDescriptor, request: &CoverageRequest, unheld_condition: bool, unheld_column: bool) -> Needs {
+    Needs {
         one_entry_a_row: index.row_exact,
         // Temporal/expiring tables require sliced entries so expiry and valid-time slices are exact in the section.
-        timed: index.table_has_valid_time || index.table_has_expires,
+        timed: step::is_timed(index.table_has_valid_time, index.table_has_expires),
         entries_are_timed: index.carries_valid_slices,
         unindexed_writes: request.has_unindexed_live_tail_or_overlay,
         hidden_visibility: request.requires_unindexed_visibility,
         units: request.requires_unindexed_erasure_units,
-        unheld_condition: !residual_columns.is_empty(),
-        unheld_column: false,
-        foreign_origin: false,
-    };
-    match &request.shape {
-        CoverageQueryShape::Count if entries_answer(needs) => IndexCoveragePlan::IndexOnlyCount,
-        CoverageQueryShape::Exists if entries_answer(needs) => IndexCoveragePlan::IndexOnlyExists,
-        CoverageQueryShape::Count | CoverageQueryShape::Exists => late_materialize(),
-        CoverageQueryShape::Project { requested_columns } => {
-            let covered: Option<Vec<_>> = requested_columns.iter().map(|name| index.resolve_covered(name)).collect();
-            needs.unheld_column = covered.is_none();
-            needs.foreign_origin = request.requires_base_origin_metadata;
-            match covered {
-                Some(covered_columns) if entries_answer(needs) => IndexCoveragePlan::IndexOnlyProject { covered_columns },
-                _ => late_materialize(),
-            }
-        }
+        unheld_condition,
+        unheld_column,
+        foreign_origin: step::lacks_origin(asked(&request.shape), request.requires_base_origin_metadata),
+    }
+}
+
+fn late_materialize(
+    index: &IndexCoverageDescriptor, request: &CoverageRequest, lossless: &BTreeSet<String>, residual_columns: BTreeSet<String>,
+) -> IndexCoveragePlan {
+    IndexCoveragePlan::LateMaterialize {
+        index_filter: IndexFilterSpec {
+            predicate_in_ranges: request.predicate_in_ranges,
+            index_evaluable_columns: request.residual_predicate_columns.intersection(lossless).cloned().collect(),
+            use_zone_map_pruning: index.supports_zone_map,
+        },
+        residual_columns,
+        output_columns: match &request.shape {
+            CoverageQueryShape::Count | CoverageQueryShape::Exists => BTreeSet::new(),
+            CoverageQueryShape::Project { requested_columns } => requested_columns.iter().cloned().collect(),
+        },
     }
 }
 
@@ -357,6 +343,27 @@ pub struct IndexExecutionStats {
     pub sections_pruned_zone_map: usize,
     pub entries_examined: usize,
     pub base_table_page_reads: usize,
+}
+
+/// Adds the summaries of `ranges`, without reading an entry.
+fn count_summaries(
+    read: &IndexRead<'_>, ranges: &[KeyRange], temporal: Option<(ValidSlice, i64)>,
+) -> Result<(u64, ContributorDigest)> {
+    let mut total = 0u64;
+    let mut contributors = ContributorDigest::default();
+    for range in ranges {
+        let (rows, digest) = read.count(range, temporal);
+        total = step::with_range(total, rows).map_err(count_refused)?;
+        contributors = contributors.combine(digest);
+    }
+    Ok((total, contributors))
+}
+
+fn count_refused(fault: CountFault) -> Anomaly {
+    Anomaly::from_code(crate::errors::CORRUPT_SECTION, match fault {
+        CountFault::Range => "Index count is negative or overflows u64",
+        CountFault::Total => "Index count overflows u64",
+    })
 }
 
 /// Passive executor for [`IndexCoveragePlan`] over an [`IndexRead`].
@@ -406,22 +413,13 @@ impl<'a> IndexCoverageExecutor<'a> {
             entries_examined: 0,
             base_table_page_reads: 0,
         };
-        let mut total = 0u64;
-        let mut contributors = ContributorDigest::default();
         if predicate_in_ranges {
-            for range in ranges {
-                let (rows, digest) = read.count(range, temporal);
-                let added = u64::try_from(rows).map_err(|_| {
-                    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Index count is negative or overflows u64")
-                })?;
-                total = total.checked_add(added).ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Index count overflows u64")
-                })?;
-                contributors = contributors.combine(digest);
-            }
+            let (total, contributors) = count_summaries(read, ranges, temporal)?;
             return Ok((total, contributors, stats));
         }
 
+        let mut total = 0u64;
+        let mut contributors = ContributorDigest::default();
         for range in ranges {
             let iter: Box<dyn Iterator<Item = &SignedEntry> + '_> = match temporal {
                 Some((window, now)) => Box::new(read.entries_valid_slices(range, ScanDirection::Forward, window, now)),
@@ -431,9 +429,7 @@ impl<'a> IndexCoverageExecutor<'a> {
                 stats.entries_examined += 1;
                 let decoded = self.decode(entry)?;
                 if index_predicate(&decoded) {
-                    total = total.checked_add(1).ok_or_else(|| {
-                        Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Index count overflows u64")
-                    })?;
+                    total = step::with_entry(total).ok_or_else(|| count_refused(CountFault::Total))?;
                     contributors = contributors.combine(ContributorDigest::signed(entry));
                 }
             }

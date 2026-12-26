@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::unit_digest::UnitDigest;
 use rtdb_blob::key::ObjectKey;
-use rtdb_format::cow_page::RootRef;
+use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{recovery_point::{Reached, Recorded}, unit_store::UnitStore};
 use rtdb_value::error::Result;
@@ -12,6 +12,10 @@ use rtdb_value::error::Result;
 use rtdb_cow_tree::{PageReader, ReachablePages};
 
 use super::{PartBody, StagingPartRef, StagingRoot, staging_range};
+
+#[path = "objects_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod objects_step;
 
 pub struct StagingPageReader<'a> {
     store: &'a UnitStore,
@@ -25,7 +29,7 @@ impl<'a> StagingPageReader<'a> {
 impl PageReader for StagingPageReader<'_> {
     async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
         let key = ObjectKey::new(page.object_key())?;
-        Ok(self.store.read_object(&key, ObjectRead::Range(0..page.length)).await?)
+        Ok(self.store.read_object(&key, ObjectRead::Range(objects_step::page_bytes(page.length))).await?)
     }
 }
 
@@ -80,28 +84,7 @@ impl StagingRoot {
     ) -> Result<bool>
     where F: Future<Output = Result<bool>> + Send,
     {
-        if let Some(directory) = self.directory() {
-            let mut walk = ReachablePages::new(directory);
-            while let Some((page, rows)) = walk.next(pages).await? {
-                if !visit(opened(&page)?).await? { return Ok(false); }
-                if let Some(rows) = rows {
-                    for row in rows.into_rows(None) {
-                        let part = StagingPartRef::decode(&row.value)?;
-                        match part.body {
-                            PartBody::Tree(root) => {
-                                if !visit_tree_pages(pages, &root, &mut visit).await? { return Ok(false); }
-                            }
-                            PartBody::Protected { chunks, .. } => {
-                                for chunk in chunks {
-                                    let recorded = Recorded::OpenedUntilErased(chunk.digest.0);
-                                    if !visit(Reached { key: ObjectKey::new(chunk.object_key())?, recorded }).await? { return Ok(false); }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        if let Some(directory) = self.directory() && !visit_directory(pages, directory, &mut visit).await? { return Ok(false); }
         for root in self.release_ledger().into_iter().chain(self.unit_custody()) {
             if !visit_tree_pages(pages, root, &mut visit).await? { return Ok(false); }
         }
@@ -124,6 +107,44 @@ fn opened(page: &RootRef) -> Result<Reached> {
     Ok(Reached { key: ObjectKey::new(page.object_key())?, recorded: Recorded::Opened(page.digest.0) })
 }
 
+/// Visits each page of the directory and then what its rows name, before the next page is read.
+async fn visit_directory<F>(
+    pages: &dyn PageReader, directory: &RootRef, mut visit: impl FnMut(Reached) -> F + Send,
+) -> Result<bool>
+where F: Future<Output = Result<bool>> + Send,
+{
+    let mut walk = ReachablePages::new(directory);
+    while let Some((page, rows)) = walk.next(pages).await? {
+        if !visit(opened(&page)?).await? { return Ok(false); }
+        let Some(rows) = rows else { continue };
+        for row in rows.into_rows(None) {
+            if !visit_part(pages, &row, &mut visit).await? { return Ok(false); }
+        }
+    }
+    Ok(true)
+}
+
+/// Visits what one row of the directory names. No page of a protected part is opened.
+async fn visit_part<F>(
+    pages: &dyn PageReader, row: &Row, mut visit: impl FnMut(Reached) -> F + Send,
+) -> Result<bool>
+where F: Future<Output = Result<bool>> + Send,
+{
+    let part = StagingPartRef::decode(&row.value)?;
+    match part.body {
+        PartBody::Tree(root) => {
+            if !visit_tree_pages(pages, &root, &mut visit).await? { return Ok(false); }
+        }
+        PartBody::Protected { chunks, .. } => {
+            for chunk in chunks {
+                let recorded = Recorded::OpenedUntilErased(chunk.digest.0);
+                if !visit(Reached { key: ObjectKey::new(chunk.object_key())?, recorded }).await? { return Ok(false); }
+            }
+        }
+    }
+    Ok(true)
+}
+
 async fn visit_tree_pages<F>(
     pages: &dyn PageReader, root: &RootRef, visit: &mut (impl FnMut(Reached) -> F + Send),
 ) -> Result<bool>
@@ -140,7 +161,6 @@ where F: Future<Output = Result<bool>> + Send,
 mod tests {
     use super::*;
     use rtdb_cow_tree::{Edit, PackedPageStore};
-    use rtdb_format::cow_page::Row;
 
     struct DirectoryOnly<'a> {
         pages: &'a PackedPageStore,

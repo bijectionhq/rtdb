@@ -1,0 +1,492 @@
+{
+  "summary": "Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/checked.rs",
+    "rust/crates/cell-records/src/records/receipts.rs",
+    "rust/crates/log/src/append_capacity.rs",
+    "rust/crates/text/src/score/stability.rs",
+    "rust/crates/blob/src/publish.rs",
+    "rust/crates/fold-persisted/src/history/global_generations.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::checked_step::early": "rust/crates/tx/src/transact/checked_step.rs",
+    "proof::checked_step::preserved_cause": "rust/crates/tx/src/transact/checked_step.rs",
+    "proof::checked_step::visible_table": "rust/crates/tx/src/transact/checked_step.rs",
+    "proof::checked_step::evidence_subject": "rust/crates/tx/src/transact/checked_step.rs",
+    "proof::checked_step::server_fault": "rust/crates/tx/src/transact/checked_step.rs",
+    "proof::checked_step::writer_message": "rust/crates/tx/src/transact/checked_step.rs",
+    "proof::checked_step::contradiction_message": "rust/crates/tx/src/transact/checked_step.rs",
+    "proof::checked_step::evidence_message": "rust/crates/tx/src/transact/checked_step.rs",
+    "proof::receipts_step::admits_child": "rust/crates/cell-records/src/records/receipts_step.rs",
+    "proof::receipts_step::valid_issue": "rust/crates/cell-records/src/records/receipts_step.rs",
+    "proof::receipts_step::reservation_width": "rust/crates/cell-records/src/records/receipts_step.rs",
+    "proof::receipts_step::reservation_time": "rust/crates/cell-records/src/records/receipts_step.rs",
+    "proof::receipts_step::decode_digit": "rust/crates/cell-records/src/records/receipts_step.rs",
+    "proof::receipts_step::decode_pair": "rust/crates/cell-records/src/records/receipts_step.rs",
+    "proof::receipts_step::lower_digit": "rust/crates/cell-records/src/records/receipts_step.rs",
+    "proof::receipts_step::lower_pair": "rust/crates/cell-records/src/records/receipts_step.rs",
+    "proof::append_capacity_step::whole_nanos": "rust/crates/log/src/append_capacity_step.rs",
+    "proof::append_capacity_step::clock_ticks": "rust/crates/log/src/append_capacity_step.rs",
+    "proof::append_capacity_step::clamp_ticks": "rust/crates/log/src/append_capacity_step.rs",
+    "proof::append_capacity_step::pacing_time": "rust/crates/log/src/append_capacity_step.rs",
+    "proof::append_capacity_step::duration_seconds": "rust/crates/log/src/append_capacity_step.rs",
+    "proof::append_capacity_step::duration_fraction": "rust/crates/log/src/append_capacity_step.rs",
+    "proof::append_capacity_step::duration_parts": "rust/crates/log/src/append_capacity_step.rs",
+    "proof::append_capacity_step::timed_sample": "rust/crates/log/src/append_capacity_step.rs",
+    "proof::rank_stability_step::prefix_len": "rust/crates/text/src/score/rank_stability_step.rs",
+    "proof::rank_stability_step::zero_average": "rust/crates/text/src/score/rank_stability_step.rs",
+    "proof::rank_stability_step::uses_idf": "rust/crates/text/src/score/rank_stability_step.rs",
+    "proof::rank_stability_step::average_divisor": "rust/crates/text/src/score/rank_stability_step.rs",
+    "proof::rank_stability_step::score_defined": "rust/crates/text/src/score/rank_stability_step.rs",
+    "proof::rank_stability_step::zero_lower_weight": "rust/crates/text/src/score/rank_stability_step.rs",
+    "proof::rank_stability_step::exact_center": "rust/crates/text/src/score/rank_stability_step.rs",
+    "proof::rank_stability_step::inside_box": "rust/crates/text/src/score/rank_stability_step.rs",
+    "proof::rank_stability_step::keeps_order": "rust/crates/text/src/score/rank_stability_step.rs",
+    "proof::publish_step::next_send": "rust/crates/blob/src/publish_step.rs",
+    "proof::publish_step::keep_prior": "rust/crates/blob/src/publish_step.rs",
+    "proof::publish_step::failure": "rust/crates/blob/src/publish_step.rs",
+    "proof::publish_step::source_size": "rust/crates/blob/src/publish_step.rs",
+    "proof::publish_step::ended_facts": "rust/crates/blob/src/publish_step.rs",
+    "proof::publish_step::observed": "rust/crates/blob/src/publish_step.rs",
+    "proof::publish_step::rival_content": "rust/crates/blob/src/publish_step.rs",
+    "proof::publish_step::stable_read": "rust/crates/blob/src/publish_step.rs",
+    "proof::global_generations_step::key_width": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+    "proof::global_generations_step::ordered_key": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+    "proof::global_generations_step::has_entries": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+    "proof::global_generations_step::first_generation": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+    "proof::global_generations_step::can_start": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+    "proof::global_generations_step::keep_line": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+    "proof::global_generations_step::definition_reached": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+    "proof::global_generations_step::live_definition": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+    "proof::laws::unnamed_tables_have_the_same_subject": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::later_census_floors_preserve_an_early_report": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::a_lower_digit_round_trips": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::one_reservation_cannot_have_two_times": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::reported_time_recovers_the_pacing_clock": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::a_later_tick_cannot_reduce_the_budget_clock": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::taking_a_shorter_prefix_twice_is_stable": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::a_missing_score_certifies_only_a_tie": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::a_rival_conflict_is_observed_and_overrides_unknown": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::an_interrupted_read_cannot_settle_an_unknown": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::the_last_allowed_send_ends_retries": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::a_generation_visible_before_rewind_was_visible_at_the_head": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::a_longer_key_limit_keeps_the_first_key": "verification/verus/w22_c14_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c14_checked_early": {
+      "defect": "Reports an on-time commit as early.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "    committed < floor\n",
+          "replace": "    committed <= floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "function": "early",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_checked_preserved_cause": {
+      "defect": "Replaces an ordinary refusal with a writer incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "    if internal { None } else { Some(cause) }\n",
+          "replace": "    if !internal { None } else { Some(cause) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "function": "preserved_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_checked_visible_table": {
+      "defect": "Discloses a table outside the request.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "pub(crate) fn visible_table<T>(named: bool, table: T) -> Option<T> {\n    if named { Some(table) } else { None }\n",
+          "replace": "pub(crate) fn visible_table<T>(named: bool, table: T) -> Option<T> {\n    if !named { Some(table) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "function": "visible_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_checked_evidence_subject": {
+      "defect": "Changes the redacted subject of a missing read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "        None => \"a table\",\n",
+          "replace": "        None => \"the table\",\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "function": "evidence_subject",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_checked_server_fault": {
+      "defect": "Attributes a server fault to the request.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "    detail.push_str(\", which is a fault of the server and not of the request\");\n",
+          "replace": "    detail.push_str(\", which is a fault of the server and of the request\");\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "function": "server_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_checked_writer_message": {
+      "defect": "Reports a failed append as successful.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "    let prefix = \"Nothing was written. The writer could not append its own decision\";\n",
+          "replace": "    let prefix = \"Nothing was written. The writer could append its own decision\";\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "function": "writer_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_checked_contradiction_message": {
+      "defect": "Omits the contradictory table from the diagnostic.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "    detail.push_str(table);\n",
+          "replace": "    detail.push_str(\"a table\");\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "function": "contradiction_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_checked_evidence_message": {
+      "defect": "Replaces the missing evidence kind with a fixed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "    detail.push_str(piece);\n",
+          "replace": "    detail.push_str(\"rows\");\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "function": "evidence_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_publish_next_send": {
+      "defect": "Retries without consuming a send.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "find": "    if sent < limit { Some(sent + 1) } else { None }\n",
+          "replace": "    if sent < limit { Some(sent) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "function": "next_send",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_publish_keep_prior": {
+      "defect": "Masks a conflicting object with an earlier unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "find": "pub(crate) fn keep_prior(settling: bool, conflict: bool) -> bool {\n    settling && !conflict\n",
+          "replace": "pub(crate) fn keep_prior(settling: bool, conflict: bool) -> bool {\n    settling && conflict\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "function": "keep_prior",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_publish_failure": {
+      "defect": "Downgrades an unknown write to a definite refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "find": "        Some(earlier) if keep_prior(settling, conflict) => earlier,\n",
+          "replace": "        Some(earlier) if keep_prior(settling, conflict) => current,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "function": "failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_publish_source_size": {
+      "defect": "Admits a changed file length.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "find": "    actual == expected\n",
+          "replace": "    actual != expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "function": "source_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_publish_ended_facts": {
+      "defect": "Interchanges content and operation evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "find": "        Some((content, operation)) => (true, content, operation),\n",
+          "replace": "        Some((content, operation)) => (true, operation, content),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "function": "ended_facts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_publish_observed": {
+      "defect": "Loses a seen conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "find": "        Some(same) => (true, same),\n",
+          "replace": "        Some(same) => (same, same),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "function": "observed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_publish_rival_content": {
+      "defect": "Treats an interrupted read as a conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "find": "pub(crate) fn rival_content(won: bool, conflict: bool) -> Option<bool> {\n    if won { Some(true) } else if conflict { Some(false) } else { None }\n",
+          "replace": "pub(crate) fn rival_content(won: bool, conflict: bool) -> Option<bool> {\n    if won { Some(true) } else if !conflict { Some(false) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "function": "rival_content",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_publish_stable_read": {
+      "defect": "Accepts bytes from a changed object.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "find": "    if same_tag { Some(bytes) } else { None }\n",
+          "replace": "    if !same_tag { Some(bytes) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "function": "stable_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_global_generations_key_width": {
+      "defect": "Excludes a key exactly at the byte limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "find": "    size != 0 && size <= limit\n",
+          "replace": "    size != 0 && size < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "function": "key_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_global_generations_ordered_key": {
+      "defect": "Rejects the first key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "function": "ordered_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_global_generations_has_entries": {
+      "defect": "Admits an empty section.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "find": "    keys != 0\n",
+          "replace": "    keys == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "function": "has_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_global_generations_first_generation": {
+      "defect": "Accepts a zero generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "find": "        Some(version) => version > 0,\n",
+          "replace": "        Some(version) => version >= 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "function": "first_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_global_generations_can_start": {
+      "defect": "Lets an ordered key have no versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "find": "    ordered && first_generation(first)\n",
+          "replace": "    ordered || first_generation(first)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "function": "can_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_global_generations_keep_line": {
+      "defect": "Drops the last surviving generation on rewind.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "find": "    remaining > 0\n",
+          "replace": "    remaining > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "function": "keep_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_global_generations_definition_reached": {
+      "defect": "Excludes a definition at the requested version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "find": "    position <= through\n",
+          "replace": "    position < through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "function": "definition_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c14_global_generations_live_definition": {
+      "defect": "Returns the generation of a dropped definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "find": "    !dropped\n",
+          "replace": "    dropped\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
+          "function": "live_definition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

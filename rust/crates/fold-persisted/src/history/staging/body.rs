@@ -1,3 +1,7 @@
+#[path = "body_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod body_step;
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -25,6 +29,7 @@ impl StagingPartRef {
         pages: &dyn AllocatedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], salt: [u8; 32], units: BTreeSet<UnitDigest>,
     ) -> Result<Self> {
         let digest = Self::commit_body(&salt, bytes);
+        let body_bytes = body_step::manifest_size(bytes.len());
         if let Some(protected) = ProtectedUnits::new(units) {
             let mut chunks = Vec::new();
             for chunk in bytes.chunks(BODY_PAGE_BYTES) {
@@ -32,16 +37,14 @@ impl StagingPartRef {
                 let address = pages.put_staged_payload(descriptor, Bytes::copy_from_slice(chunk), &protected).await?;
                 chunks.push(RootRef::at(address, descriptor)?);
             }
-            validate_protected_pages(bytes.len() as u64, &chunks)?;
-            return Ok(Self { body: PartBody::Protected { chunks, units: protected }, digest, salt, body_bytes: bytes.len() as u64,
+            validate_protected_pages(body_bytes, &chunks)?;
+            return Ok(Self { body: PartBody::Protected { chunks, units: protected }, digest, salt, body_bytes,
                 unchanged_prefix: None, decision_fold_set: None, lease_until: None });
         }
-        let edits = bytes.chunks(BODY_PAGE_BYTES).chain(bytes.is_empty().then_some(&[][..])).enumerate()
-            .map(|(index, chunk)| Edit::Put(Row { key: (index as u64).to_be_bytes().to_vec(), value: chunk.to_vec() }))
-            .collect();
+        let edits = tree_edits(bytes);
         let root = rtdb_cow_tree::apply(pages, None, edits, memory).await?
             .ok_or_else(|| invalid("A staged part has no body pages"))?;
-        Ok(Self { body: PartBody::Tree(root), digest, salt, body_bytes: bytes.len() as u64,
+        Ok(Self { body: PartBody::Tree(root), digest, salt, body_bytes,
             unchanged_prefix: None, decision_fold_set: None, lease_until: None })
     }
 
@@ -87,6 +90,18 @@ impl StagingPartRef {
         }
         Ok(body)
     }
+}
+
+fn tree_edits(mut rest: &[u8]) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    while body_step::has_row(rest.len(), edits.len()) {
+        let (chunk, tail) = body_step::take_page(rest, BODY_PAGE_BYTES);
+        let ordinal = body_step::tree_index(edits.len()).to_be_bytes();
+        let (key, value) = body_step::tree_fields(&ordinal, chunk);
+        edits.push(Edit::Put(Row { key, value }));
+        rest = tail;
+    }
+    edits
 }
 
 pub(super) fn validate_protected_pages(size: u64, pages: &[RootRef]) -> Result<()> {

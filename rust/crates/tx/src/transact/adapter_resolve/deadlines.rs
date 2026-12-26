@@ -1,5 +1,9 @@
 //! Prefetched evidence and cancellation for folded deadline slots.
 
+#[path = "deadlines_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod deadlines_step;
+
 use super::*;
 use crate::typed::derive::RowHistories;
 use rtdb_history::row_deadline::armings::FoldedRow;
@@ -25,7 +29,7 @@ fn row_key(view: &View<'_>, row: &FoldedRow) -> Result<Option<Vec<u8>>> {
     let named = |events: &[StoredEvent]| rtdb_fold_persisted::persisted::stored_row_key(
         unmasked_generation(view, &row.table, 0, events).iter().map(|event| &**event));
     let standing = RowHistories::standing(view.reads, &row.table, row.iid, Timestamp::MIN)?;
-    if standing.is_empty() { return Ok(None); }
+    if !deadlines_step::has_versions(standing.len()) { return Ok(None); }
     // A delete that settles the row hides the put that names its key.
     match named(standing) {
         Some(key) => Ok(Some(key)),
@@ -51,26 +55,33 @@ pub(super) fn held_deadlines(view: &View<'_>, table: &TableRef, key: Option<&[u8
         .collect())
 }
 
+fn slot_value(events: &[StoredEvent]) -> Option<(&StoredEvent, &[u8])> {
+    use rtdb_row_deadlines::ROW_DEADLINE_VALUE_COLUMN;
+    let event = events.first()?;
+    let StoredOperation::Put(cells) = &event.operation else { return None };
+    let rtdb_value::value::Value::Binary(bytes) = cells.get(ROW_DEADLINE_VALUE_COLUMN)? else { return None };
+    Some((event, bytes))
+}
+
 /// The slots that the folded deadline table leaves live on the row at `key` of `table`, or on every row of it, with the time
 /// at which each was armed.
 fn folded_slots(
     view: &View<'_>, table: &TableRef, key: Option<&[u8]>,
 ) -> Result<(rtdb_history::row_deadline::armings::FoldedArmings, BTreeMap<uuid::Uuid, i64>)> {
-    use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, row_deadlines_table};
+    use rtdb_row_deadlines::{decode_folded_row_deadline, row_deadlines_table};
     use rtdb_history::row_deadline::armings::{SlotWrite, armed_times, live_folded_slots};
     let folded = row_deadlines_table();
-    if !view.head.catalog().tables().any(|existing| *existing == folded) && !view.head.snapshot().contains_table(&folded) {
+    if !deadlines_step::table_present(
+        view.head.catalog().tables().any(|existing| *existing == folded), view.head.snapshot().contains_table(&folded),
+    ) {
         return Ok(Default::default());
     }
     let mut entries = Vec::new();
     let snapshot = view.head.snapshot();
-    for sought in seeks(view, &folded, deadline_ranges(snapshot.lineage_keys(), snapshot.placement(table), table, key))? {
-        for (_, events) in sought {
-            let Some(event) = events.first() else { continue };
-            let StoredOperation::Put(cells) = &event.operation else { continue };
-            let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue };
-            entries.push((SlotWrite::from(event.header()), decode_folded_row_deadline(bytes)?));
-        }
+    let ranges = deadline_ranges(snapshot.lineage_keys(), snapshot.placement(table), table, key);
+    for (_, events) in seeks(view, &folded, ranges)?.into_iter().flatten() {
+        let Some((event, bytes)) = slot_value(events) else { continue };
+        entries.push((SlotWrite::from(event.header()), decode_folded_row_deadline(bytes)?));
     }
     let armed_at = armed_times(&entries);
     Ok((live_folded_slots(entries), armed_at))
@@ -89,8 +100,8 @@ impl AskedRow {
     /// The deadlines that had ended, and all of them where an erase of `erased` leaves the row without a version that stands.
     pub(super) fn ended(&self, erased: &BTreeSet<EraseMark>) -> Vec<HeldDeadline> {
         let taken: Vec<_> = self.standing.iter().map(|version| erased.contains(version)).collect();
-        let nothing_left = !erased.is_empty() && !rtdb_history::row_deadline::removal::names_row(&taken);
-        self.held.iter().filter(|(_, ended)| nothing_left || *ended).map(|(held, _)| held.clone()).collect()
+        let nothing_left = deadlines_step::row_gone(erased.len(), rtdb_history::row_deadline::removal::names_row(&taken));
+        self.held.iter().filter(|(_, ended)| deadlines_step::ends_slot(nothing_left, *ended)).map(|(held, _)| held.clone()).collect()
     }
 }
 
@@ -106,7 +117,7 @@ pub(super) fn asked_row(view: &View<'_>, table: &TableRef, key: &[u8], now: Time
             time: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
         }).collect();
     let held = slots.into_iter().filter_map(|(role, armed)| {
-        let ended = armed_at.get(&armed.event_id).is_some_and(|at| has_ended(*at, now.0, &slices));
+        let ended = deadlines_step::clock_ended(armed_at.get(&armed.event_id).map(|at| has_ended(*at, now.0, &slices)));
         Some((HeldDeadline { row_key: key.to_vec(), role, armed: view.reads.deadline_identity(armed)? }, ended))
     }).collect();
     Ok(AskedRow { held, standing })
@@ -122,28 +133,50 @@ pub(super) fn erase_names_row(view: &View<'_>, table: &TableRef, key: &[u8]) -> 
     snapshot.lineage_erasures().may_name_version_of(table, row.iid)
 }
 
+fn written_row(effect: &Effect) -> Option<(&TableRef, Vec<u8>, &[EraseMark])> {
+    use rtdb_value::id::EntityId;
+    let (table, id, erased): (_, _, &[EraseMark]) = match effect {
+        Effect::Put { table, cells, .. } => (table, cells.get("_id")?.entity_id().ok()?, &[][..]),
+        Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => (table, id.clone(), &[][..]),
+        Effect::EraseVersions { table, id, versions, .. } => (table, id.clone(), versions.as_slice()),
+        _ => return None,
+    };
+    let EntityId::Binary(key) = id else { return None };
+    Some((table, key, erased))
+}
+
+fn needs_history(
+    view: &View<'_>, removals: &rtdb_row_deadlines::RowRemovals,
+    row: &rtdb_history::row_deadline::RowAddress, erased: &[EraseMark],
+) -> bool {
+    let table = &row.table;
+    if !deadlines_step::inspect_write(rtdb_typed::model::typed_table(&table.schema, &table.table), removals.removes(row)) {
+        return false;
+    }
+    !deadlines_step::needs_ledger(erased.len()) || erase_names_row(view, table, &row.row_key)
+}
+
+fn written_rows<'a>(
+    view: &View<'_>, removals: &rtdb_row_deadlines::RowRemovals, effects: &'a [Effect],
+) -> BTreeMap<(&'a TableRef, Vec<u8>), BTreeSet<EraseMark>> {
+    let mut written = BTreeMap::<(&TableRef, Vec<u8>), BTreeSet<EraseMark>>::new();
+    for (table, key, erased) in effects.iter().filter_map(written_row) {
+        let row = rtdb_history::row_deadline::RowAddress { table: table.clone(), row_key: key };
+        if !needs_history(view, removals, &row, erased) { continue; }
+        written.entry((table, row.row_key)).or_default().extend(erased);
+    }
+    written
+}
+
 /// The cancellation evidence of a write with no typed submit frame, in row and role order.
 pub(in crate::transact) fn cancelled_deadlines(
     view: &View<'_>, removals: &rtdb_row_deadlines::RowRemovals, effects: &[Effect], now: Timestamp,
 ) -> Result<Vec<adapter::CancelledDeadline>> {
-    let rows = removals.rows.iter().filter(|row| !removals.tables.contains(&row.table))
+    let rows = removals.rows.iter().filter(|row| deadlines_step::read_separately(removals.tables.contains(&row.table)))
         .map(|row| (&row.table, Some(row.row_key.as_slice())));
     let tables = removals.tables.iter().map(|table| (table, None));
     let held = all_read(rows.chain(tables).map(|(table, key)| Ok((table, held_deadlines(view, table, key)?))))?;
-    let mut written = BTreeMap::<(&TableRef, Vec<u8>), BTreeSet<EraseMark>>::new();
-    for effect in effects {
-        let (table, id, erased): (_, _, &[EraseMark]) = match effect {
-            Effect::Put { table, cells, .. } => (table, cells.get("_id").and_then(|id| id.entity_id().ok()), &[][..]),
-            Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => (table, Some(id.clone()), &[][..]),
-            Effect::EraseVersions { table, id, versions, .. } => (table, Some(id.clone()), versions.as_slice()),
-            _ => continue,
-        };
-        let Some(rtdb_value::id::EntityId::Binary(key)) = id else { continue };
-        let row = rtdb_history::row_deadline::RowAddress { table: table.clone(), row_key: key };
-        if !rtdb_typed::model::typed_table(&table.schema, &table.table) || removals.removes(&row) { continue; }
-        if erased.is_empty() && !erase_names_row(view, table, &row.row_key) { continue; }
-        written.entry((table, row.row_key)).or_default().extend(erased);
-    }
+    let written = written_rows(view, removals, effects);
     let ended = all_read(written.into_iter().map(|((table, key), erased)| Ok((table, asked_row(view, table, &key, now)?.ended(&erased)))))?;
     let mut cancelled: Vec<_> = held.into_iter().chain(ended).flat_map(|(table, slots)| slots.into_iter().map(move |slot| {
         adapter::CancelledDeadline {

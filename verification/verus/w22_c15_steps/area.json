@@ -1,0 +1,915 @@
+{
+  "summary": "Record opening, witness coverage, fresh cuts, statement batches, requested dues and grouped expiry admissions.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/opened.rs",
+    "rust/crates/adapter-server/src/protocol/interests/witnesses.rs",
+    "rust/crates/log/src/fresh.rs",
+    "rust/crates/session/src/statement_batch.rs",
+    "rust/crates/cell-due/src/asked_dues.rs",
+    "rust/crates/fold-persisted/src/history/expiry_carries.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::opened_step::keep_counts": "rust/crates/tx/src/transact/opened_step.rs",
+    "proof::opened_step::decode_needed": "rust/crates/tx/src/transact/opened_step.rs",
+    "proof::opened_step::frame_result": "rust/crates/tx/src/transact/opened_step.rs",
+    "proof::opened_step::request_body": "rust/crates/tx/src/transact/opened_step.rs",
+    "proof::opened_step::erase_source": "rust/crates/tx/src/transact/opened_step.rs",
+    "proof::opened_step::sweep_write": "rust/crates/tx/src/transact/opened_step.rs",
+    "proof::opened_step::open_request": "rust/crates/tx/src/transact/opened_step.rs",
+    "proof::opened_step::expected_floors": "rust/crates/tx/src/transact/opened_step.rs",
+    "proof::opened_step::agrees": "rust/crates/tx/src/transact/opened_step.rs",
+    "proof::witnesses_step::whole_after": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::exact_addition": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::change_for": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::amendments": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::no_live_witnesses": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::due_times": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::restore_times": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::next_deadline": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+    "proof::fresh_step::hot": "rust/crates/log/src/fresh_step.rs",
+    "proof::fresh_step::cold": "rust/crates/log/src/fresh_step.rs",
+    "proof::fresh_step::position": "rust/crates/log/src/fresh_step.rs",
+    "proof::fresh_step::last_masking": "rust/crates/log/src/fresh_step.rs",
+    "proof::fresh_step::quorum": "rust/crates/log/src/fresh_step.rs",
+    "proof::fresh_step::committed_cut": "rust/crates/log/src/fresh_step.rs",
+    "proof::fresh_step::settled_cut": "rust/crates/log/src/fresh_step.rs",
+    "proof::fresh_step::upgrade_probe": "rust/crates/log/src/fresh_step.rs",
+    "proof::statement_batch_step::single": "rust/crates/session/src/statement_batch_step.rs",
+    "proof::statement_batch_step::sql_kind": "rust/crates/session/src/statement_batch_step.rs",
+    "proof::statement_batch_step::control_kind": "rust/crates/session/src/statement_batch_step.rs",
+    "proof::statement_batch_step::is_query": "rust/crates/session/src/statement_batch_step.rs",
+    "proof::statement_batch_step::implicit_transaction": "rust/crates/session/src/statement_batch_step.rs",
+    "proof::statement_batch_step::next_execution": "rust/crates/session/src/statement_batch_step.rs",
+    "proof::statement_batch_step::take_extended": "rust/crates/session/src/statement_batch_step.rs",
+    "proof::statement_batch_step::non_statement": "rust/crates/session/src/statement_batch_step.rs",
+    "proof::asked_dues_step::request_for": "rust/crates/cell-due/src/asked_dues_step.rs",
+    "proof::asked_dues_step::purpose": "rust/crates/cell-due/src/asked_dues_step.rs",
+    "proof::asked_dues_step::asked_at": "rust/crates/cell-due/src/asked_dues_step.rs",
+    "proof::asked_dues_step::issuer": "rust/crates/cell-due/src/asked_dues_step.rs",
+    "proof::asked_dues_step::rewrite": "rust/crates/cell-due/src/asked_dues_step.rs",
+    "proof::asked_dues_step::destroy": "rust/crates/cell-due/src/asked_dues_step.rs",
+    "proof::asked_dues_step::owed": "rust/crates/cell-due/src/asked_dues_step.rs",
+    "proof::asked_dues_step::immediate": "rust/crates/cell-due/src/asked_dues_step.rs",
+    "proof::expiry_carries_step::empty": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::local_key": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::accumulated": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::fork_place": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::selected": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::coordinate": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::at_cut": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::validate_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::laws::opening_without_decoding_rules_out_retirement": "verification/verus/w22_c15_steps/laws.rs",
+    "proof::laws::distinct_floor_maps_always_refuse_the_opening": "verification/verus/w22_c15_steps/laws.rs",
+    "proof::laws::whole_coverage_precludes_later_exact_additions": "verification/verus/w22_c15_steps/laws.rs",
+    "proof::laws::rescheduling_the_wake_keeps_the_premise": "verification/verus/w22_c15_steps/laws.rs",
+    "proof::laws::parking_at_the_same_cut_preserves_both_mirror_positions": "verification/verus/w22_c15_steps/laws.rs",
+    "proof::laws::every_query_starts_an_implicit_transaction": "verification/verus/w22_c15_steps/laws.rs",
+    "proof::laws::only_rewrites_can_name_a_different_ledger": "verification/verus/w22_c15_steps/laws.rs",
+    "proof::laws::stripping_the_archive_turn_preserves_the_owner": "verification/verus/w22_c15_steps/laws.rs",
+    "proof::laws::a_later_version_cannot_exclude_an_admitted_group": "verification/verus/w22_c15_steps/laws.rs",
+    "proof::laws::a_parked_mirror_sees_the_same_grouped_admissions": "verification/verus/w22_c15_steps/laws.rs",
+    "proof::laws::a_single_admission_at_the_cut_forms_a_complete_checkpoint": "verification/verus/w22_c15_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c15_opened_keep_counts": {
+      "defect": "Keeps only empty erase corrections.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "find": "    !empty\n",
+          "replace": "    empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "function": "keep_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_opened_decode_needed": {
+      "defect": "Reopens only a populated slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "find": "    cached.is_none()\n",
+          "replace": "    cached.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "function": "decode_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_opened_frame_result": {
+      "defect": "Discards a decoded submit frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "find": "    match decoded {\n        None => Ok(None),\n        Some(Ok(frame)) => Ok(Some(frame)),\n        Some(Err(error)) => Err(error),\n    }\n",
+          "replace": "    match decoded {\n        None => Ok(None),\n        Some(Ok(frame)) => Ok(None),\n        Some(Err(error)) => Err(error),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "function": "frame_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_opened_request_body": {
+      "defect": "Refuses a present request.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "find": "    match body {\n        Some(bytes) => Ok(bytes),\n        None => Err(()),\n    }\n",
+          "replace": "    match body {\n        Some(bytes) => Err(()),\n        None => Err(()),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "function": "request_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_opened_erase_source": {
+      "defect": "Skips the request for a typed erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "find": "    if framed { Some(read()) } else { None }\n",
+          "replace": "    if framed { None } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "function": "erase_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_opened_sweep_write": {
+      "defect": "Rejects folded expiries in a sweep.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "find": "    delete || end || fold\n",
+          "replace": "    delete || end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "function": "sweep_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_opened_open_request": {
+      "defect": "Omits the request of a retirement without a frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "find": "pub(crate) fn open_request(framed: bool, retired: bool) -> bool {\n    framed || retired\n",
+          "replace": "pub(crate) fn open_request(framed: bool, retired: bool) -> bool {\n    framed && retired\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "function": "open_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_opened_expected_floors": {
+      "defect": "Requires a stored floor map for an empty arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "find": "    if empty { None } else { Some(floors) }\n",
+          "replace": "    if !empty { None } else { Some(floors) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "function": "expected_floors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_opened_agrees": {
+      "defect": "Accepts a receipt despite a floor mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "find": "pub(crate) fn agrees(receipt: bool, floors: bool) -> bool {\n    receipt && floors\n",
+          "replace": "pub(crate) fn agrees(receipt: bool, floors: bool) -> bool {\n    receipt || floors\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/opened_step.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_witnesses_whole_after": {
+      "defect": "Forgets a prior whole-table dependency.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "find": "pub(crate) fn whole_after(whole: bool, named: bool) -> bool {\n    whole || !named\n",
+          "replace": "pub(crate) fn whole_after(whole: bool, named: bool) -> bool {\n    whole && !named\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "function": "whole_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_witnesses_exact_addition": {
+      "defect": "Posts exact places only under whole coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "find": "    if whole { None } else { place }\n",
+          "replace": "    if !whole { None } else { place }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "function": "exact_addition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_witnesses_change_for": {
+      "defect": "Amends the disabled watch instead of the active one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "find": "    if enabled { Some(change) } else { None }\n",
+          "replace": "    if !enabled { Some(change) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "function": "change_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_witnesses_amendments": {
+      "defect": "Confuses router and whole-table amendments.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "find": "    (change_for(router, change), change_for(whole, change))\n",
+          "replace": "    (change_for(router, change), change_for(router, change))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "function": "amendments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_witnesses_no_live_witnesses": {
+      "defect": "Treats a populated roll as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "find": "    live == 0\n",
+          "replace": "    live != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "function": "no_live_witnesses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_witnesses_due_times": {
+      "defect": "Schedules the keeper round on the ordered clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "find": "pub(crate) fn due_times(premise: i64, wake: i64) -> (i64, i64) {\n    (premise, wake)\n",
+          "replace": "pub(crate) fn due_times(premise: i64, wake: i64) -> (i64, i64) {\n    (wake, premise)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "function": "due_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_witnesses_restore_times": {
+      "defect": "Drops a saved recheck when reconstructing its two deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "find": "    match due {\n        None => None,\n        Some((premise, wake)) => Some(restore(premise, wake)),\n    }\n",
+          "replace": "    match due {\n        None => None,\n        Some((premise, wake)) => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "function": "restore_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_witnesses_next_deadline": {
+      "defect": "Drops the next scheduled deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "find": "    match first {\n        Some(at) => Some(wrap(at)),\n        None => None,\n    }\n",
+          "replace": "    match first {\n        Some(at) => None,\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "function": "next_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_fresh_hot": {
+      "defect": "Uses the masking position as the committed target.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "find": "    Point::Hot(target, last)\n",
+          "replace": "    Point::Hot(last, target)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "function": "hot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_fresh_cold": {
+      "defect": "Exchanges the parked cut and its last masking position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "find": "    Point::Cold(through, last)\n",
+          "replace": "    Point::Cold(last, through)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "function": "cold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_fresh_position": {
+      "defect": "Reports only the last masking record of a hot segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "find": "pub(crate) fn position(point: Point) -> u64 {\n    match point {\n        Point::Hot(target, _) => target,\n        Point::Cold(through, _) => through,\n    }\n",
+          "replace": "pub(crate) fn position(point: Point) -> u64 {\n    match point {\n        Point::Hot(_, last) => last,\n        Point::Cold(through, _) => through,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_fresh_last_masking": {
+      "defect": "Treats the whole parked prefix as masked.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "find": "pub(crate) fn last_masking(point: Point) -> u64 {\n    match point {\n        Point::Hot(_, last) => last,\n        Point::Cold(_, last) => last,\n    }\n",
+          "replace": "pub(crate) fn last_masking(point: Point) -> u64 {\n    match point {\n        Point::Hot(_, last) => last,\n        Point::Cold(through, _) => through,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "function": "last_masking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_fresh_quorum": {
+      "defect": "Forgets the independent masking position of the mirror.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "find": "    (position(point), last_masking(point))\n",
+          "replace": "    (position(point), position(point))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "function": "quorum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_fresh_committed_cut": {
+      "defect": "Returns an uncommitted fresh cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "find": "    if committed { Some(cut) } else { None }\n",
+          "replace": "    if !committed { Some(cut) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "function": "committed_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_fresh_settled_cut": {
+      "defect": "Reports a database end as a settled hot head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "find": "    match reply {\n        Settled::Image(cut) => Ok(cut),\n        Settled::End => Err(Rejection::Ended),\n        Settled::Hot => Err(Rejection::StillHot),\n    }\n",
+          "replace": "    match reply {\n        Settled::Image(cut) => Ok(cut),\n        Settled::End => Err(Rejection::StillHot),\n        Settled::Hot => Err(Rejection::StillHot),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "function": "settled_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_fresh_upgrade_probe": {
+      "defect": "Loses a live probe during registry lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "find": "    match inner {\n        Some(live) => Some(wrap(live)),\n        None => None,\n    }\n",
+          "replace": "    match inner {\n        Some(live) => None,\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/fresh_step.rs",
+          "function": "upgrade_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_statement_batch_single": {
+      "defect": "Reports an exhausted batch as a single statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "find": "    remaining == 1\n",
+          "replace": "    remaining <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_statement_batch_sql_kind": {
+      "defect": "Treats non-query SQL as a query.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "find": "    if query { Command::Query } else { Command::OtherSql }\n",
+          "replace": "    if !query { Command::Query } else { Command::OtherSql }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "function": "sql_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_statement_batch_control_kind": {
+      "defect": "Reverses the transaction policy of a control statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "find": "    Command::Control(implicit)\n",
+          "replace": "    Command::Control(!implicit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "function": "control_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_statement_batch_is_query": {
+      "defect": "Fails to identify query syntax.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "find": "    match command {\n        Command::Query => true,\n        Command::OtherSql | Command::Control(_) => false,\n    }\n",
+          "replace": "    match command {\n        Command::Query => false,\n        Command::OtherSql | Command::Control(_) => false,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "function": "is_query",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_statement_batch_implicit_transaction": {
+      "defect": "Starts a transaction for a control that must run outside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "find": "    match command {\n        Command::Query | Command::OtherSql => true,\n        Command::Control(implicit) => implicit,\n    }\n",
+          "replace": "    match command {\n        Command::Query | Command::OtherSql => true,\n        Command::Control(implicit) => !implicit,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "function": "implicit_transaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_statement_batch_next_execution": {
+      "defect": "Drops a pending execution.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "find": "    match next {\n        None => None,\n        Some(item) => Some(wrap(item)),\n    }\n",
+          "replace": "    match next {\n        None => None,\n        Some(item) => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "function": "next_execution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_statement_batch_take_extended": {
+      "defect": "Reinstalls the consumed statement and returns the empty marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "find": "    std::mem::replace(slot, empty)\n",
+          "replace": "    let previous = std::mem::replace(slot, empty);\n    std::mem::replace(slot, previous)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "function": "take_extended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_statement_batch_non_statement": {
+      "defect": "Accepts a multiple-statement parse as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "find": "    if multiple { many } else { empty }\n",
+          "replace": "    if !multiple { many } else { empty }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_batch_step.rs",
+          "function": "non_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_asked_dues_request_for": {
+      "defect": "Sends collection and pin expiry to maintenance.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "find": "    match kind {\n        DueKind::Erasure => Ok(Some(Work::Erase)),\n        DueKind::Collect | DueKind::PinExpiry => Ok(Some(Work::Collect)),\n        DueKind::Maintenance => Ok(Some(Work::Maintain)),\n        DueKind::ScopeJob => Ok(Some(Work::CloseHold)),\n        DueKind::Awake => Ok(Some(Work::SettleHoldLease)),\n        DueKind::AfterErase => Ok(Some(Work::AfterErase)),\n        DueKind::RowDeadline | DueKind::ReactionConversion | DueKind::RowExpiry\n        | DueKind::HeldCopies | DueKind::IndexExpiry => Ok(None),\n        DueKind::Unbound | DueKind::Fork | DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth\n        | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => Err(()),\n    }\n",
+          "replace": "    match kind {\n        DueKind::Erasure => Ok(Some(Work::Erase)),\n        DueKind::Collect | DueKind::PinExpiry => Ok(Some(Work::Maintain)),\n        DueKind::Maintenance => Ok(Some(Work::Maintain)),\n        DueKind::ScopeJob => Ok(Some(Work::CloseHold)),\n        DueKind::Awake => Ok(Some(Work::SettleHoldLease)),\n        DueKind::AfterErase => Ok(Some(Work::AfterErase)),\n        DueKind::RowDeadline | DueKind::ReactionConversion | DueKind::RowExpiry\n        | DueKind::HeldCopies | DueKind::IndexExpiry => Ok(None),\n        DueKind::Unbound | DueKind::Fork | DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth\n        | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => Err(()),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "function": "request_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_asked_dues_purpose": {
+      "defect": "Asks for a rewrite instead of frame destruction.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "find": "    match entry {\n        Ledger::ReviewArchive(_) => Follow::ReviewArchive,\n        Ledger::RouterRetirement => Follow::RouterRetirement,\n        Ledger::RewriteCondemned(issuer) => Follow::RewriteCondemned(issuer),\n        Ledger::DestroyFrames(member) => Follow::DestroyFrames(member),\n    }\n",
+          "replace": "    match entry {\n        Ledger::ReviewArchive(_) => Follow::ReviewArchive,\n        Ledger::RouterRetirement => Follow::RouterRetirement,\n        Ledger::RewriteCondemned(issuer) => Follow::RewriteCondemned(issuer),\n        Ledger::DestroyFrames(member) => Follow::RewriteCondemned(member),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "function": "purpose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_asked_dues_asked_at": {
+      "defect": "Forgets the erase position in transit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "find": "    (position, purpose(entry))\n",
+          "replace": "    (0, purpose(entry))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "function": "asked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_asked_dues_issuer": {
+      "defect": "Looks up a rewrite in the reader’s ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "find": "    match purpose {\n        Follow::RewriteCondemned(issuer) => issuer,\n        Follow::ReviewArchive | Follow::RouterRetirement | Follow::DestroyFrames(_) => database,\n    }\n",
+          "replace": "    match purpose {\n        Follow::RewriteCondemned(issuer) => database,\n        Follow::ReviewArchive | Follow::RouterRetirement | Follow::DestroyFrames(_) => database,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "function": "issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_asked_dues_rewrite": {
+      "defect": "Swaps the rewrite reader and issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "find": "    Debt::RewriteCondemned { issuer, reader, due }\n",
+          "replace": "    Debt::RewriteCondemned { issuer: reader, reader: issuer, due }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "function": "rewrite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_asked_dues_destroy": {
+      "defect": "Makes the member own its own destruction follow-up.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "find": "    Debt::DestroyFrames { issuer, member, due }\n",
+          "replace": "    Debt::DestroyFrames { issuer: member, member: issuer, due }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "function": "destroy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_asked_dues_owed": {
+      "defect": "Arms archive review for a retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "find": "    match purpose {\n        Follow::ReviewArchive => Debt::ReviewArchive(database),\n        Follow::RouterRetirement => Debt::RouterRetirement(database),\n        Follow::RewriteCondemned(issuer) => rewrite(database, issuer, due),\n        Follow::DestroyFrames(member) => destroy(database, member, due),\n    }\n",
+          "replace": "    match purpose {\n        Follow::ReviewArchive => Debt::ReviewArchive(database),\n        Follow::RouterRetirement => Debt::ReviewArchive(database),\n        Follow::RewriteCondemned(issuer) => rewrite(database, issuer, due),\n        Follow::DestroyFrames(member) => destroy(database, member, due),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "function": "owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_asked_dues_immediate": {
+      "defect": "Delays work owed immediately by one tick.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "find": "    0\n",
+          "replace": "    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "function": "immediate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_expiry_carries_empty": {
+      "defect": "Reports nonempty grouped histories as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "find": "    count == 0\n",
+          "replace": "    count != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_expiry_carries_local_key": {
+      "defect": "Exchanges live erase and expiry admissions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "find": "    (section, group, at, live, None)\n",
+          "replace": "    (section, group, at, !live, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "function": "local_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_expiry_carries_accumulated": {
+      "defect": "Overwrites an existing partial even when its sum failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "find": "    match merged {\n        None => Ok(added),\n        Some(result) => result,\n    }\n",
+          "replace": "    match merged {\n        None => Ok(added),\n        Some(result) => Ok(added),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "function": "accumulated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_expiry_carries_fork_place": {
+      "defect": "Treats a decoded place as malformed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "find": "    match split {\n        None => Err(()),\n        Some((place, _)) => Ok(place),\n    }\n",
+          "replace": "    match split {\n        None => Err(()),\n        Some((place, _)) => Err(()),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "function": "fork_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_expiry_carries_selected": {
+      "defect": "Copies only residues excluded by the fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "find": "    if admitted { Some(entry) } else { None }\n",
+          "replace": "    if !admitted { Some(entry) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "function": "selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_expiry_carries_coordinate": {
+      "defect": "Ignores the log version when several admissions share a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "find": "    (micros, version)\n",
+          "replace": "    (micros, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "function": "coordinate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_expiry_carries_at_cut": {
+      "defect": "Selects admissions on the wrong side of the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "find": "    selected(checkpoint::included(at, cut), entry)\n",
+          "replace": "    selected(checkpoint::included(cut, at), entry)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "function": "at_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c15_expiry_carries_validate_checkpoint": {
+      "defect": "Requires the grouped checkpoint to be empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "find": "    if checkpoint::admits_checkpoint(!empty(count), included) {\n        Ok(())\n    } else {\n        Err(())\n    }\n",
+          "replace": "    if checkpoint::admits_checkpoint(empty(count), included) {\n        Ok(())\n    } else {\n        Err(())\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+          "function": "validate_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

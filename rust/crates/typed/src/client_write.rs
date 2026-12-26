@@ -4,6 +4,11 @@
 //! what this module cleared: [`Admitted`] for a typed submission, [`Cleared`] for the effects of either kind. A new way
 //! in has no other source for them. The database's own writes carry a value of their own, which only the writer makes.
 
+#[path = "client_write_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod client_write_step;
+use client_write_step::{self as step, Reach};
+
 use rtdb_value::{hash::Digest, id::TableRef, unit_digest::names_receipt_dependency};
 
 use crate::erase::binding::{BoundUnit, is_system_table};
@@ -52,33 +57,26 @@ impl<'a> Admitted<'a> {
     pub fn cleared(&self) -> Cleared { Cleared(()) }
 }
 
-/// What an operation does beside the units it names.
-enum Reach<'a> {
-    Table(&'a TableName, Act),
-    /// A page of the writer's own maintenance.
-    Maintenance,
-    /// A register edit, a condition, or an erase, whose rows the judge finds by its units.
-    NoTable,
-}
-
-fn reach(op: &Mutation) -> Reach<'_> {
+fn reach(op: &Mutation) -> Reach<&TableName> {
     match op {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. }
-        | Mutation::PrepareIndex { def, .. } => Reach::Table(&def.table, Act::Define),
-        Mutation::DropTable { table, .. } => Reach::Table(table, Act::Drop),
-        Mutation::Put { table, .. } => Reach::Table(table, Act::Put),
-        Mutation::PutBound { table, .. } => Reach::Table(table, Act::PutBound),
-        Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => Reach::Table(table, Act::Remove),
-        Mutation::InstantSeries(edit) => Reach::Table(&edit.table, Act::Series),
-        Mutation::Delta(delta) => Reach::Table(&delta.table, Act::Count),
-        Mutation::Add(add) => Reach::Table(&add.table, Act::Count),
+        | Mutation::PrepareIndex { def, .. } => step::definition(&def.table),
+        Mutation::DropTable { table, .. } => step::drop_table(table),
+        Mutation::Put { table, .. } | Mutation::PutBound { table, .. } => put_reach(table, op),
+        Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => step::removal(table),
+        Mutation::InstantSeries(edit) => step::series(&edit.table),
+        Mutation::Delta(crate::submit::FieldDelta { table, .. }) | Mutation::Add(crate::submit::BoundedAdd { table, .. }) => step::counter(table),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => Reach::Maintenance,
         Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => Reach::NoTable,
     }
 }
 
-fn typed_may(table: &TableName, act: Act) -> bool { may_touch(Caller::Typed, owner(&table.schema, &table.name), act) }
+fn put_reach<'a>(table: &'a TableName, op: &Mutation) -> Reach<&'a TableName> {
+    step::put(table, matches!(op, Mutation::PutBound { .. }))
+}
+
+fn typed_may(table: &TableName, act: Act) -> bool { step::typed_permission(owner(&table.schema, &table.name), act) }
 
 fn admits(op: &Mutation) -> bool {
     let used = if matches!(op, Mutation::Erase(_)) { UnitUse::Erase } else { UnitUse::Attach };
@@ -129,7 +127,7 @@ pub fn posts_units(table: &TableRef) -> bool { gate::posts_units(owner(&table.sc
 /// Clears the untyped effects that declare or write `tables`, unless one of them is not an untyped client's to write. Such
 /// a table has no unit index, so its rows name no unit, and the caller refuses the column of the units.
 pub fn clear_untyped<'t>(tables: impl IntoIterator<Item = &'t TableRef>) -> Option<Cleared> {
-    tables.into_iter().all(untyped_may_write).then_some(Cleared(()))
+    step::clear(tables.into_iter().all(untyped_may_write), Cleared(()))
 }
 
 #[cfg(test)]

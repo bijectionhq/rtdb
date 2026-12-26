@@ -4,11 +4,16 @@
 //! Because this snapshot carries table names, it is stored on the sealed schema page alongside
 //! `Definitions` and `Lineage` (keeping the top page name-free) and omitted completely when empty.
 
+#[path = "cold_archive_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cold_archive_step;
+use cold_archive_step as step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message;
 use rtdb_blob::key::ObjectKey;
-use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary, RunsThrough};
+use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
@@ -39,7 +44,7 @@ pub struct ColdArchiveIndex(BTreeMap<TableRef, ColdArchiveRoot>);
 
 impl ColdArchiveIndex {
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        !step::has_tables(self.0.len())
     }
 
     pub fn len(&self) -> usize {
@@ -47,7 +52,7 @@ impl ColdArchiveIndex {
     }
 
     pub fn get(&self, table: &TableRef) -> Option<&ColdArchiveRoot> {
-        self.0.get(table).filter(|archive| !archive.is_empty())
+        self.0.get(table).and_then(|archive| step::retained(archive.len(), archive))
     }
 
     pub fn tables(&self) -> &BTreeMap<TableRef, ColdArchiveRoot> {
@@ -63,17 +68,17 @@ impl ColdArchiveIndex {
     /// and their rows with it. [`super::IndexHead::restore_in_place`] and the birth of a fork refuse such a cap (Verus area
     /// `cold_skip`).
     pub(super) fn lies_under(&self, marker: Version) -> bool {
-        self.0.values().flat_map(|archive| &archive.manifests).all(|manifest| manifest.max_through <= RunsThrough(marker))
+        self.0.values().flat_map(|archive| &archive.manifests).all(|manifest| step::covered(manifest.max_through.0.0, marker.0))
     }
 
     /// The refusal of a cap at `marker` that would hold only a part of the archive. The archive holds committed rows only and
     /// `marker` is at or past the whole head, so the head is damaged and no other target helps. An older root can still be forked.
     pub(super) fn past_marker(&self, marker: Version) -> Anomaly {
-        let newest = self.0.values().flat_map(|archive| &archive.manifests).map(|manifest| manifest.max_through.0.0).max();
+        let newest = self.0.values().flat_map(|archive| &archive.manifests).map(|manifest| manifest.max_through.0.0).fold(0, step::newest);
         super::invalid(format!(
             "The cold archive holds rows up to version {}, past the head's own version {}. The head is damaged: another \
              target time meets the same refusal. Fork this database from an older root",
-            newest.unwrap_or_default(), marker.0,
+            newest, marker.0,
         ))
     }
 
@@ -89,10 +94,9 @@ impl ColdArchiveIndex {
     pub fn with_table_archive(&self, table: TableRef, archive: ColdArchiveRoot) -> Result<Self> {
         archive.validate()?;
         let mut next = self.0.clone();
-        if archive.is_empty() {
-            next.remove(&table);
-        } else {
-            next.insert(table, archive);
+        match step::retained(archive.len(), archive) {
+            None => { next.remove(&table); }
+            Some(root) => { next.insert(table, root); }
         }
         Ok(Self(next))
     }
@@ -105,9 +109,8 @@ impl ColdArchiveIndex {
         new_summary: ColdManifestSummary,
     ) -> Result<Self> {
         let mut next = self.0.clone();
-        let archive = next
-            .get_mut(table)
-            .ok_or_else(|| invalid(format!("Table {table} has no cold archive")))?;
+        let archive = step::replacement_target(next.get_mut(table))
+            .map_err(|()| invalid(format!("Table {table} has no cold archive")))?;
         archive.replace_summary(old_manifest_key, new_summary)?;
         Ok(Self(next))
     }
@@ -118,13 +121,13 @@ impl Schema for ColdArchiveIndex {
     const ID: SchemaId = COLD_ARCHIVE_INDEX_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        if self.0.is_empty() {
+        if self.is_empty() {
             return Err(invalid("An empty cold archive index is omitted from checkpoints"));
         }
         let mut tables = Vec::with_capacity(self.0.len());
         for (table, archive) in &self.0 {
             archive.validate()?;
-            if archive.is_empty() {
+            if !step::has_manifests(archive.len()) {
                 return Err(invalid(format!("Cold archive entry for {table} is empty")));
             }
             let manifests = archive
@@ -158,54 +161,23 @@ impl Schema for ColdArchiveIndex {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let message = proto::ColdArchiveIndex::decode(bytes).map_err(malformed)?;
-        if message.tables.is_empty() {
+        if !step::has_tables(message.tables.len()) {
             return Err(invalid("A cold archive index snapshot must not be empty"));
         }
         let mut index = BTreeMap::new();
         for entry in message.tables {
-            if entry.schema.is_empty() || entry.table.is_empty() {
+            if !step::named_table(entry.schema.len(), entry.table.len()) {
                 return Err(invalid("A cold archive table entry requires non-empty schema and table names"));
             }
-            if entry.manifests.is_empty() {
+            if !step::has_manifests(entry.manifests.len()) {
                 return Err(invalid("A cold archive table entry must hold at least one manifest summary"));
             }
             let table = TableRef::new(entry.schema, entry.table);
             let mut root = ColdArchiveRoot::default();
             for summary in entry.manifests {
-                let SummaryFields {
-                    manifest_sha256, manifest_key, min_system_from, max_system_from, min_recency, max_recency, run_count, byte_len,
-                    erase_settled_through, compartment, max_through, sections,
-                } = summary_fields(summary);
-                let manifest_key = ObjectKey::new(manifest_key)
-                    .map_err(|error| invalid(format!("Invalid cold manifest key: {error}")))?;
-                let compartment = compartment
-                    .map(|bytes| {
-                        <[u8; 32]>::try_from(bytes.as_slice())
-                            .map(UnitDigest)
-                            .map_err(|_| invalid("A cold manifest compartment digest must be 32 bytes"))
-                    })
-                    .transpose()?;
-                root.push_summary(ColdManifestSummary {
-                    manifest_sha256: manifest_sha256.try_into()
-                        .map_err(|_| invalid("A cold manifest digest must be 32 bytes"))?,
-                    manifest_key,
-                    min_system_from: SNAPSHOT.required(min_system_from, "the first system time of a cold manifest")?,
-                    max_system_from: SNAPSHOT.required(max_system_from, "the last system time of a cold manifest")?,
-                    min_recency: SNAPSHOT.required(min_recency, "the first recency of a cold manifest")?,
-                    max_recency: SNAPSHOT.required(max_recency, "the last recency of a cold manifest")?,
-                    run_count: SNAPSHOT.required(run_count, "the run count of a cold manifest")?,
-                    byte_len: SNAPSHOT.required(byte_len, "the length of a cold manifest")?,
-                    erase_settled_through: SNAPSHOT.required(erase_settled_through, "the settled erase of a cold manifest")?,
-                    compartment,
-                    max_through: SNAPSHOT.required(max_through, "the newest run of a cold manifest")?,
-                    sections: sections.into_iter().map(|key| Ok((
-                        <[u8; 32]>::try_from(key.identity.as_slice())
-                            .map_err(|_| invalid("A cold manifest section identity must be 32 bytes"))?,
-                        SNAPSHOT.required(key.generation, "the generation of a cold manifest's section")?,
-                    ))).collect::<Result<_>>()?,
-                })?;
+                root.push_summary(decode_summary(summary)?)?;
             }
-            if index.insert(table, root).is_some() {
+            if !step::first_entry(index.insert(table, root)) {
                 return Err(invalid("A cold archive index snapshot repeats a table"));
             }
         }
@@ -213,8 +185,44 @@ impl Schema for ColdArchiveIndex {
     }
 }
 
+fn decode_summary(summary: wire::Summary) -> Result<ColdManifestSummary> {
+    let SummaryFields {
+        manifest_sha256, manifest_key, min_system_from, max_system_from, min_recency, max_recency, run_count, byte_len,
+        erase_settled_through, compartment, max_through, sections,
+    } = summary_fields(summary);
+    let manifest_key = ObjectKey::new(manifest_key)
+        .map_err(|error| invalid(format!("Invalid cold manifest key: {error}")))?;
+    let compartment = compartment
+        .map(|bytes| {
+            <[u8; 32]>::try_from(bytes.as_slice())
+                .map(UnitDigest)
+                .map_err(|_| invalid("A cold manifest compartment digest must be 32 bytes"))
+        })
+        .transpose()?;
+    Ok(ColdManifestSummary {
+        manifest_sha256: manifest_sha256.try_into()
+            .map_err(|_| invalid("A cold manifest digest must be 32 bytes"))?,
+        manifest_key,
+        min_system_from: SNAPSHOT.required(min_system_from, "the first system time of a cold manifest")?,
+        max_system_from: SNAPSHOT.required(max_system_from, "the last system time of a cold manifest")?,
+        min_recency: SNAPSHOT.required(min_recency, "the first recency of a cold manifest")?,
+        max_recency: SNAPSHOT.required(max_recency, "the last recency of a cold manifest")?,
+        run_count: SNAPSHOT.required(run_count, "the run count of a cold manifest")?,
+        byte_len: SNAPSHOT.required(byte_len, "the length of a cold manifest")?,
+        erase_settled_through: SNAPSHOT.required(erase_settled_through, "the settled erase of a cold manifest")?,
+        compartment,
+        max_through: SNAPSHOT.required(max_through, "the newest run of a cold manifest")?,
+        sections: sections.into_iter().map(|key| Ok((
+            <[u8; 32]>::try_from(key.identity.as_slice())
+                .map_err(|_| invalid("A cold manifest section identity must be 32 bytes"))?,
+            SNAPSHOT.required(key.generation, "the generation of a cold manifest's section")?,
+        ))).collect::<Result<_>>()?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use rtdb_catalog::RunsThrough;
     use rtdb_value::schema::Framed;
 
     use super::*;

@@ -12,11 +12,15 @@
 
 use std::io::SeekFrom;
 
-use parquet::file::metadata::ParquetMetaDataReader;
+use pages_step::Fault;
+use parquet::file::metadata::{ColumnChunkMetaData, ParquetMetaData, ParquetMetaDataReader, RowGroupMetaData};
 use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{PARQUET_MAGIC, tail::footer_place};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pages_step;
 
 /// Cuts a Parquet file at its header, Row-Group column chunks, and footer boundaries.
 pub struct ParquetFile;
@@ -41,24 +45,22 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly {
 /// Splits `length` bytes into chunks of at most `u32::MAX` bytes of `of`.
 fn push_span(chunks: &mut Vec<Chunk>, of: ChunkOf, length: u64) {
     let mut left = length;
-    while left > 0 {
-        let take = left.min(u64::from(u32::MAX));
-        chunks.push(Chunk {
-            length: take as u32,
-            of,
-        });
-        left -= take;
+    while let Some((length, rest)) = pages_step::next_chunk(left) {
+        chunks.push(Chunk { length, of });
+        left = rest;
     }
 }
 
 fn page_of(length: u64) -> Vec<Chunk> {
     let mut chunks = Vec::new();
     push_span(&mut chunks, ChunkOf::Page, length);
+    never_empty(chunks)
+}
+
+/// A page without bytes still has one chunk.
+fn never_empty(mut chunks: Vec<Chunk>) -> Vec<Chunk> {
     if chunks.is_empty() {
-        chunks.push(Chunk {
-            length: 0,
-            of: ChunkOf::Page,
-        });
+        chunks.push(Chunk { length: 0, of: ChunkOf::Page });
     }
     chunks
 }
@@ -70,93 +72,109 @@ fn read_at(reader: &mut dyn ReadSeek, at: u64, length: usize) -> Result<Vec<u8>>
     Ok(bytes)
 }
 
+fn fault_text(fault: Fault) -> &'static str {
+    match fault {
+        Fault::NoColumns => "Parquet row group has no columns",
+        Fault::TooManyColumns => "Parquet row group exceeds addressable column count",
+        Fault::External => "External Parquet column chunk file paths are not supported",
+        Fault::NegativeData => "Negative Parquet data page offset",
+        Fault::NegativeDictionary => "Negative Parquet dictionary page offset",
+        Fault::DictionaryAfterData => "Parquet dictionary page follows data page",
+        Fault::NegativeSize => "Negative Parquet column chunk compressed size",
+        Fault::Overflow => "Parquet column chunk byte range overflows",
+        Fault::OutsideData => "Parquet column chunk falls outside file data bounds",
+        Fault::ColumnsOverlap => "Parquet column chunks overlap within a row group",
+        Fault::GroupsOverlap => "Parquet row groups overlap or precede the PAR1 header",
+    }
+}
+
+/// The `(start, end, ordinal)` of one column chunk.
+type ColumnSpan = (u64, u64, u16);
+
+/// The `(start, end)` of one Row Group, and its column chunks in the order of their bytes.
+type GroupSpan = (u64, u64, Vec<ColumnSpan>);
+
+/// The caller has checked that a `u16` numbers each column.
+fn column_span(ordinal: usize, column: &ColumnChunkMetaData, footer_start: u64) -> std::result::Result<ColumnSpan, Fault> {
+    let (start, end) = pages_step::chunk_span(
+        column.file_path().is_some(), column.data_page_offset(), column.dictionary_page_offset(),
+        column.compressed_size(), footer_start,
+    )?;
+    Ok((start, end, ordinal as u16))
+}
+
+fn group_span(group: &RowGroupMetaData, footer_start: u64) -> std::result::Result<GroupSpan, Fault> {
+    pages_step::columns_fit(group.num_columns())?;
+    let mut columns = group.columns().iter().enumerate()
+        .map(|(ordinal, column)| column_span(ordinal, column, footer_start))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    columns.sort_unstable();
+    let group_start = columns.first().map(|(start, _, _)| *start).ok_or(Fault::NoColumns)?;
+    let group_end = columns.iter()
+        .try_fold(group_start, |before, &(start, end, _)| pages_step::next_end(before, start, end))
+        .ok_or(Fault::ColumnsOverlap)?;
+    Ok((group_start, group_end, columns))
+}
+
+fn group_spans(metadata: &ParquetMetaData, footer_start: u64) -> std::result::Result<Vec<GroupSpan>, Fault> {
+    let mut groups = metadata.row_groups().iter()
+        .map(|group| group_span(group, footer_start))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    groups.sort_unstable_by_key(|(start, end, _)| (*start, *end));
+    groups.iter()
+        .try_fold(4, |before, &(start, end, _)| pages_step::next_end(before, start, end))
+        .ok_or(Fault::GroupsOverlap)?;
+    Ok(groups)
+}
+
 /// Computes the `(start, end)` byte range of each Row Group and validates column-chunk bounds
 /// against `[4..footer_start]`.
 pub(crate) fn row_group_column_spans(
-    metadata: &parquet::file::metadata::ParquetMetaData,
+    metadata: &ParquetMetaData,
     footer_start: u64,
-) -> std::result::Result<Vec<(u64, u64, Vec<(u64, u64, u16)>)>, &'static str> {
-    let mut groups = Vec::with_capacity(metadata.num_row_groups());
-    for rg in metadata.row_groups() {
-        if rg.num_columns() == 0 {
-            return Err("Parquet row group has no columns");
-        }
-        if rg.num_columns() > usize::from(u16::MAX) {
-            return Err("Parquet row group exceeds addressable column count");
-        }
-        let mut cols = Vec::with_capacity(rg.num_columns());
-        for (col_idx, col) in rg.columns().iter().enumerate() {
-            if col.file_path().is_some() {
-                return Err("External Parquet column chunk file paths are not supported");
-            }
-            let data_offset = u64::try_from(col.data_page_offset())
-                .map_err(|_| "Negative Parquet data page offset")?;
-            let start = match col.dictionary_page_offset() {
-                Some(dict) => {
-                    let dict = u64::try_from(dict)
-                        .map_err(|_| "Negative Parquet dictionary page offset")?;
-                    if dict > data_offset {
-                        return Err("Parquet dictionary page follows data page");
-                    }
-                    dict
-                }
-                None => data_offset,
-            };
-            let compressed = u64::try_from(col.compressed_size())
-                .map_err(|_| "Negative Parquet column chunk compressed size")?;
-            let end = start
-                .checked_add(compressed)
-                .ok_or("Parquet column chunk byte range overflows")?;
-            if start < 4 || end > footer_start {
-                return Err("Parquet column chunk falls outside file data bounds");
-            }
-            cols.push((start, end, col_idx as u16));
-        }
-        cols.sort_unstable_by_key(|(start, end, col_idx)| (*start, *end, *col_idx));
-        let rg_start = cols.first().map(|(start, _, _)| *start)
-            .ok_or("Parquet row group has no columns")?;
-        let mut cursor = rg_start;
-        for &(start, end, _) in &cols {
-            if start < cursor {
-                return Err("Parquet column chunks overlap within a row group");
-            }
-            cursor = end;
-        }
-        let rg_end = cursor;
-        groups.push((rg_start, rg_end, cols));
+) -> std::result::Result<Vec<GroupSpan>, &'static str> {
+    group_spans(metadata, footer_start).map_err(fault_text)
+}
+
+/// Reads a file's footer after checking its two magics. Answers where the footer starts, and what it says.
+fn read_footer(reader: &mut dyn ReadSeek, length: u64) -> Result<(u64, ParquetMetaData)> {
+    let tail_at = pages_step::tail_at(length)
+        .ok_or_else(|| invalid("Parquet file shorter than its header and footer magic"))?;
+    if &read_at(reader, 0, 4)?[..] != PARQUET_MAGIC {
+        return Err(invalid("Parquet file has no leading PAR1 magic"));
     }
-    groups.sort_unstable_by_key(|(start, end, _)| (*start, *end));
-    let mut prev_end = 4u64;
-    for &(start, end, _) in &groups {
-        if start < prev_end {
-            return Err("Parquet row groups overlap or precede the PAR1 header");
-        }
-        prev_end = end;
+    let tail: [u8; 8] = read_at(reader, tail_at, 8)?
+        .try_into()
+        .map_err(|_| invalid("Parquet tail"))?;
+    let footer = footer_place(length, tail).map_err(invalid)?;
+    let footer_bytes = read_at(
+        reader,
+        footer.start,
+        usize::try_from(footer.end - footer.start).map_err(invalid)?,
+    )?;
+    let metadata = ParquetMetaDataReader::decode_metadata(&footer_bytes).map_err(invalid)?;
+    Ok((footer.start, metadata))
+}
+
+/// The page of a Row Group, which holds the bytes from `at` to `page_end`.
+fn group_page(at: u64, (group_start, _, columns): &GroupSpan, page_end: u64) -> Vec<Chunk> {
+    let mut chunks = Vec::with_capacity(columns.len() + 2);
+    // Any gap preceding this row group (only possible before RG 0 if non-contiguous) stays in its page.
+    push_span(&mut chunks, ChunkOf::Page, pages_step::gap(at, *group_start));
+    let mut cursor = *group_start;
+    for &(start, end, ordinal) in columns {
+        push_span(&mut chunks, ChunkOf::Page, pages_step::gap(cursor, start));
+        push_span(&mut chunks, ChunkOf::Column(ordinal), pages_step::gap(start, end));
+        cursor = end;
     }
-    Ok(groups)
+    push_span(&mut chunks, ChunkOf::Page, pages_step::gap(cursor, page_end));
+    never_empty(chunks)
 }
 
 /// Parses and validates a Parquet file's magic, footer, and Row Group column-chunk boundaries,
 /// emitting its `PageLayout`.
 fn parquet_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
-    if length < 12 {
-        return Err(invalid("Parquet file shorter than its header and footer magic"));
-    }
-    if &read_at(reader, 0, 4)?[..] != PARQUET_MAGIC {
-        return Err(invalid("Parquet file has no leading PAR1 magic"));
-    }
-    let tail: [u8; 8] = read_at(reader, length - 8, 8)?
-        .try_into()
-        .map_err(|_| invalid("Parquet tail"))?;
-    let footer = footer_place(length, tail).map_err(invalid)?;
-    let footer_start = footer.start;
-    let footer_bytes = read_at(
-        reader,
-        footer_start,
-        usize::try_from(footer.end - footer.start).map_err(invalid)?,
-    )?;
-    let metadata = ParquetMetaDataReader::decode_metadata(&footer_bytes).map_err(invalid)?;
-
+    let (footer_start, metadata) = read_footer(reader, length)?;
     let groups = row_group_column_spans(&metadata, footer_start).map_err(invalid)?;
 
     let mut pages = Vec::with_capacity(groups.len() + 2);
@@ -164,38 +182,11 @@ fn parquet_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
     pages.push(page_of(4));
 
     let mut at = 4u64;
-    for (idx, (rg_start, rg_end, cols)) in groups.iter().enumerate() {
-        let mut chunks = Vec::with_capacity(cols.len() + 2);
-        // Any gap preceding this row group (only possible before RG 0 if non-contiguous) stays in its page.
-        if *rg_start > at {
-            push_span(&mut chunks, ChunkOf::Page, *rg_start - at);
-        }
-        let mut cursor = *rg_start;
-        for &(col_start, col_end, col_idx) in cols {
-            if col_start > cursor {
-                push_span(&mut chunks, ChunkOf::Page, col_start - cursor);
-            }
-            if col_end > col_start {
-                push_span(&mut chunks, ChunkOf::Column(col_idx), col_end - col_start);
-            }
-            cursor = col_end;
-        }
+    for (idx, group) in groups.iter().enumerate() {
         // Any gap between Row Group `idx` and Row Group `idx + 1` stays inside Page `idx + 1`
         // so Row Group `g` always maps 1-to-1 to RTDB page `g + 1`.
-        let page_end = match groups.get(idx + 1) {
-            Some((next_start, _, _)) => *next_start,
-            None => *rg_end,
-        };
-        if page_end > cursor {
-            push_span(&mut chunks, ChunkOf::Page, page_end - cursor);
-        }
-        if chunks.is_empty() {
-            chunks.push(Chunk {
-                length: 0,
-                of: ChunkOf::Page,
-            });
-        }
-        pages.push(chunks);
+        let page_end = pages_step::page_end(groups.get(idx + 1).map(|(start, _, _)| *start), group.1);
+        pages.push(group_page(at, group, page_end));
         at = page_end;
     }
 

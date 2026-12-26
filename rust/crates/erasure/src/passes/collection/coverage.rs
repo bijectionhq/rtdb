@@ -9,6 +9,12 @@
 //! past the end is `Coverage::Unknown`, except that a declared loss names a root past its end ([`LossCoverage`]).
 //! On Unknown the kernel always keeps ([`rtdb_reclaim::decide_object_removal`]) and awaits disposal ([`rtdb_reclaim::disposal_verdict`]).
 
+#[path = "coverage_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "The step contracts and loop invariants bound every index.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod coverage_step;
+use coverage_step as step;
+
 use rtdb_unit_store::unit_store::UnitStore;
 
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
@@ -39,19 +45,33 @@ pub(crate) struct LossCoverage {
     pub(crate) leftover: Option<u64>,
 }
 
+fn ending_kind(ending: DisposalEnd) -> step::Ending {
+    match ending {
+        DisposalEnd::Dropped { end } => step::Ending::Drop(end),
+        DisposalEnd::UnsealedFork { .. } | DisposalEnd::Unborn | DisposalEnd::DeclaredLoss => step::Ending::Other,
+    }
+}
+
+async fn admitted_end(records: &CollectionRecords<'_>, database: Uuid) -> Result<Option<u64>> {
+    let first = records.tombstones(database).await?.first().map(|stone| ending_kind(stone.ending()));
+    match step::after_tombstone(first) {
+        step::Lookup::Resolved(end) => Ok(end),
+        step::Lookup::Retirement => {
+            let retired = records.final_retirement(database).await?.map(|record| ending_kind(record.ending));
+            Ok(step::drop_end(retired))
+        }
+    }
+}
+
 /// Coverage of what a database admitted to disposal still stores. A drop admitted with a durable unread incident has
 /// nothing left to certify: its ending, and not its coverage, released its objects.
 pub(super) async fn disposing(store: &UnitStore, domain: &str, database: Uuid) -> Result<Coverage> {
     let stored = StoredGenerations::read(store, domain, database).await?.stored();
-    if stored == Coverage::Known { return Ok(stored); }
+    if !step::needs_ending(stored == Coverage::Known) { return Ok(stored); }
     let records = CollectionRecords::new(store);
-    let ending = match records.tombstones(database).await?.first() {
-        Some(tombstone) => Some(tombstone.ending()),
-        None => records.final_retirement(database).await?.map(|record| record.ending),
-    };
-    let Some(DisposalEnd::Dropped { end }) = ending else { return Ok(stored) };
-    let recorded = DisposedUnread::of(store, database).await?.is_some_and(|incident| incident.end == end);
-    Ok(admitted_drop_coverage(stored, recorded))
+    let Some(end) = admitted_end(&records, database).await? else { return Ok(stored) };
+    let incident = DisposedUnread::of(store, database).await?.map(|incident| incident.end);
+    Ok(admitted_drop_coverage(stored, step::incident_matches(end, incident)))
 }
 
 /// One database's certified generations as its stored roots and sealed evidence packs show them.
@@ -100,12 +120,13 @@ impl StoredGenerations {
     /// where the evidence contradicts the end or leaves no gap, which no exemption may explain. `stored_through` is `end`, or
     /// the position after it where a restore that ended with the database stored its record.
     pub(super) fn uncovered(&self, end: u64, stored_through: u64, held_from: Option<u64>) -> Option<Vec<(u64, u64)>> {
-        if !gaps::stays_within(self.0.sealed_through(), self.0.root, stored_through) { return None; }
+        let inside = gaps::stays_within(self.0.sealed_through(), self.0.root, stored_through);
+        if !step::search_gaps(inside, end) { return None; }
         let mut ranges = self.0.ranges();
         ranges.extend(gaps::last_segment(held_from, end));
-        ranges.sort_unstable();
+        if step::needs_sort(&ranges) { ranges.sort_unstable(); }
         let gaps = gaps::gaps(&ranges, end);
-        (!gaps.is_empty()).then_some(gaps)
+        step::has_gap(gaps.len()).then_some(gaps)
     }
 
     /// Coverage of a declared loss's range. With checked loss evidence naming the `durable` point, only the

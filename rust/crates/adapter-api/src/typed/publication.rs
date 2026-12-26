@@ -5,7 +5,10 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, num::TryFromIntError};
 use bytes::Bytes;
-use rtdb_typed::{model::TableName, submit::{AssertionGroup, Condition, Mutation, Submit, SubmitSite, SubmittedSlots}};
+use rtdb_typed::{instant, model::{TableDef, TableName}, submit::{
+    Alternative, AssertionGroup, BoundedAdd, Condition, FieldDelta, Mutation, RowDeadlineEdit, Submit, SubmitSite,
+    SubmittedSlots, UniqueCondition,
+}};
 use rtdb_value::coord::{DatabaseId, LogId};
 use rtdb_typed::submit::order::{self, Lane, Placement};
 use tonic::Status;
@@ -16,6 +19,8 @@ use proto::publication_cell::{Location, Span};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod contribution;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publication_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stage;
 
@@ -43,18 +48,11 @@ fn address(edit: &Mutation) -> Result<Address<'_>, Status> {
     Ok(match edit {
         Define(def) | DefineGoverned { def, .. } | DefineWithCoverage { def, .. } =>
             Address::Schema(&def.table, Some(def.place_by.is_some())),
-        PrepareIndex { def, .. } => Address::Schema(&def.table, None),
-        DropTable { table, .. } => Address::Schema(table, None),
-        Put { table, .. } | PutBound { table, .. } | Delete { table, .. } | Retract { table, .. } =>
-            Address::Row(table.clone()),
-        InstantSeries(edit) => Address::Row(edit.table.clone()),
-        Delta(edit) => Address::Row(edit.table.clone()),
-        Add(edit) => Address::Row(edit.table.clone()),
-        RequireUnique(check) => Address::Row(check.table.clone()),
-        RowDeadline(edit) => {
-            let table = &edit.address.key.table;
-            Address::Row(TableName::new(&table.schema, &table.table).ok_or_else(|| invalid("invalid deadline table"))?)
-        }
+        PrepareIndex { def: TableDef { table, .. }, .. } | DropTable { table, .. } => Address::Schema(table, None),
+        Put { table, .. } | PutBound { table, .. } | Delete { table, .. } | Retract { table, .. }
+        | InstantSeries(instant::Edit { table, .. }) | Delta(FieldDelta { table, .. }) | Add(BoundedAdd { table, .. })
+        | RequireUnique(UniqueCondition { table, .. }) => Address::Row(table.clone()),
+        RowDeadline(edit) => Address::Row(deadline_table(edit)?),
         Erase(_) => Address::Terminal,
         Observe(_) | Reaction(_) => Address::Home,
         SweepExpired(_) | ReclaimBounds(_) | SeedBound(_) | ExpireIndexStage(_) | Fence(_)
@@ -63,36 +61,51 @@ fn address(edit: &Mutation) -> Result<Address<'_>, Status> {
     })
 }
 
+fn deadline_table(edit: &RowDeadlineEdit) -> Result<TableName, Status> {
+    let table = &edit.address.key.table;
+    TableName::new(&table.schema, &table.table).ok_or_else(|| invalid("invalid deadline table"))
+}
+
 fn fallback(submit: &Submit) -> &[Mutation] {
     submit.alternative.as_ref().map_or(&[], |arm| arm.on_false.as_slice())
 }
 
+/// Whether each named table is placed, where the request says so.
+type Places = BTreeMap<TableName, Option<bool>>;
+
+fn note(tables: &mut Places, table: TableName, stated: Option<bool>) {
+    let held = tables.entry(table).or_insert(None);
+    *held = publication_step::known_place(stated, *held);
+}
+
 /// In-request definitions take precedence. External descriptions are needed
 /// only for the remaining tables, including those named solely by a choice.
-fn placements(submit: &Submit) -> Result<BTreeMap<TableName, Option<bool>>, Status> {
+fn placements(submit: &Submit) -> Result<Places, Status> {
     let mut tables = BTreeMap::new();
     for edit in submit.ops.iter().chain(fallback(submit)) {
         match address(edit)? {
-            Address::Schema(table, Some(placed)) => { tables.insert(table.clone(), Some(placed)); }
-            Address::Row(table) => { tables.entry(table).or_insert(None); }
-            _ => {}
+            Address::Schema(table, Some(placed)) => note(&mut tables, table.clone(), Some(placed)),
+            Address::Row(table) => note(&mut tables, table, None),
+            Address::Schema(_, None) | Address::Home | Address::Terminal => {}
         }
     }
-    if let Some(arm) = &submit.alternative {
-        match &arm.condition {
-            Condition::AdmittedBoundFit(fit) => for group in fit.groups() {
-                tables.entry(group.table.clone()).or_insert(None);
-            },
-            Condition::ScopedUnique(check) => { tables.entry(check.table().clone()).or_insert(None); }
-            Condition::Guards(_) | Condition::RequireUniqueAll(_) => {}
-            Condition::RequireUnique(_) | Condition::Adds(_) => return Err(invalid("unsupported staged choice")),
-        }
-    }
+    if let Some(arm) = &submit.alternative { note_choice(&mut tables, arm)?; }
     Ok(tables)
 }
 
+fn note_choice(tables: &mut Places, arm: &Alternative) -> Result<(), Status> {
+    match &arm.condition {
+        Condition::AdmittedBoundFit(fit) => for group in fit.groups() { note(tables, group.table.clone(), None); },
+        Condition::ScopedUnique(check) => note(tables, check.table().clone(), None),
+        Condition::Guards(_) | Condition::RequireUniqueAll(_) => {}
+        Condition::RequireUnique(_) | Condition::Adds(_) => return Err(invalid("unsupported staged choice")),
+    }
+    Ok(())
+}
+
 pub fn descriptions(submit: &Submit) -> Result<Vec<TableName>, Status> {
-    Ok(placements(submit)?.into_iter().filter_map(|(table, known)| known.is_none().then_some(table)).collect())
+    Ok(placements(submit)?.into_iter()
+        .filter_map(|(table, known)| publication_step::owes_description(known).then_some(table)).collect())
 }
 
 struct Arm<'a> {
@@ -101,27 +114,39 @@ struct Arm<'a> {
     terminal: Vec<Indexed<&'a Mutation>>,
 }
 
+/// How an edit is ordered. A row of a placed table joins `written`, which no later definition of that table may follow.
+fn placement(address: Address<'_>, placed: &BTreeSet<TableName>, written: &mut BTreeSet<TableName>) -> Placement {
+    match address {
+        Address::Schema(table, _) => Placement::Schema { after_placed_write: written.contains(table) },
+        Address::Row(table) => {
+            let placed = placed.contains(&table);
+            if placed { written.insert(table); }
+            Placement::Row { placed }
+        }
+        Address::Terminal => Placement::Erase,
+        Address::Home => Placement::Home,
+    }
+}
+
+/// The edits of one lane, each with its original slot.
+fn in_lane<'a>(edits: &'a [Mutation], lanes: &[Lane], lane: Lane) -> Result<Vec<Indexed<&'a Mutation>>, Status> {
+    order::select(lanes, lane).into_iter().map(|i| {
+        edits.get(i).map(|op| (i, op)).ok_or_else(|| invalid("absent publication slot"))
+    }).collect()
+}
+
 fn route<'a>(edits: &'a [Mutation], placed: &BTreeSet<TableName>) -> Result<Option<Arm<'a>>, Status> {
     let mut lanes = Vec::with_capacity(edits.len());
     let mut written = BTreeSet::new();
     for edit in edits {
-        let placement = match address(edit)? {
-            Address::Schema(table, _) => Placement::Schema { after_placed_write: written.contains(table) },
-            Address::Row(table) => {
-                let placed = placed.contains(&table);
-                if placed { written.insert(table); }
-                Placement::Row { placed }
-            }
-            Address::Terminal => Placement::Erase,
-            Address::Home => Placement::Home,
-        };
-        let Some(lane) = order::route(placement) else { return Ok(None); };
+        let Some(lane) = order::route(placement(address(edit)?, placed, &mut written)) else { return Ok(None); };
         lanes.push(lane);
     }
-    let select = |lane| order::select(&lanes, lane).into_iter().map(|i| {
-        edits.get(i).map(|op| (i, op)).ok_or_else(|| invalid("absent publication slot"))
-    }).collect::<Result<Vec<_>, _>>();
-    Ok(Some(Arm { home: select(Lane::Home)?, span: select(Lane::Span)?, terminal: select(Lane::Terminal)? }))
+    Ok(Some(Arm {
+        home: in_lane(edits, &lanes, Lane::Home)?,
+        span: in_lane(edits, &lanes, Lane::Span)?,
+        terminal: in_lane(edits, &lanes, Lane::Terminal)?,
+    }))
 }
 
 // One Arrow stream per table across both arms, including an independently
@@ -135,7 +160,7 @@ fn encode<'a>(
     let mut edits = |items: &[Indexed<&'a Mutation>]| items.iter()
         .map(|&(_, edit)| submit::mutation_to_wire(edit, &mut puts)).collect::<Result<Vec<_>, _>>();
     let mutations = edits(primary)?;
-    let alternative = if choice.is_some() || !alternative.is_empty() {
+    let alternative = if publication_step::has_second_arm(choice.is_some(), alternative.len()) {
         Some(proto::Alternative {
             condition: choice.map(submit::condition_to_wire).transpose()?,
             on_false: edits(alternative)?,
@@ -152,17 +177,16 @@ fn encode<'a>(
     Ok(part)
 }
 
+fn erases(ops: &[Mutation]) -> Result<Vec<Indexed<&Mutation>>, Status> {
+    let lanes = ops.iter().map(Mutation::unplaced_lane).collect::<Vec<_>>();
+    in_lane(ops, &lanes, Lane::Terminal)
+}
+
 /// Rebuild the terminal contribution for a retry without consulting a new head.
 pub fn terminal(submit: &Submit) -> Result<Option<proto::PublicationPart>, Status> {
-    fn erases(ops: &[Mutation]) -> Result<Vec<Indexed<&Mutation>>, Status> {
-        let lanes = ops.iter().map(Mutation::unplaced_lane).collect::<Vec<_>>();
-        order::select(&lanes, Lane::Terminal).into_iter().map(|i| {
-            ops.get(i).map(|op| (i, op)).ok_or_else(|| invalid("absent terminal slot"))
-        }).collect()
-    }
     let primary = erases(&submit.ops)?;
     let alternative = erases(fallback(submit))?;
-    if primary.is_empty() && alternative.is_empty() { return Ok(None); }
+    if publication_step::has_no_terminal(primary.len(), alternative.len()) { return Ok(None); }
     encode(&[], &primary, None, &alternative, None).map(Some)
 }
 
@@ -183,11 +207,71 @@ fn request(
     Ok(proto::AdmitPublicationPartRequest {
         target: Some(target.clone()),
         cell: Some(proto::PublicationCell { location: Some(location.clone()) }),
-        part_name: Bytes::copy_from_slice(&(ordinal as u64).to_be_bytes()),
+        part_name: Bytes::copy_from_slice(&publication_step::part_number(ordinal).to_be_bytes()),
         replaces: Some(proto::admit_publication_part_request::Replaces::of(None)),
         part: Some(part),
         lease_until_micros: Some(i64::MAX),
     })
+}
+
+/// Refuses a target that names another database or key, and a submission that no publication can keep.
+fn require_bound(submit: &Submit, target: &proto::PublicationTarget) -> Result<(), Status> {
+    let database = DatabaseId(target.database_id.as_ref().try_into().map_err(|_| invalid("invalid publication database"))?);
+    if !publication_step::binds_target(
+        submit.database_id == LogId::of(database).bytes(),
+        target.publication_identity.as_ref() == Some(&retry_key_to_wire(&submit.retry_key)),
+        submit.blinding.is_some(),
+        submit.fence_lineage.is_some(),
+    ) {
+        return Err(invalid("publication target does not bind this typed submission"));
+    }
+    Ok(())
+}
+
+fn placed_tables(submit: &Submit, described: &BTreeMap<TableName, bool>) -> Result<BTreeSet<TableName>, Status> {
+    let mut placed = BTreeSet::new();
+    for (table, known) in placements(submit)? {
+        let place = publication_step::known_place(known, described.get(&table).copied());
+        if place.ok_or_else(|| invalid("missing publication placement"))? { placed.insert(table); }
+    }
+    Ok(placed)
+}
+
+/// What Home and Span each say of the choice.
+fn choice<'a>(condition: Option<&'a Condition>, placed: &BTreeSet<TableName>) -> (Contribution<'a>, Contribution<'a>) {
+    let empty = Contribution::NamedCondition(None);
+    let named = Contribution::NamedCondition(condition);
+    match condition {
+        Some(Condition::Guards(group)) => (Contribution::ConditionGuards(group.guards()), empty),
+        Some(Condition::AdmittedBoundFit(fit)) if fit.groups().all(|g| placed.contains(&g.table)) => (empty, named),
+        _ => (named, empty),
+    }
+}
+
+type Draft<'c> = stage::Plan<proto::AdmitPublicationPartRequest, &'c proto::FenceClaim>;
+
+/// False when a single slot of `section` exceeds the envelope.
+fn stage_section<E: From<Status> + From<TryFromIntError>>(
+    draft: &mut Draft<'_>, target: &proto::PublicationTarget, cell: &Location, section: &Contribution<'_>,
+    fits: &impl Fn(&proto::AdmitPublicationPartRequest) -> Result<bool, E>,
+) -> Result<bool, E> {
+    section.stage(draft, &|piece, ordinal, claim| {
+        let part = request(target, cell, piece, ordinal, claim)?;
+        let ok = fits(&part)?;
+        Ok::<_, E>((part, ok))
+    })
+}
+
+/// A claim that no part took travels alone, as the first part.
+fn stage_claim<E: From<Status>>(
+    draft: &mut Draft<'_>, target: &proto::PublicationTarget, home: &Location,
+    fits: &impl Fn(&proto::AdmitPublicationPartRequest) -> Result<bool, E>,
+) -> Result<bool, E> {
+    let Some(claim) = draft.claim.take() else { return Ok(true); };
+    let part = request(target, home, &Contribution::NamedCondition(None), 0, Some(claim))?;
+    if !fits(&part)? { return Ok(false); }
+    draft.parts.push(part);
+    Ok(true)
 }
 
 /// The host owns the lease, the transport budget and the eventual send.
@@ -196,30 +280,13 @@ pub fn plan<E: From<Status> + From<TryFromIntError>>(
     submit: &Submit, target: &proto::PublicationTarget, claim: Option<&proto::FenceClaim>,
     described: &BTreeMap<TableName, bool>, fits: impl Fn(&proto::AdmitPublicationPartRequest) -> Result<bool, E>,
 ) -> Result<Result<Plan, Refusal>, E> {
-    let database = DatabaseId(target.database_id.as_ref().try_into().map_err(|_| invalid("invalid publication database"))?);
-    if submit.database_id != LogId::of(database).bytes()
-        || target.publication_identity.as_ref() != Some(&retry_key_to_wire(&submit.retry_key))
-        || submit.blinding.is_some() || submit.fence_lineage.is_some() {
-        return Err(invalid("publication target does not bind this typed submission").into());
-    }
-    let mut placed = BTreeSet::new();
-    for (table, known) in placements(submit)? {
-        if known.or_else(|| described.get(&table).copied()).ok_or_else(|| invalid("missing publication placement"))? {
-            placed.insert(table);
-        }
-    }
+    require_bound(submit, target)?;
+    let placed = placed_tables(submit, described)?;
     let (Some(primary), Some(fallback)) = (route(&submit.ops, &placed)?, route(fallback(submit), &placed)?) else {
         return Ok(Err(Refusal::SchemaAfterWrite));
     };
-    let condition = submit.alternative.as_ref().map(|branch| &branch.condition);
-    let empty = Contribution::NamedCondition(None);
-    let named = Contribution::NamedCondition(condition);
-    let (home, span) = match condition {
-        Some(Condition::Guards(group)) => (Contribution::ConditionGuards(group.guards()), empty),
-        Some(Condition::AdmittedBoundFit(fit)) if fit.groups().all(|g| placed.contains(&g.table)) => (empty, named),
-        _ => (named, empty),
-    };
-    let mut plan = stage::plan(claim);
+    let (home, span) = choice(submit.alternative.as_ref().map(|branch| &branch.condition), &placed);
+    let mut draft = stage::plan(claim);
     let home_cell = Location::Home(proto::Empty {});
     let span_cell = Location::Span(Span { start: Some(0), end: None });
     for (cell, section) in [
@@ -231,22 +298,20 @@ pub fn plan<E: From<Status> + From<TryFromIntError>>(
         (&span_cell, span),
         (&span_cell, Contribution::Fallback(&fallback.span)),
     ] {
-        if !section.stage(&mut plan, &|piece, ordinal, claim| {
-            let part = request(target, cell, piece, ordinal, claim)?;
-            let ok = fits(&part)?;
-            Ok::<_, E>((part, ok))
-        })? {
-            return Ok(Err(Refusal::EnvelopeExceeded));
-        }
+        if !stage_section(&mut draft, target, cell, &section, &fits)? { return Ok(Err(Refusal::EnvelopeExceeded)); }
     }
-    if let Some(claim) = plan.claim.take() {
-        let part = request(target, &home_cell, &Contribution::NamedCondition(None), 0, Some(claim))?;
-        if !fits(&part)? { return Ok(Err(Refusal::EnvelopeExceeded)); }
-        plan.parts.push(part);
-    }
-    Contribution::Primary(&primary.terminal).ordinals(&mut plan.ordinals)?;
-    Contribution::Fallback(&fallback.terminal).ordinals(&mut plan.ordinals)?;
-    Ok(Ok(Plan { parts: plan.parts, ordinals: plan.ordinals }))
+    if !stage_claim(&mut draft, target, &home_cell, &fits)? { return Ok(Err(Refusal::EnvelopeExceeded)); }
+    Contribution::Primary(&primary.terminal).ordinals(&mut draft.ordinals)?;
+    Contribution::Fallback(&fallback.terminal).ordinals(&mut draft.ordinals)?;
+    Ok(Ok(Plan { parts: draft.parts, ordinals: draft.ordinals }))
+}
+
+/// Puts the original ordinal in the place of each staged one.
+fn restore<'r>(
+    staged: impl Iterator<Item = &'r mut u32>, original: impl Fn(u32) -> Result<u32, Status>,
+) -> Result<(), Status> {
+    for ordinal in staged { *ordinal = original(*ordinal)?; }
+    Ok(())
 }
 
 impl Ordinals {
@@ -257,15 +322,9 @@ impl Ordinals {
     pub fn apply(&self, applied: &mut proto::Applied) -> Result<(), Status> {
         let site = if applied.took_alternative { SubmitSite::Alternative } else { SubmitSite::Primary };
         let original = |ordinal| self.slots().mutation(site, ordinal).ok_or_else(|| invalid("absent staged ordinal"));
-        for receipt in &mut applied.row_deadlines {
-            receipt.mutation_ordinal = original(receipt.mutation_ordinal)?;
-        }
-        for receipt in &mut applied.cancelled_deadlines {
-            receipt.mutation_ordinal = original(receipt.mutation_ordinal)?;
-        }
-        for receipt in &mut applied.adds {
-            receipt.mutation_ordinal = original(receipt.mutation_ordinal)?;
-        }
+        restore(applied.row_deadlines.iter_mut().map(|receipt| &mut receipt.mutation_ordinal), &original)?;
+        restore(applied.cancelled_deadlines.iter_mut().map(|receipt| &mut receipt.mutation_ordinal), &original)?;
+        restore(applied.adds.iter_mut().map(|receipt| &mut receipt.mutation_ordinal), &original)?;
         applied.row_deadlines.sort_by_key(|receipt| receipt.mutation_ordinal);
         applied.cancelled_deadlines.sort_by_key(|receipt| receipt.mutation_ordinal);
         applied.adds.sort_by_key(|receipt| receipt.mutation_ordinal);

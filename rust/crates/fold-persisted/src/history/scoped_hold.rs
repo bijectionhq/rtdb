@@ -1,3 +1,8 @@
+#[path = "scoped_hold_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scoped_hold_step;
+use scoped_hold_step as step;
+
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
@@ -18,10 +23,11 @@ pub fn scoped_publication_version<'e, P>(
     hold: &ScopedHold<P>, events: &'e [StoredEvent], at: Timestamp, visibility: &Visibility, labels: &LabelScope,
 ) -> Option<&'e StoredEvent> {
     let version = crate::persisted::selected_event(events, hold.valid_at, Some(at))?;
-    match &version.operation {
-        StoredOperation::Put(cells) if visibility.label(cells).is_some_and(|label| labels.read.contains(label)) => Some(version),
-        _ => None,
-    }
+    let readable = match &version.operation {
+        StoredOperation::Put(cells) => visibility.label(cells).map(|label| labels.read.contains(label)),
+        StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
+    };
+    step::visible(readable).then_some(version)
 }
 
 /// A folded scoped hold, with the history floor when it was decided.
@@ -31,6 +37,10 @@ pub(crate) struct HeldScope {
     pub(crate) floor: HoldFloor,
 }
 
+fn cut(basis: Basis) -> (u128, u64) {
+    (u128::from_be_bytes(basis.database_id()), basis.position())
+}
+
 impl DbHead {
     /// `publication` is the hold's publication row as the writer's label scope sees it at the hold's basis and valid
     /// time ([`scoped_publication_version`]).
@@ -38,14 +48,16 @@ impl DbHead {
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>,
     ) -> Result<()> {
         let hold = self.index.retention.scoped_hold(id, owner)
-            .filter(|hold| now < hold.expires_at.0 && hold.basis == basis)
+            .filter(|hold| step::view_allowed(now.0, hold.expires_at.0.0, step::matches_cut(cut(hold.basis), cut(basis))))
             .ok_or_else(unavailable)?;
         self.check_scoped_publication(hold, publication)
     }
 
     fn check_scoped_publication(&self, hold: &ScopedHold, publication: Option<&StoredEvent>) -> Result<()> {
-        let row = publication.filter(|row| row.iid == hold.publication.iid).ok_or_else(unavailable)?;
-        if written_basis(row) != Some(hold.publication_written.0) {
+        let row = publication.filter(|row| {
+            step::publication_matches(u128::from_be_bytes(row.iid.0), u128::from_be_bytes(hold.publication.iid.0))
+        }).ok_or_else(unavailable)?;
+        if !step::written_at(written_basis(row).map(cut), cut(hold.publication_written.0)) {
             return Err(unavailable());
         }
         Ok(())
@@ -54,7 +66,7 @@ impl DbHead {
 
 impl Retention {
     pub fn oldest_scoped_hold_basis(&self) -> Option<u64> {
-        self.scoped.values().map(|held| held.hold.basis.position()).min()
+        self.scoped.values().fold(None, |old, held| step::earlier_basis(old, held.hold.basis.position()))
     }
 
     pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
@@ -64,17 +76,16 @@ impl Retention {
     /// The lowest history floor any folded scoped hold was decided under, expired or not: the compaction horizon stays
     /// at or below it, so every version a held basis reads survives compaction.
     pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> {
-        self.scoped.values().map(|held| held.floor.0).min()
+        self.scoped.values().fold(None, |old, held| step::earlier_floor(old, held.floor.0.0)).map(Timestamp)
     }
 
     /// The lowest history floor of the folded scoped holds not expired once keeper-witnessed true-time lower bound
     /// `witnessed` is past their expiry (the one lapse law, [`rtdb_value::lapse::lapsed`]): what a collector keeps root
     /// objects for. With no witness every folded hold counts, which retires late, never early.
     pub fn live_scoped_hold_floor(&self, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Option<Timestamp> {
-        self.scoped.values()
-            .filter(|held| !rtdb_value::lapse::lapsed(held.hold.expires_at.0, witnessed))
-            .map(|held| held.floor.0)
-            .min()
+        self.scoped.values().fold(None, |old, held| {
+            step::live_floor(old, held.floor.0.0, rtdb_value::lapse::lapsed(held.hold.expires_at.0, witnessed))
+        }).map(Timestamp)
     }
 
     pub(crate) fn apply_scoped(

@@ -1,3 +1,7 @@
+#[path = "pool_feed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_feed_step;
+
 use std::collections::BTreeSet;
 
 use rtdb_budget::memory::MemoryBudget;
@@ -29,7 +33,7 @@ struct FeedState {
 /// A time that every clock within its bounds has passed when a sweep of head reads starts now. What such a clock saw
 /// acknowledged by then, the sweep reads.
 fn sweep_start(watch: &PoolWatch, verifier: &PoolFeedVerifier) -> i64 {
-    watch.wall.now().as_micros().saturating_sub(verifier.clock_spread_us()).saturating_sub(1)
+    pool_feed_step::sweep_cut(watch.wall.now().as_micros(), verifier.clock_spread_us())
 }
 
 impl PoolWatch {
@@ -54,11 +58,11 @@ impl PoolWatch {
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let mut initial_position = request_position(node.access.cell(), &selection.feed)?.cloned();
-        if initial_position.as_ref().is_none_or(FeedPosition::is_empty) {
+        if pool_feed_step::sample_tail(initial_position.as_ref().map(FeedPosition::is_empty)) {
             // The first page may be split. Its first part then carries this sample: an empty position would make a
             // reader resuming from it sample a later tail and lose the rest of the page.
             let sampled = feed.lookup(&selection.feed.intervals).await.map_err(feed_poll_refusal)?;
-            initial_position = (!sampled.is_empty()).then_some(sampled);
+            initial_position = pool_feed_step::retain_sample(sampled.is_empty()).then_some(sampled);
         }
         let ranges = selection.feed.intervals;
         let cursors = database_cursors(selection.databases);
@@ -71,7 +75,7 @@ impl PoolWatch {
         let cancel_on_drop = cancellation.clone().drop_guard();
 
         let mut sweeps = HeadSweeps::new();
-        if cursors.is_empty() {
+        if pool_feed_step::empty_sweep(cursors.len()) {
             // Nothing is followed yet, so there is no head to read.
             sweeps.begin(sweep_start(self, &verifier), 0, 0);
             sweeps.finish();
@@ -244,6 +248,13 @@ struct Round {
     unheld: BTreeSet<uuid::Uuid>,
 }
 
+fn followed_database(held: &HeldCursor) -> Option<uuid::Uuid> {
+    use proto::pool_watch_head::Head as WireHead;
+    let ended = held.cursor.head.as_ref().map(|head| matches!(head.head, Some(WireHead::Ended(_))));
+    if !pool_feed_step::can_advance(ended) { return None; }
+    uuid::Uuid::from_slice(&held.cursor.database_id).ok()
+}
+
 impl HeadSweep {
     /// Returns once the feed can no longer go on, having sent why.
     async fn run(self) {
@@ -255,7 +266,7 @@ impl HeadSweep {
         // The databases asked for by id that the reader was told are not covered.
         let mut told = BTreeSet::new();
         let mut due = watch.monotonic.now();
-        let mut at_once = !self.by_id.is_empty();
+        let mut at_once = pool_feed_step::read_immediately(self.by_id.len());
         loop {
             if !std::mem::take(&mut at_once) {
                 due = due.saturating_add(HEAD_READ_PERIOD).max(watch.monotonic.now());
@@ -298,7 +309,7 @@ impl HeadSweep {
                 })
                 .buffer_unordered(HEAD_READS_IN_FLIGHT);
             while let Some((database, change)) = heads.next().await {
-                if matches!(change, Ok(None)) && self.by_id.contains(&database) {
+                if pool_feed_step::report_missing(matches!(change, Ok(None)), self.by_id.contains(&database)) {
                     not_covered.insert(database);
                 }
                 if !self.settle(watch, database, change, seen.entry(database).or_default()).await {
@@ -377,18 +388,18 @@ impl HeadSweep {
     /// Starts a sweep over the followed databases that can still advance. They and the pages that named them are taken
     /// together, so a claim never speaks for a database that the sweep did not read.
     async fn begin(&self, watch: &PoolWatch) -> Round {
-        use proto::pool_watch_head::Head as WireHead;
         let mut state = self.state.lock().await;
         let followed: BTreeSet<_> = state.cursors.values()
-            .filter(|held| !held.cursor.head.as_ref().is_some_and(|head| matches!(head.head, Some(WireHead::Ended(_)))))
-            .filter_map(|held| uuid::Uuid::from_slice(&held.cursor.database_id).ok())
+            .filter_map(followed_database)
             .collect();
         let pages = state.pages;
         state.sweeps.begin(sweep_start(watch, &self.verifier), pages, followed.len());
         let unheld = self.by_id.iter().copied()
             .filter(|database| !state.cursors.contains_key(database.as_bytes().as_slice())).collect();
         let unproved = followed.iter().copied()
-            .filter(|database| state.cursors.get(database.as_bytes().as_slice()).is_some_and(|held| !held.admitted)).collect();
+            .filter(|database| pool_feed_step::needs_proof(
+                state.cursors.get(database.as_bytes().as_slice()).map(|held| held.admitted),
+            )).collect();
         Round { followed, unproved, unheld }
     }
 
@@ -409,6 +420,11 @@ impl HeadSweep {
         true
     }
 
+    async fn refuse_head(&self, reason: Reason) -> bool {
+        let _ = self.tx.send(Err(reason)).await;
+        false
+    }
+
     /// Judges one head read against what the reader holds and delivers what is missing. Returns whether the feed goes on.
     async fn deliver_head(
         &self, watch: &PoolWatch, state: &mut FeedState, database: uuid::Uuid, change: Option<FeedChange>, seen: &mut HeadReads,
@@ -416,8 +432,7 @@ impl HeadSweep {
     ) -> bool {
         let FeedState { cursors, position_memory, delivered, pages, .. } = state;
         let Some(_read) = self.memory.try_reserve(2 * CHANGE_BYTES) else {
-            let _ = self.tx.send(Err(watch_bytes_refusal())).await;
-            return false;
+            return self.refuse_head(watch_bytes_refusal()).await;
         };
         let read = HeadRead {
             reader: FeedReader {
@@ -428,10 +443,9 @@ impl HeadSweep {
         };
         let mut changes = PageChanges::default();
         if let Err(reason) = watch.settle_head(&read, change, seen, cursors, &mut changes).await {
-            let _ = self.tx.send(Err(reason)).await;
-            return false;
+            return self.refuse_head(reason).await;
         }
-        if !changes.by_database.is_empty() {
+        if pool_feed_step::send_changes(changes.by_database.len()) {
             let sent = deliver(Delivery {
                 watch, node: &self.node, principal: &self.principal, capability: &self.capability,
                 pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,

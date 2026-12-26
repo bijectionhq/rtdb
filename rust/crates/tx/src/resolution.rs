@@ -1,3 +1,8 @@
+#[path = "resolution_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod resolution_step;
+use resolution_step::{self as step, IntentVerb};
+
 use std::sync::Arc;
 
 use rtdb_budget::{memory::MemoryBudget, paid::PaidVec};
@@ -52,7 +57,7 @@ pub fn intent_fingerprint(operations: &[TxOp], options: &SubmitOptions, memory: 
     let mut digest = IntentDigest(Sha256::new());
     digest.0.update(WRITE_INTENT_DOMAIN);
     let SubmitOptions { default_tz, system_time, user, user_metadata } = options;
-    digest.put(&(default_tz, system_time, user))?;
+    digest.put(&step::option_fields(default_tz, system_time.as_ref(), user.as_ref()))?;
     digest.put(&user_metadata.as_ref().map(UserMetadata::value))?;
     digest.put(&operations.len())?;
     walks::each(&mut digest, operations.iter(), |digest: &mut IntentDigest, operation| digest.operation(operation, memory))?;
@@ -81,19 +86,7 @@ impl IntentDigest {
 
     fn operation(&mut self, operation: &TxOp, memory: &Arc<MemoryBudget>) -> Result<()> {
         match operation {
-            TxOp::Sql { sql, args, binding } => {
-                // The tables that the names reached are no part of what the client asked for: a resend can find others.
-                let meant = binding.as_ref().map(|binding| (&binding.search_path, &binding.timezone));
-                self.put(&(IntentVerb::Sql, sql, meant))?;
-                match args {
-                    None => self.put(&false),
-                    Some(args) => {
-                        self.put(&(true, args.types(), args.row_count()))?;
-                        for row in args.rows() { self.put(&*row?)?; }
-                        Ok(())
-                    }
-                }
-            }
+            TxOp::Sql { sql, args, binding } => self.sql(sql, binding.as_deref(), args.as_ref()),
             TxOp::PutDocs { table, documents, valid_from, valid_to } =>
                 self.rows(IntentVerb::Put, table, *valid_from, *valid_to, documents),
             TxOp::InsertDocs { table, documents, valid_from, valid_to } =>
@@ -102,25 +95,29 @@ impl IntentDigest {
                 self.rows(IntentVerb::Patch, table, *valid_from, *valid_to, documents),
             TxOp::PutArrowDocs { table, documents } =>
                 self.arrow(IntentVerb::Put, table, None, None, documents, memory),
-            TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to } => {
-                let verb = match write {
-                    ArrowDocumentWrite::Put => IntentVerb::Put,
-                    ArrowDocumentWrite::Insert => IntentVerb::Insert,
-                    ArrowDocumentWrite::Patch => IntentVerb::Patch,
-                };
-                self.arrow(verb, table, *valid_from, *valid_to, documents, memory)
-            }
+            TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to } =>
+                self.arrow(document_verb(*write), table, *valid_from, *valid_to, documents, memory),
             TxOp::DeleteDocs { table, ids, valid_from, valid_to } =>
-                self.put(&(IntentVerb::Delete, table, valid_from, valid_to, ids.ids())),
-            TxOp::EraseDocs { table, ids } => self.put(&(IntentVerb::Erase, table, ids.ids())),
+                self.put(&step::delete_fields(table, *valid_from, *valid_to, ids.ids())),
+            TxOp::EraseDocs { table, ids } => self.put(&step::erase_fields(table, ids.ids())),
         }
+    }
+
+    fn sql(&mut self, sql: &str, binding: Option<&SqlBinding>, args: Option<&SqlArguments>) -> Result<()> {
+        // Resolution can reach different tables on a resend of the same request.
+        let meant = step::binding_fields(binding.map(|b| (&b.search_path, &b.timezone, &b.tables)));
+        self.put(&step::sql_header(sql, meant))?;
+        let Some(args) = args else { return self.put(&false) };
+        self.put(&step::argument_header(args.types(), args.row_count()))?;
+        for row in args.rows() { self.put(&*row?)?; }
+        Ok(())
     }
 
     fn rows(
         &mut self, verb: IntentVerb, table: &TableRef, valid_from: Option<Timestamp>, valid_to: Option<Timestamp>,
         documents: &Documents,
     ) -> Result<()> {
-        self.put(&(verb, table, valid_from, valid_to, documents.rows().len()))?;
+        self.put(&step::document_header(verb, table, valid_from, valid_to, documents.rows().len()))?;
         walks::each(self, documents.rows().iter(), |digest: &mut Self, document| digest.put(document))
     }
 
@@ -128,18 +125,22 @@ impl IntentDigest {
         &mut self, verb: IntentVerb, table: &TableRef, valid_from: Option<Timestamp>, valid_to: Option<Timestamp>,
         documents: &ArrowDocuments, memory: &Arc<MemoryBudget>,
     ) -> Result<()> {
-        self.put(&(verb, table, valid_from, valid_to, documents.row_count()))?;
+        self.put(&step::document_header(verb, table, valid_from, valid_to, documents.row_count()))?;
         // One row is read at a time, so the digest holds no more than one decoded document.
-        (0..documents.row_count()).try_for_each(|row| match documents.document_at(row, memory)?.rows() {
-            [document] => self.put(document),
-            _ => Err(Anomaly::from_code(crate::errors::WRITE_INTENT_DIGEST, "One Arrow row reads back as one document")),
+        (0..documents.row_count()).try_for_each(|row| match step::one_document(documents.document_at(row, memory)?.rows()) {
+            Some(document) => self.put(document),
+            None => Err(Anomaly::from_code(crate::errors::WRITE_INTENT_DIGEST, "One Arrow row reads back as one document")),
         })
     }
 }
 
-/// The tag of an operation in the canonical value: row and Arrow documents of one verb share it.
-#[derive(Clone, Copy, Serialize)]
-enum IntentVerb { Sql, Put, Insert, Patch, Delete, Erase }
+fn document_verb(write: ArrowDocumentWrite) -> IntentVerb {
+    match write {
+        ArrowDocumentWrite::Put => IntentVerb::Put,
+        ArrowDocumentWrite::Insert => IntentVerb::Insert,
+        ArrowDocumentWrite::Patch => IntentVerb::Patch,
+    }
+}
 
 pub trait Resolver: Send + Sync {
     fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions, visibility: DecisionVisibility) -> Result<Box<dyn ResolutionBatch>>;

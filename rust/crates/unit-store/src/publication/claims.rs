@@ -1,5 +1,9 @@
 //! Immutable upload claims and their canonical names.
 
+#[path = "claims_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod claims_step;
+
 use bytes::Bytes;
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_keys::names::{KeyringId, LineageId};
@@ -41,63 +45,65 @@ impl Claimant {
 
     fn encode_segment(self) -> String {
         match self {
-            Self::WriterEpoch { epoch, projected, expires } => format!("epoch.{:020}.{:020}.{expires:020}", epoch.0, projected.0),
-            Self::LogTail { position, projected } => format!("log-tail.{position:020}.{:020}", projected.0),
-            Self::Rewrite(job) => format!("rewrite.{}", job.simple()),
+            Self::WriterEpoch { epoch, projected, expires } => format!("{}.{:020}.{:020}.{expires:020}", claims_step::epoch_tag(), epoch.0, projected.0),
+            Self::LogTail { position, projected } => format!("{}.{position:020}.{:020}", claims_step::tail_tag(), projected.0),
+            Self::Rewrite(job) => format!("{}.{}", claims_step::rewrite_tag(), job.simple()),
             Self::EraseJob { issuer, position, expires } => {
-                format!("erase-job.{}.{}.{expires:020}", issuer.simple(), Hex16(position))
+                format!("{}.{}.{}.{expires:020}", claims_step::erase_tag(), issuer.simple(), Hex16(position))
             }
         }
     }
 
     fn parse_segment(text: &str) -> Option<Self> {
-        if let Some(rest) = text.strip_prefix("epoch.") {
-            let mut parts = rest.splitn(3, '.');
-            let (Some(epoch), Some(projected), Some(expires)) = (parts.next(), parts.next(), parts.next()) else {
-                return None;
-            };
-            return Some(Self::WriterEpoch {
-                epoch: WriterEpoch(decimal20::parse(epoch.as_bytes())?),
-                projected: Version(decimal20::parse(projected.as_bytes())?),
-                expires: decimal20::parse(expires.as_bytes())?,
-            });
+        use claims_step::Segment;
+        let (tag, rest) = text.split_once('.')?;
+        match claims_step::segment(tag)? {
+            Segment::Epoch => {
+                let (epoch, projected, expires) = three_parts(rest, '.')?;
+                Some(Self::WriterEpoch {
+                    epoch: WriterEpoch(decimal20::parse(epoch.as_bytes())?),
+                    projected: Version(decimal20::parse(projected.as_bytes())?),
+                    expires: decimal20::parse(expires.as_bytes())?,
+                })
+            }
+            Segment::Tail => {
+                let (position, projected) = rest.split_once('.')?;
+                Some(Self::LogTail {
+                    position: decimal20::parse(position.as_bytes())?,
+                    projected: Version(decimal20::parse(projected.as_bytes())?),
+                })
+            }
+            Segment::Rewrite => parse_simple_uuid(rest).map(Self::Rewrite),
+            Segment::Erase => {
+                let (issuer, position, expires) = three_parts(rest, '.')?;
+                Some(Self::EraseJob {
+                    issuer: parse_simple_uuid(issuer)?,
+                    position: parse_u64_hex16(position)?,
+                    expires: decimal20::parse(expires.as_bytes())?,
+                })
+            }
         }
-        if let Some(rest) = text.strip_prefix("log-tail.") {
-            let (position, projected) = rest.split_once('.')?;
-            return Some(Self::LogTail {
-                position: decimal20::parse(position.as_bytes())?,
-                projected: Version(decimal20::parse(projected.as_bytes())?),
-            });
-        }
-        if let Some(rest) = text.strip_prefix("rewrite.") {
-            return parse_simple_uuid(rest).map(Self::Rewrite);
-        }
-        if let Some(rest) = text.strip_prefix("erase-job.") {
-            let mut parts = rest.splitn(3, '.');
-            let (Some(issuer), Some(position), Some(expires)) = (parts.next(), parts.next(), parts.next()) else {
-                return None;
-            };
-            return Some(Self::EraseJob {
-                issuer: parse_simple_uuid(issuer)?,
-                position: parse_u64_hex16(position)?,
-                expires: decimal20::parse(expires.as_bytes())?,
-            });
-        }
-        None
     }
 }
 
-const UNSEALED_RING: &str = "-";
+fn three_parts(text: &str, separator: char) -> Option<(&str, &str, &str)> {
+    let mut parts = text.splitn(3, separator);
+    Some((parts.next()?, parts.next()?, parts.next()?))
+}
+
+fn allowed(object: &ObjectKey, database: Uuid) -> bool {
+    claims_step::owner_allows(exclusive_database(object).map(|id| id.as_u128()), database.as_u128())
+}
 
 fn encode_ring(ring: Option<KeyringId>) -> String {
     ring.map_or_else(
-        || UNSEALED_RING.to_owned(),
+        || claims_step::unsealed_tag().to_owned(),
         |ring| format!("{}.{}", hex(&ring.lineage.0), hex(&ring.keyring)),
     )
 }
 
 fn parse_ring(text: &str) -> Option<Option<KeyringId>> {
-    if text == UNSEALED_RING {
+    if claims_step::same_tag(text, claims_step::unsealed_tag()) {
         return Some(None);
     }
     let (lineage, keyring) = text.split_once('.')?;
@@ -140,7 +146,7 @@ pub struct ClaimName {
 
 impl ClaimName {
     pub fn encode(database: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: &ObjectKey) -> Result<ObjectKey> {
-        if exclusive_database(object).is_some_and(|owner| owner != database) {
+        if !allowed(object, database) {
             return Err(Error::InvalidKey(object.to_string()));
         }
         CollectionKind::Claim.of(database)?.object(format!("{}/{}/{object}", claimant.encode_segment(), encode_ring(ring)))
@@ -152,12 +158,11 @@ impl ClaimName {
     pub fn parse(key: &ObjectKey) -> Result<Self> {
         let invalid = || Error::InvalidKey(key.to_string());
         let Some((CollectionKind::Claim, database, Some(name))) = CollectionKind::read(key) else { return Err(invalid()) };
-        let mut parts = name.splitn(3, '/');
-        let (Some(claimant), Some(ring), Some(object)) = (parts.next(), parts.next(), parts.next()) else { return Err(invalid()) };
+        let (claimant, ring, object) = three_parts(name, '/').ok_or_else(invalid)?;
         let claimant = Claimant::parse_segment(claimant).ok_or_else(invalid)?;
         let ring = parse_ring(ring).ok_or_else(invalid)?;
         let object = ObjectKey::new(object)?;
-        if exclusive_database(&object).is_some_and(|owner| owner != database) { return Err(invalid()); }
+        if !allowed(&object, database) { return Err(invalid()); }
         Ok(Self { database, claimant, ring, object })
     }
 

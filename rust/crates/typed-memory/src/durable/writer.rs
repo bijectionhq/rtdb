@@ -14,6 +14,10 @@ use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
 use super::{Directory, Stamp, invalid, wal::{Ended, FinishError, Log, Medium, Stop}};
 use super::stored::{DecisionKind, InvalidDecision, checked_kind};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod writer_step;
+use writer_step::{Judged, Owed};
+
 type Collection = RaisedFloor<TimedCut>;
 
 /// One single-writer request. The caller has already folded its physical
@@ -80,7 +84,7 @@ impl Recovery for MemoryDatabase {
     type Error = io::Error;
     fn engine(&mut self) -> &mut MemoryDatabase { self }
     fn project(&mut self, _: Version, _: Installed, host: &[u8]) -> io::Result<()> {
-        require!(host.is_empty(), "unexpected metadata on a standalone database");
+        require!(!writer_step::states(host), "unexpected metadata on a standalone database");
         Ok(())
     }
 }
@@ -133,13 +137,7 @@ impl<'a> Decision<'a> {
 
     fn install(self, database: &mut MemoryDatabase) -> io::Result<Installed> {
         match self {
-            Self::Submit { record, after, collection } => {
-                let record = DecidedSubmit::decode(record).map_err(io::Error::other)?;
-                let answer = database.install_decided(&record).map_err(|_| invalid("divergent submitted decision"))?;
-                if !after.is_empty() { database.install_clock(after).map_err(io::Error::other)?; }
-                let raised = database.install_collection(collection).map_err(io::Error::other)?;
-                Ok(Installed::Submission { record: Box::new(record), answer: Box::new(answer), raised })
-            }
+            Self::Submit { record, after, collection } => install_submission(database, record, after, collection),
             Self::Register(bytes) => {
                 database.install_register(bytes).map_err(io::Error::other)?;
                 Ok(Installed::Register)
@@ -156,6 +154,20 @@ impl<'a> Decision<'a> {
             Self::Witness => Ok(Installed::Stationary),
         }
     }
+}
+
+/// The clock of a submission comes behind its effect, and the collection behind both.
+fn install_submission(database: &mut MemoryDatabase, record: &[u8], after: &[u8], collection: &[u8]) -> io::Result<Installed> {
+    let record = DecidedSubmit::decode(record).map_err(io::Error::other)?;
+    let answer = database.install_decided(&record).map_err(|_| invalid("divergent submitted decision"))?;
+    install_stated_clock(database, after)?;
+    let raised = database.install_collection(collection).map_err(io::Error::other)?;
+    Ok(Installed::Submission { record: Box::new(record), answer: Box::new(answer), raised })
+}
+
+fn install_stated_clock(database: &mut MemoryDatabase, clock: &[u8]) -> io::Result<()> {
+    if writer_step::states(clock) { database.install_clock(clock).map_err(io::Error::other)?; }
+    Ok(())
 }
 
 /// A clock is folded before judging a turn. Flush it with the first effect, or on its own
@@ -189,12 +201,12 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     ) -> Result<Self, T::Error> {
         let mut sequence = checkpoint;
         let log = directory.recover::<T::Error>(file, length, checkpoint, |entry| {
-            sequence = sequence.checked_add(1).ok_or_else(|| invalid("WAL sequence exhausted"))?;
+            sequence = writer_step::following(sequence).ok_or_else(|| invalid("WAL sequence exhausted"))?;
             let db = target.engine();
             let before = db.cut().basis.version();
             let bytes = db.open_entry(sequence, entry).map_err(io::Error::other)?;
             let (decision, clock, host) = Decision::decode(bytes)?;
-            if !clock.is_empty() { db.install_clock(clock).map_err(io::Error::other)?; }
+            install_stated_clock(db, clock)?;
             let installed = decision.install(db)?;
             let observed = stamp(db);
             target.project(before, installed, host)?;
@@ -204,7 +216,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     }
 
     pub fn sequence(&self) -> u64 { self.log.sequence() }
-    pub fn since_checkpoint(&self) -> u64 { self.sequence() - self.checkpoint }
+    pub fn since_checkpoint(&self) -> u64 { writer_step::decisions_since(self.sequence(), self.checkpoint) }
     pub fn stopped(&self) -> bool { self.log.stopped() }
     pub fn stop(&mut self) { self.log.stop(); }
     pub fn idle(&self) -> bool { self.log.between_turns(&self.pending) }
@@ -233,10 +245,10 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     fn publish(&mut self, db: &mut MemoryDatabase, decision: Decision<'_>, host: &[u8]) -> io::Result<Installed> {
         let result = (|| {
             let sequence = self.log.next().ok_or_else(|| invalid("WAL sequence exhausted"))?;
-            let mut entry = decision.encode(self.pending.as_deref().unwrap_or_default(), host)?;
+            let mut entry = decision.encode(writer_step::pending_clock(&self.pending), host)?;
             let length = entry.len();
             db.seal_entry(sequence, &mut entry).map_err(io::Error::other)?;
-            let (effect, _, _) = Decision::decode(&entry[..length])?;
+            let (effect, _, _) = Decision::decode(writer_step::before_seal(&entry, length))?;
             let mut next = db.fork_snapshot();
             let installed = effect.install(&mut next)?;
             self.log.decide(stamp(&next), &entry).map_err(stopped)?;
@@ -257,8 +269,17 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     }
 
     pub fn flush(&mut self, db: &mut MemoryDatabase) -> io::Result<()> {
-        if self.pending.is_some() { self.publish(db, Decision::Witness, &[])?; }
-        Ok(())
+        self.settle(db, None)
+    }
+
+    /// Writes what the turn owes before its answer leaves.
+    fn settle(&mut self, db: &mut MemoryDatabase, effect: Option<Decision<'_>>) -> io::Result<()> {
+        let decision = match writer_step::owed(self.pending.is_some(), effect) {
+            Owed::Nothing => return Ok(()),
+            Owed::Clock => Decision::Witness,
+            Owed::Effect(decision) => decision,
+        };
+        self.publish(db, decision, &[]).map(drop)
     }
 
     /// One publication path for native and host-integrated databases. The
@@ -270,22 +291,18 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     ) -> io::Result<Result<Published<T>, EpochRefusal>> {
         require!(!self.stopped(), "cannot submit on a stopped writer");
         let mut proposal = db.fork_snapshot();
-        let (answer, record) = match input.order(&mut proposal) {
-            Ok(decision) => decision,
-            Err(epoch) => {
+        let (answer, record) = match writer_step::judged(input.order(&mut proposal)) {
+            Judged::Refused(epoch) => {
                 self.flush(db)?;
                 return Ok(Err(epoch));
             }
-        };
-        let Some(record) = record else {
-            let effect = db.journal_refused_pins(&proposal, &input.principal, &input.prepared.request().retry_key)
-                .map_err(io::Error::other)?;
-            if let Some(record) = effect {
-                self.publish(db, Decision::Register(&record), &[])?;
-            } else {
-                self.flush(db)?;
+            Judged::Settled(answer) => {
+                let effect = db.journal_refused_pins(&proposal, &input.principal, &input.prepared.request().retry_key)
+                    .map_err(io::Error::other)?;
+                self.settle(db, effect.as_deref().map(Decision::Register))?;
+                return Ok(Ok(Published { answer, projection: None }));
             }
-            return Ok(Ok(Published { answer, projection: None }));
+            Judged::Decided(answer, record) => (answer, record),
         };
         let turn = PreparedTurn { proposal, record, after: input.witness };
         let projection = match project(&turn.record, &answer) {
@@ -302,11 +319,11 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         &mut self, db: &mut MemoryDatabase, turn: PreparedTurn, projection: Projection<T>,
     ) -> io::Result<Published<T>> {
         let PreparedTurn { mut proposal, record, after } = turn;
-        let clock = match after {
-            Some(lower) => proposal.journal_clock(lower.as_timestamp()).map_err(io::Error::other)?.unwrap_or_default(),
-            None => Vec::new(),
-        };
-        if !clock.is_empty() { proposal.install_clock(&clock).map_err(io::Error::other)?; }
+        let clock = writer_step::following_clock(match after {
+            Some(lower) => proposal.journal_clock(lower.as_timestamp()).map_err(io::Error::other)?,
+            None => None,
+        });
+        install_stated_clock(&mut proposal, &clock)?;
         let collection = proposal.journal_collection(projection.target).map_err(io::Error::other)?;
         drop(proposal);
         let encoded = record.encode().map_err(io::Error::other)?;

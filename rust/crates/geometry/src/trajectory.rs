@@ -10,6 +10,11 @@ use crate::{
 
 pub const PROFILE: &str = "wgs84-2d-great-elliptic-v1";
 
+#[path = "trajectory_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod trajectory_step;
+use trajectory_step as step;
+
 mod simplify;
 pub use simplify::{
     simplify,
@@ -34,14 +39,7 @@ pub fn validate_motion(a: Pos, b: Pos) -> Result<(), GeometryRefusal> {
 
 /// Signed displacement along the shorter longitude arc.
 pub fn longitude_delta(a: Pos, b: Pos) -> f64 {
-    let delta = b[0] - a[0];
-    if delta > 180.0 {
-        delta - 360.0
-    } else if delta < -180.0 {
-        delta + 360.0
-    } else {
-        delta
-    }
+    step::shorter_arc(b[0] - a[0])
 }
 
 /// Admitted endpoints and a parameter in [0, 1]: the position that fraction of
@@ -90,7 +88,7 @@ impl Interpolation {
     pub fn position_at(self, a: Pos, b: Pos, fraction: f64) -> Result<Pos, GeometryRefusal> {
         match self {
             Self::LinearShortest => {
-                if !fraction.is_finite() || !(0.0..=1.0).contains(&fraction) {
+                if !step::is_on_step(fraction) {
                     return Err(crate::invalid("Trajectory fraction must be in [0, 1]"));
                 }
                 Ok(position_at(a, b, fraction))
@@ -163,6 +161,14 @@ mod tests {
     }
 
     #[test]
+    fn a_displacement_takes_the_shorter_way_round() {
+        let delta = |a: f64, b: f64| super::longitude_delta([a, 0.0], [b, 0.0]);
+        assert_eq!([delta(170.0, -170.0), delta(-170.0, 170.0), delta(-10.0, 20.0)], [20.0, -20.0, 30.0]);
+        assert_eq!([delta(-90.0, 90.0), delta(90.0, -90.0)], [180.0, -180.0]);
+        assert!(delta(0.0, f64::NAN).is_nan());
+    }
+
+    #[test]
     fn geodesic_interpolation_moves_at_constant_geodesic_speed() -> Result<(), GeometryRefusal> {
         use super::Interpolation;
         let distance = |a: Pos, b: Pos| crate::geodesy::inverse(a[1], a[0], b[1], b[0]).s12;
@@ -185,7 +191,9 @@ mod tests {
                 assert_eq!(model.position_at(a, b, 0.0)?, a);
                 assert_eq!(model.position_at(a, b, 1.0)?, b);
                 assert_eq!(Interpolation::of_profile(model.profile()), Some(model));
-                assert!(model.position_at(a, b, 1.5).is_err());
+                for outside in [1.5, -0.5, f64::NAN, f64::INFINITY] {
+                    assert!(model.position_at(a, b, outside).is_err());
+                }
             }
         }
         // Along a meridian both paths coincide, but the geodesic's halfway

@@ -1,0 +1,912 @@
+{
+  "summary": "Reaction enrollment, row ranks, patch endpoints, scan admission, terminal counters and client input.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit/reaction/edits.rs",
+    "rust/crates/value/src/time.rs",
+    "rust/crates/plan/src/patch.rs",
+    "rust/crates/query/src/scan_admission.rs",
+    "rust/crates/cell/src/lifecycle/seats/terminal.rs",
+    "rust/crates/columnar/src/client_input.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::edits::edits_step::advance_allowed": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+    "proof::edits::edits_step::lanes_allowed": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+    "proof::edits::edits_step::generation_valid": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+    "proof::edits::edits_step::layout_allowed": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+    "proof::edits::edits_step::later_generation": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+    "proof::edits::edits_step::layout_moves": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+    "proof::edits::edits_step::below_start": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+    "proof::edits::edits_step::lower_bound": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+    "proof::time_step::read_pair": "rust/crates/value/src/time_step.rs",
+    "proof::time_step::join_word": "rust/crates/value/src/time_step.rs",
+    "proof::time_step::read_word": "rust/crates/value/src/time_step.rs",
+    "proof::time_step::join_half": "rust/crates/value/src/time_step.rs",
+    "proof::time_step::read_half": "rust/crates/value/src/time_step.rs",
+    "proof::time_step::join_iid": "rust/crates/value/src/time_step.rs",
+    "proof::time_step::read_iid": "rust/crates/value/src/time_step.rs",
+    "proof::time_step::row_rank": "rust/crates/value/src/time_step.rs",
+    "proof::patch_step::nanos_per_tick": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::fraction_nanos": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::fits_days": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::date_day": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::fits_millis": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::date_millis": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::open_end": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::implicit_time": "rust/crates/plan/src/patch_step.rs",
+    "proof::scan_admission_step::deadline_live": "rust/crates/query/src/scan_admission_step.rs",
+    "proof::scan_admission_step::deadline_result": "rust/crates/query/src/scan_admission_step.rs",
+    "proof::scan_admission_step::metered": "rust/crates/query/src/scan_admission_step.rs",
+    "proof::scan_admission_step::unmetered": "rust/crates/query/src/scan_admission_step.rs",
+    "proof::scan_admission_step::should_infer": "rust/crates/query/src/scan_admission_step.rs",
+    "proof::scan_admission_step::inference_source": "rust/crates/query/src/scan_admission_step.rs",
+    "proof::scan_admission_step::known_rows": "rust/crates/query/src/scan_admission_step.rs",
+    "proof::scan_admission_step::has_points": "rust/crates/query/src/scan_admission_step.rs",
+    "proof::terminal_step::can_retry": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "proof::terminal_step::reason_or": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "proof::terminal_step::head_matches": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "proof::terminal_step::head_at": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "proof::terminal_step::fits_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "proof::terminal_step::exact_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "proof::terminal_step::counter_count": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "proof::terminal_step::counter_answer": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+    "proof::client_input_step::matches_name": "rust/crates/columnar/src/client_input_step.rs",
+    "proof::client_input_step::is_foreign": "rust/crates/columnar/src/client_input_step.rs",
+    "proof::client_input_step::conflicting_leg": "rust/crates/columnar/src/client_input_step.rs",
+    "proof::client_input_step::list_type": "rust/crates/columnar/src/client_input_step.rs",
+    "proof::client_input_step::read_cell": "rust/crates/columnar/src/client_input_step.rs",
+    "proof::client_input_step::judged_cell": "rust/crates/columnar/src/client_input_step.rs",
+    "proof::client_input_step::unsigned_cell": "rust/crates/columnar/src/client_input_step.rs",
+    "proof::client_input_step::with_cause": "rust/crates/columnar/src/client_input_step.rs",
+    "proof::edits::first_within": "rust/crates/typed/src/submit/reaction/edits.rs",
+    "proof::edits::may_edit": "rust/crates/typed/src/submit/reaction/edits.rs",
+    "proof::edits::lies_within": "rust/crates/typed/src/submit/reaction/edits.rs",
+    "proof::edits::layout_fits": "rust/crates/typed/src/submit/reaction/edits.rs",
+    "proof::edits::repartition": "rust/crates/typed/src/submit/reaction/edits.rs",
+    "proof::edits::may_withdraw": "rust/crates/typed/src/submit/reaction/edits.rs",
+    "proof::edits::has_room": "rust/crates/typed/src/submit/reaction/edits.rs",
+    "proof::edits::may_give_up": "rust/crates/typed/src/submit/reaction/edits.rs",
+    "proof::edits::may_consume": "rust/crates/typed/src/submit/reaction/edits.rs"
+  },
+  "controls": {
+    "w22_c19_edits_advance_allowed": {
+      "defect": "Advances a newly registered enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "find": "    !registered\n",
+          "replace": "    registered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "function": "advance_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_edits_lanes_allowed": {
+      "defect": "Allows repeated lane edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "find": "    advance_allowed(registered) && !again\n",
+          "replace": "    advance_allowed(registered)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "function": "lanes_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_edits_generation_valid": {
+      "defect": "Accepts a zero generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "find": "    generation != 0 && enrolled <= generation\n",
+          "replace": "    enrolled <= generation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "function": "generation_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_edits_layout_allowed": {
+      "defect": "Allows a layout for an unkeyed reaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "find": "    keyed && generation_valid(generation, enrolled)\n",
+          "replace": "    generation_valid(generation, enrolled)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "function": "layout_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_edits_later_generation": {
+      "defect": "Reuses the standing generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "find": "    at > expected\n",
+          "replace": "    at >= expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "function": "later_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_edits_layout_moves": {
+      "defect": "Moves a layout without changing the lane count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "find": "    !same_count && later_generation(expected, at)\n",
+          "replace": "    later_generation(expected, at)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "function": "layout_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_edits_below_start": {
+      "defect": "Skips the first included hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "find": "    hash < start\n",
+          "replace": "    hash <= start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "function": "below_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_edits_lower_bound": {
+      "defect": "Reports the original cursor after skipping smaller hashes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "find": "    at\n}",
+          "replace": "    next\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "function": "lower_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_time_read_pair": {
+      "defect": "Reverses the two halves of a 2-byte identifier component.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "find": "    (bytes[0] as u16) * 256 + bytes[1] as u16\n",
+          "replace": "    (bytes[1] as u16) * 256 + bytes[0] as u16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "function": "read_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_time_join_word": {
+      "defect": "Drops the low 16 bits of the word.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "find": "    (high as u32) * 65536 + low as u32\n",
+          "replace": "    (high as u32) * 65536\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "function": "join_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_time_read_word": {
+      "defect": "Reverses the two halves of a 4-byte identifier component.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "find": "    let high = read_pair([bytes[0], bytes[1]]);\n    let low = read_pair([bytes[2], bytes[3]]);\n    join_word(high, low)\n",
+          "replace": "    let high = read_pair([bytes[0], bytes[1]]);\n    let low = read_pair([bytes[2], bytes[3]]);\n    join_word(low, high)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "function": "read_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_time_join_half": {
+      "defect": "Drops the low 32 bits of the half.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "find": "    (high as u64) * 4294967296 + low as u64\n",
+          "replace": "    (high as u64) * 4294967296\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "function": "join_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_time_read_half": {
+      "defect": "Reverses the two halves of a 8-byte identifier component.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "find": "    let high = read_word([bytes[0], bytes[1], bytes[2], bytes[3]]);\n    let low = read_word([bytes[4], bytes[5], bytes[6], bytes[7]]);\n    join_half(high, low)\n",
+          "replace": "    let high = read_word([bytes[0], bytes[1], bytes[2], bytes[3]]);\n    let low = read_word([bytes[4], bytes[5], bytes[6], bytes[7]]);\n    join_half(low, high)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "function": "read_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_time_join_iid": {
+      "defect": "Drops the low 64 bits of the iid.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "find": "    (high as u128) * 18446744073709551616 + low as u128\n",
+          "replace": "    (high as u128) * 18446744073709551616\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "function": "join_iid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_time_read_iid": {
+      "defect": "Reverses the two halves of a 16-byte identifier component.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "find": "    let high = read_half([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]);\n    let low = read_half([bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]]);\n    join_iid(high, low)\n",
+          "replace": "    let high = read_half([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]);\n    let low = read_half([bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]]);\n    join_iid(low, high)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "function": "read_iid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_time_row_rank": {
+      "defect": "Breaks ties by page before row.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "find": "    (read_iid(iid), time, order, source, row, page)\n",
+          "replace": "    (read_iid(iid), time, order, source, page, row)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_step.rs",
+          "function": "row_rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_scan_admission_deadline_live": {
+      "defect": "Expires an undated request.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "    match before { Some(early) => early, None => true }\n",
+          "replace": "    match before { Some(early) => early, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "function": "deadline_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_scan_admission_deadline_result": {
+      "defect": "Inverts the deadline decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "    if deadline_live(before) { Ok(()) } else { Err(()) }\n",
+          "replace": "    if deadline_live(before) { Err(()) } else { Ok(()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "function": "deadline_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_scan_admission_metered": {
+      "defect": "Treats an exhausted lane as unmetered.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "    match permit { Ok(p) => Ok(Some(p)), Err(e) => Err(e) }\n",
+          "replace": "    match permit { Ok(p) => Ok(Some(p)), Err(_) => Ok(None) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "function": "metered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_scan_admission_unmetered": {
+      "defect": "Admits an expired scan without a budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "    match deadline { Ok(()) => Ok(None), Err(e) => Err(e) }\n",
+          "replace": "    Ok(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "function": "unmetered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_scan_admission_should_infer": {
+      "defect": "Replaces an explicit point set.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "    !points && captured\n",
+          "replace": "    captured\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "function": "should_infer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_scan_admission_inference_source": {
+      "defect": "Uses a snapshot to override point access.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "    if should_infer(points, first.is_some()) { first } else { None }\n",
+          "replace": "    first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "function": "inference_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_scan_admission_known_rows": {
+      "defect": "Discards even a successful row inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "    match rows { Ok(ids) => Some(ids), Err(_) => None }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "function": "known_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_scan_admission_has_points": {
+      "defect": "Mistakes explicit point access for a full scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "    points.is_some()\n",
+          "replace": "    points.is_none()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "function": "has_points",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_terminal_can_retry": {
+      "defect": "Lets a final failure keep the drop waiting.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "    !final_read\n",
+          "replace": "    final_read\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "function": "can_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_terminal_reason_or": {
+      "defect": "Discards the cause of an unreadable counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "    match message { Some(why) => why, None => empty }\n",
+          "replace": "    empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "function": "reason_or",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_terminal_head_matches": {
+      "defect": "Accepts a newer head for the old order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "    seen == expected\n",
+          "replace": "    seen >= expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "function": "head_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_terminal_head_at": {
+      "defect": "Reads counters even after the head moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "    if head_matches(seen, expected) { Some(head) } else { None }\n",
+          "replace": "    Some(head)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "function": "head_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_terminal_fits_count": {
+      "defect": "Rejects the greatest representable count.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "    count <= u64::MAX as u128\n",
+          "replace": "    count < u64::MAX as u128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "function": "fits_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_terminal_exact_count": {
+      "defect": "Erases a representable debt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "    if fits_count(count) { Some(count as u64) } else { None }\n",
+          "replace": "    if fits_count(count) { Some(0) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "function": "exact_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_terminal_counter_count": {
+      "defect": "Treats an oversized count as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "    match exact_count(count) { Some(n) => n, None => u64::MAX }\n",
+          "replace": "    match exact_count(count) { Some(n) => n, None => 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "function": "counter_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_terminal_counter_answer": {
+      "defect": "Answers zero when the counter read failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "find": "    Err(error) => Err(error),",
+          "replace": "    Err(_) => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+          "function": "counter_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_client_input_matches_name": {
+      "defect": "Reads an unnamed type as the requested leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "find": "    match name { Ok(equal) => equal, Err(_) => false }\n",
+          "replace": "    match name { Ok(equal) => equal, Err(_) => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "function": "matches_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_client_input_is_foreign": {
+      "defect": "Rejects a union leg that owns the selected type.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "find": "    !member\n",
+          "replace": "    member\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "function": "is_foreign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_client_input_conflicting_leg": {
+      "defect": "Accepts a foreign type with the same leg name.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "find": "if is_foreign(member) => Some(ty)",
+          "replace": "if is_foreign(member) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "function": "conflicting_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_client_input_list_type": {
+      "defect": "Describes only null legs in the refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "find": "    !null\n",
+          "replace": "    null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "function": "list_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_client_input_read_cell": {
+      "defect": "Skips every readable client cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "find": "    match read { Ok(cell) => cell, Err(_) => None }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "function": "read_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_client_input_judged_cell": {
+      "defect": "Sends unjudged counts to the local-time judge.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "find": "    if judged { Some(raw) } else { None }\n",
+          "replace": "    Some(raw)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "function": "judged_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_client_input_unsigned_cell": {
+      "defect": "Zeros the magnitude of an unsigned cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "find": "    match number { Some(n) => Some((n, width)), None => None }\n",
+          "replace": "    match number { Some(_) => Some((0, width)), None => None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "function": "unsigned_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_client_input_with_cause": {
+      "defect": "Loses a refusal from the shared judge.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "find": "    match cause { Some(why) => Some((entering, why)), None => None }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/client_input_step.rs",
+          "function": "with_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_a_change_past_the_range_wakes_its_interest": {
+      "defect": "A change past the range wakes its interest.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "    let met = at < hashes.len() && (hashes[at] as u64) < end;",
+          "replace": "    let met = at < hashes.len();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "function": "first_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_a_commit_registers_an_enrollment_that_it_advanced": {
+      "defect": "A commit registers an enrollment that it advanced.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "fn may_edit(does: Does, registered: bool, advanced: bool) -> bool {\n    match does {\n        Does::Registers => !registered && !advanced,",
+          "replace": "fn may_edit(does: Does, registered: bool, advanced: bool) -> bool {\n    match does {\n        Does::Registers => !registered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "function": "may_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_a_cursor_from_before_the_enrollment_is_taken": {
+      "defect": "A cursor from before the enrollment is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "    enrolled_at <= through && (whole || selected)\n",
+          "replace": "    whole || selected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "function": "lies_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_a_keyed_enrollment_has_no_layout": {
+      "defect": "A keyed enrollment has no layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "        None => !keyed,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "function": "layout_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_a_stale_layout_is_repartitioned": {
+      "defect": "A stale layout is repartitioned.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "        Some(generation) if generation == expected => {",
+          "replace": "        Some(generation) if generation <= expected => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "function": "repartition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_an_enrollment_that_owes_work_ends_unasked": {
+      "defect": "An enrollment that owes work ends unasked.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "{ !owes || gives_up }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "function": "may_withdraw",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_an_owner_enrolls_past_the_quota": {
+      "defect": "An owner enrolls past the quota.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "    owner < most_of_owner && database < most_of_database\n",
+          "replace": "    owner <= most_of_owner && database < most_of_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_part_of_the_loss_of_an_enrollment_is_settled": {
+      "defect": "Part of the loss of an enrollment is settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "if given.whole { given.through == through } else { given.through <= through }",
+          "replace": "given.through <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "function": "may_give_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c19_event_from_same_commit": {
+      "defect": "Consumes an event from the current commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "find": "{ names_event && through < at }",
+          "replace": "{ names_event && through <= at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "function": "may_consume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

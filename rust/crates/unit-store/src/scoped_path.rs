@@ -4,6 +4,9 @@ use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 use rtdb_value::coord::SpaceId;
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scoped_path_step;
+
 /// A directory whose every object belongs to `database`.
 ///
 /// Its constructors take the name of a family and write the database's component themselves, so no caller can hand over the
@@ -56,7 +59,9 @@ impl ScopedObjectPath {
 
     /// The name that `key` has in this directory, or `None` for a key outside it. Takes the text of a key, which a stored
     /// record may hold.
-    pub fn name<'a>(&self, key: &'a str) -> Option<&'a str> { key.strip_prefix(self.path.as_str())?.strip_prefix('/') }
+    pub fn name<'a>(&self, key: &'a str) -> Option<&'a str> {
+        key.get(scoped_path_step::name_start(key.as_bytes(), self.path.as_str().as_bytes())?..)
+    }
 
     /// `key`, listed under this directory, as an object of its database. Refuses a key that lies elsewhere.
     pub fn admit(&self, key: ObjectKey) -> Result<ObjectKey> {

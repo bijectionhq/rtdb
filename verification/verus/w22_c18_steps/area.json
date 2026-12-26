@@ -1,0 +1,1039 @@
+{
+  "summary": "Pure decisions for purge settlement, Home archive search, JSON input, document writes, relayed orders and register bindings.",
+  "caller_sources": [
+    "rust/crates/typed/src/purge.rs",
+    "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs",
+    "rust/crates/pg-codec/src/text/json_input.rs",
+    "rust/crates/resolve/src/resolver/transaction_documents.rs",
+    "rust/crates/cell/src/lifecycle/placed_caller.rs",
+    "rust/crates/deploy/src/providers/registers.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::purge_step::issuer_position": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::current_source": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::settles": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::inventory": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::dated_pending": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::valid_loss": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::volatile_shape": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::family": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::backup_matches": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::replica_matches": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::complete_reviews": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::objects_punctured": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::replica_punctured": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::log_time": "rust/crates/typed/src/purge_step.rs",
+    "proof::home_archive_step::selected_window": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::applied_top": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::positions": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::middle": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::following": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::previous": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::later": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::home_archive_step::earlier": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::json_input_step::separator": "rust/crates/pg-codec/src/text/json_input_step.rs",
+    "proof::json_input_step::container": "rust/crates/pg-codec/src/text/json_input_step.rs",
+    "proof::json_input_step::descend": "rust/crates/pg-codec/src/text/json_input_step.rs",
+    "proof::json_input_step::token_end": "rust/crates/pg-codec/src/text/json_input_step.rs",
+    "proof::json_input_step::number_start": "rust/crates/pg-codec/src/text/json_input_step.rs",
+    "proof::json_input_step::float_form": "rust/crates/pg-codec/src/text/json_input_step.rs",
+    "proof::json_input_step::float_slot": "rust/crates/pg-codec/src/text/json_input_step.rs",
+    "proof::json_input_step::pack_floats": "rust/crates/pg-codec/src/text/json_input_step.rs",
+    "proof::transaction_documents_step::scratch_bytes": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::transaction_documents_step::interval_bytes": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::transaction_documents_step::endpoint": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::transaction_documents_step::default_time": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::transaction_documents_step::content_field": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::transaction_documents_step::try_batch": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::transaction_documents_step::extend": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::transaction_documents_step::overlaps": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::transaction_documents_step::has_conflict": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::transaction_documents_step::forbidden": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::placed_caller_step::same_member": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+    "proof::placed_caller_step::revoked": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+    "proof::placed_caller_step::name_bound": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+    "proof::placed_caller_step::in_audience": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+    "proof::placed_caller_step::planned_child": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+    "proof::placed_caller_step::claimed_child": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+    "proof::placed_caller_step::covers": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+    "proof::placed_caller_step::covers_only": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+    "proof::registers_step::refuse_move": "rust/crates/deploy/src/providers/registers_step.rs",
+    "proof::registers_step::data_pool": "rust/crates/deploy/src/providers/registers_step.rs",
+    "proof::registers_step::read_failure": "rust/crates/deploy/src/providers/registers_step.rs",
+    "proof::registers_step::tag_length": "rust/crates/deploy/src/providers/registers_step.rs",
+    "proof::registers_step::high": "rust/crates/deploy/src/providers/registers_step.rs",
+    "proof::registers_step::low": "rust/crates/deploy/src/providers/registers_step.rs",
+    "proof::registers_step::hex_digit": "rust/crates/deploy/src/providers/registers_step.rs",
+    "proof::registers_step::hex_pair": "rust/crates/deploy/src/providers/registers_step.rs",
+    "proof::laws::replica_requires_all_reviews": "verification/verus/w22_c18_steps/laws.rs",
+    "proof::laws::coverage_never_changes_the_issuer_position": "verification/verus/w22_c18_steps/laws.rs",
+    "proof::laws::a_single_position_exhausts_both_searches": "verification/verus/w22_c18_steps/laws.rs",
+    "proof::laws::neither_search_revisits_the_pivot": "verification/verus/w22_c18_steps/laws.rs",
+    "proof::laws::separators_cannot_start_packed_numbers": "verification/verus/w22_c18_steps/laws.rs",
+    "proof::laws::extending_a_scan_keeps_both_intervals": "verification/verus/w22_c18_steps/laws.rs",
+    "proof::laws::an_unlistable_pool_requires_cell_wide_access": "verification/verus/w22_c18_steps/laws.rs",
+    "proof::laws::an_exclusive_pool_is_covered": "verification/verus/w22_c18_steps/laws.rs",
+    "proof::laws::every_tag_byte_has_two_lowercase_hex_digits": "verification/verus/w22_c18_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c18_purge_issuer_position": {
+      "defect": "Uses zero for coverage in member coordinates.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    match recorded { None => erased, Some(at) => at }",
+          "replace": "    match recorded { None => 0, Some(at) => at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "issuer_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_current_source": {
+      "defect": "Refuses a discharge at the erase itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    at >= erased",
+          "replace": "    at > erased"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "current_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_settles": {
+      "defect": "Accepts shredding evidence without the issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    issuer && exact",
+          "replace": "    exact"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_inventory": {
+      "defect": "Admits duplicate surface lines.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    distinct != 0 && databases == distinct && surfaces == named && base",
+          "replace": "    distinct != 0 && databases == distinct && base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "inventory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_dated_pending": {
+      "defect": "Rejects an undated pending line.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    pending && dated",
+          "replace": "    pending"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "dated_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_valid_loss": {
+      "defect": "Allows the same loss twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    cell != 0 && region != 0 && !repeated",
+          "replace": "    cell != 0 && region != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "valid_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_volatile_shape": {
+      "defect": "Permits a key home without durable settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    !mask && !retired && !home && !replica && !punctured",
+          "replace": "    !mask && !retired && !replica && !punctured"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "volatile_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_family": {
+      "defect": "Admits an unlisted settlement member.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    mask && issuer && known",
+          "replace": "    mask && issuer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_backup_matches": {
+      "defect": "Double counts object punctures in the backup line.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    state && time && punctured == 0",
+          "replace": "    state && time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "backup_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_replica_matches": {
+      "defect": "Accepts a replica with a different puncture count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    punctured && state && time && count == objects",
+          "replace": "    punctured && state && time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "replica_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_complete_reviews": {
+      "defect": "Ignores missing member reviews.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    reviews == databases && listed && members",
+          "replace": "    reviews == databases && listed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "complete_reviews",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_objects_punctured": {
+      "defect": "Punctures objects before image retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    judged && complete && retired",
+          "replace": "    judged && complete"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "objects_punctured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_replica_punctured": {
+      "defect": "Closes recovery without every logged mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    logged && objects",
+          "replace": "    objects"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "replica_punctured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_log_time": {
+      "defect": "Settles the log from an incomplete review set.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    if logged && complete { frames } else { None }",
+          "replace": "    if logged { frames } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "log_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_selected_window": {
+      "defect": "Admits multiple tables into one owner proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "    if tables == 1 && windows == 1 { Some(0) } else { None }",
+          "replace": "    if windows == 1 { Some(0) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "selected_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_applied_top": {
+      "defect": "Searches beyond the applied version.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "    if applied < through { applied } else { through }",
+          "replace": "    through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "applied_top",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_positions": {
+      "defect": "Skips the final candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "    if low > high { None } else { Some((low, high)) }",
+          "replace": "    if low >= high { None } else { Some((low, high)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "positions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_middle": {
+      "defect": "Always probes the lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "    low + (high - low) / 2\n}",
+          "replace": "    low\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "middle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_following": {
+      "defect": "Revisits a rejected physical position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "    at.checked_add(1)",
+          "replace": "    Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_previous": {
+      "defect": "Keeps the midpoint in the older search.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "    at.checked_sub(1)",
+          "replace": "    Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "previous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_later": {
+      "defect": "Retains the landing below the collection floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "        Some(next) => positions(next, high),",
+          "replace": "        Some(next) => positions(at, high),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_earlier": {
+      "defect": "Includes the already inspected midpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "        Some(last) => positions(low, last),",
+          "replace": "        Some(last) => positions(low, middle),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_json_input_separator": {
+      "defect": "Stops at the colon preceding an object value.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "find": "    byte == b' ' || byte == b'\\t' || byte == b'\\r' || byte == b'\\n' || byte == b',' || byte == b':'",
+          "replace": "    byte == b' ' || byte == b'\\t' || byte == b'\\r' || byte == b'\\n' || byte == b','"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "function": "separator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_json_input_container": {
+      "defect": "Sends an array to the object visitor.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "find": "        Some(b'[') => Some(true),",
+          "replace": "        Some(b'[') => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "function": "container",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_json_input_descend": {
+      "defect": "Leaves the parent depth in a child.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "find": "    if depth < limit { Some(depth + 1) } else { None }",
+          "replace": "    if depth < limit { Some(depth) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "function": "descend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_json_input_token_end": {
+      "defect": "Leaves the cursor at the start of the token.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "find": "    start + bytes",
+          "replace": "    start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "function": "token_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_json_input_number_start": {
+      "defect": "Rejects a negative numeric token.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "find": "    byte == b'-' || (b'0' <= byte && byte <= b'9')",
+          "replace": "    b'0' <= byte && byte <= b'9'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "function": "number_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_json_input_float_form": {
+      "defect": "Packs a 64-digit integer as a double.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "find": "    numeric && (marked || digits > 64)",
+          "replace": "    numeric && (marked || digits >= 64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "function": "float_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_json_input_float_slot": {
+      "defect": "Rejects nulls in a float list.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "find": "    null || float",
+          "replace": "    float"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "function": "float_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_json_input_pack_floats": {
+      "defect": "Packs an empty or all-null list.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "find": "    compatible && present",
+          "replace": "    compatible"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "function": "pack_floats",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_transaction_documents_scratch_bytes": {
+      "defect": "Omits the fixed scratch allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "        Some(total) => total.checked_add(4096),",
+          "replace": "        Some(total) => Some(total),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "function": "scratch_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_transaction_documents_interval_bytes": {
+      "defect": "Undercharges each interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "    rows.checked_mul(96)",
+          "replace": "    rows.checked_mul(95)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "function": "interval_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_transaction_documents_endpoint": {
+      "defect": "Reads an all-null endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "    named && !null",
+          "replace": "    named"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "function": "endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_transaction_documents_default_time": {
+      "defect": "Drops the default system time.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "    match given { Some(at) => at, None => fallback }",
+          "replace": "    match given { Some(at) => at, None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "function": "default_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_transaction_documents_content_field": {
+      "defect": "Leaks the upper endpoint into document content.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "    !from && !to",
+          "replace": "    !from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "function": "content_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_transaction_documents_try_batch": {
+      "defect": "Probes single inserts as a batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "    rows > 1",
+          "replace": "    rows >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "function": "try_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_transaction_documents_extend": {
+      "defect": "Loses an earlier starting point.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "    (if lower <= start { lower } else { start }, if upper >= end { upper } else { end })",
+          "replace": "    (lower, if upper >= end { upper } else { end })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_transaction_documents_overlaps": {
+      "defect": "Treats adjacent intervals as a conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "    match end { Some(stop) => stop > start, None => false }",
+          "replace": "    match end { Some(stop) => stop >= start, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "function": "overlaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_transaction_documents_has_conflict": {
+      "defect": "Ignores a single conflicting document.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "    rows != 0",
+          "replace": "    rows > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "function": "has_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_transaction_documents_forbidden": {
+      "defect": "Forbids explicitly permitted metadata columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "    reserved && !permitted",
+          "replace": "    reserved"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "function": "forbidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_placed_caller_same_member": {
+      "defect": "Accepts a key with a mismatched byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "find": "        if shown[at] != assigned[at] { return false; }",
+          "replace": "        if shown[at] != assigned[at] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "same_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_placed_caller_revoked": {
+      "defect": "Ignores revocation of the authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "find": "    actor || authority",
+          "replace": "    actor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "revoked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_placed_caller_name_bound": {
+      "defect": "Refuses an unnamed attach.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "find": "    match named { Some(matches) => matches, None => true }",
+          "replace": "    match named { Some(matches) => matches, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "name_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_placed_caller_in_audience": {
+      "defect": "Counts another cell as audience membership.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "find": "    match member { Some(admits) => admits, None => false }",
+          "replace": "    match member { Some(admits) => admits, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "in_audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_placed_caller_planned_child": {
+      "defect": "Recognises a different planned child.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "find": "    match planned { Some(id) => id == child, None => false }",
+          "replace": "    match planned { Some(id) => id != child, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "planned_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_placed_caller_claimed_child": {
+      "defect": "Lets a different reservation claim the child.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "find": "        Some(Some(owns)) => owns,",
+          "replace": "        Some(Some(owns)) => !owns,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "claimed_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_placed_caller_covers": {
+      "defect": "Lets a restricted ceiling cover an unlistable pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "find": "    match listed { Some(admits) => admits, None => cell_wide }",
+          "replace": "    match listed { Some(admits) => admits, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_placed_caller_covers_only": {
+      "defect": "Treats an unlistable pool as the only one covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "find": "    match only { Some(equal) => equal, None => false }",
+          "replace": "    match only { Some(equal) => equal, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "covers_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_registers_refuse_move": {
+      "defect": "Accepts a move across register namespaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "find": "    !same_registers",
+          "replace": "    same_registers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "function": "refuse_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_registers_data_pool": {
+      "defect": "Admits the keeper pool for data.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "find": "    !reserved",
+          "replace": "    reserved"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "function": "data_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_registers_read_failure": {
+      "defect": "Reports a denied read as an absent hint.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "find": "        ReadFailure::Denied",
+          "replace": "        ReadFailure::Missing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "function": "read_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_registers_tag_length": {
+      "defect": "Reserves only one digit per byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "find": "    bytes * 2",
+          "replace": "    bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "function": "tag_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_registers_high": {
+      "defect": "Uses the low digit first.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "find": "    byte / 16",
+          "replace": "    byte % 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "function": "high",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_registers_low": {
+      "defect": "Repeats the high digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "find": "    byte % 16",
+          "replace": "    byte / 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "function": "low",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_registers_hex_digit": {
+      "defect": "Writes uppercase letters in a lowercase tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "find": "    if n < 10 { 48 + n } else { 87 + n }",
+          "replace": "    if n < 10 { 48 + n } else { 55 + n }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "function": "hex_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_registers_hex_pair": {
+      "defect": "Swaps the two hexadecimal digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "find": "    (hex_digit(high(byte)), hex_digit(low(byte)))",
+          "replace": "    (hex_digit(low(byte)), hex_digit(high(byte)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/registers_step.rs",
+          "function": "hex_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -6,6 +6,12 @@
 //! content: every field but `seal`, in field order, each length-prefixed or fixed-width.
 //! The seal does not expire: a receipt is evidence for as long as the activation's key is known.
 
+#[path = "purge_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "The step contracts and loop invariants bound every index.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod purge_step;
+use purge_step as step;
+
 use bytes::Bytes;
 use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
@@ -44,35 +50,32 @@ impl Signable for PurgeSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.receipt))
+        super::cbor(|b| b.array(step::seal_items()).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.receipt))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 4 {
+        if !step::is_seal(decoder.array()?) {
             return None;
         }
         let activation = decoder.u64()?;
         let cell = decoder.str()?.to_owned();
         let pool = decoder.str()?.to_owned();
-        let receipt = decoder.bytes()?.try_into().ok()?;
-        decoder.finished().then_some(Self { activation, cell, pool, receipt })
+        let bytes = decoder.bytes()?;
+        if !step::complete_tail(bytes.len(), decoder.finished()) { return None; }
+        Some(Self { activation, cell, pool, receipt: step::receipt_image(bytes) })
     }
 }
 
 fn put_bytes(hash: &mut Sha256, value: &[u8]) {
-    hash.update((value.len() as u64).to_be_bytes());
+    hash.update(step::part_word(value.len()).to_be_bytes());
     hash.update(value);
 }
 
 fn put_optional(hash: &mut Sha256, value: Option<i64>) {
-    match value {
-        None => hash.update([0]),
-        Some(value) => {
-            hash.update([1]);
-            hash.update(value.to_be_bytes());
-        }
-    }
+    let (tag, micros) = step::optional_time(value);
+    hash.update([tag]);
+    if let Some(micros) = micros { hash.update(micros.to_be_bytes()); }
 }
 
 /// The SHA-256 digest of `receipt`'s canonical content, its `seal` excluded.

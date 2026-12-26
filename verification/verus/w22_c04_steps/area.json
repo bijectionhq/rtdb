@@ -1,0 +1,679 @@
+{
+  "summary": "Pure steps for local files, table schemas, Arrow pages, row charges, pins at a time and key services.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/local.rs",
+    "rust/crates/fold-persisted/src/history/schema.rs",
+    "rust/crates/format/src/ipc/pages.rs",
+    "rust/crates/writer/src/pipeline/backup.rs",
+    "rust/crates/keys/src/service.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::charge::plus": "rust/crates/typed/src/model/charge.rs",
+    "proof::charge::row": "rust/crates/typed/src/model/charge.rs",
+    "proof::charge::named": "rust/crates/typed/src/model/charge.rs",
+    "proof::charge::vector": "rust/crates/typed/src/model/charge.rs",
+    "proof::charge::distinct": "rust/crates/typed/src/model/charge.rs",
+    "proof::charge::same_bytes": "rust/crates/typed/src/model/charge.rs",
+    "proof::charge::compared": "rust/crates/typed/src/model/charge.rs",
+    "proof::charge::ordered": "rust/crates/typed/src/model/charge.rs",
+    "proof::local_step::file_mode": "rust/crates/typed-memory/src/durable/local_step.rs",
+    "proof::local_step::directory_mode": "rust/crates/typed-memory/src/durable/local_step.rs",
+    "proof::local_step::staging_is_free": "rust/crates/typed-memory/src/durable/local_step.rs",
+    "proof::local_step::may_answer": "rust/crates/typed-memory/src/durable/local_step.rs",
+    "proof::schema_step::is_key_type": "rust/crates/fold-persisted/src/history/schema_step.rs",
+    "proof::schema_step::widens_to_key": "rust/crates/fold-persisted/src/history/schema_step.rs",
+    "proof::schema_step::admits_key": "rust/crates/fold-persisted/src/history/schema_step.rs",
+    "proof::schema_step::declared_field": "rust/crates/fold-persisted/src/history/schema_step.rs",
+    "proof::schema_step::conforms": "rust/crates/fold-persisted/src/history/schema_step.rs",
+    "proof::schema_step::is_maintained": "rust/crates/fold-persisted/src/history/schema_step.rs",
+    "proof::pages_step::one_count_more": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::pages_step::a_part_is_no_more": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::pages_step::holds_frame": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::pages_step::tail_start": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::pages_step::lacks_chunk": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::pages_step::summed": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::pages_step::total_buffers": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::pages_step::divides_by_column": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::pages_step::holds_bytes": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::pages_step::column_number": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::backup_step::is_outside": "rust/crates/writer/src/pipeline/backup_step.rs",
+    "proof::backup_step::renews": "rust/crates/writer/src/pipeline/backup_step.rs",
+    "proof::backup_step::is_judged_again_in_vain": "rust/crates/writer/src/pipeline/backup_step.rs",
+    "proof::backup_step::is_expiry": "rust/crates/writer/src/pipeline/backup_step.rs",
+    "proof::backup_step::is_definite": "rust/crates/writer/src/pipeline/backup_step.rs",
+    "proof::backup_step::last_position": "rust/crates/writer/src/pipeline/backup_step.rs",
+    "proof::backup_step::names_batch": "rust/crates/writer/src/pipeline/backup_step.rs",
+    "proof::service_step::next_identity": "rust/crates/keys/src/service_step.rs",
+    "proof::service_step::same_service": "rust/crates/keys/src/service_step.rs",
+    "proof::service_step::fill_key": "rust/crates/keys/src/service_step.rs",
+    "proof::laws::key_types_stay_apart": "verification/verus/w22_c04_steps/laws.rs",
+    "proof::laws::a_repeated_column_is_kept": "verification/verus/w22_c04_steps/laws.rs",
+    "proof::laws::buffers_add_up": "verification/verus/w22_c04_steps/laws.rs",
+    "proof::laws::a_later_head_refuses_no_pin": "verification/verus/w22_c04_steps/laws.rs",
+    "proof::laws::a_pin_is_judged_once_under_each_witness": "verification/verus/w22_c04_steps/laws.rs",
+    "proof::laws::the_last_position_covers_both": "verification/verus/w22_c04_steps/laws.rs",
+    "proof::laws::a_given_identity_is_new": "verification/verus/w22_c04_steps/laws.rs",
+    "proof::laws::a_charge_ignores_the_order_of_its_parts": "verification/verus/w22_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c04_local_file_mode": {
+      "defect": "Lets the group read a new file.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+          "find": "{ 0o600 }",
+          "replace": "{ 0o640 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+          "function": "file_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_local_directory_mode": {
+      "defect": "Lets others enter a new directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+          "find": "{ 0o700 }",
+          "replace": "{ 0o701 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+          "function": "directory_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_local_staging_is_free": {
+      "defect": "Refuses to replace a file that no earlier crash left staged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+          "find": "{ removed || missing }",
+          "replace": "{ removed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+          "function": "staging_is_free",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_local_may_answer": {
+      "defect": "Answers after a failed barrier.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+          "find": "Some(stopped) => !stopped,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+          "function": "may_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_schema_is_key_type": {
+      "defect": "Refuses a table whose key is a UUID.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "find": "ScalarType::I64 | ScalarType::Uuid)\n",
+          "replace": "ScalarType::I64)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "function": "is_key_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_schema_widens_to_key": {
+      "defect": "Takes an integer for a key of any type.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "find": "    matches!(key, ScalarType::I64)\n        && matches!(observed,",
+          "replace": "    matches!(observed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "function": "widens_to_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_schema_admits_key": {
+      "defect": "Refuses a written key of the declared type unless it is an integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "find": "    same || widens_to_key(observed, key)\n",
+          "replace": "    widens_to_key(observed, key)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "function": "admits_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_schema_declared_field": {
+      "defect": "Lets a redeclaration change the type of a column.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "find": "            Some(false) => Field::Changed,\n        }\n    }\n}\n\n/// Whether what",
+          "replace": "            Some(false) => Field::Kept,\n        }\n    }\n}\n\n/// Whether what"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "function": "declared_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_schema_conforms": {
+      "defect": "Takes a value of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "find": "        Some(equal) => equal,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "function": "conforms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_schema_is_maintained": {
+      "defect": "Asks for a declaration of the temporal columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "find": "{ temporal || row_identity }",
+          "replace": "{ row_identity }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/schema_step.rs",
+          "function": "is_maintained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_pages_holds_frame": {
+      "defect": "Takes a file one byte too short for its frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "{ length >= 2 * 8 + 10 }",
+          "replace": "{ length > 24 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "holds_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_pages_tail_start": {
+      "defect": "Reads the tail from the start of the file.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "Some(length - tail)",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "tail_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_pages_lacks_chunk": {
+      "defect": "Leaves a page without bytes without a chunk.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "{ chunks == 0 }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "lacks_chunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_pages_summed": {
+      "defect": "Forgets the buffers of the children.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "Some(one + other)",
+          "replace": "Some(one)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "summed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_pages_total_buffers": {
+      "defect": "Counts no buffer of any field.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "    Some(held)\n",
+          "replace": "    Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "total_buffers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_pages_divides_by_column": {
+      "defect": "Divides a message whose fields own other buffers than it lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "owned == buffers && columns",
+          "replace": "owned <= buffers && columns"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "divides_by_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_pages_holds_bytes": {
+      "defect": "Begins a column at an empty buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "{ length > 0 }",
+          "replace": "{ length >= 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "holds_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_pages_column_number": {
+      "defect": "Names every column as the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "Some(column as u16)",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "column_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_backup_is_outside": {
+      "defect": "Pins a time past the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "find": "time < from || (!feed && time > through)",
+          "replace": "time < from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "function": "is_outside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_backup_renews": {
+      "defect": "Takes a hold from another cursor for the same one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "find": "held.0 == asked.0 && same_cursor && same_class",
+          "replace": "held.0 == asked.0 && same_class"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "function": "renews",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_backup_is_judged_again_in_vain": {
+      "defect": "Judges a pin again under the witness that refused it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "find": "        (Some(newest), Some(judged)) => newest <= judged,\n    }\n}\n\n/// Whether the bound",
+          "replace": "        (Some(newest), Some(judged)) => newest < judged,\n    }\n}\n\n/// Whether the bound"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "function": "is_judged_again_in_vain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_backup_is_expiry": {
+      "defect": "Tells an earlier fence as the expiry of the pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "find": "{ before == expires }",
+          "replace": "{ before <= expires }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "function": "is_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_backup_is_definite": {
+      "defect": "Tells a refusal as definite though the key applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "find": "        Some(refused) => refused,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "function": "is_definite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_backup_last_position": {
+      "defect": "Ends a head at the position of its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "find": "{ if ordered >= cut { ordered } else { cut } }",
+          "replace": "{ let _ = ordered; cut }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "function": "last_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_backup_names_batch": {
+      "defect": "Reads the time of a batch past the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "find": "    same_database && position <= newest\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "function": "names_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_service_next_identity": {
+      "defect": "Gives one identity twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/service_step.rs",
+          "find": "Some(identity + 1)",
+          "replace": "Some(identity)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/service_step.rs",
+          "function": "next_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_service_same_service": {
+      "defect": "Lets one key service pass for another.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/service_step.rs",
+          "find": "{ one == other }",
+          "replace": "{ one <= other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/service_step.rs",
+          "function": "same_service",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_service_fill_key": {
+      "defect": "Answers that a key was copied while its first byte is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/service_step.rs",
+          "find": "    let mut at = 0usize;\n",
+          "replace": "    let mut at = 0usize;\n    if bytes[0] != key[0] { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/service_step.rs",
+          "function": "fill_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_charge_plus": {
+      "defect": "A charge past the greatest sum starts again at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "        None => usize::MAX,\n    }\n}\n\n/// A row with",
+          "replace": "        None => 0,\n    }\n}\n\n/// A row with"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "function": "plus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_charge_row": {
+      "defect": "A row that expires is not charged for its third time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "if expires { 24 } else { 16 }",
+          "replace": "if expires { 16 } else { 16 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "function": "row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_charge_named": {
+      "defect": "A column is not charged for its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "plus(plus(sum, name), value)",
+          "replace": "plus(plus(sum, 0), value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_charge_vector": {
+      "defect": "The charge of a very long vector is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "        None => usize::MAX,\n    }\n}\n\n/// How many units",
+          "replace": "        None => 0,\n    }\n}\n\n/// How many units"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "function": "vector",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_charge_distinct": {
+      "defect": "The units of a short list are not charged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "{ compared(units) } else",
+          "replace": "{ 0 } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "function": "distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_charge_same_bytes": {
+      "defect": "Two units of one length are taken for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "matches!(a.cmp(b), Ordering::Equal)",
+          "replace": "a.len() == b.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "function": "same_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_charge_compared": {
+      "defect": "A unit that stands twice is charged twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "fn compared(units: &[&[u8]]) -> usize {",
+          "replace": "fn compared(units: &[&[u8]]) -> usize {\n    if units.len() == 2 && same_bytes(units[0], units[1]) { return plus(units[0].len(), units[1].len()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "function": "compared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_charge_ordered": {
+      "defect": "The units of a long list are not charged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "find": "fn ordered(units: &[&[u8]]) -> usize {",
+          "replace": "fn ordered(units: &[&[u8]]) -> usize {\n    if units.len() > 0 { return 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/charge.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

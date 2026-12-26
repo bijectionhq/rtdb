@@ -1,3 +1,7 @@
+#[path = "expiry_carries_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod expiry_carries_step;
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod checkpoint;
 
@@ -39,15 +43,13 @@ type Admission = (SectionKey, Vec<u8>, (Timestamp, Version), bool, GroupedOrigin
 pub(crate) struct GroupedExpiryCarries(Map<Admission, WideSummary>);
 
 impl GroupedExpiryCarries {
-    pub(crate) fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub(crate) fn is_empty(&self) -> bool { expiry_carries_step::empty(self.0.len()) }
 
     fn admit(&mut self, section: SectionKey, carry: &KeptContribution, at: TimedCut, live_erase: bool) -> Result<()> {
-        let key = (section, carry.group().to_vec(), (at.system_time, at.basis.version()), live_erase, None);
+        let key = expiry_carries_step::local_key(section, carry.group().to_vec(), (at.system_time, at.basis.version()), live_erase);
         let added = carry.summary().widen();
-        let summary = match self.0.get(&key) {
-            Some(held) => held.add_expiry(&added)?,
-            None => added,
-        };
+        let merged = self.0.get(&key).map(|held| held.add_expiry(&added));
+        let summary = expiry_carries_step::accumulated(merged, added)?;
         self.0.insert(key, summary);
         Ok(())
     }
@@ -56,16 +58,22 @@ impl GroupedExpiryCarries {
     pub(super) fn admitted(&self, filter: &rtdb_history::fork_filter::ForkFilter) -> Result<Self> {
         let mut taken = Map::new();
         for (key, summary) in &self.0 {
-            let (place, _) = split_ordered_place(&key.1).ok_or_else(|| invalid("Invalid ordered expiry place"))?;
-            if filter.admits_summary(&key.0.table, &place)? { taken.insert(key.clone(), summary.clone()); }
+            let place = expiry_carries_step::fork_place(split_ordered_place(&key.1))
+                .map_err(|()| invalid("Invalid ordered expiry place"))?;
+            let admitted = filter.admits_summary(&key.0.table, &place)?;
+            if let Some((key, summary)) = expiry_carries_step::selected(admitted, (key, summary)) {
+                taken.insert(key.clone(), summary.clone());
+            }
         }
         Ok(Self(taken))
     }
 
     pub(crate) fn through(&self, cut: TimedCut) -> Self {
-        let through = (cut.system_time.0, cut.basis.version().0);
-        Self(self.0.iter().filter(|((_, _, (time, version), _, _), _)| checkpoint::included((time.0, version.0), through))
-            .map(|(key, summary)| (key.clone(), summary.clone())).collect())
+        let through = expiry_carries_step::coordinate(cut.system_time.0, cut.basis.version().0);
+        Self(self.0.iter().filter_map(|(key, summary)| {
+            let (time, version) = key.2;
+            expiry_carries_step::at_cut((time.0, version.0), through, (key, summary))
+        }).map(|(key, summary)| (key.clone(), summary.clone())).collect())
     }
 
     /// Folds the admissions below `floor` of each section, group and origin into its newest one. A live erase admission keeps
@@ -89,12 +97,10 @@ impl GroupedExpiryCarries {
     }
 
     pub(crate) fn validate(&self, cut: TimedCut) -> Result<()> {
-        let through = (cut.system_time.0, cut.basis.version().0);
+        let through = expiry_carries_step::coordinate(cut.system_time.0, cut.basis.version().0);
         let all_included = self.0.iter().all(|((_, _, (time, version), _, _), _)| checkpoint::included((time.0, version.0), through));
-        if !checkpoint::admits_checkpoint(!self.is_empty(), all_included) {
-            return Err(invalid("Grouped expiry carry admissions must belong to the checkpoint's cut"));
-        }
-        Ok(())
+        expiry_carries_step::validate_checkpoint(self.0.len(), all_included)
+            .map_err(|()| invalid("Grouped expiry carry admissions must belong to the checkpoint's cut"))
     }
 }
 

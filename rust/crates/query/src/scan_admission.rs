@@ -1,3 +1,7 @@
+#[path = "scan_admission_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scan_admission_step;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -52,15 +56,9 @@ impl ScanAdmissionBudget {
 }
 
 fn check_deadline(deadline: Option<Tick>, now: Tick) -> Result<()> {
-    if let Some(cutoff) = deadline
-        && now >= cutoff
-    {
-        return Err(Anomaly::from_code(
-            crate::errors::DEADLINE_EXCEEDED,
-            "The request deadline expired before scan admission",
-        ));
-    }
-    Ok(())
+    scan_admission_step::deadline_result(deadline.map(|cutoff| now < cutoff)).map_err(|()| {
+        Anomaly::from_code(crate::errors::DEADLINE_EXCEEDED, "The request deadline expired before scan admission")
+    })
 }
 
 /// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
@@ -78,8 +76,8 @@ impl ScanAdmission {
         let now = context.monotonic_now();
         let deadline = context.deadline();
         match context.scan_admission() {
-            Some(budget) => budget.admit(context.traffic_lane(), deadline, now).map(Some),
-            None => check_deadline(deadline, now).map(|()| None),
+            Some(budget) => scan_admission_step::metered(budget.admit(context.traffic_lane(), deadline, now)),
+            None => scan_admission_step::unmetered(check_deadline(deadline, now)),
         }
     }
 
@@ -105,7 +103,7 @@ impl ScanAdmission {
     pub(crate) fn inferred_iids(
         scan: &Scan, first: Option<&Snapshot>, parameters: rtdb_eval::Parameters<'_>,
     ) -> Option<BTreeSet<Iid>> {
-        let rows = first?.row_iids(&scan.table.name.table).ok()?;
+        let rows = scan_admission_step::known_rows(first?.row_iids(&scan.table.name.table))?;
         TableKeys::for_scan(scan, &ScanParameters(parameters), &rows).into_iids()
     }
 
@@ -116,9 +114,9 @@ impl ScanAdmission {
         parameters: rtdb_eval::Parameters<'_>,
     ) -> Result<Scan> {
         Self::require_table(catalog, &scan)?;
-        if scan.access.points().is_none()
-            && let Some(iids) = Self::inferred_iids(&scan, first, parameters)
-        {
+        let points = scan_admission_step::has_points(scan.access.points());
+        let source = scan_admission_step::inference_source(points, first);
+        if let Some(iids) = Self::inferred_iids(&scan, source, parameters) {
             scan.access.restrict(iids);
         }
         Ok(scan)

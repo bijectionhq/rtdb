@@ -18,6 +18,10 @@ use rtdb_value::{
 use super::{Directory, LocalSubmission, Opening, Projection, Restored, SingleWriter, checkpoint::save_full, invalid, wal::Medium};
 use crate::memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, SubmitOrder};
 
+#[path = "local_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod local_step;
+
 const FORMAT: &[u8; 8] = b"RTDBWAL2";
 
 impl Medium for File {
@@ -25,6 +29,13 @@ impl Medium for File {
 
     fn append(&mut self, bytes: &[u8]) -> io::Result<()> { self.write_all(bytes) }
     fn barrier(&mut self) -> io::Result<()> { self.sync_all() }
+}
+
+/// Frees the name of a staged file that an earlier crash may have left.
+fn clear_staging(staging: &Path) -> io::Result<()> {
+    let removed = fs::remove_file(staging);
+    let missing = removed.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+    if local_step::staging_is_free(removed.is_ok(), missing) { Ok(()) } else { removed }
 }
 
 struct Locked {
@@ -38,7 +49,7 @@ fn private_file(path: &Path) -> io::Result<File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options.mode(local_step::file_mode());
     }
     options.open(path)
 }
@@ -64,11 +75,7 @@ impl Directory for Locked {
 
     fn replace(&self, name: &str, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<File> {
         let staging = self.root.join(format!("{name}.tmp"));
-        match fs::remove_file(&staging) {
-            Ok(()) => (),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            Err(e) => return Err(e),
-        }
+        clear_staging(&staging)?;
         let mut file = private_file(&staging)?;
         write(&mut file)?;
         file.sync_all()?;
@@ -102,7 +109,7 @@ impl LocalDatabase {
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
+            builder.mode(local_step::directory_mode());
         }
         builder.create(dir.as_ref())?;
         let directory = Locked::acquire(dir.as_ref(), true)?;
@@ -126,7 +133,7 @@ impl LocalDatabase {
     }
 
     fn ready(&self) -> io::Result<()> {
-        if self.writer.as_ref().is_some_and(|writer| writer.journal.stopped()) {
+        if !local_step::may_answer(self.writer.as_ref().map(|writer| writer.journal.stopped())) {
             return Err(io::Error::other("uncertain write, reopen local database"));
         }
         Ok(())

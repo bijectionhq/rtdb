@@ -7,6 +7,11 @@
 //! A commitment is a SHA-256 digest. A requester that sends a [`Blinding`] with its submission makes the commitments hide
 //! what they commit to. Without one, whoever holds a commitment can test a guess of the whole part.
 
+#[path = "recorded_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recorded_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::{hash::Digest, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::UnitDigest};
@@ -41,7 +46,7 @@ impl Blinding {
 /// The time a comparison takes tells nothing of either value.
 impl PartialEq for Blinding {
     fn eq(&self, other: &Self) -> bool {
-        std::hint::black_box(self.0.iter().zip(&other.0).fold(0, |differs, (a, b)| differs | (a ^ b))) == 0
+        recorded_step::is_same(std::hint::black_box(recorded_step::difference(&self.0, &other.0)))
     }
 }
 
@@ -132,28 +137,37 @@ pub struct ArmEffects {
     pub schemas: BTreeSet<TableName>,
 }
 
+/// The deadline edit that a receipt names by its ordinal in the arm, or the place where the arm has none.
+fn deadline_edit(ops: &[Mutation], ordinal: u32) -> Result<&RowDeadlineEdit, usize> {
+    let place = recorded_step::named_place(ordinal, ops.len())?;
+    let edit = match ops.get(place) { Some(Mutation::RowDeadline(edit)) => Some(edit), _ => None };
+    recorded_step::named_edit(edit, place)
+}
+
 impl ArmEffects {
     pub fn of(ops: &[Mutation], receipts: &[RowDeadlineEdited]) -> Result<Self, Refusal> {
         let mut effects = Self {
             floors: GenerationFloors::of_arm(ops).entries().clone(), erase_requested: super::erase_requested(ops), ..Self::default()
         };
         for receipt in receipts {
-            let mutation = receipt.mutation_ordinal as usize;
-            let Some(Mutation::RowDeadline(edit)) = ops.get(mutation) else { return Err(Refusal::RowDeadline { mutation }) };
+            let edit = deadline_edit(ops, receipt.mutation_ordinal).map_err(|mutation| Refusal::RowDeadline { mutation })?;
             effects.deadlines.push(edit.clone());
         }
-        for op in ops {
-            match op {
-                Mutation::Reaction(edit) => effects.reactions.push(edit.clone()),
-                Mutation::Erase(erase) => effects.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit))),
-                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
-                    effects.schemas.insert(def.table.clone());
-                }
-                Mutation::DropTable { table, .. } => { effects.schemas.insert(table.clone()); }
-                _ => {}
-            }
-        }
+        for op in ops { effects.note(op); }
         Ok(effects)
+    }
+
+    /// Adds what the writes of `op` do not show, beside its deadline and the floors.
+    fn note(&mut self, op: &Mutation) {
+        match op {
+            Mutation::Reaction(edit) => self.reactions.push(edit.clone()),
+            Mutation::Erase(erase) => self.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit))),
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
+                self.schemas.insert(def.table.clone());
+            }
+            Mutation::DropTable { table, .. } => { self.schemas.insert(table.clone()); }
+            _ => {}
+        }
     }
 
     pub fn raised(&self) -> GenerationFloors {

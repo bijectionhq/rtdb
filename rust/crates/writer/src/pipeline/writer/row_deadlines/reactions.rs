@@ -1,5 +1,9 @@
 //! Projects the resolved effects of one log owner into the shared reaction decision.
 
+#[path = "reactions_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reactions_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_row_deadlines::{RowDeadlineIndex, enrollments::ReactionEnrollment};
@@ -7,8 +11,8 @@ use rtdb_keys::lineage::LineageKeys;
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_tx::{record_effect::Effect, transact::ResolvedTransact};
 use rtdb_fold_persisted::head::ErasedRow;
-use rtdb_typed::submit::reaction::{AdmittedInterest, InterestIndex, ReactionAddress, ReactionDecision, ReactionInterest, ReactionRegistry};
-use rtdb_value::{coord::Version, error::Result, hash::Digest, id::TableRef, place::split_key};
+use rtdb_typed::submit::reaction::{AdmittedInterest, InterestIndex, KeyedReaction, ReactionAddress, ReactionDecision, ReactionInterest, ReactionRegistry};
+use rtdb_value::{coord::Version, error::Result, hash::Digest, id::{Iid, TableRef}, place::split_key};
 
 /// The admitted interest view supplied by a log owner for its transaction share.
 #[derive(Default)]
@@ -62,7 +66,9 @@ pub struct MaskedPlaces {
 }
 
 impl MaskedPlaces {
-    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.series.is_empty() && self.unnamed.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        reactions_step::takes_nothing(self.rows.is_empty(), self.series.is_empty(), self.unnamed.is_empty())
+    }
 
     /// The wakes of the mask at `at`, as an erase of this database's own has them. What it takes without a name is told to each
     /// enrollment on the table, once however much that is.
@@ -87,6 +93,33 @@ struct KeyedPlace {
     hashes: Option<BTreeSet<u32>>,
 }
 
+/// The keyed enrollments that observe a change at `at`.
+fn keyed_entries<'a>(
+    entries: impl Iterator<Item = &'a AdmittedInterest>, at: Version,
+) -> Vec<(&'a AdmittedInterest, &'a KeyedReaction)> {
+    entries.filter(|entry| reactions_step::is_enrolled(entry.enrolled_at.0, at.0))
+        .filter_map(|entry| Some((entry, entry.interest.keyed()?))).collect()
+}
+
+fn takes_place(entry: &AdmittedInterest, place: &[u8]) -> bool {
+    reactions_step::takes_place(entry.interest.members.as_ref().map(|members| members.admits(place)))
+}
+
+fn follows(entry: &AdmittedInterest, table: &TableRef, place: &[u8]) -> bool {
+    entry.interest.table.table_ref() == *table && takes_place(entry, place)
+}
+
+/// The places of the rows that `tx` changes, by the digest that a signed address names them with.
+fn changed_places<'a>(tx: &'a ResolvedTransact, keys: &LineageKeys) -> BTreeMap<&'a TableRef, BTreeMap<Iid, &'a [u8]>> {
+    let mut places = BTreeMap::<_, BTreeMap<_, _>>::new();
+    for (table, key) in tx.effects().iter().filter_map(Effect::changed_row) {
+        if let Some((place, _)) = split_key(key) {
+            places.entry(table).or_default().insert(keys.change_place(table, place), place);
+        }
+    }
+    places
+}
+
 pub(super) struct KeyedObservations {
     at: Version,
     places: Vec<KeyedPlace>,
@@ -99,50 +132,55 @@ impl KeyedObservations {
         entries: impl Iterator<Item = &'a AdmittedInterest>, at: Version, tx: &ResolvedTransact, keys: &LineageKeys,
     ) -> Option<Self> {
         let addresses = tx.row_addresses()?;
-        let selected = entries.filter(|entry| entry.enrolled_at <= at)
-            .filter_map(|entry| Some((entry, entry.interest.keyed()?))).collect::<Vec<_>>();
+        let selected = keyed_entries(entries, at);
         if selected.is_empty() { return None; }
-        let mut places = BTreeMap::new();
-        for (table, key) in tx.effects().iter().filter_map(Effect::changed_row) {
-            if let Some((place, _)) = split_key(key) {
-                places.entry(table).or_insert_with(BTreeMap::new).insert(keys.change_place(table, place), place);
-            }
-        }
-        let mut observations = BTreeMap::<_, KeyedPlace>::new();
+        let places = changed_places(tx, keys);
+        let mut observations = BTreeMap::new();
         for (table, route) in addresses.keyed_rows() {
             let Some(&place) = places.get(table).and_then(|places| places.get(&route.place_digest)) else { continue; };
-            for (entry, keyed) in selected.iter().filter(|(entry, _)| entry.interest.table.table_ref() == *table) {
-                if entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
+            for (entry, keyed) in selected.iter().filter(|(entry, _)| follows(entry, table, place)) {
                 let hash = route.coordinate(keyed.key());
                 // An erase whose images had more than one value names no lane. The feed of each lane ends there.
                 if hash.is_none() && !route.erases_in(table) { continue; }
-                let Some(address) = ReactionAddress::new(table.clone(), place, entry.interest.id) else { continue; };
-                let observation = observations.entry(address.clone()).or_insert_with(|| KeyedPlace {
-                    address, principal: entry.principal, hashes: Some(BTreeSet::new()),
-                });
-                match (&mut observation.hashes, hash) {
-                    (Some(hashes), Some(hash)) => { hashes.insert(hash); }
-                    (hashes, None) => *hashes = None,
-                    (None, Some(_)) => {}
-                }
+                Self::note(&mut observations, table, place, entry, hash);
             }
         }
-        (!observations.is_empty()).then(|| Self { at, places: observations.into_values().collect() })
+        Self::told(at, observations)
+    }
+
+    /// Notes that `entry` observes `place`, on the lane of `hash` or on each of them.
+    fn note(
+        observations: &mut BTreeMap<ReactionAddress, KeyedPlace>, table: &TableRef, place: &[u8], entry: &AdmittedInterest,
+        hash: Option<u32>,
+    ) {
+        let Some(address) = ReactionAddress::new(table.clone(), place, entry.interest.id) else { return };
+        let observation = observations.entry(address.clone()).or_insert_with(|| KeyedPlace {
+            address, principal: entry.principal, hashes: Some(BTreeSet::new()),
+        });
+        match (&mut observation.hashes, hash) {
+            (Some(hashes), Some(hash)) => { hashes.insert(hash); }
+            (hashes, None) => *hashes = None,
+            (None, Some(_)) => {}
+        }
+    }
+
+    fn told(at: Version, places: BTreeMap<ReactionAddress, KeyedPlace>) -> Option<Self> {
+        reactions_step::observed(places.is_empty(), Self { at, places: places.into_values().collect() })
     }
 
     /// The observations of a mask that takes `rows`. The feed of each lane of such a place ends there
     /// (`check_unsigned_erases`), so each one is woken.
     fn of_mask<'a>(entries: impl Iterator<Item = &'a AdmittedInterest>, at: Version, rows: &[ErasedRow]) -> Option<Self> {
         let mut places = BTreeMap::new();
-        for entry in entries.filter(|entry| entry.enrolled_at <= at && entry.interest.keyed().is_some()) {
+        for (entry, _) in keyed_entries(entries, at) {
             let table = entry.interest.table.table_ref();
             for (place, _) in rows.iter().filter(|row| row.table == table).filter_map(|row| split_key(&row.key)) {
-                if entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
+                if !takes_place(entry, place) { continue; }
                 let Some(address) = ReactionAddress::new(table.clone(), place, entry.interest.id) else { continue; };
                 places.insert(address.clone(), KeyedPlace { address, principal: entry.principal, hashes: None });
             }
         }
-        (!places.is_empty()).then(|| Self { at, places: places.into_values().collect() })
+        Self::told(at, places)
     }
 
     pub(super) async fn stage(

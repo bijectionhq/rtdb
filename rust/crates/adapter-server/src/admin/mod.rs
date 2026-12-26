@@ -14,6 +14,8 @@ mod operator_reads;
 mod account_state_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admin_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod service_step;
 mod cell_operator;
 pub mod maintenance;
 
@@ -28,9 +30,10 @@ use rtdb_domain::tenant::TenantSelector;
 use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, database_id};
 use crate::cell::lifecycle::InstallationLifecycle;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
-use rtdb_value::ending::{Stop, WriteState};
+use rtdb_value::{ending::{Stop, WriteState}, error::Anomaly};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;
+use service_step::{Absent, Ending};
 use tonic::{
     Request, Response, Status,
     body::Body,
@@ -66,10 +69,7 @@ impl AdminService {
 
     /// The lifecycle route, once the host's grant admits `action` for the call's principal.
     fn admit(&self, admitted: &Admitted, action: InstallationAdminAction<'_>) -> Result<(Arc<dyn InstallationLifecycle>, TenantSelector), Status> {
-        let authority = self.0.authority.as_ref()
-            .ok_or_else(|| unsupported_status("admin.installations", "Installation administration is not granted on this listener"))?;
-        let lifecycle = self.0.lifecycle.clone()
-            .ok_or_else(|| unsupported_status("admin.installations", "The cell lifecycle is not served on this listener"))?;
+        let (authority, lifecycle) = service_step::both_parts(self.0.authority.as_ref(), self.0.lifecycle.clone()).map_err(unserved)?;
         let principal = admitted.principal();
         let deny = || crate::protocol::status::forbidden_status("Installation administration requires proved configured authority");
         admin_step::configured_account(principal.capability(), principal.proved_account()).ok_or_else(deny)?;
@@ -88,10 +88,8 @@ impl AdminService {
         let request = request.into_inner();
         let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Create { installation: &request.installation }).map_err(before)?;
         request.database_id.as_deref().map(database_id).transpose().map_err(before)?;
-        let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, &actor)).await
-            .ok_or_else(|| WriteStatus::lost(Verb::CreateInstallation))?
-            .map_err(|error| WriteStatus::answered(Verb::CreateInstallation, error))?;
-        Ok(Response::new(created))
+        let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, &actor)).await;
+        written(Verb::CreateInstallation, created)
     }
 
     async fn delete_installation(&self, request: Request<proto::DeleteInstallationRequest>) -> Result<Response<proto::ErasureProof>, WriteStatus> {
@@ -99,10 +97,24 @@ impl AdminService {
         let admitted = Admitted::of(&request).map_err(before)?;
         let request = request.into_inner();
         let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation }).map_err(before)?;
-        let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_installation(request, &actor)).await
-            .ok_or_else(|| WriteStatus::lost(Verb::DeleteInstallation))?
-            .map_err(|error| WriteStatus::answered(Verb::DeleteInstallation, error))?;
-        Ok(Response::new(proof))
+        let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_installation(request, &actor)).await;
+        written(Verb::DeleteInstallation, proof)
+    }
+}
+
+fn unserved(absent: Absent) -> Status {
+    unsupported_status("admin.installations", match absent {
+        Absent::Authority => "Installation administration is not granted on this listener",
+        Absent::Lifecycle => "The cell lifecycle is not served on this listener",
+    })
+}
+
+/// The reply to a write that was handed to the cell. `answer` is absent where the call was cancelled first.
+fn written<T>(verb: Verb, answer: Option<Result<T, Anomaly>>) -> Result<Response<T>, WriteStatus> {
+    match service_step::ending(answer) {
+        Ending::Done(done) => Ok(Response::new(done)),
+        Ending::Refused(error) => Err(WriteStatus::answered(verb, error)),
+        Ending::Lost => Err(WriteStatus::lost(verb)),
     }
 }
 

@@ -10,6 +10,8 @@ use rtdb_value::place::split_key;
 use super::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selection_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod versions;
 use versions::PlaceVersions;
 
@@ -39,7 +41,7 @@ impl SelectedPlaces {
             let Some(key) = binary_cell(cells.get("_id")) else { continue };
             let Some((place, _)) = split_key(key) else { continue };
             let entry = places_key(place);
-            if places.get(&entry).is_none_or(|first| event.system_from < first.at) {
+            if selection_step::precedes(places.get(&entry).map(|first| first.at.0), event.system_from.0) {
                 places.insert(entry, FirstPut { at: event.system_from, row: key.to_vec() });
             }
         }
@@ -111,7 +113,15 @@ impl<'a> Selector<'a> {
     }
 
     /// Whether every put has to be seen, and not only one that selects its row.
-    pub(super) fn weighs_versions(&self) -> bool { matches!(self.kind, Kind::Places(..)) }
+    pub(super) fn weighs_versions(&self) -> bool { self.placed().is_some() }
+
+    /// The data table whose places this table's entries are of.
+    fn placed(&self) -> Option<&TableRef> {
+        match &self.kind {
+            Kind::Places(data, _) => Some(data),
+            Kind::Definitions | Kind::Rows | Kind::Entries(..) => None,
+        }
+    }
 
     /// Whether the put `event` selects its row or entry.
     pub(super) fn selects(&mut self, event: &StoredEvent) -> Result<bool> {
@@ -127,19 +137,17 @@ impl<'a> Selector<'a> {
             Kind::Places(data, first) => {
                 let named = names_selected(self.filter, data, event);
                 let first = key.and_then(|key| first.and_then(|first| first.get(key)));
-                let mut entry = self.places.get(&event.iid).cloned().unwrap_or_else(|| PlaceEntry::unseen(first));
-                entry.seen.see(event.system_from, named);
-                let selected = entry.seen.is_selected();
-                if selected { self.places.insert(event.iid, entry); }
-                selected
+                weigh_place(&mut self.places, event, named, first)
             }
         })
     }
 
     /// Whether the fork takes `event`, a version of a selected row or entry.
     pub(super) fn takes(&self, event: &StoredEvent) -> bool {
-        let Kind::Places(data, _) = &self.kind else { return true };
-        self.places.get(&event.iid).is_some_and(|entry| entry.seen.takes(event.system_from, names_selected(self.filter, data, event)))
+        selection_step::takes_version(self.placed().map(|data| {
+            self.places.get(&event.iid)
+                .is_some_and(|entry| entry.seen.takes(event.system_from, names_selected(self.filter, data, event)))
+        }))
     }
 
     /// Settles `event`, which the fork takes. A place entry that names an excluded row names the first selected one of its place.
@@ -153,10 +161,21 @@ impl<'a> Selector<'a> {
     }
 }
 
+/// Weighs one more version of a place's entry, which names a selected row or not, and says whether the entry is selected.
+fn weigh_place<'a>(
+    places: &mut BTreeMap<Iid, PlaceEntry<'a>>, event: &StoredEvent, named: bool, first: Option<&'a FirstPut>,
+) -> bool {
+    let mut entry = selection_step::seen_entry(places.get(&event.iid).cloned(), PlaceEntry::unseen(first));
+    entry.seen.see(event.system_from, named);
+    let selected = entry.seen.is_selected();
+    if let Some(entry) = selection_step::kept_entry(selected, entry) { places.insert(event.iid, entry); }
+    selected
+}
+
 /// Whether the version `event` of a place's entry names a row of `data` that `filter` selects.
 fn names_selected(filter: &ForkFilter, data: &TableRef, event: &StoredEvent) -> bool {
     let StoredOperation::Put(cells) = &event.operation else { return false };
-    binary_cell(cells.get(ROW_CELL)).is_some_and(|row| filter.contains(data, row))
+    selection_step::selects_row(binary_cell(cells.get(ROW_CELL)).map(|row| filter.contains(data, row)))
 }
 
 #[cfg(test)]

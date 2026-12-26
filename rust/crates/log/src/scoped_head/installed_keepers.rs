@@ -14,6 +14,9 @@ use super::*;
 use super::annex_records::{read_tagged_json, tagged_json};
 use crate::database_scope::SegmentKeepers;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keepers_step;
+
 const INSTALLED: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers/v1\0");
 
 fn installed_keepers_key(db: &DbRef) -> String {
@@ -62,7 +65,8 @@ impl InstalledSegment {
             keeper: KeeperId(member.keeper.as_u128()), zone: Zone::new(member.zone)?,
             store: StoreIncarnation(member.store.as_u128()),
         })).collect::<Option<Vec<_>>>()?;
-        (!members.is_empty()).then_some(SegmentKeepers { db, segment: SegmentId(segment.as_u128()), members, issued_by_ms })
+        keepers_step::names_keepers(members.len())
+            .then_some(SegmentKeepers { db, segment: SegmentId(segment.as_u128()), members, issued_by_ms })
     }
 }
 
@@ -84,7 +88,7 @@ impl InstalledKeepers {
         for segment in segments {
             self.segments.remove(&Uuid::from_u128(segment.0));
         }
-        self.segments.len() != before
+        keepers_step::let_go(before, self.segments.len())
     }
 }
 
@@ -190,7 +194,7 @@ impl ScopedHeadRegisters {
             if !draft_step::hand_over(only.map(|id| id.0), kept.segment.0) { continue; }
             owed.owe(kept, &owe).await?;
         }
-        if owed.0.is_empty() { return Ok(()); }
+        if keepers_step::keeps_all(owed.0.len()) { return Ok(()); }
         self.update_installed_keepers(db, |installed| Ok(installed.forget(&owed))).await
             .map_err(|error| crate::log_error(read_error(error)))
     }

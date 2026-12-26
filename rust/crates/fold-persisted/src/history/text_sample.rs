@@ -24,6 +24,9 @@ use sha2::{Digest, Sha256};
 
 use crate::{proto, schemas::{TEXT_SAMPLE_PUBLISHED_ID, TEXT_SAMPLE_PUBLISHED_NAME}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_sample_step;
+
 /// One owner's signed historical correction of a split place's published samples, as the anchor applies it (SHARD-v2 R57 §3.1,
 /// R51): the version of the erase that made it, the owner shard that authored it, and its subtractions by label, a negative
 /// count a give-back. The anchor applies one once per (decision, owner), and the sample that applied it records it.
@@ -66,7 +69,7 @@ impl TextSamplePublished {
     /// below this sample, under the table's visibility. The sample advances it as it does every later one, and a fold of the record
     /// derives the same empty history from the record alone.
     pub(super) fn born(&self, visibility: Option<&str>) -> Result<PlaceEpochs> {
-        let before = self.sample.basis.position().checked_sub(1).filter(|before| *before > 0).ok_or_else(invalid)?;
+        let before = text_sample_step::birth_position(self.sample.basis.position()).ok_or_else(invalid)?;
         let base = TimedCut { basis: Cut::new(self.sample.basis.database_id(), before), system_time: self.sample.system_time };
         PlaceEpochs::born_history(base, visibility)
     }
@@ -74,7 +77,7 @@ impl TextSamplePublished {
     /// `history` advanced by this sample, refused unless it is the history the record published.
     pub fn publish(&self, history: &PlaceEpochs) -> Result<PlaceEpochs> {
         let next = self.advance(history)?;
-        if published_digest(&next)? != self.published {
+        if !text_sample_step::same_history(&published_digest(&next)?, &self.published) {
             return Err(invalid());
         }
         Ok(next)
@@ -100,10 +103,7 @@ impl Schema for TextSamplePublished {
             floor: Some(self.floor.0),
             sum: codec().serialize(&self.sum).map_err(|_| invalid())?,
             published: self.published.to_vec(),
-            // Empty bytes say that there is none.
-            corrections: Some(if self.corrections.is_empty() { Vec::new() } else {
-                codec().serialize(&self.corrections).map_err(|_| invalid())?
-            }),
+            corrections: Some(encode_corrections(&self.corrections)?),
         }.encode_to_vec())
     }
 
@@ -114,24 +114,38 @@ impl Schema for TextSamplePublished {
 
 impl TextSamplePublished {
     fn decode_frame(frame: proto::TextSamplePublished) -> Result<Self> {
-        let database: [u8; 16] = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
-        let basis = Cut::new(database, frame.version.ok_or_else(invalid)?);
-        let sample = TimedCut { basis, system_time: Timestamp(frame.clock.ok_or_else(invalid)?) };
-        let decode = |bytes: &[u8]| codec().with_limit(bytes.len() as u64);
-        let key = decode(&frame.key).deserialize(&frame.key).map_err(|_| invalid())?;
-        let sum = decode(&frame.sum).deserialize(&frame.sum).map_err(|_| invalid())?;
-        let published = frame.published.try_into().map_err(|_| invalid())?;
-        let stated = frame.corrections.ok_or_else(invalid)?;
-        let corrections: Vec<HistoryCorrection> = if stated.is_empty() { Vec::new() } else {
-            let corrections: Vec<HistoryCorrection> = decode(&stated).deserialize(&stated).map_err(|_| invalid())?;
-            // Ordered and distinct, so a record has one encoding and a replay settles the same pairs in the same order.
-            if !corrections.is_sorted_by(|left, right| (left.decision, left.owner) < (right.decision, right.owner)) {
-                return Err(invalid());
-            }
-            corrections
-        };
-        Ok(Self { key, place: frame.place.ok_or_else(invalid)?, sample, floor: Version(frame.floor.ok_or_else(invalid)?), sum, corrections, published })
+        let database = frame.database.as_deref().and_then(text_sample_step::database_id).ok_or_else(invalid)?;
+        let (version, clock, floor) = text_sample_step::stated_cut(frame.version, frame.clock, frame.floor).ok_or_else(invalid)?;
+        Ok(Self {
+            key: decode_field(&frame.key)?,
+            place: frame.place.ok_or_else(invalid)?,
+            sample: TimedCut { basis: Cut::new(database, version), system_time: Timestamp(clock) },
+            floor: Version(floor),
+            sum: decode_field(&frame.sum)?,
+            corrections: decode_corrections(&frame.corrections.ok_or_else(invalid)?)?,
+            published: text_sample_step::history_digest(&frame.published).ok_or_else(invalid)?,
+        })
     }
+}
+
+/// Empty bytes say that there is none.
+fn encode_corrections(corrections: &[HistoryCorrection]) -> Result<Vec<u8>> {
+    if !text_sample_step::has_corrections(corrections.len()) { return Ok(Vec::new()); }
+    codec().serialize(corrections).map_err(|_| invalid())
+}
+
+/// Ordered and distinct, so a record has one encoding and a replay settles the same pairs in the same order.
+fn decode_corrections(stated: &[u8]) -> Result<Vec<HistoryCorrection>> {
+    if !text_sample_step::has_corrections(stated.len()) { return Ok(Vec::new()); }
+    let corrections: Vec<HistoryCorrection> = decode_field(stated)?;
+    let ordered = corrections.is_sorted_by(|left, right| {
+        text_sample_step::precedes((left.decision, left.owner), (right.decision, right.owner))
+    });
+    if ordered { Ok(corrections) } else { Err(invalid()) }
+}
+
+fn decode_field<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    codec().with_limit(text_sample_step::field_limit(bytes.len())).deserialize(bytes).map_err(|_| invalid())
 }
 
 fn codec() -> impl Options {

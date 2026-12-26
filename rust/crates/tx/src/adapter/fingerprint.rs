@@ -1,5 +1,10 @@
 //! Canonical adapter submission fingerprints and receipt keys.
 
+#[path = "fingerprint_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fingerprint_step;
+use fingerprint_step as step;
+
 use prost::Message;
 use rtdb_typed::submit::{Branch, Commitments, Part, PartBlinding, Refusal, Submit};
 use rtdb_value::{error::Result as Checked, hash::Digest, retry_identity::RetryIdentity};
@@ -40,14 +45,16 @@ pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
 
 /// Reads only what a record keeps whole of `submit`: its database, retry key, window and fence lineage.
 fn committed(submit: &Submit, parts: &Commitments) -> Digest {
+    let (database_id, retry_key) = step::identity_fields(&submit.database_id, submit.retry_key.as_bytes());
+    let (premises, primary, alternative) = step::part_fields(parts.premises, parts.primary, parts.alternative);
     let message = proto::SubmitCommitments {
-        database_id: Some(submit.database_id.to_vec()),
-        retry_key: Some(submit.retry_key.as_bytes().to_vec()),
+        database_id,
+        retry_key,
         within: submit.within.map(typed::history_window),
         fence_lineage: submit.fence_lineage.as_ref().map(|name| name.as_str().to_owned()),
-        premises: parts.premises.map(|digest| digest.to_vec()),
-        primary: Some(parts.primary.to_vec()),
-        alternative: parts.alternative.map(|digest| digest.to_vec()),
+        premises,
+        primary,
+        alternative,
     };
     Sha256::new_with_prefix(b"rtdb.data.v2/submit\0").chain_update(message.encode_to_vec()).finalize().into()
 }
@@ -76,9 +83,11 @@ pub(crate) fn recorded_fingerprint(submission: &RecordedSubmission, custody_edep
 }
 
 pub(crate) fn bind_fence_fingerprint(base: Digest, fences: &FencePremises) -> Digest {
-    let Some(fences) = crate::family::fences::premises(fences) else { return base; };
-    Sha256::new_with_prefix(b"rtdb.data.v1/tenure-fences\0")
-        .chain_update(base).chain_update(fences.encode_to_vec()).finalize().into()
+    match step::fence_input(base, crate::family::fences::premises(fences)) {
+        step::FenceInput::Unchanged(digest) => digest,
+        step::FenceInput::Bind(digest, premises) => Sha256::new_with_prefix(b"rtdb.data.v1/tenure-fences\0")
+            .chain_update(digest).chain_update(premises.encode_to_vec()).finalize().into(),
+    }
 }
 
 pub(crate) fn ordered_fingerprint(

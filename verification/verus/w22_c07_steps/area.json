@@ -1,0 +1,751 @@
+{
+  "summary": "Call timeouts and ends, the services and methods of call paths, duty rows, forwarded requests and router maintenance passes.",
+  "caller_sources": [
+    "rust/crates/database/src/transaction.rs",
+    "rust/crates/grpc/src/deadline.rs",
+    "rust/crates/grpc/src/router.rs",
+    "rust/crates/typed/src/duty.rs",
+    "rust/crates/writer/src/pipeline/writer/router_pass.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::deadline_step::stated": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::deadline_step::is_digit": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::deadline_step::amount": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::deadline_step::span": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::deadline_step::limit_nanos": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::deadline_step::has_come": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::deadline_step::frame_passes": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::deadline_step::stream_ended": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::router_step::service_end": "rust/crates/grpc/src/router_step.rs",
+    "proof::router_step::method_start": "rust/crates/grpc/src/router_step.rs",
+    "proof::router_step::same_name": "rust/crates/grpc/src/router_step.rs",
+    "proof::router_step::position": "rust/crates/grpc/src/router_step.rs",
+    "proof::router_step::method_at": "rust/crates/grpc/src/router_step.rs",
+    "proof::router_step::is_statement": "rust/crates/grpc/src/router_step.rs",
+    "proof::router_step::may_write": "rust/crates/grpc/src/router_step.rs",
+    "proof::router_step::statement_limit": "rust/crates/grpc/src/router_step.rs",
+    "proof::duty_step::sized": "rust/crates/typed/src/duty_step.rs",
+    "proof::duty_step::is_address": "rust/crates/typed/src/duty_step.rs",
+    "proof::duty_step::number_of": "rust/crates/typed/src/duty_step.rs",
+    "proof::duty_step::row_id": "rust/crates/typed/src/duty_step.rs",
+    "proof::duty_step::is_wake": "rust/crates/typed/src/duty_step.rs",
+    "proof::duty_step::enrolls": "rust/crates/typed/src/duty_step.rs",
+    "proof::duty_step::has_no_payload": "rust/crates/typed/src/duty_step.rs",
+    "proof::duty_step::completes": "rust/crates/typed/src/duty_step.rs",
+    "proof::transaction_step::is_restricted": "rust/crates/database/src/transaction_step.rs",
+    "proof::transaction_step::decides_restricted": "rust/crates/database/src/transaction_step.rs",
+    "proof::transaction_step::forward": "rust/crates/database/src/transaction_step.rs",
+    "proof::transaction_step::anchor_place": "rust/crates/database/src/transaction_step.rs",
+    "proof::transaction_step::changes_nothing": "rust/crates/database/src/transaction_step.rs",
+    "proof::router_pass_step::start": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::router_pass_step::may_train": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::router_pass_step::flushes_now": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::router_pass_step::flushes_last": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::router_pass_step::is_late": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::router_pass_step::leaves_work": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::router_pass_step::stops": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::router_pass_step::takes_together": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::router_pass_step::keeps_seat": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::router_pass_step::fails": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::router_pass_step::follows_soon": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+    "proof::deadline_step::a_prefix_is_no_larger": "rust/crates/grpc/src/deadline_step.rs",
+    "proof::laws::an_hour_is_its_minutes_and_its_seconds": "verification/verus/w22_c07_steps/laws.rs",
+    "proof::laws::only_minutes_and_hours_are_too_long": "verification/verus/w22_c07_steps/laws.rs",
+    "proof::laws::a_service_ends_before_its_method": "verification/verus/w22_c07_steps/laws.rs",
+    "proof::laws::what_may_write_is_limited": "verification/verus/w22_c07_steps/laws.rs",
+    "proof::laws::a_duty_wakes_by_its_first_row_only": "verification/verus/w22_c07_steps/laws.rs",
+    "proof::laws::a_row_names_its_duty": "verification/verus/w22_c07_steps/laws.rs",
+    "proof::laws::no_visibility_is_an_unrestricted_one": "verification/verus/w22_c07_steps/laws.rs",
+    "proof::laws::every_place_comes_first": "verification/verus/w22_c07_steps/laws.rs",
+    "proof::laws::a_late_pass_is_followed": "verification/verus/w22_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c07_deadline_stated": {
+      "defect": "Takes a timeout that is stated twice for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "        Stated::Again\n",
+          "replace": "        Stated::Once\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "function": "stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_deadline_is_digit": {
+      "defect": "Takes every byte from `0` on for a digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "    48 <= byte && byte <= 57\n",
+          "replace": "    48 <= byte\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "function": "is_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_deadline_amount": {
+      "defect": "Reads every number as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "    Some(total)\n",
+          "replace": "    Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "function": "amount",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_deadline_span": {
+      "defect": "Drops the part of a second.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "Some((amount / 1_000_000_000, (amount % 1_000_000_000) as u32))",
+          "replace": "Some((amount / 1_000_000_000, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_deadline_limit_nanos": {
+      "defect": "Ends a call with a very long limit at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "else { u64::MAX }",
+          "replace": "else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "function": "limit_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_deadline_has_come": {
+      "defect": "Lets a call run at the very instant of its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "    !matches!(now, Ordering::Less)\n",
+          "replace": "    matches!(now, Ordering::Greater)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "function": "has_come",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_deadline_frame_passes": {
+      "defect": "Holds the trailers of an answer back at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "    !over || !data\n",
+          "replace": "    !over\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "function": "frame_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_deadline_stream_ended": {
+      "defect": "Leaves a stream open whose body is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "function": "stream_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_service_end": {
+      "defect": "Ends the name of a service at its first slash.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "        if path[at] == 47 {\n            return Some(at);",
+          "replace": "        if path[at] == 47 {\n            return Some(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "service_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_method_start": {
+      "defect": "Starts the name of a method with its service.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "        if path[at - 1] == 47 {\n            return Some(at);",
+          "replace": "        if path[at - 1] == 47 {\n            return Some(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "method_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_same_name": {
+      "defect": "Takes names of different lengths for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "    if one.len() != other.len() {\n        return false;",
+          "replace": "    if one.len() != other.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_position": {
+      "defect": "Finds no name that stands in the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "        if same_name(names[at], name) {\n            return Some(at);",
+          "replace": "        if same_name(names[at], name) {\n            return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_method_at": {
+      "defect": "Takes an upload for a read.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "        Some(3) => Method::DoPut,\n",
+          "replace": "        Some(3) => Method::DoGet,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "method_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_is_statement": {
+      "defect": "Lets a schema request run without the statement time.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "    !matches!(method, Method::Other)\n",
+          "replace": "    !matches!(method, Method::Other | Method::GetSchema)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "is_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_may_write": {
+      "defect": "Says of an action that ended late that it wrote nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "    matches!(method, Method::DoPut | Method::DoAction)\n",
+          "replace": "    matches!(method, Method::DoPut)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "may_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_statement_limit": {
+      "defect": "Limits a login by the statement time.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "    if statement { limit } else { None }\n",
+          "replace": "    let _ = statement;\n    limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "statement_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_duty_sized": {
+      "defect": "Takes a place without a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "find": "    0 < length && length <= most\n",
+          "replace": "    length <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "function": "sized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_duty_is_address": {
+      "defect": "Takes the nil identity for one of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "find": "    sized(place, most) && !nil\n",
+          "replace": "    sized(place, most)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "function": "is_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_duty_number_of": {
+      "defect": "Gives both rows of a duty one id.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "find": "fn number_of(kind: Kind) -> u8 {\n    match kind {\n        Kind::Wake => 0,\n        Kind::Payload => 1,",
+          "replace": "fn number_of(kind: Kind) -> u8 {\n    match kind {\n        Kind::Wake => 0,\n        Kind::Payload => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "function": "number_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_duty_row_id": {
+      "defect": "Writes a row without an id.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "find": "    row\n}",
+          "replace": "    let _ = row;\n    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "function": "row_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_duty_is_wake": {
+      "defect": "Reads the payload of a duty as its wake.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "find": "    row.len() == 17 && row[0] == 0\n",
+          "replace": "    row.len() == 17\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "function": "is_wake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_duty_enrolls": {
+      "defect": "Enrolls a duty with a unit that no key can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "find": "    sized(units, most) && all_sized && timed\n",
+          "replace": "    sized(units, most) && timed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "function": "enrolls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_duty_has_no_payload": {
+      "defect": "Takes a wake without the column for one with a payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "function": "has_no_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_duty_completes": {
+      "defect": "Completes a duty by a wake that has a payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "find": "    own_wake && has_no_payload(null)\n",
+          "replace": "    own_wake\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/duty_step.rs",
+          "function": "completes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_transaction_is_restricted": {
+      "defect": "Takes a request without a visibility for a restricted one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "function": "is_restricted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_transaction_decides_restricted": {
+      "defect": "Refuses a peer decision of an unrestricted reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "    is_restricted(unrestricted) && reads_rows\n",
+          "replace": "    reads_rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "function": "decides_restricted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_transaction_forward": {
+      "defect": "Forwards a request whose anchor has no place.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "        Forward::Unplaced\n",
+          "replace": "        Forward::Encoded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "function": "forward",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_transaction_anchor_place": {
+      "defect": "Drops the anchor that the client named.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "        Some(place) => place,\n",
+          "replace": "        Some(_) => held,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "function": "anchor_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_transaction_changes_nothing": {
+      "defect": "Takes a write of rows for an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "    catalog == 0 && rows == 0\n",
+          "replace": "    catalog == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "function": "changes_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_start": {
+      "defect": "Starts with no place where there is one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "if places == 0 { None } else {",
+          "replace": "if places <= 1 { None } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_may_train": {
+      "defect": "Trains one place too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "    trained < most\n",
+          "replace": "    trained <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "may_train",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_flushes_now": {
+      "defect": "Flushes for every place that waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "    awaits && flushes < most\n",
+          "replace": "    awaits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "flushes_now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_flushes_last": {
+      "defect": "Flushes after a cancellation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "    awaits && !cancelled\n",
+          "replace": "    awaits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "flushes_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_is_late": {
+      "defect": "Goes on at the very end of its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "    run >= time\n",
+          "replace": "    run > time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "is_late",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_leaves_work": {
+      "defect": "Tells the work that a cancellation leaves as its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "    unfinished || (late && !cancelled)\n",
+          "replace": "    unfinished || late\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "leaves_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_stops": {
+      "defect": "Goes on after a cancellation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "    cancelled || late\n",
+          "replace": "    late\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "stops",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_takes_together": {
+      "defect": "Takes one model together with none.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "    models > 1\n",
+          "replace": "    models > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "takes_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_keeps_seat": {
+      "defect": "Goes on under the seat of another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "        Some(current) => current == epoch,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "keeps_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_fails": {
+      "defect": "Answers a failure beside the work that it did.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "    failed && !worked\n",
+          "replace": "    failed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "fails",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c07_router_pass_follows_soon": {
+      "defect": "Forgets the work that it left.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "find": "    worked || unfinished\n",
+          "replace": "    worked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
+          "function": "follows_soon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

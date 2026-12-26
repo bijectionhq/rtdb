@@ -4,9 +4,12 @@ use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, position::{Tim
 
 use crate::generated::rtdb::format::basis as proto;
 
+#[path = "basis_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod basis_step;
+
 const TX_BASIS: &str = "rtdb-tx-basis-v1:";
 const TIME_BASIS: &str = "rtdb-time-basis-v1:";
-const SUPPORTED_SECONDS: std::ops::RangeInclusive<i64> = -31_557_014_167_219_200..=31_556_889_864_403_199;
 
 fn encode(prefix: &str, body: impl Message) -> String {
     format!("{prefix}{}", URL_SAFE_NO_PAD.encode(body.encode_to_vec()))
@@ -36,16 +39,24 @@ pub fn decode_tx_basis(token: &str) -> Result<TxBasis> {
 }
 
 fn supported(seconds: i64) -> Result<i64> {
-    if SUPPORTED_SECONDS.contains(&seconds) { Ok(seconds) } else { Err(invalid("Instant is outside the supported range")) }
+    if basis_step::is_supported(seconds) { Ok(seconds) } else { Err(invalid("Instant is outside the supported range")) }
+}
+
+fn write_time(time: Instant) -> Result<prost_types::Timestamp> {
+    Ok(prost_types::Timestamp { seconds: supported(time.seconds())?, nanos: basis_step::written_nanos(time.nanos()) })
+}
+
+fn read_time(time: prost_types::Timestamp) -> Result<Instant> {
+    let seconds = supported(time.seconds)?;
+    let nanos = basis_step::read_nanos(time.nanos).ok_or_else(|| invalid("out of range integral type conversion attempted"))?;
+    Instant::new(seconds, nanos).map_err(invalid)
 }
 
 /// Refuses an instant that [`decode_time_basis`] would refuse.
 pub fn encode_time_basis(basis: &TimeBasis) -> Result<String> {
     let databases = basis.databases.iter().map(|(name, times)| {
         let system_times = times.iter().map(|time| Ok(proto::SystemTime {
-            instant: time.map(|time| Ok::<_, Anomaly>(prost_types::Timestamp {
-                seconds: supported(time.seconds())?, nanos: time.nanos() as i32,
-            })).transpose()?,
+            instant: time.map(write_time).transpose()?,
         })).collect::<Result<_>>()?;
         Ok((name.clone(), proto::SystemTimes { system_times }))
     }).collect::<Result<_>>()?;
@@ -55,11 +66,7 @@ pub fn encode_time_basis(basis: &TimeBasis) -> Result<String> {
 pub fn decode_time_basis(token: &str) -> Result<TimeBasis> {
     let wire: proto::TimeBasis = decode(TIME_BASIS, token)?;
     let databases = wire.databases.into_iter().map(|(name, times)| {
-        let times = times.system_times.into_iter().map(|time| time.instant.map(|instant| {
-            let seconds = supported(instant.seconds)?;
-            let nanos = u32::try_from(instant.nanos).map_err(invalid)?;
-            Instant::new(seconds, nanos).map_err(invalid)
-        }).transpose()).collect::<Result<Vec<_>>>()?;
+        let times = times.system_times.into_iter().map(|time| time.instant.map(read_time).transpose()).collect::<Result<Vec<_>>>()?;
         Ok((name, times))
     }).collect::<Result<_>>()?;
     Ok(TimeBasis { databases })
@@ -73,6 +80,8 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    const SUPPORTED_SECONDS: std::ops::RangeInclusive<i64> = -31_557_014_167_219_200..=31_556_889_864_403_199;
 
     #[test]
     fn time_basis_distinguishes_unassigned_time_from_the_unix_epoch() {

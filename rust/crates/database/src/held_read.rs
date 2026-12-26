@@ -2,6 +2,10 @@
 //! handle until each statement binds and opens the tables it scans; and the unscoped admission that produces one.
 //! The session names only this handle: the fold's admitted values pass through it to the query engine.
 
+#[path = "local_cut_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod local_cut_step;
+
 use std::sync::Arc;
 
 use rtdb_fold_core::{erasure::{EraseBasis, LineageErasures}, temporal::time_map::batches_table};
@@ -131,10 +135,7 @@ impl DatabaseHandle {
     /// cut without either committing a non-empty Logkeeper append or confirming linearizability
     /// through [`Self::admit_read`].
     pub async fn admit_local_write_cut(&self, storage: &DatabaseFiles) -> Result<Option<AdmittedCut>> {
-        if !self.is_seat() {
-            return Ok(None);
-        }
-        let Some(head) = self.writes.local_committed_head() else {
+        let Some(head) = local_cut_step::local_head(self.is_seat(), self.writes.local_committed_head()) else {
             return Ok(None);
         };
         let head = UnopenedHead::from(head);

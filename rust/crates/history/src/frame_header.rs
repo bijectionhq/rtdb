@@ -81,17 +81,12 @@ impl RestoredRecordOpening {
 
     pub fn encode(&self) -> Result<Vec<u8>> {
         let canonical = self.fields.encode_canonical()?;
-        let mut bytes = Vec::with_capacity(1 + 32 + canonical.len());
-        bytes.push(RESTORED_OPENING_VERSION);
-        bytes.extend_from_slice(&self.salt);
-        bytes.extend_from_slice(&canonical);
-        Ok(bytes)
+        Ok(restored_opening_step::opening_bytes(RESTORED_OPENING_VERSION, &self.salt, &canonical))
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut cursor = bytes.strip_prefix(&[RESTORED_OPENING_VERSION]).ok_or_else(malformed)?;
-        let salt = take(&mut cursor)?;
-        Self::from_plaintext(salt, cursor)
+        let (salt, fields) = restored_opening_step::opened(bytes, RESTORED_OPENING_VERSION).ok_or_else(malformed)?;
+        Self::from_plaintext(salt, fields)
     }
 }
 
@@ -102,6 +97,9 @@ mod header;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement;
 mod plain_commitment;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod restored_opening_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod version_line;
 pub use coordinates::{FrameAddress, FrameCoordinates, FrameStream};
@@ -401,10 +399,6 @@ fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     let mut hash = Sha256::new_with_prefix(domain);
     for part in parts { hash.update(part); }
     hash.finalize().into()
-}
-
-fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
-    rtdb_value::field::array(bytes).ok_or_else(malformed)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::FRAME_HEADER)))]

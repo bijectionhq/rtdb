@@ -1,5 +1,11 @@
 //! Where the deadline indexes are stored, and the names that their timers carry outside them.
 
+#[path = "store_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "The step contracts and loop invariants bound every index.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod store_step;
+use store_step as step;
+
 use std::{fmt, sync::Arc};
 
 use rtdb_history::row_deadline::{RowAddress, Slot, row_prefix};
@@ -50,7 +56,7 @@ impl TimerId {
 
     /// Reads the form that [`fmt::Display`] writes and no other, so that one name has one spelling.
     pub fn parse(name: &str) -> Option<Self> {
-        Uuid::try_parse(name).ok().map(Self).filter(|id| id.to_string() == name)
+        step::parse_name(name.as_bytes()).map(|bytes| Self(Uuid::from_bytes(bytes)))
     }
 
     /// The place before every name, for a walk in order. No deadline has it.
@@ -116,5 +122,22 @@ impl NamedSlot {
             target, table: self.row.table.clone(), row_key: self.row.row_key.clone(), role: self.role.clone(),
             at_micros: armed.at_micros, event_id: armed.event_id,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TimerId;
+
+    #[test]
+    fn timer_names_accept_only_the_simple_lowercase_spelling() {
+        let id = TimerId::of_test(0x0123456789abcdef_fedcba9876543210);
+        let name = "0123456789abcdeffedcba9876543210";
+        assert_eq!(id.to_string(), name);
+        assert_eq!(TimerId::parse(name), Some(id));
+        assert_eq!(TimerId::parse(&name.to_uppercase()), None);
+        assert_eq!(TimerId::parse("01234567-89ab-cdef-fedc-ba9876543210"), None);
+        assert_eq!(TimerId::parse("0123456789abcdeffedcba987654321g"), None);
+        assert_eq!(TimerId::parse(&TimerId::first().to_string()), Some(TimerId::first()));
     }
 }

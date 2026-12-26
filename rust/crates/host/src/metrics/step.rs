@@ -1,7 +1,11 @@
 #[path = "rollover_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rollover_step;
+#[path = "carry_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod carry_step;
 
+use carry_step::{ended, going_on, reading};
 use rollover_step::{Rollover, counted, growth, highest, next_position, rollover, step_index, wrapping_sum};
 
 #[derive(Clone, Copy)]
@@ -11,14 +15,19 @@ impl Counter {
     pub(crate) fn add(&mut self, amount: u64) { self.total += amount as f64; self.current += amount as f64; }
     pub(crate) fn poll(&mut self, now: i64, closing: bool) {
         let step = step_index(now);
-        self.previous = match rollover(self.position, step, closing) {
+        let carries = match rollover(self.position, step, closing) {
             Rollover::Stay => return,
-            Rollover::Carry => std::mem::take(&mut self.current),
-            Rollover::Skip => { self.current = 0.0; 0.0 }
+            Rollover::Carry => true,
+            Rollover::Skip => false,
         };
+        self.previous = ended(carries, self.current, 0.0);
+        self.current = going_on(carries, false, self.current, 0.0);
         self.position = next_position(step, closing);
     }
-    pub(crate) fn value(&mut self, now: i64, step: bool) -> f64 { if step { self.poll(now, false); self.previous } else { self.total } }
+    pub(crate) fn value(&mut self, now: i64, step: bool) -> f64 {
+        if step { self.poll(now, false); }
+        reading(step, self.previous, self.total)
+    }
 }
 
 /// A step counter over a total its owner accumulates elsewhere: each observation adds what the total grew by since the last.
@@ -43,12 +52,14 @@ impl<T: Number> Pair<T> {
     pub(crate) fn add(&mut self, value: T) { self.current.0 = counted(self.current.0); self.current.1 = self.current.1.add(value); }
     pub(crate) fn poll(&mut self, now: i64, closing: bool) {
         let step = step_index(now);
-        self.previous = match rollover(self.position, step, closing) {
+        let carries = match rollover(self.position, step, closing) {
             Rollover::Stay => return,
-            Rollover::Carry => std::mem::replace(&mut self.current, (0, T::default())),
-            // What the pair has counted stays for the next whole step.
-            Rollover::Skip => (0, T::default()),
+            Rollover::Carry => true,
+            Rollover::Skip => false,
         };
+        self.previous = ended(carries, self.current, (0, T::default()));
+        // What the pair has counted in a skipped step stays for the next whole step.
+        self.current = going_on(carries, true, self.current, (0, T::default()));
         self.position = next_position(step, closing);
     }
     pub(crate) fn value(&mut self, now: i64) -> (i64, T) { self.poll(now, false); self.previous }

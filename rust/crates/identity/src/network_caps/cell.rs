@@ -4,6 +4,10 @@
 //! handshake sample and names a peer of this process's own cell.
 //! The channel's immutable proof and the stream's single terminal lifetime travel together to the protocol handler.
 
+#[path = "cell_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cell_step;
+
 use std::{pin::Pin, sync::Arc, task::{Context, Poll}, time::SystemTime};
 
 use bijection_effects::{Tick, WallClock};
@@ -151,7 +155,7 @@ impl RelayPeer {
 /// the certificate's own end); refused before the epoch or past the `i64` carrier.
 fn credential_fence_us(not_after: SystemTime) -> Result<i64> {
     not_after.duration_since(SystemTime::UNIX_EPOCH).ok()
-        .and_then(|since| i64::try_from(since.as_micros()).ok())
+        .and_then(|since| cell_step::fence_micros(since.as_secs(), since.subsec_nanos()))
         .ok_or_else(|| invalid("The relay peer certificate lifetime is outside the credential range"))
 }
 
@@ -184,9 +188,18 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::{NodeSubject, UrnSubjectCodec, local::LocalAuthority};
+    use crate::{NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_net::{Acceptance, MemoryNetwork, Network, dial_name};
     use rustls::pki_types::ServerName;
+
+    #[test]
+    fn a_fence_is_the_last_whole_microsecond_of_its_certificate() {
+        let fence = |after| credential_fence_us(SystemTime::UNIX_EPOCH + after).ok();
+        assert_eq!(fence(Duration::new(3, 1_999)), Some(3_000_001));
+        assert_eq!(fence(Duration::from_micros(i64::MAX as u64)), Some(i64::MAX));
+        assert_eq!(fence(Duration::from_micros(i64::MAX as u64 + 1)), None);
+        assert!(credential_fence_us(SystemTime::UNIX_EPOCH - Duration::from_secs(1)).is_err());
+    }
 
     #[tokio::test]
     async fn only_a_pool_member_yields_a_relay() {

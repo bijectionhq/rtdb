@@ -1,0 +1,382 @@
+{
+  "summary": "Pure decisions for epoch codecs, gathered document layouts, COPY reservations, index-only plans and typed row keys.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/epochs.rs",
+    "rust/crates/columnar/src/documents/canonical.rs",
+    "rust/crates/format/src/ipc/copy_input.rs",
+    "rust/crates/index/src/coverage.rs",
+    "rust/crates/tx/src/typed/placer.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::epochs_step::answers_each": "rust/crates/adapter-api/src/typed/epochs_step.rs",
+    "proof::epochs_step::answers_entry": "rust/crates/adapter-api/src/typed/epochs_step.rs",
+    "proof::epochs_step::bucket_word": "rust/crates/adapter-api/src/typed/epochs_step.rs",
+    "proof::epochs_step::cut_time": "rust/crates/adapter-api/src/typed/epochs_step.rs",
+    "proof::canonical_step::masks": "rust/crates/columnar/src/documents/canonical_step.rs",
+    "proof::canonical_step::leg_stays": "rust/crates/columnar/src/documents/canonical_step.rs",
+    "proof::canonical_step::plain": "rust/crates/columnar/src/documents/canonical_step.rs",
+    "proof::canonical_step::null_in_leg": "rust/crates/columnar/src/documents/canonical_step.rs",
+    "proof::canonical_step::packs": "rust/crates/columnar/src/documents/canonical_step.rs",
+    "proof::canonical_step::refuses_key": "rust/crates/columnar/src/documents/canonical_step.rs",
+    "proof::canonical_step::value_window": "rust/crates/columnar/src/documents/canonical_step.rs",
+    "proof::canonical_step::zeroed": "rust/crates/columnar/src/documents/canonical_step.rs",
+    "proof::copy_input_step::scaled": "rust/crates/format/src/ipc/copy_input_step.rs",
+    "proof::copy_input_step::joined": "rust/crates/format/src/ipc/copy_input_step.rs",
+    "proof::copy_input_step::framed": "rust/crates/format/src/ipc/copy_input_step.rs",
+    "proof::copy_input_step::body_end": "rust/crates/format/src/ipc/copy_input_step.rs",
+    "proof::copy_input_step::tail_start": "rust/crates/format/src/ipc/copy_input_step.rs",
+    "proof::copy_input_step::by_columns": "rust/crates/format/src/ipc/copy_input_step.rs",
+    "proof::coverage_step::holds_time": "rust/crates/index/src/coverage_step.rs",
+    "proof::coverage_step::gives_back": "rust/crates/index/src/coverage_step.rs",
+    "proof::coverage_step::first_held": "rust/crates/index/src/coverage_step.rs",
+    "proof::coverage_step::is_exact": "rust/crates/index/src/coverage_step.rs",
+    "proof::coverage_step::is_timed": "rust/crates/index/src/coverage_step.rs",
+    "proof::coverage_step::lacks_origin": "rust/crates/index/src/coverage_step.rs",
+    "proof::coverage_step::route": "rust/crates/index/src/coverage_step.rs",
+    "proof::coverage_step::with_range": "rust/crates/index/src/coverage_step.rs",
+    "proof::coverage_step::with_entry": "rust/crates/index/src/coverage_step.rs",
+    "proof::placer_step::part_fits": "rust/crates/tx/src/typed/placer_step.rs",
+    "proof::placer_step::key_fits": "rust/crates/tx/src/typed/placer_step.rs",
+    "proof::laws::only_the_empty_cut_goes_without_a_time": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::a_cover_reaches_every_level": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::packed_values_lie_side_by_side": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::clean_parts_make_a_clean_whole": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::framing_grows_with_the_message": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::rows_are_fetched_only_where_entries_fail": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::a_partition_goes_before_the_rest": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::an_untimed_table_needs_no_slices": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::a_larger_bound_keeps_every_key": "verification/verus/w22_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c10_canonical_masks": {
+      "defect": "Forgets a null further up.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "find": "    nullable || masked\n",
+          "replace": "    nullable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "function": "masks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_canonical_leg_stays": {
+      "defect": "Ignores the type that the named leg declares.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "find": "        Some(same) => fresh && same,\n",
+          "replace": "        Some(_) => fresh,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "function": "leg_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_canonical_plain": {
+      "defect": "Passes a field whose metadata says more.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "find": "    admitted && bare\n",
+          "replace": "    admitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "function": "plain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_canonical_null_in_leg": {
+      "defect": "Refuses the null leg itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "find": "    union && null && !null_leg\n",
+          "replace": "    union && null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "function": "null_in_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_canonical_packs": {
+      "defect": "Packs numbers that are no list.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "find": "    numeric && list\n",
+          "replace": "    numeric\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "function": "packs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_canonical_refuses_key": {
+      "defect": "Passes a map entry without a readable key.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "function": "refuses_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_canonical_value_window": {
+      "defect": "Ends the value where it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "find": "Some((start, end))",
+          "replace": "Some((start, start))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "function": "value_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_canonical_zeroed": {
+      "defect": "Calls bytes that are not zero clean.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "function": "zeroed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_coverage_holds_time": {
+      "defect": "Reads a declared time from entries that lack it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "    !declared || sliced\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "function": "holds_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_coverage_gives_back": {
+      "defect": "Reads a lossy column from the entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "    lossless && same_name\n",
+          "replace": "    same_name\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "function": "gives_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_coverage_first_held": {
+      "defect": "Takes a filter for a key column.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "Some(Held::Filter(at))",
+          "replace": "Some(Held::Key(at))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "function": "first_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_coverage_is_exact": {
+      "defect": "Counts entries that cannot be decoded.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "    laid_out && one_a_row\n",
+          "replace": "    one_a_row\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "function": "is_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_coverage_is_timed": {
+      "defect": "Forgets the declared valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "    expires || valid_time\n",
+          "replace": "    expires\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "function": "is_timed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_coverage_lacks_origin": {
+      "defect": "Gives rows whose origin the entries lack.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "        Asked::Rows => foreign,\n",
+          "replace": "        Asked::Rows => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "function": "lacks_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_coverage_route": {
+      "defect": "Answers from entries that do not suffice.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "    if !answers {\n        return Route::Fetch;\n    }\n",
+          "replace": "    if !answers {\n        return Route::Project;\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "function": "route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_coverage_with_range": {
+      "defect": "Drops the count of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "        Some(sum) => Ok(sum),\n",
+          "replace": "        Some(_) => Ok(total),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "function": "with_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_coverage_with_entry": {
+      "defect": "Drops the entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "Some(total + 1)",
+          "replace": "Some(total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "function": "with_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_placer_part_fits": {
+      "defect": "Places a key with an empty part.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "find": "    length != 0 && length <= most\n",
+          "replace": "    length <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "function": "part_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_placer_key_fits": {
+      "defect": "Ignores the length of the id.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "find": "part_fits(place, most) && part_fits(id, most)",
+          "replace": "part_fits(place, most)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "function": "key_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

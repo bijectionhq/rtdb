@@ -1,5 +1,10 @@
 //! The typed data plane’s erasure outcome and purge evidence.
 
+#[path = "purge_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod purge_step;
+use purge_step as step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
@@ -157,10 +162,11 @@ pub enum MemberDischarge {
 
 impl MemberDischarge {
     pub fn source(self, erased: u64) -> u64 {
-        match self {
-            Self::CoveredThrough(_) => erased,
-            Self::RewrittenAt(at) | Self::ClearAt(at) | Self::Disposed { at, .. } => at,
-        }
+        let recorded = match self {
+            Self::CoveredThrough(_) => None,
+            Self::RewrittenAt(at) | Self::ClearAt(at) | Self::Disposed { at, .. } => Some(at),
+        };
+        step::issuer_position(recorded, erased)
     }
 }
 
@@ -179,10 +185,10 @@ impl DurableSettlement {
         let mut sources = BTreeSet::from([position]);
         for discharge in self.members.values() {
             let at = discharge.source(position);
-            if at < position { return false; }
+            if !step::current_source(at, position) { return false; }
             sources.insert(at);
         }
-        self.members.contains_key(&issuer) && sources == self.key_shredded_positions
+        step::settles(self.members.contains_key(&issuer), sources == self.key_shredded_positions)
     }
 }
 
@@ -299,43 +305,64 @@ pub struct PurgeEvidence {
     pub retired: Option<Retirement>,
 }
 
+fn durable_line(line: &SurfaceLine, objects: &SurfaceLine) -> bool {
+    if line.state == SurfaceState::Pending { return true; }
+    match line.surface {
+        StoreSurface::Log | StoreSurface::Objects | StoreSurface::Backups => line.state == SurfaceState::Punctured,
+        StoreSurface::Replica => step::replica_matches(
+            line.state == SurfaceState::Punctured, objects.state == line.state,
+            line.settled == objects.settled, line.punctured, objects.punctured,
+        ),
+        StoreSurface::Pages | StoreSurface::Derived | StoreSurface::IndexSections
+        | StoreSurface::IndexHead | StoreSurface::IndexRouters => line.state == SurfaceState::Deleted,
+    }
+}
+
 impl PurgeEvidence {
     /// Shape is independent of completion. A dated pending line is malformed, while an
     /// absent witness for completed work still leaves the record open.
     pub fn well_formed(&self) -> bool {
         let named: BTreeMap<_, _> = self.surfaces.iter().map(|line| (line.surface, line)).collect();
         let databases: BTreeSet<_> = self.databases.iter().copied().collect();
-        if databases.is_empty() || databases.len() != self.databases.len()
-            || named.len() != self.surfaces.len() || !StoreSurface::BASE.iter().all(|surface| named.contains_key(surface))
-            || self.surfaces.iter().any(|line| line.state == SurfaceState::Pending && line.settled.is_some())
-            || self.lost_regions.iter().enumerate().any(|(at, lost)| lost.cell.is_empty() || lost.region.is_empty()
-                || self.lost_regions.iter().take(at).any(|named| named.loss == lost.loss))
-        {
+        if !step::inventory(
+            self.databases.len(), databases.len(), self.surfaces.len(), named.len(),
+            StoreSurface::BASE.iter().all(|surface| named.contains_key(surface)),
+        ) || !self.lines_well_formed() {
             return false;
         }
         let Some(settlement) = &self.durable_settlement else {
-            return self.family_mask_digest.is_none() && self.retired.is_none() && self.key_home.is_none() && !named.contains_key(&StoreSurface::Replica)
-                && self.surfaces.iter().all(|line| line.state != SurfaceState::Punctured);
+            return step::volatile_shape(
+                self.family_mask_digest.is_some(), self.retired.is_some(), self.key_home.is_some(),
+                named.contains_key(&StoreSurface::Replica), self.surfaces.iter().any(|line| line.state == SurfaceState::Punctured),
+            );
         };
         let (Some(objects), Some(backups), Some(database)) =
             (named.get(&StoreSurface::Objects), named.get(&StoreSurface::Backups), self.databases.first())
         else {
             return false;
         };
-        self.family_mask_digest.is_some() && settlement.members.contains_key(database)
-            && settlement.members.keys().all(|db| databases.contains(db))
-            && (backups.state, backups.settled) == (objects.state, objects.settled)
-            && backups.punctured == 0
-            && self.surfaces.iter().all(|line| {
-                if line.state == SurfaceState::Pending { return true; }
-                match line.surface {
-                    StoreSurface::Log | StoreSurface::Objects | StoreSurface::Backups => line.state == SurfaceState::Punctured,
-                    StoreSurface::Replica => line.state == SurfaceState::Punctured && objects.state == line.state
-                        && line.settled == objects.settled && line.punctured == objects.punctured,
-                    StoreSurface::Pages | StoreSurface::Derived | StoreSurface::IndexSections
-                    | StoreSurface::IndexHead | StoreSurface::IndexRouters => line.state == SurfaceState::Deleted,
-                }
-            })
+        self.durable_shape(settlement, &databases, database, objects, backups)
+    }
+
+    fn lines_well_formed(&self) -> bool {
+        if self.surfaces.iter().any(|line| step::dated_pending(line.state == SurfaceState::Pending, line.settled.is_some())) {
+            return false;
+        }
+        self.lost_regions.iter().enumerate().all(|(at, lost)| {
+            let repeated = self.lost_regions.iter().take(at).any(|named| named.loss == lost.loss);
+            step::valid_loss(lost.cell.len(), lost.region.len(), repeated)
+        })
+    }
+
+    fn durable_shape(
+        &self, settlement: &DurableSettlement, databases: &BTreeSet<DatabaseId>, issuer: &DatabaseId,
+        objects: &SurfaceLine, backups: &SurfaceLine,
+    ) -> bool {
+        step::family(
+            self.family_mask_digest.is_some(), settlement.members.contains_key(issuer),
+            settlement.members.keys().all(|db| databases.contains(db)),
+        ) && step::backup_matches(backups.state == objects.state, backups.settled == objects.settled, backups.punctured)
+            && self.surfaces.iter().all(|line| durable_line(line, objects))
     }
 
     /// When the purge settled: [`record_at`] over its surface lines and its lost regions, `None` while any is owed. A pending line carries no
@@ -444,99 +471,125 @@ pub struct PurgeFacts<'a> {
     pub family_mask_digest: Option<[u8; 32]>,
 }
 
+fn names(set: &BTreeSet<String>) -> impl Iterator<Item = Vec<u8>> + '_ {
+    set.iter().map(|name| name.as_bytes().to_vec())
+}
+
+fn puncture_state(complete: bool) -> SurfaceState {
+    if complete { SurfaceState::Punctured } else { SurfaceState::Pending }
+}
+
 impl PurgeFacts<'_> {
-    /// Each digest binds the issuing database, erase position and the ordered facts the line counts.
-    pub fn evidence(self) -> PurgeEvidence {
-        let digest = |tag: &str, parts: &mut dyn Iterator<Item = Vec<u8>>| -> [u8; 32] {
-            let mut hash = Sha256::new();
-            hash.update(format!("rtdb.purge.{tag}.v1").as_bytes());
-            hash.update(self.erased.basis.database_id());
-            hash.update(self.erased.basis.position().to_be_bytes());
-            for part in parts {
-                hash.update((part.len() as u64).to_be_bytes());
-                hash.update(part);
-            }
-            hash.finalize().into()
-        };
-        let names = |set: &BTreeSet<String>| set.iter().map(|name| name.as_bytes().to_vec()).collect::<Vec<_>>();
-        let audit = digest("audit", &mut names(self.audited).into_iter());
-        let line = |surface: StoreSurface, state: SurfaceState, deleted: u64, punctured: u64, at: Option<Timestamp>| {
-            let settled = at.filter(|_| state != SurfaceState::Pending);
-            let counts = [
-                format!("{surface:?}").into_bytes(), deleted.to_be_bytes().to_vec(), punctured.to_be_bytes().to_vec(),
-                settled.map_or_else(Vec::new, |at| at.0.to_be_bytes().to_vec()), audit.to_vec(),
-            ];
-            SurfaceLine { surface, state, deleted, punctured, digest: digest("surface", &mut counts.into_iter()), settled }
-        };
-        let (log, objects, backups, key_posture) = match &self.durable {
-            Some(durable) => {
-                let complete = durable.logs.len() == self.databases.len()
-                    && self.databases.iter().all(|database| durable.logs.contains_key(database))
-                    && durable.settlement.members.keys().all(|database| durable.logs.contains_key(database));
-                let logged = durable.logs.values().filter(|log| log.logged).count() as u64;
-                let frames_destroyed = durable.logs.values().filter(|log| log.frames_destroyed_at.is_some()).count() as u64;
-                let images_retired = durable.logs.values().filter(|log| log.images_retired_at.is_some()).count() as u64;
-                let frames_at = record_at(durable.logs.values().map(|log| log.frames_destroyed_at));
-                let retired_at = record_at(durable.logs.values().map(|log| log.images_retired_at));
-                let logged_all = complete && durable.logs.values().all(|log| log.logged);
-                // A punctured file leaves the row ids, sizes and counters of an older census page readable.
-                let objects_state = if complete && durable.landings_judged && retired_at.is_some() { SurfaceState::Punctured } else { SurfaceState::Pending };
-                let key_posture = digest("keys", &mut names(durable.landed).into_iter()
-                    .chain(std::iter::once(b"judged".to_vec()))
-                    .chain(names(durable.judged))
-                    .chain(std::iter::once(logged.to_be_bytes().to_vec()))
-                    .chain(std::iter::once(frames_destroyed.to_be_bytes().to_vec()))
-                    .chain(std::iter::once(images_retired.to_be_bytes().to_vec()))
-                    .chain(durable.logs.iter().map(|(database, review)| {
-                        let mut row = database.0.to_vec();
-                        row.push(u8::from(review.logged));
-                        for time in [review.frames_destroyed_at, review.images_retired_at] {
-                            row.push(u8::from(time.is_some()));
-                            if let Some(at) = time { row.extend(at.0.to_be_bytes()); }
-                        }
-                        row
-                    }))
-                    .chain(std::iter::once(b"recovery".to_vec()))
-                    .chain(std::iter::once(durable.keyrings.to_vec())));
-                // Superseded objects, backups and the Replica line are punctured only once every database's images
-                // retired, after the passing audit.
-                let images_at = join_line(self.settled, retired_at);
-                let log = match frames_at.filter(|_| logged_all) {
-                    Some(at) => destroyed_log_line(self.erased, audit, key_posture, &self.databases, at),
-                    None => line(StoreSurface::Log, SurfaceState::Pending, 0, frames_destroyed, None),
-                };
-                (log,
-                    line(StoreSurface::Objects, objects_state, 0, durable.punctured, images_at),
-                    line(StoreSurface::Backups, objects_state, self.backups, 0, images_at),
-                    key_posture)
-            }
-            None => (
+    fn digest(&self, tag: &str, parts: impl Iterator<Item = Vec<u8>>) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(format!("rtdb.purge.{tag}.v1").as_bytes());
+        hash.update(self.erased.basis.database_id());
+        hash.update(self.erased.basis.position().to_be_bytes());
+        for part in parts {
+            hash.update((part.len() as u64).to_be_bytes());
+            hash.update(part);
+        }
+        hash.finalize().into()
+    }
+
+    fn surface(
+        &self, audit: [u8; 32], surface: StoreSurface, state: SurfaceState,
+        deleted: u64, punctured: u64, at: Option<Timestamp>,
+    ) -> SurfaceLine {
+        let settled = at.filter(|_| state != SurfaceState::Pending);
+        let counts = [
+            format!("{surface:?}").into_bytes(), deleted.to_be_bytes().to_vec(), punctured.to_be_bytes().to_vec(),
+            settled.map_or_else(Vec::new, |at| at.0.to_be_bytes().to_vec()), audit.to_vec(),
+        ];
+        SurfaceLine { surface, state, deleted, punctured, digest: self.digest("surface", counts.into_iter()), settled }
+    }
+
+    fn key_posture(&self, durable: &DurablePurge<'_>, frames_destroyed: u64) -> [u8; 32] {
+        let logged = durable.logs.values().filter(|log| log.logged).count() as u64;
+        let images_retired = durable.logs.values().filter(|log| log.images_retired_at.is_some()).count() as u64;
+        self.digest("keys", names(durable.landed)
+            .chain(std::iter::once(b"judged".to_vec()))
+            .chain(names(durable.judged))
+            .chain(std::iter::once(logged.to_be_bytes().to_vec()))
+            .chain(std::iter::once(frames_destroyed.to_be_bytes().to_vec()))
+            .chain(std::iter::once(images_retired.to_be_bytes().to_vec()))
+            .chain(durable.logs.iter().map(|(database, review)| {
+                let mut row = database.0.to_vec();
+                row.push(u8::from(review.logged));
+                for time in [review.frames_destroyed_at, review.images_retired_at] {
+                    row.push(u8::from(time.is_some()));
+                    if let Some(at) = time { row.extend(at.0.to_be_bytes()); }
+                }
+                row
+            }))
+            .chain(std::iter::once(b"recovery".to_vec()))
+            .chain(std::iter::once(durable.keyrings.to_vec())))
+    }
+
+    fn reviews_complete(&self, durable: &DurablePurge<'_>) -> bool {
+        step::complete_reviews(
+            durable.logs.len(), self.databases.len(),
+            self.databases.iter().all(|database| durable.logs.contains_key(database)),
+            durable.settlement.members.keys().all(|database| durable.logs.contains_key(database)),
+        )
+    }
+
+    fn storage_lines(&self, audit: [u8; 32]) -> (SurfaceLine, SurfaceLine, SurfaceLine, [u8; 32]) {
+        let line = |surface, state, deleted, punctured, at| self.surface(audit, surface, state, deleted, punctured, at);
+        let Some(durable) = &self.durable else {
+            return (
                 line(StoreSurface::Log, SurfaceState::Deleted, 0, 0, self.settled),
                 line(StoreSurface::Objects, SurfaceState::Deleted, 0, 0, self.settled),
                 line(StoreSurface::Backups, SurfaceState::Deleted, self.backups, 0, self.settled),
-                digest("keys", &mut std::iter::once(b"volatile".to_vec())),
-            ),
+                self.digest("keys", std::iter::once(b"volatile".to_vec())),
+            );
         };
+        let complete = self.reviews_complete(durable);
+        let frames_destroyed = durable.logs.values().filter(|log| log.frames_destroyed_at.is_some()).count() as u64;
+        let frames_at = record_at(durable.logs.values().map(|log| log.frames_destroyed_at));
+        let retired_at = record_at(durable.logs.values().map(|log| log.images_retired_at));
+        let logged_all = durable.logs.values().all(|log| log.logged);
+        let objects_state = puncture_state(step::objects_punctured(complete, durable.landings_judged, retired_at.is_some()));
+        let key_posture = self.key_posture(durable, frames_destroyed);
+        // Superseded objects, backups and the Replica line are punctured only once every database's images
+        // retired, after the passing audit.
+        let images_at = join_line(self.settled, retired_at);
+        let log = match step::log_time(complete, logged_all, frames_at.map(|at| at.0)).map(Timestamp) {
+            Some(at) => destroyed_log_line(self.erased, audit, key_posture, &self.databases, at),
+            None => line(StoreSurface::Log, SurfaceState::Pending, 0, frames_destroyed, None),
+        };
+        (log,
+            line(StoreSurface::Objects, objects_state, 0, durable.punctured, images_at),
+            line(StoreSurface::Backups, objects_state, self.backups, 0, images_at),
+            key_posture)
+    }
+
+    fn replica(&self, durable: &DurablePurge<'_>, audit: [u8; 32], objects: &SurfaceLine, key_posture: [u8; 32]) -> SurfaceLine {
+        let logged = durable.logs.values().filter(|log| log.logged).count() as u64;
+        let state = puncture_state(step::replica_punctured(
+            objects.state == SurfaceState::Punctured, durable.logs.values().all(|log| log.logged),
+        ));
+        let mut replica = self.surface(audit, StoreSurface::Replica, state, 0, durable.punctured, objects.settled);
+        replica.digest = self.digest("replica", [
+            replica.digest.to_vec(), key_posture.to_vec(), logged.to_be_bytes().to_vec(),
+        ].into_iter());
+        replica
+    }
+
+    /// Each digest binds the issuing database, erase position and the ordered facts the line counts.
+    pub fn evidence(self) -> PurgeEvidence {
+        let audit = self.digest("audit", names(self.audited));
+        let (log, objects, backups, key_posture) = self.storage_lines(audit);
         let mut surfaces = vec![
-            line(StoreSurface::Pages, SurfaceState::Deleted, self.pages, 0, self.settled),
+            self.surface(audit, StoreSurface::Pages, SurfaceState::Deleted, self.pages, 0, self.settled),
             log, objects.clone(), backups,
-            line(StoreSurface::Derived, SurfaceState::Deleted, self.derived, 0, self.settled),
-            line(StoreSurface::IndexSections, SurfaceState::Deleted, self.sections, 0, self.settled),
+            self.surface(audit, StoreSurface::Derived, SurfaceState::Deleted, self.derived, 0, self.settled),
+            self.surface(audit, StoreSurface::IndexSections, SurfaceState::Deleted, self.sections, 0, self.settled),
             // The erase mask hides the erased versions in the head index from the erase's commit on.
-            line(StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0, Some(self.erased.system_time)),
+            self.surface(audit, StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0, Some(self.erased.system_time)),
         ];
         if let Some(durable) = self.durable.as_ref().filter(|durable| durable.recovery_history) {
-            let logged = durable.logs.values().filter(|log| log.logged).count() as u64;
-            let state = if objects.state == SurfaceState::Punctured && durable.logs.values().all(|log| log.logged) {
-                SurfaceState::Punctured
-            } else {
-                SurfaceState::Pending
-            };
-            let mut replica = line(StoreSurface::Replica, state, 0, durable.punctured, objects.settled);
-            replica.digest = digest("replica", &mut [
-                replica.digest.to_vec(), key_posture.to_vec(), logged.to_be_bytes().to_vec(),
-            ].into_iter());
-            surfaces.push(replica);
+            surfaces.push(self.replica(durable, audit, &objects, key_posture));
         }
         if !self.routers.is_empty() {
             surfaces.push(router_line(self.erased, audit, self.routers_at, self.routers.iter().map(|retirement| retirement.model)));

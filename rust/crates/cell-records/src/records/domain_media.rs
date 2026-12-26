@@ -5,6 +5,11 @@
 //! reads the media. The operator takes the media's record away and then lists the pools and their processes. So the operator
 //! finds the process, or the process finds the record gone and stops.
 
+#[path = "domain_media_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod domain_media_step;
+use domain_media_step as step;
+
 use bijection_effects::Monotonic;
 use rtdb_blob::DeleteOutcome;
 use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, StorageBinding};
@@ -24,15 +29,17 @@ impl ControlRecords {
     /// Refuses `rtdb.directory/pool-domain` unless `pool` serves exactly the domain of `opened` and that domain has its
     /// media, which a process of the pool has opened or is about to open.
     pub async fn confirm_pool_domain(&self, pool: &Pool, opened: &StorageBinding) -> Result<()> {
-        match self.pool_domain(pool).await? {
-            Some(bound) if bound.domain == opened.domain => {}
-            Some(bound) => return Err(refused(format!("Pool {pool} serves {bound}, and this process names {opened}"))),
-            None => return Err(refused(format!("Pool {pool} has no storage domain binding"))),
+        let bound = self.pool_domain(pool).await?.map(|record| (record.domain == opened.domain, record));
+        match step::confirmation(bound) {
+            Ok(()) => {}
+            Err(Some(bound)) => return Err(refused(format!("Pool {pool} serves {bound}, and this process names {opened}"))),
+            Err(None) => return Err(refused(format!("Pool {pool} has no storage domain binding"))),
         }
-        match self.domain_media(&opened.domain).await? {
-            Some(media) if media == opened.media => Ok(()),
-            Some(media) => Err(refused(format!("Storage domain {} has {media}, and this process names {}", opened.domain, opened.media))),
-            None => Err(refused(format!("Storage domain {} has no media: a move of them is not complete", opened.domain))),
+        let media = self.domain_media(&opened.domain).await?.map(|names| (names == opened.media, names));
+        match step::confirmation(media) {
+            Ok(()) => Ok(()),
+            Err(Some(media)) => Err(refused(format!("Storage domain {} has {media}, and this process names {}", opened.domain, opened.media))),
+            Err(None) => Err(refused(format!("Storage domain {} has no media: a move of them is not complete", opened.domain))),
         }
     }
 
@@ -106,10 +113,8 @@ impl ControlRecords {
     async fn bound_pools(&self, domain: &Domain) -> Result<Vec<Pool>> {
         let mut pools = Vec::new();
         for key in self.store.list_all("rtdb/pool/").await? {
-            let Some((pool, _)) = key.strip_prefix("rtdb/pool/").and_then(|rest| rest.split_once('/')) else { continue };
-            if PoolDomainRecord::key(pool)?.as_str() != key.as_str() { continue; }
-            let pool = Pool::new(pool);
-            if self.pool_domain(&pool).await?.is_some_and(|bound| bound.domain == *domain) { pools.push(pool); }
+            let Some(pool) = listed_pool(key.as_str())? else { continue };
+            if step::belongs(self.pool_domain(&pool).await?.map(|bound| bound.domain == *domain)) { pools.push(pool); }
         }
         Ok(pools)
     }
@@ -117,16 +122,26 @@ impl ControlRecords {
     /// Refuses unless a complete list of `pool`'s processes shows none, or only those an operator stated as ended.
     async fn require_stopped(&self, pool: &Pool, clock: &dyn Monotonic) -> Result<()> {
         let census = self.list_members(pool, MemberCensusRequest::Enumerate(Vec::new()), clock).await?;
-        if !census.coverage.is_complete() || !census.unresolved.is_empty() {
+        let Some(members) = step::readable_members(census.coverage.is_complete(), census.unresolved.len(), &census.members) else {
             return Err(Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, format!("The processes of pool {pool} could not all be read")));
-        }
-        match census.members.iter().find(|member| member.evidence.is_none()) {
+        };
+        let running = members.iter().find_map(|member| step::still_running(&member.evidence, &member.node));
+        match running {
             None => Ok(()),
-            Some(member) => Err(refused(format!(
-                "Process {} of pool {pool} may still use the old media. Stop it, or state its end with settle_member", member.node,
+            Some(node) => Err(refused(format!(
+                "Process {} of pool {pool} may still use the old media. Stop it, or state its end with settle_member", node,
             ))),
         }
     }
+}
+
+fn listed_pool(key: &str) -> Result<Option<Pool>> {
+    let Some(rest) = key.strip_prefix("rtdb/pool/") else { return Ok(None) };
+    let Some(end) = step::pool_end(rest.as_bytes()) else { return Ok(None) };
+    // ASCII '/' always starts at a UTF-8 character boundary.
+    let Some(name) = rest.get(..end) else { return Ok(None) };
+    let canonical = PoolDomainRecord::key(name)?;
+    Ok(step::listed(canonical.as_str() == key, name).map(Pool::new))
 }
 
 fn named(pools: &[Pool]) -> String {

@@ -1,0 +1,445 @@
+{
+  "summary": "Pure decisions for the turns of the single writer, text samples, series masks, held windows, database directories and installed keepers.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/writer.rs",
+    "rust/crates/fold-persisted/src/history/text_sample.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs",
+    "rust/crates/typed/src/read/held.rs",
+    "rust/crates/unit-store/src/scoped_path.rs",
+    "rust/crates/log/src/scoped_head/installed_keepers.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::writer_step::judged": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::owed": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::following": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::decisions_since": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::following_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::pending_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::before_seal": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::text_sample_step::birth_position": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+    "proof::text_sample_step::same_history": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+    "proof::text_sample_step::precedes": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+    "proof::text_sample_step::has_corrections": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+    "proof::text_sample_step::field_limit": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+    "proof::text_sample_step::database_id": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+    "proof::text_sample_step::history_digest": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+    "proof::text_sample_step::stated_cut": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+    "proof::masks_step::last_cut": "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs",
+    "proof::held_step::last_start": "rust/crates/typed/src/read/held/held_step.rs",
+    "proof::scoped_path_step::begins_with": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+    "proof::scoped_path_step::name_start": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+    "proof::keepers_step::names_keepers": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+    "proof::keepers_step::let_go": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+    "proof::keepers_step::keeps_all": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+    "proof::laws::no_answer_leaves_before_its_clock": "verification/verus/w22_c02_steps/laws.rs",
+    "proof::laws::a_clock_is_owed_once": "verification/verus/w22_c02_steps/laws.rs",
+    "proof::laws::an_absent_clock_is_the_empty_field": "verification/verus/w22_c02_steps/laws.rs",
+    "proof::laws::ordered_corrections_ascend": "verification/verus/w22_c02_steps/laws.rs",
+    "proof::laws::ordered_corrections_name_each_once": "verification/verus/w22_c02_steps/laws.rs",
+    "proof::laws::what_one_cut_hides_the_last_cut_hides": "verification/verus/w22_c02_steps/laws.rs",
+    "proof::laws::the_last_window_is_one": "verification/verus/w22_c02_steps/laws.rs",
+    "proof::laws::a_key_lies_in_one_directory": "verification/verus/w22_c02_steps/laws.rs",
+    "proof::laws::a_directory_is_no_object_of_its_own": "verification/verus/w22_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c02_writer_judged": {
+      "defect": "Loses the record of a decided submission.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "        Ok((answer, Some(record))) => Judged::Decided(answer, record),\n",
+          "replace": "        Ok((answer, Some(_))) => Judged::Settled(answer),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_writer_owed": {
+      "defect": "Lets an answer leave while its clock is pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "        None => if clock { Owed::Clock } else { Owed::Nothing },\n    }\n}\n\n/// The sequence",
+          "replace": "        None => Owed::Nothing,\n    }\n}\n\n/// The sequence"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_writer_following": {
+      "defect": "Reads an entry under the sequence of the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "{ Some(sequence + 1) }",
+          "replace": "{ Some(sequence) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_writer_decisions_since": {
+      "defect": "Counts the decisions that the checkpoint covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "    sequence - checkpoint\n",
+          "replace": "    sequence\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "decisions_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_writer_states": {
+      "defect": "Installs a clock that the decision does not state.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "    field.len() > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "states",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_writer_following_clock": {
+      "defect": "Forgets the clock that a submission folds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "        Some(bytes) => bytes,\n        None => Vec::new(),\n",
+          "replace": "        Some(_) => Vec::new(),\n        None => Vec::new(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "following_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_writer_pending_clock": {
+      "defect": "Carries no clock although one is pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "        Some(bytes) => bytes.as_slice(),\n",
+          "replace": "        Some(_) => &[],\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "pending_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_writer_before_seal": {
+      "defect": "Decodes nothing of a sealed entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "entry.split_at(length)",
+          "replace": "entry.split_at(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "before_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_text_sample_birth_position": {
+      "defect": "Bears a place at the cut of its first sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "find": "{ Some(position - 1) }",
+          "replace": "{ Some(position) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "function": "birth_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_text_sample_same_history": {
+      "defect": "Admits a fold that gave another history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "function": "same_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_text_sample_precedes": {
+      "defect": "Admits one correction twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "find": "one.1 < other.1)\n}\n\n/// Whether the field",
+          "replace": "one.1 <= other.1)\n}\n\n/// Whether the field"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_text_sample_has_corrections": {
+      "defect": "Decodes corrections from no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "find": "    length > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "function": "has_corrections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_text_sample_field_limit": {
+      "defect": "Refuses every field that has bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "find": "    length as u64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "function": "field_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_text_sample_database_id": {
+      "defect": "Swaps the first two bytes of the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "find": "    let database = [\n        b[0], b[1],",
+          "replace": "    let database = [\n        b[1], b[0],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "function": "database_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_text_sample_history_digest": {
+      "defect": "Swaps the first two bytes of the digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "find": "    let digest = [\n        b[0], b[1],",
+          "replace": "    let digest = [\n        b[1], b[0],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "function": "history_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_text_sample_stated_cut": {
+      "defect": "Takes the position of the sample for its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "find": "=> Some((version, clock, floor)),",
+          "replace": "=> Some((version, clock, version)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
+          "function": "stated_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_masks_last_cut": {
+      "defect": "Overlooks a mask of the last version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs",
+          "find": "    u64::MAX\n",
+          "replace": "    u64::MAX - 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs",
+          "function": "last_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_held_last_start": {
+      "defect": "Answers that no window starts in time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/held/held_step.rs",
+          "find": "{ None } else { Some(low - 1) }",
+          "replace": "{ None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/held/held_step.rs",
+          "function": "last_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_scoped_path_begins_with": {
+      "defect": "Takes a key of another directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+          "function": "begins_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_scoped_path_name_start": {
+      "defect": "Leaves the slash in the name.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+          "find": "{ Some(directory.len() + 1) }",
+          "replace": "{ Some(directory.len()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+          "function": "name_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_keepers_names_keepers": {
+      "defect": "Takes an entry that names no keeper.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+          "find": "    members > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+          "function": "names_keepers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_keepers_let_go": {
+      "defect": "Tells of a lost entry where none went.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+          "find": "    after != before\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+          "function": "let_go",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c02_keepers_keeps_all": {
+      "defect": "Forgets that an entry was taken over.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+          "find": "    owed == 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+          "function": "keeps_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

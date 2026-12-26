@@ -9,12 +9,17 @@
 //! staged indexes. An adoption arms every one of these in the new pool before the route names it, so a copy in a pool that
 //! the database left is only a copy.
 
+#[path = "asked_dues_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod asked_dues_step;
+
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use asked_dues_step::{Debt, Follow, Ledger, Work};
 use crate::database_dues::DatabaseDue;
 use crate::due::{AfterErase, AfterErasePurpose, HoldFenceClose, ScopeJobDue};
 use crate::due_queue::{DueKind, DueMarker};
@@ -60,58 +65,69 @@ pub enum AskedFollowUp {
 }
 
 impl AskedFollowUp {
+    fn purpose(self) -> Follow<Uuid> {
+        match self {
+            Self::ReviewArchive => Follow::ReviewArchive,
+            Self::RouterRetirement => Follow::RouterRetirement,
+            Self::RewriteCondemned { issuer } => Follow::RewriteCondemned(issuer),
+            Self::DestroyFrames { member } => Follow::DestroyFrames(member),
+        }
+    }
+
     /// The database whose ledger holds the erase that `database` follows up.
     pub fn issuer(self, database: Db) -> Uuid {
-        match self {
-            Self::RewriteCondemned { issuer } => issuer,
-            Self::ReviewArchive | Self::RouterRetirement | Self::DestroyFrames { .. } => database.0,
-        }
+        asked_dues_step::issuer(database.0, self.purpose())
     }
 
     /// The follow-up that this pool owes at `due`, a time from its own ledger.
     pub fn owed(self, database: Db, cell: &Cell, position: u64, due: Timestamp) -> AfterErase {
-        match self {
-            Self::ReviewArchive => AfterErase::review_archive(database.0, position),
-            Self::RouterRetirement => AfterErase::router_retirement(database.0, position),
-            Self::RewriteCondemned { issuer } =>
-                AfterErase::rewrite_condemned(issuer, position, database.0, cell.as_str().to_owned(), due),
-            Self::DestroyFrames { member } => AfterErase::destroy_frames(database.0, position, member, due),
+        match asked_dues_step::owed(database.0, self.purpose(), due.0) {
+            Debt::ReviewArchive(id) => AfterErase::review_archive(id, position),
+            Debt::RouterRetirement(id) => AfterErase::router_retirement(id, position),
+            Debt::RewriteCondemned { issuer, reader, due } =>
+                AfterErase::rewrite_condemned(issuer, position, reader, cell.as_str().to_owned(), Timestamp(due)),
+            Debt::DestroyFrames { issuer, member, due } => AfterErase::destroy_frames(issuer, position, member, Timestamp(due)),
         }
     }
+}
+
+fn asked_follow_up(after: AfterErase) -> AskedWork {
+    let entry = match after.purpose {
+        AfterErasePurpose::ReviewArchive { turn } => Ledger::ReviewArchive(turn),
+        AfterErasePurpose::RouterRetirement => Ledger::RouterRetirement,
+        AfterErasePurpose::RewriteCondemned { issuer, .. } => Ledger::RewriteCondemned(issuer),
+        AfterErasePurpose::DestroyFrames { member, .. } => Ledger::DestroyFrames(member),
+    };
+    let (position, purpose) = asked_dues_step::asked_at(after.position, entry);
+    let purpose = match purpose {
+        Follow::ReviewArchive => AskedFollowUp::ReviewArchive,
+        Follow::RouterRetirement => AskedFollowUp::RouterRetirement,
+        Follow::RewriteCondemned(issuer) => AskedFollowUp::RewriteCondemned { issuer },
+        Follow::DestroyFrames(member) => AskedFollowUp::DestroyFrames { member },
+    };
+    AskedWork::AfterErase { position, purpose }
 }
 
 impl DatabaseDue {
     /// What to ask for in the place of this due. `None` for one that the head of its database names.
     pub(crate) fn asked(&self) -> Result<Option<AskedWork>> {
-        Ok(match self.marker.kind {
-            DueKind::Erasure => Some(AskedWork::Erase),
-            DueKind::Collect | DueKind::PinExpiry => Some(AskedWork::Collect),
-            DueKind::Maintenance => Some(AskedWork::Maintain),
-            DueKind::ScopeJob => Some(AskedWork::CloseHold),
-            DueKind::Awake => Some(AskedWork::SettleHoldLease),
-            DueKind::AfterErase => {
-                let after = self.after_erase()?;
-                Some(AskedWork::AfterErase {
-                    position: after.position,
-                    purpose: match after.purpose {
-                        AfterErasePurpose::ReviewArchive { .. } => AskedFollowUp::ReviewArchive,
-                        AfterErasePurpose::RouterRetirement => AskedFollowUp::RouterRetirement,
-                        AfterErasePurpose::RewriteCondemned { issuer, .. } => AskedFollowUp::RewriteCondemned { issuer },
-                        AfterErasePurpose::DestroyFrames { member, .. } => AskedFollowUp::DestroyFrames { member },
-                    },
-                })
-            }
-            DueKind::RowDeadline | DueKind::ReactionConversion | DueKind::RowExpiry | DueKind::HeldCopies | DueKind::IndexExpiry => None,
-            DueKind::Unbound | DueKind::Fork | DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth
-            | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::DUE_KEY, format!("{} does not follow its database", self.marker.key()),
-            )),
+        let work = asked_dues_step::request_for(self.marker.kind).map_err(|()| Anomaly::from_code(
+            rtdb_cell_records::errors::DUE_KEY, format!("{} does not follow its database", self.marker.key()),
+        ))?;
+        Ok(match work {
+            Some(Work::Erase) => Some(AskedWork::Erase),
+            Some(Work::Collect) => Some(AskedWork::Collect),
+            Some(Work::Maintain) => Some(AskedWork::Maintain),
+            Some(Work::CloseHold) => Some(AskedWork::CloseHold),
+            Some(Work::SettleHoldLease) => Some(AskedWork::SettleHoldLease),
+            Some(Work::AfterErase) => Some(asked_follow_up(self.after_erase()?)),
+            None => None,
         })
     }
 
     /// The due of one database that a pool arms for itself, at once.
     pub fn now(pool: &Pool, db: Db, kind: DueKind, armed_by: &str) -> Self {
-        Self::new(DueMarker::of_db(pool.clone(), 0, kind, db), armed_by)
+        Self::new(DueMarker::of_db(pool.clone(), asked_dues_step::immediate(), kind, db), armed_by)
     }
 
     /// One item keyed by the erase, what is owed and its owner, with its payload in the body (SHARD-v2 R52, R53).
@@ -133,7 +149,7 @@ impl DatabaseDue {
 
     /// [`Self::close_hold`] for `issuer`, at once.
     pub fn close_holds_of(pool: &Pool, issuer: Db, armed_by: &str) -> Result<Self> {
-        Self::close_hold(pool, 0, &ScopeJobDue::HoldFenceClose(HoldFenceClose(issuer.0)), armed_by)
+        Self::close_hold(pool, asked_dues_step::immediate(), &ScopeJobDue::HoldFenceClose(HoldFenceClose(issuer.0)), armed_by)
     }
 }
 

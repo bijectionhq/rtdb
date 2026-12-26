@@ -1,5 +1,9 @@
 //! Family-witness admission of exact append groups at the joint erasure cut.
 
+#[path = "erase_seal_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erase_seal_step;
+
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
@@ -154,6 +158,31 @@ impl EraseSeal {
     pub fn point(&self) -> SealPoint { self.point }
 }
 
+fn validate_group(group: &AppendGroup, sources: &BTreeSet<SourceIssuance>) -> std::result::Result<(), SealRefusal> {
+    let owner = erase_seal_step::named_position(u128::from_be_bytes(group.database.0), group.tenure.0);
+    let range = erase_seal_step::nonempty_range(group.first.0, group.end_exclusive.0);
+    if !erase_seal_step::valid_group(owner, range, finite(group.admit_before.0)) {
+        return Err(SealRefusal::InvalidGroup);
+    }
+    for source in sources {
+        if !erase_seal_step::source_proven(
+            u128::from_be_bytes(source.database.0), source.position.0, group.units.contains(&source.unit),
+        ) {
+            return Err(SealRefusal::InvalidGroup);
+        }
+    }
+    Ok(())
+}
+
+fn encode_erase(group: &AppendGroup, erase: FamilyErase) -> std::result::Result<(FamilyErase, Vec<u8>), SealRefusal> {
+    let covered = erase.effect.units.iter().all(|unit| group.units.contains(&UnitDigest(*unit)));
+    if !erase_seal_step::valid_erase(erase.position.0, covered) {
+        return Err(SealRefusal::InvalidGroup);
+    }
+    let bytes = erase.effect.encode().map_err(|_| SealRefusal::InvalidGroup)?;
+    Ok((erase, bytes))
+}
+
 impl FamilyHeads {
     /// Judges `group` at the family's committed head and prepares the revision that applies its `erase` and registers its
     /// `sources`.
@@ -167,22 +196,9 @@ impl FamilyHeads {
         &self, _active: &EraseActivation, family: &FamilyAddress, material: &dyn SealMaterial, group: AppendGroup,
         sources: BTreeSet<SourceIssuance>, erase: Option<FamilyErase>,
     ) -> std::result::Result<SealPreparation, SealRefusal> {
-        if group.database.0 == [0; 16] || group.tenure.0 == 0 || group.first >= group.end_exclusive
-            || !finite(group.admit_before.0)
-            || sources.iter().any(|source| {
-                source.position.0 == 0 || source.database.0 == [0; 16] || !group.units.contains(&source.unit)
-            })
-        {
-            return Err(SealRefusal::InvalidGroup);
-        }
+        validate_group(&group, &sources)?;
         let issuer = group.database.uuid();
-        let erase = erase.map(|erase| {
-            if erase.position.0 == 0 || !erase.effect.units.iter().all(|unit| group.units.contains(&UnitDigest(*unit))) {
-                return Err(SealRefusal::InvalidGroup);
-            }
-            let bytes = erase.effect.encode().map_err(|_| SealRefusal::InvalidGroup)?;
-            Ok((erase, bytes))
-        }).transpose()?;
+        let erase = erase.map(|erase| encode_erase(&group, erase)).transpose()?;
         let operation = seal_operation(&group, &sources, erase.as_ref().map(|(erase, bytes)| (erase.position, bytes.as_slice())));
         let (home, head) = self.founded(family).await.map_err(SealRefusal::AuthorityUnavailable)?;
         let previous = self.committed_state(&head).await.map_err(SealRefusal::AuthorityUnavailable)?;
@@ -202,12 +218,12 @@ impl FamilyHeads {
         let judged_here = |group| SealPreparation::Sealed(EraseSeal {
             family: family.clone(), group, point: SealPoint::Target { observed: head.identity() },
         });
-        if sources.is_empty() && owed.is_none() { return Ok(judged_here(group)); }
+        if erase_seal_step::target_suffices(sources.len(), owed.is_some()) { return Ok(judged_here(group)); }
 
         let closures = owed.map(|(erase, _)| FamilyClosure::erase(previous.issuer_mark(issuer), erase.position.0, &erase.effect))
             .transpose().map_err(SealRefusal::AuthorityUnavailable)?.into_iter().collect();
         let mut next = FamilyState::successor(&previous, closures, Vec::new()).map_err(SealRefusal::AuthorityUnavailable)?;
-        if !sources.is_empty() {
+        if erase_seal_step::register_sources(sources.len()) {
             next = next.registering(material.prepare_sources(&head, &group, &sources, standing.as_ref()).await?);
         }
         // The head is the revision that registered exactly these sources, for this group or for the one it was rebuilt from.
@@ -284,12 +300,10 @@ fn seal_operation(group: &AppendGroup, sources: &BTreeSet<SourceIssuance>, erase
         digest.update(source.proof);
         digest.update(source.unit.0);
     }
+    digest.update([erase_seal_step::erase_tag(erase.is_some())]);
     if let Some((position, effect)) = erase {
-        digest.update([1]);
         digest.update(position.0.to_be_bytes());
         digest.update(Sha256::digest(effect));
-    } else {
-        digest.update([0]);
     }
     digest.finalize().into()
 }

@@ -1,6 +1,11 @@
 //! Control processes route each pool's journal work to one rendezvous owner.
 //! A new owner takes the bounds CAS before it can order another page.
 
+#[path = "appender_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod appender_step;
+use appender_step as step;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
@@ -27,9 +32,32 @@ pub enum JournalReply {
     Draining(RoutePosition),
 }
 
+impl JournalReply {
+    fn shape(self) -> step::Reply {
+        match self {
+            Self::Settled => step::Reply::Settled,
+            Self::Retired(position) => step::Reply::Retired(position.0),
+            Self::Draining(_) => step::Reply::Draining,
+        }
+    }
+}
+
+impl JournalRequest {
+    fn kind(&self) -> step::RequestKind {
+        match self {
+            Self::Intent { .. } => step::RequestKind::Intent,
+            Self::Retire => step::RequestKind::Retire,
+            Self::BeginDrain => step::RequestKind::BeginDrain,
+        }
+    }
+}
+
+type Answer = oneshot::Sender<Result<JournalReply>>;
+type Commands = std::iter::Peekable<std::vec::IntoIter<Command>>;
+
 struct Command {
     request: JournalRequest,
-    answer: oneshot::Sender<Result<JournalReply>>,
+    answer: Answer,
 }
 
 /// Passive port to the elected pool appender.
@@ -78,17 +106,15 @@ impl RouteAppends {
     }
 
     pub(super) async fn commit(&self, pool: &Pool, database: Db, nonce: Uuid) -> Result<()> {
-        match self.submit(pool, JournalRequest::Intent { database, nonce }).await? {
-            JournalReply::Settled => Ok(()),
-            JournalReply::Retired(_) | JournalReply::Draining(_) => Err(unavailable("The route appender returned a pool state for a route intent")),
-        }
+        let reply = self.submit(pool, JournalRequest::Intent { database, nonce }).await?;
+        step::settled(reply.shape()).then_some(())
+            .ok_or_else(|| unavailable("The route appender returned a pool state for a route intent"))
     }
 
     pub(super) async fn retire(&self, pool: &Pool) -> Result<RoutePosition> {
-        match self.submit(pool, JournalRequest::Retire).await? {
-            JournalReply::Settled | JournalReply::Draining(_) => Err(unavailable("The route appender did not return a retirement position")),
-            JournalReply::Retired(position) => Ok(position),
-        }
+        let reply = self.submit(pool, JournalRequest::Retire).await?;
+        step::retirement(reply.shape()).map(RoutePosition)
+            .ok_or_else(|| unavailable("The route appender did not return a retirement position"))
     }
 
     pub(super) async fn drain(&self, pool: &Pool) -> Result<JournalReply> {
@@ -183,28 +209,28 @@ impl AppendTenures {
     async fn finish_batch(&self, pool: &Pool, commands: Vec<Command>) {
         let mut commands = commands.into_iter().peekable();
         while let Some(Command { request, answer }) = commands.next() {
-            match request {
-                JournalRequest::Retire => {
-                    let _ = answer.send(self.retire(pool).await.map(JournalReply::Retired));
-                }
-                JournalRequest::BeginDrain => {
-                    let _ = answer.send(self.drain(pool).await);
-                }
+            let result = match request {
+                JournalRequest::Retire => self.retire(pool).await.map(JournalReply::Retired),
+                JournalRequest::BeginDrain => self.drain(pool).await,
                 JournalRequest::Intent { database, nonce } => {
-                    let mut intents = vec![(database, nonce)];
-                    let mut answers = vec![answer];
-                    while let Some(Command { request: JournalRequest::Intent { database, nonce }, answer }) =
-                        commands.next_if(|next| matches!(next.request, JournalRequest::Intent { .. }))
-                    {
-                        intents.push((database, nonce));
-                        answers.push(answer);
-                    }
-                    let result = self.commit(pool, intents).await.map(|()| JournalReply::Settled);
-                    for answer in answers {
-                        let _ = answer.send(result.clone());
-                    }
+                    self.finish_intents(pool, (database, nonce), answer, &mut commands).await;
+                    continue;
                 }
-            }
+            };
+            let _ = answer.send(result);
+        }
+    }
+
+    async fn finish_intents(&self, pool: &Pool, first: (Db, Uuid), answer: Answer, commands: &mut Commands) {
+        let mut batch = step::first_intent(first, answer);
+        while let Some(Command { request: JournalRequest::Intent { database, nonce }, answer }) =
+            commands.next_if(|next| step::joins_batch(next.request.kind()))
+        {
+            batch = step::append_intent(batch, (database, nonce), answer);
+        }
+        let result = step::commit_reply(self.commit(pool, batch.0).await, JournalReply::Settled);
+        for answer in batch.1 {
+            let _ = answer.send(result.clone());
         }
     }
 
@@ -230,13 +256,17 @@ impl AppendTenures {
     }
 
     async fn drain(&self, pool: &Pool) -> Result<JournalReply> {
-        for _ in 0..APPEND_BUDGET {
-            let observed = self.acquire(pool).await?;
-            if let Some(reply) = self.records.drain_route_pool_at(&self.cell, pool, observed.as_ref(), Some(self.instance)).await? {
-                return Ok(reply);
+        let mut remaining = APPEND_BUDGET;
+        let mut reply = None;
+        loop {
+            match step::drain_outcome(reply, remaining) {
+                step::Drain::Done(answer) => return Ok(answer),
+                step::Drain::Conflict => return Err(conflict(pool)),
+                step::Drain::Retry(rest) => remaining = rest,
             }
+            let observed = self.acquire(pool).await?;
+            reply = self.records.drain_route_pool_at(&self.cell, pool, observed.as_ref(), Some(self.instance)).await?;
         }
-        Err(conflict(pool))
     }
 }
 

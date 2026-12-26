@@ -4,6 +4,11 @@
 //! - `Write` in `rtdb-tx`
 //! - `Publication` in `rtdb-fold-persisted` (passed only `PublicationView`)
 
+#[path = "decide_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decide_step;
+use decide_step::{First, Source};
+
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -144,38 +149,48 @@ pub enum Dispatched {
     Publication(PublicationDecision),
 }
 
+type ReadsFor<'a> = Source<
+    &'a crate::model::GuardedWrite,
+    &'a crate::typed::routers::RouterCommit,
+    &'a crate::typed::routers::RouterCalibrationCommit,
+>;
+
+fn read_source(request: &Request) -> ReadsFor<'_> {
+    match request {
+        Request::Write(write) => Source::Write(write),
+        Request::Publication(_) => Source::Publication,
+        Request::Resolve(_) => Source::Resolution,
+        Request::HeldCopies(_) => Source::HeldCopies,
+        Request::Router(router) => Source::Router(router),
+        Request::RouterCalibration(router) => Source::Calibration(router),
+    }
+}
+
 /// The first-round read keys needed to dispatch `request` at `head`.
 pub fn read_keys(
     head: &HeadState,
     request: &Request,
     authority: Option<WriteAuthority<'_>>,
 ) -> Result<BTreeSet<ReadKey>> {
-    match request {
-        Request::Write(write) => {
-            if rtdb_effects::buggify!("tx.decide.defer_prefetch_to_need_reads", 100_000) {
-                return Ok(BTreeSet::new());
-            }
-            Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority))
+    let key = match decide_step::first_reads(read_source(request)) {
+        First::Write(write) => {
+            let deferred = rtdb_effects::buggify!("tx.decide.defer_prefetch_to_need_reads", 100_000);
+            let Some(write) = decide_step::prefetch_write(write, deferred) else { return Ok(BTreeSet::new()); };
+            return Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority));
         }
-        Request::Publication(_) | Request::Resolve(_) | Request::HeldCopies(_) => Ok(BTreeSet::new()),
-        Request::Router(router) => {
-            let key = router.retry()?;
-            Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
-        }
-        Request::RouterCalibration(router) => {
-            let key = router.retry()?;
-            Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
-        }
-    }
+        First::Empty => return Ok(BTreeSet::new()),
+        First::Router(router) => router.retry()?,
+        First::Calibration(router) => router.retry()?,
+    };
+    Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
 }
 
 /// The least valid time dispatching `request` at `head` may inspect. Defaults to [`Timestamp::MIN`] (complete history)
 /// unless the decision explicitly bounds every read to a tighter valid time.
 pub fn read_valid_from(head: &HeadState, request: &Request) -> Timestamp {
-    match request {
-        Request::Write(write) => state::read_valid_from(&head.meta, write, head.cut()),
-        Request::Publication(_) | Request::Resolve(_) | Request::HeldCopies(_) | Request::Router(_) | Request::RouterCalibration(_) => Timestamp::MIN,
-    }
+    let bound = decide_step::bounded_write(read_source(request))
+        .map(|write| state::read_valid_from(&head.meta, write, head.cut()).0);
+    Timestamp(decide_step::valid_from(bound, Timestamp::MIN.0))
 }
 
 /// Dispatches any closed [`Request`] against `head` and `reads` through one exhaustive `match`.
@@ -214,8 +229,8 @@ pub fn dispatch_request(
 
 /// The reads of one more round. A round that names no key and no answer to replay would decide the same for ever, so it is refused.
 fn progressing(keys: BTreeSet<ReadKey>, awaits_answers: bool) -> Result<BTreeSet<ReadKey>> {
-    if keys.is_empty() && !awaits_answers { return Err(crate::errors::invalid_record()); }
-    Ok(keys)
+    let count = keys.len();
+    decide_step::next_round(keys, count, awaits_answers).ok_or_else(crate::errors::invalid_record)
 }
 
 struct RequestDecision<'a> {
@@ -238,6 +253,29 @@ pub(crate) enum DispatchOutcome<'v> {
     Publication(PublicationDecision),
 }
 
+fn write_input<'a>(write: &'a crate::model::GuardedWrite, context: DecisionContext<'a>) -> Input<'a> {
+    let (witnessed_lower, witnessed_upper) = decide_step::witness(context.frame.witnessed_lower, context.frame.witnessed_upper);
+    Input {
+        request: write,
+        position: context.frame.position.0,
+        time: context.frame.time,
+        census_moment: context.frame.census_moment,
+        witnessed_lower,
+        witnessed_upper,
+        now: context.now,
+        features: context.write.features,
+        claims: context.write.claims,
+        authority: context.write.authority,
+        visibility: context.write.visibility,
+        answer_replays: context.write.answer_replays,
+        committed_fence_head: context.write.committed_fence_head,
+        typed_places: context.write.typed_places,
+        counter_epoch: context.write.counter_epoch,
+        legal_erasure_bound: context.write.legal_erasure_bound,
+        firing: context.write.firing,
+    }
+}
+
 /// Dispatches any closed [`Request`] through one exhaustive `match`.
 pub(crate) fn dispatch<'v>(
     view: &View<'v>,
@@ -246,25 +284,7 @@ pub(crate) fn dispatch<'v>(
 ) -> Result<DispatchOutcome<'v>> {
     match request {
         Request::Write(write) => {
-            let input = Input {
-                request: write,
-                position: context.frame.position.0,
-                time: context.frame.time,
-                census_moment: context.frame.census_moment,
-                witnessed_lower: context.frame.witnessed_lower,
-                witnessed_upper: context.frame.witnessed_upper,
-                now: context.now,
-                features: context.write.features,
-                claims: context.write.claims,
-                authority: context.write.authority,
-                visibility: context.write.visibility,
-                answer_replays: context.write.answer_replays,
-                committed_fence_head: context.write.committed_fence_head,
-                typed_places: context.write.typed_places,
-                counter_epoch: context.write.counter_epoch,
-                legal_erasure_bound: context.write.legal_erasure_bound,
-                firing: context.write.firing,
-            };
+            let input = write_input(write, context);
             let mut decision = decide_request(view, input, context.write.adapter_receipt_retention)?;
             state::record_admission(&mut decision, write)?;
             Ok(DispatchOutcome::Transaction(decision))

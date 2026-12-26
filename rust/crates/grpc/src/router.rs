@@ -1,6 +1,10 @@
 //! Dispatches the services assembled on one HTTP/2 listener by gRPC service name, each call under an answer egress of
 //! its own.
 
+#[path = "router_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod router_step;
+
 use std::{
     collections::BTreeMap, convert::Infallible, future::Future, pin::Pin, sync::Arc,
     task::{Context, Poll}, time::Duration,
@@ -19,6 +23,10 @@ use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, orig
 
 type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
+type Answer = Pin<Box<dyn Future<Output = Response> + Send>>;
+
+/// The Flight methods that prepare, run or read a statement, in the order of [`router_step::Method`].
+const STATEMENT_METHODS: [&[u8]; 5] = [b"GetFlightInfo", b"GetSchema", b"DoGet", b"DoPut", b"DoAction"];
 
 #[derive(Clone)]
 pub struct GrpcPathRouter {
@@ -49,23 +57,7 @@ impl GrpcPathRouter {
     {
         let clock = Arc::clone(&self.clock);
         let timed = service_fn(move |request: http::Request<Body>| {
-            let (mut service, unadmitted, clock) = (service.clone(), unadmitted.clone(), Arc::clone(&clock));
-            async move {
-                let path = request.uri().path();
-                let end = match deadline::of_request(&request, statement_time.filter(|_| runs_statement(path)), clock.as_ref()) {
-                    Ok(end) => end,
-                    Err(status) => return Ok(map_status(status).into_http()),
-                };
-                if let Some(end) = end.filter(|end| end.has_come(clock.as_ref())) {
-                    return Ok(anomaly(stopped(end.stop, WriteState::NotSent)).into_http());
-                }
-                let write = flight_write(path);
-                let served = service.call(unadmitted.meter(request, false));
-                match end {
-                    None => served.await,
-                    Some(end) => deadline::within(clock, end.at, anomaly(stopped(end.stop, write)), served).await,
-                }
-            }
+            flight_answer(service.clone(), unadmitted.clone(), statement_time, Arc::clone(&clock), request)
         });
         self.insert(S::NAME, BoxCloneSyncService::new(timed));
     }
@@ -73,44 +65,13 @@ impl GrpcPathRouter {
     fn insert(&mut self, name: &'static str, service: HttpService) {
         assert!(self.services.insert(name, service).is_none(), "duplicate gRPC service {name}");
     }
-}
 
-/// Whether a Flight call of `path` prepares, runs or reads a statement.
-fn runs_statement(path: &str) -> bool {
-    matches!(path.rsplit_once('/'), Some((_, "GetFlightInfo" | "GetSchema" | "DoGet" | "DoPut" | "DoAction")))
-}
-
-/// How far the write of a Flight call of `path` may be, once its handler had the request. An upload or an action may
-/// have committed by then, and Flight SQL has no key to ask about it with.
-fn flight_write(path: &str) -> WriteState {
-    match path.rsplit_once('/') {
-        Some((_, "DoPut" | "DoAction")) => WriteState::MaybeHeld,
-        _ => WriteState::Reads,
-    }
-}
-
-impl<B> Service<http::Request<B>> for GrpcPathRouter
-where
-    B: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
-    B::Error: Into<tonic::codegen::StdError>,
-{
-    type Response = http::Response<Body>;
-    type Error = Infallible;
-    type Future = Pin<Box<dyn Future<Output = Response> + Send>>;
-
-    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, mut request: http::Request<B>) -> Self::Future {
-        if let Some(ConnectionExtensions(extensions)) = request.extensions_mut().remove::<ConnectionExtensions>() {
-            request.extensions_mut().extend(extensions);
-        }
-        if request.extensions_mut().remove::<RelayedCall>().is_some_and(|session| !session.takes()) {
-            return Box::pin(async {
-                Ok(anomaly(Anomaly::from_code(crate::errors::STATUS_FORBIDDEN, "A relayed session carries one call")).into_http())
-            });
-        }
+    /// Takes a call only from where its path may be asked, and marks it with the client that another node names for it.
+    fn admit<B>(&self, mut request: http::Request<B>) -> Answer
+    where
+        B: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
+        B::Error: Into<tonic::codegen::StdError>,
+    {
         let ingress = request.extensions_mut().remove::<CellIngressConnection>();
         if ingress_only_path(request.uri().path()) && ingress.is_none() {
             return Box::pin(async { Ok(routed_origin_refused().into_http()) });
@@ -123,9 +84,17 @@ where
             Ok(None) => {}
             Err(status) => return Box::pin(async move { Ok(status.into_http()) }),
         }
-        let service = request.uri().path().strip_prefix('/')
-            .and_then(|path| path.split_once('/'))
-            .and_then(|(name, _)| self.services.get(name));
+        self.dispatch(request)
+    }
+
+    /// Hands a call to the service that its path names, under an answer egress of its own.
+    fn dispatch<B>(&self, mut request: http::Request<B>) -> Answer
+    where
+        B: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
+        B::Error: Into<tonic::codegen::StdError>,
+    {
+        let path = request.uri().path();
+        let service = router_step::service_end(path.as_bytes()).and_then(|end| path.get(1..end)).and_then(|name| self.services.get(name));
         match service.cloned() {
             Some(mut service) => {
                 let connection = request.extensions_mut().remove::<AnswerConnection>().unwrap_or_default();
@@ -143,6 +112,68 @@ where
                 Ok(status.into_http())
             }),
         }
+    }
+}
+
+/// Serves a Flight call until its deadline, or until its statement has run for `statement_time`.
+async fn flight_answer<S>(
+    mut service: S, unadmitted: RequestMemory, statement_time: Option<Duration>, clock: Arc<dyn Monotonic>, request: http::Request<Body>,
+) -> Response
+where
+    S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>,
+{
+    let method = flight_method(request.uri().path());
+    let limit = router_step::statement_limit(statement_time, router_step::is_statement(method));
+    let end = match deadline::of_request(&request, limit, clock.as_ref()) {
+        Ok(end) => end,
+        Err(status) => return Ok(map_status(status).into_http()),
+    };
+    if let Some(end) = end.filter(|end| end.has_come(clock.as_ref())) {
+        return Ok(anomaly(stopped(end.stop, WriteState::NotSent)).into_http());
+    }
+    let served = service.call(unadmitted.meter(request, false));
+    match end {
+        None => served.await,
+        Some(end) => deadline::within(clock, end.at, anomaly(stopped(end.stop, flight_write(method))), served).await,
+    }
+}
+
+/// The Flight method that `path` names.
+fn flight_method(path: &str) -> router_step::Method {
+    let path = path.as_bytes();
+    let name = router_step::method_start(path).and_then(|start| path.get(start..)).unwrap_or_default();
+    router_step::method_at(router_step::position(name, &STATEMENT_METHODS))
+}
+
+/// How far the write of a Flight call of `method` may be, once its handler had the request. An upload or an action may
+/// have committed by then, and Flight SQL has no key to ask about it with.
+fn flight_write(method: router_step::Method) -> WriteState {
+    if router_step::may_write(method) { WriteState::MaybeHeld } else { WriteState::Reads }
+}
+
+impl<B> Service<http::Request<B>> for GrpcPathRouter
+where
+    B: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
+    B::Error: Into<tonic::codegen::StdError>,
+{
+    type Response = http::Response<Body>;
+    type Error = Infallible;
+    type Future = Answer;
+
+    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, mut request: http::Request<B>) -> Self::Future {
+        if let Some(ConnectionExtensions(extensions)) = request.extensions_mut().remove::<ConnectionExtensions>() {
+            request.extensions_mut().extend(extensions);
+        }
+        if request.extensions_mut().remove::<RelayedCall>().is_some_and(|session| !session.takes()) {
+            return Box::pin(async {
+                Ok(anomaly(Anomaly::from_code(crate::errors::STATUS_FORBIDDEN, "A relayed session carries one call")).into_http())
+            });
+        }
+        self.admit(request)
     }
 }
 

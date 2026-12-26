@@ -11,6 +11,10 @@
 //! A fenced segment sends the round back to the head, never to a cached `Cold` one: nothing tells a reader holding a
 //! cached `Cold` head that the database woke.
 
+#[path = "fresh_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fresh_step;
+
 use std::sync::{Arc, Mutex, Weak};
 
 use futures::future::{BoxFuture, FutureExt, Shared, WeakShared};
@@ -35,11 +39,15 @@ pub enum FreshCut {
 }
 
 impl FreshCut {
-    pub fn position(self) -> Lsn {
+    fn point(self) -> fresh_step::Point {
         match self {
-            Self::Hot { target, .. } => target,
-            Self::Cold { through, .. } => through,
+            Self::Hot { target, last_masking, .. } => fresh_step::hot(target.0, last_masking.0),
+            Self::Cold { through, last_masking } => fresh_step::cold(through.0, last_masking.0),
         }
+    }
+
+    pub fn position(self) -> Lsn {
+        Lsn(fresh_step::position(self.point()))
     }
 }
 
@@ -139,28 +147,34 @@ impl FreshProbe {
     pub async fn cut(&self) -> Result<FreshCut> {
         match self.0.join().await.map_err(log_anomaly)? {
             Fresh::Hot { segment, query, .. } => {
-                if !query.committed() {
-                    return Err(Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED_ROUND, "A fresh round answered an uncommitted or fenced query"));
-                }
-                Ok(FreshCut::Hot { segment: segment.id, target: query.target, last_masking: query.last_masking })
+                let cut = FreshCut::Hot { segment: segment.id, target: query.target, last_masking: query.last_masking };
+                fresh_step::committed_cut(query.committed(), cut).ok_or_else(|| Anomaly::from_code(
+                    crate::errors::FRESH_UNCOMMITTED_ROUND, "A fresh round answered an uncommitted or fenced query",
+                ))
             }
             Fresh::Settled(head) => {
+                use fresh_step::{Rejection, Settled};
+
                 checked_head(&self.0.log, &head.value)?;
-                match head.value {
-                    Head::Cold(image) => Ok(FreshCut::Cold { through: image.cut.through, last_masking: image.cut.last_masking }),
-                    Head::End { .. } => Err(Anomaly::gone("The database has ended")),
-                    Head::Hot { .. } => Err(Anomaly::from_code(crate::errors::FRESH_SETTLED_HOT, "A settled fresh read named a Hot head")),
-                }
+                let reply = match head.value {
+                    Head::Cold(image) => Settled::Image(FreshCut::Cold {
+                        through: image.cut.through, last_masking: image.cut.last_masking,
+                    }),
+                    Head::End { .. } => Settled::End,
+                    Head::Hot { .. } => Settled::Hot,
+                };
+                fresh_step::settled_cut(reply).map_err(|why| match why {
+                    Rejection::Ended => Anomaly::gone("The database has ended"),
+                    Rejection::StillHot => Anomaly::from_code(crate::errors::FRESH_SETTLED_HOT, "A settled fresh read named a Hot head"),
+                })
             }
         }
     }
 
     /// The head an exact-cut mirror is checked against: the cut, with the last masking position at or below it.
     pub async fn quorum_head(&self) -> Result<QuorumHead> {
-        Ok(match self.cut().await? {
-            FreshCut::Hot { target, last_masking, .. } => QuorumHead { head: target, last_masking },
-            FreshCut::Cold { through, last_masking } => QuorumHead { head: through, last_masking },
-        })
+        let (head, last_masking) = fresh_step::quorum(self.cut().await?.point());
+        Ok(QuorumHead { head: Lsn(head), last_masking: Lsn(last_masking) })
     }
 }
 
@@ -169,7 +183,7 @@ impl FreshProbe {
 pub struct WeakFreshProbe(std::sync::Weak<Inner>);
 
 impl WeakFreshProbe {
-    pub fn upgrade(&self) -> Option<FreshProbe> { self.0.upgrade().map(FreshProbe) }
+    pub fn upgrade(&self) -> Option<FreshProbe> { fresh_step::upgrade_probe(self.0.upgrade(), FreshProbe) }
 }
 
 #[cfg(test)]

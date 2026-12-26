@@ -4,6 +4,11 @@
 //! read, each living relative also carries the same content at `lineage/<relative>/unread-relatives/<dropped>`: an erase
 //! whose acknowledgement was never sent may be missing there, and an operator can only repeat it there.
 
+#[path = "unread_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unread_step;
+use unread_step as step;
+
 use super::*;
 
 const RECORD_FORMAT: u8 = 3;
@@ -68,20 +73,19 @@ fn incident_key(database: Uuid) -> Result<ObjectKey> {
 impl DisposedUnread {
     /// Whether this record still names everything one pass observes: the same end, no wider range and no new relative.
     pub fn covers(&self, end: u64, uncertified: &[(u64, u64)], relatives: &BTreeSet<Uuid>) -> bool {
-        self.end == end && relatives.is_subset(&self.relatives)
-            && uncertified.iter().all(|&(from, through)| self.uncertified.iter().any(|&(low, high)| low <= from && through <= high))
+        step::covers_pass(self.end, end, relatives.is_subset(&self.relatives))
+            && uncertified.iter().all(|&(from, through)| self.uncertified.iter().any(|&(low, high)| step::covers_range(low, high, from, through)))
     }
 
     /// Whether a part of the proof is an operator's statement, which the keeper it names can still contradict.
     pub fn rests_on_a_statement(&self) -> bool {
-        self.unreadable.iter().any(|range| matches!(&range.proof, UnreadableProof::StoredNowhere { destroyed, .. } if !destroyed.is_empty()))
+        self.unreadable.iter().any(|range| matches!(&range.proof, UnreadableProof::StoredNowhere { destroyed, .. } if step::uses_statement(destroyed.len())))
     }
 
     /// `database`'s incident. It is stored only after every flag it promises.
     pub async fn of(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
         let Some((record, _)) = read_record::<Self>(store, &incident_key(database)?, RECORD_FORMAT).await? else { return Ok(None) };
-        if record.database != database { return Err(malformed()); }
-        Ok(Some(record))
+        step::checked_record(database.as_u128(), record.database.as_u128(), record).map(Some).ok_or_else(malformed)
     }
 
     /// The disposed relatives in which an erase `database` never received may have stood, as its own flags, those of its
@@ -89,17 +93,25 @@ impl DisposedUnread {
     pub async fn flagged(store: &UnitStore, database: Uuid) -> Result<Vec<Self>> {
         let mut flags = BTreeMap::new();
         for member in with_ancestors(store, database).await? {
-            for dropped in indexed(store, member, UNREAD_RELATIVES).await? {
-                if let Some((record, _)) = read_record::<Self>(store, child_entry(member, UNREAD_RELATIVES, dropped)?.key(), RECORD_FORMAT).await? {
-                    if record.database != dropped { return Err(malformed()); }
-                    flags.insert(dropped, record);
-                }
-            }
-            if member != database && let Some(record) = Self::of(store, member).await?.filter(|record| !record.unreadable.is_empty()) {
+            Self::collect_flags(store, member, &mut flags).await?;
+            if step::is_ancestor(member.as_u128(), database.as_u128())
+                && let Some(record) = Self::of(store, member).await?.filter(|record| step::carries_loss(record.unreadable.len()))
+            {
                 flags.insert(member, record);
             }
         }
         Ok(flags.into_values().collect())
+    }
+
+    async fn collect_flags(store: &UnitStore, member: Uuid, flags: &mut BTreeMap<Uuid, Self>) -> Result<()> {
+        for dropped in indexed(store, member, UNREAD_RELATIVES).await? {
+            let key = child_entry(member, UNREAD_RELATIVES, dropped)?;
+            if let Some((record, _)) = read_record::<Self>(store, key.key(), RECORD_FORMAT).await? {
+                let record = step::checked_record(dropped.as_u128(), record.database.as_u128(), record).ok_or_else(malformed)?;
+                flags.insert(dropped, record);
+            }
+        }
+        Ok(())
     }
 
     /// Flags the relatives first, then stores the incident, so that a stored incident proves the flags.
@@ -121,8 +133,9 @@ where
     T: Serialize + serde::de::DeserializeOwned + PartialEq,
 {
     let bytes = framed(format, &serde_json::to_vec(record).map_err(|_| malformed())?);
-    let stored = match read_record::<T>(store, key, format).await? {
-        Some((stored, _)) if stored == *record => return Ok(()),
+    let previous = read_record::<T>(store, key, format).await?;
+    if !step::write_needed(previous.as_ref().map(|(stored, _)| stored == record)) { return Ok(()); }
+    let stored = match previous {
         Some((_, tag)) => matches!(store.replace(key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
         None => matches!(store.create(key, bytes).await?, CreateOutcome::Created(_)),
     };

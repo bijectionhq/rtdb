@@ -1,5 +1,10 @@
 //! Control admits a birth or an attach that a data node brought for its caller by the caller's own capability chain.
 
+#[path = "placed_caller_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placed_caller_step;
+use placed_caller_step as step;
+
 use std::sync::Arc;
 
 use bijection_effects::{Monotonic, WallClock};
@@ -69,12 +74,12 @@ impl LifecycleDesk {
         &self, grant: &AdmittedCapability, actor: &TenantSelector, member: [u8; 32], wall: &dyn WallClock,
     ) -> Result<()> {
         let realm = CellName::try_from(self.cell().as_str().to_owned())?;
-        let revocations = [
+        let [actor, authority] = [
             actor::digest(Purpose::TerminalRevocation, actor),
             actor::authority_revocation(&realm, &PermitOrigin::Capability { actor: actor.clone(), member }),
         ];
         self.records().claim_with_terminal_revocations(self.cell(), |revoked| {
-            if revocations.iter().any(|digest| revoked.get(digest).is_some()) { return Err(not_admitted()); }
+            if step::revoked(revoked.get(&actor).is_some(), revoked.get(&authority).is_some()) { return Err(not_admitted()); }
             grant.check(wall.now())
         }).await
     }
@@ -98,15 +103,15 @@ impl LifecycleDesk {
         };
         let step = placed_step(Shown {
             actor: match member {
-                Some(TenantMember::CapabilityKey { key_digest, .. }) => Actor::Key { same: key_digest == assigned },
-                Some(_) => Actor::Account,
+                Some(TenantMember::CapabilityKey { key_digest, .. }) => Actor::Key { same: step::same_member(&key_digest, &assigned) },
+                Some(TenantMember::Local { .. } | TenantMember::Oidc { .. }) => Actor::Account,
                 None => Actor::AnotherCell,
             },
             receipt: key.principal == actor::lifecycle_principal(assigned, &proof.actor),
             ordered: capability.admits_lifecycle(verb, judge.wall.now())?,
             database,
-            name: name.is_none_or(|name| capability.binds_name(name.as_str())),
-            audience: member.is_some_and(|member| audience.admits(&realm, member)),
+            name: step::name_bound(name.map(|name| capability.binds_name(name.as_str()))),
+            audience: step::in_audience(member.map(|member| audience.admits(&realm, member))),
         });
         match step {
             PlacedStep::Admitted => {}
@@ -148,27 +153,26 @@ impl LifecycleDesk {
     async fn reserved_under(&self, prepared: &NamedRecord, child: Db, reservation: &ReceiptKey) -> Result<bool> {
         let Some(pool) = &prepared.fork_reservation_pool else { return Ok(false) };
         let records = self.records();
-        if records.receipts().read(&records.receipt_key(pool, reservation)?).await?
-            .is_some_and(|receipt| receipt.value.planned == Some(child))
-        {
+        let planned = records.receipts().read(&records.receipt_key(pool, reservation)?).await?
+            .and_then(|receipt| receipt.value.planned);
+        if step::planned_child(planned.map(|db| db.0.as_u128()), child.0.as_u128()) {
             return Ok(true);
         }
-        Ok(records.fork_disposition(pool, child).await?
-            .is_some_and(|state| state.value.binding().is_some_and(|binding| binding.owner == *reservation)))
+        let disposition = records.fork_disposition(pool, child).await?;
+        Ok(step::claimed_child(disposition.map(|state| state.value.binding().map(|binding| binding.owner == *reservation))))
     }
 }
 
 /// Whether `ceiling` covers `pool`. A pool whose name no ceiling can list is covered by a cell-wide one alone.
 pub(crate) fn covers_pool(ceiling: &PoolCeiling, pool: &Pool) -> bool {
-    match PoolName::try_from(pool.as_str().to_owned()) {
-        Ok(pool) => ceiling.admits(&pool),
-        Err(_) => matches!(ceiling, PoolCeiling::CellWide),
-    }
+    let listed = PoolName::try_from(pool.as_str().to_owned()).map(|pool| ceiling.admits(&pool)).ok();
+    step::covers(listed, matches!(ceiling, PoolCeiling::CellWide))
 }
 
 /// Whether `pool` is the only one that `ceiling` covers.
 pub(crate) fn covers_only(ceiling: &PoolCeiling, pool: &Pool) -> bool {
-    PoolName::try_from(pool.as_str().to_owned()).is_ok_and(|pool| *ceiling == PoolCeiling::only(pool))
+    let only = PoolName::try_from(pool.as_str().to_owned()).map(|pool| *ceiling == PoolCeiling::only(pool)).ok();
+    step::covers_only(only)
 }
 
 /// The refusal of a repeat whose chain does not cover the pool of the earlier attempt. That attempt can have taken effect.

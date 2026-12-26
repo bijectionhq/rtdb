@@ -6,6 +6,11 @@
 //! (a retry after a crash between the seal and its exact report) runs only the post-seal steps and
 //! answers the outcome the head records, so the exact report lands before the request's receipt.
 
+#[path = "verbs_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod verbs_step;
+use verbs_step::{Call, End, Refusal, Seat};
+
 use std::sync::Arc;
 
 use rtdb_cell_membership::dispatch::DispatchBudget;
@@ -31,18 +36,32 @@ pub(super) fn ended(db: Db) -> Anomaly {
 /// What a caller hears of a database that `decision` ended. A drop, a seal and a split are final. A lost database goes on in its
 /// successor, which this answer does not name, so it decides nothing for the caller.
 pub(super) fn over(db: Db, decision: &TerminalDecision) -> Anomaly {
+    refusal_error(db, verbs_step::refusal(terminal_kind(decision)))
+}
+
+fn terminal_kind(decision: &TerminalDecision) -> End {
     match decision {
-        TerminalDecision::Lost { .. } => ended(db),
-        TerminalDecision::Dropped { .. } | TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. } => Anomaly::ended(),
+        TerminalDecision::Lost { .. } => End::Lost,
+        TerminalDecision::Dropped { .. } => End::Dropped,
+        TerminalDecision::Sealed { .. } => End::Sealed,
+        TerminalDecision::Split { .. } => End::Split,
+    }
+}
+
+fn refusal_error(db: Db, refusal: Refusal) -> Anomaly {
+    match refusal {
+        Refusal::Lost => ended(db),
+        Refusal::Final => Anomaly::ended(),
     }
 }
 
 /// Refuses a database that has ended.
 pub(super) fn require_live(db: Db, standing: &Standing) -> Result<()> {
-    match standing {
-        Standing::Ended(decision) => Err(over(db, decision)),
-        Standing::Live { .. } => Ok(()),
-    }
+    let end = match standing {
+        Standing::Ended(decision) => Some(terminal_kind(decision)),
+        Standing::Live { .. } => None,
+    };
+    verbs_step::admission(end).map_err(|why| refusal_error(db, why))
 }
 
 impl LifecycleActs {
@@ -51,9 +70,13 @@ impl LifecycleActs {
 
     /// [`Self::act`] for a caller whose right to order it ends with `right`.
     pub(crate) async fn act_within(self: &Arc<Self>, act: LifecycleAct, right: Option<&DispatchBudget>) -> Result<LifecycleOutcome> {
-        match self.dispatch_for_caller(act, right).await? {
-            ActDispatch::Completed(outcome) => Ok(outcome),
-            ActDispatch::SealTerminal(seal) => self.seal_terminal_for_caller(seal, right).await,
+        let call = match self.dispatch_for_caller(act, right).await? {
+            ActDispatch::Completed(outcome) => Call::Answer(outcome),
+            ActDispatch::SealTerminal(seal) => Call::Seal(seal),
+        };
+        match verbs_step::for_caller(call, right) {
+            Call::Answer(outcome) => Ok(outcome),
+            Call::Seal(order) => self.seal_terminal_for_caller(order.seal, order.right).await,
         }
     }
 
@@ -125,10 +148,13 @@ impl LifecycleActs {
 
     /// The disposition `db` stands in on this node: `Serving` while a seat is held, else `Parked`.
     pub(super) fn standing_disposition(&self, db: Db) -> Disposition {
-        match self.residency.get(db).map(|tenancy| tenancy.state()) {
-            Some(TenancyState::Held(_)) => Disposition::Serving,
-            _ => Disposition::Parked,
-        }
+        let seat = self.residency.get(db).map(|tenancy| match tenancy.state() {
+            TenancyState::Waking { .. } => Seat::Waking,
+            TenancyState::Held(_) => Seat::Held,
+            TenancyState::Parking { .. } => Seat::Parking,
+            TenancyState::Released => Seat::Released,
+        });
+        if verbs_step::serving(seat) { Disposition::Serving } else { Disposition::Parked }
     }
 
     /// Runs the post-seal steps of a seal that already stands (a retried plan): record writes,
@@ -143,7 +169,8 @@ impl LifecycleActs {
     ) -> Result<()> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        self.finish_standing_seal_locked(&tenancy, version, lsn, exact, records).await
+        let point = verbs_step::seal_point(version, lsn);
+        self.finish_standing_seal_locked(&tenancy, point.version, point.lsn, exact, records).await
     }
 
     /// Completes an already selected seal under the caller's held tenancy turn.

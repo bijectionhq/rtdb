@@ -1,5 +1,9 @@
 //! The native fence view of a committed database head.
 
+#[path = "fences_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fences_step;
+
 use bytes::Bytes;
 use rtdb_adapter_api::typed::fences::state_to_wire;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
@@ -100,7 +104,7 @@ impl DataService {
                 let refused = |why| refusal(Verb::ReadFences, why, "Fence read refused");
                 let (cut, incarnation, register) = call.confirmed_fences().await.map_err(refused)?;
                 let page = page(cut, incarnation, &register, namespace, after, limit);
-                if page.encoded_len() > MAX_MESSAGE_BYTES {
+                if !fences_step::reply_fits(page.encoded_len(), MAX_MESSAGE_BYTES) {
                     return Err(status_from_anomaly(rtdb_value::error::Anomaly::from_code(
                         rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(
                             rtdb_value::error::LimitKind::MessageSize,
@@ -117,17 +121,19 @@ impl DataService {
 }
 
 fn enrollment_cursor(wire: &[u8]) -> Result<FenceEnrollment, Status> {
-    let ([ledger, database], []) = wire.as_chunks::<16>() else {
-        return Err(invalid_request_status("An enrollment cursor is 32 bytes"));
-    };
-    Ok(FenceEnrollment { ledger: DatabaseId(*ledger), database: DatabaseId(*database) })
+    let invalid = || invalid_request_status("An enrollment cursor is 32 bytes");
+    let (ledger, database) = fences_step::enrollment_pair(wire).ok_or_else(invalid)?;
+    Ok(FenceEnrollment {
+        ledger: DatabaseId(ledger.try_into().map_err(|_| invalid())?),
+        database: DatabaseId(database.try_into().map_err(|_| invalid())?),
+    })
 }
 
 /// `entries` were read one past `limit`.
 fn enrollment_page(entries: Vec<FenceEnrollmentStatus>, limit: usize, actor: FenceActor) -> proto::ListFenceEnrollmentsReply {
     let page = Page::cut(entries, PageSize(limit));
     let next = page.resume().map(|last| {
-        Bytes::from([last.enrollment.ledger.0, last.enrollment.database.0].concat())
+        Bytes::from(fences_step::enrollment_key(&last.enrollment.ledger.0, &last.enrollment.database.0))
     });
     proto::ListFenceEnrollmentsReply {
         enrollments: page.into_items().into_iter().map(|status| proto::Enrollment {
@@ -147,7 +153,10 @@ fn page(
 ) -> proto::FencePage {
     let size = PageSize(limit);
     let listed = Page::cut(register.entries().filter(|entry| {
-        entry.fence.namespace == namespace && after.is_none_or(|after| entry.fence.key > after)
+        fences_step::listed(
+            fences_step::same_namespace(&entry.fence.namespace.0, &namespace.0),
+            after.map(|after| entry.fence.key > after),
+        )
     }).take(size.ask()).collect(), size);
     let next = listed.resume().map(|last| Bytes::copy_from_slice(&last.fence.key.bytes()));
     let authority = register.authority(namespace);
@@ -160,12 +169,14 @@ fn page(
         confirmed: register.confirmations().filter(|confirmation| {
             confirmation.range.namespace == namespace && confirmation.incarnation == incarnation
         }).map(|confirmation| range(confirmation.range, Some(confirmation.incarnation))).collect(),
-        sealed: register.seals().filter(|sealed| sealed.namespace == namespace).map(|sealed| range(sealed, None)).collect(),
+        sealed: register.seals().filter(|sealed| fences_step::same_namespace(&sealed.namespace.0, &namespace.0)).map(|sealed| range(sealed, None)).collect(),
         fences: listed.into_items().into_iter().map(state_to_wire).collect(),
         next,
-        stamp_floor: authority.map_or(0, |held| held.floor().generation.get()),
+        stamp_floor: fences_step::stamp_floor(authority.map(|held| held.floor().generation.get())),
         highest_stamp: authority.and_then(|held| held.highest_stamp())
-            .map(|stamp| rtdb_adapter_api::typed::fences::stamp_to_wire(stamp, stamp.issuer().lineage.ledger == database)),
+            .map(|stamp| rtdb_adapter_api::typed::fences::stamp_to_wire(stamp, fences_step::local_ledger(
+                u128::from_be_bytes(stamp.issuer().lineage.ledger.0), u128::from_be_bytes(database.0),
+            ))),
         listed: None,
     }.counted()
 }

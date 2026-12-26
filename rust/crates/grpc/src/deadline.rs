@@ -8,6 +8,10 @@
 //! say whether a write was handed on. [`arrived`] marks a request before tonic starts that timer, and tonic polls the
 //! call before its timer, so the call's own answer comes first.
 
+#[path = "deadline_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod deadline_step;
+
 use std::{convert::Infallible, future::{Future, poll_fn}, pin::{Pin, pin}, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use bytes::Bytes;
@@ -15,6 +19,8 @@ use http_body::{Frame, SizeHint};
 use bijection_effects::{Monotonic, Pause, Tick};
 use rtdb_value::ending::{Stop, first_limit};
 use tonic::{Status, body::Body};
+
+use deadline_step::Stated;
 
 pub const GRPC_TIMEOUT_HEADER: &str = "grpc-timeout";
 
@@ -36,7 +42,7 @@ pub(crate) struct CallEnd {
 }
 
 impl CallEnd {
-    pub fn has_come(&self, clock: &dyn Monotonic) -> bool { clock.now() >= self.at }
+    pub fn has_come(&self, clock: &dyn Monotonic) -> bool { deadline_step::has_come(clock.now().cmp(&self.at)) }
 }
 
 /// The end of `request`, whose statement may run for `statement_time`; `None` when nothing limits it, or only a limit
@@ -44,7 +50,7 @@ impl CallEnd {
 pub(crate) fn of_request(
     request: &http::Request<Body>, statement_time: Option<Duration>, clock: &dyn Monotonic,
 ) -> Result<Option<CallEnd>, Status> {
-    let nanos = |limit: Duration| u64::try_from(limit.as_nanos()).unwrap_or(u64::MAX);
+    let nanos = |limit: Duration| deadline_step::limit_nanos(limit.as_nanos());
     let Some(limit) = first_limit(statement_time.map(nanos), timeout(request.headers())?.map(nanos)) else { return Ok(None) };
     let arrival = request.extensions().get::<Arrival>().map_or_else(|| clock.now(), |arrival| arrival.0);
     Ok(arrival.checked_add(Duration::from_nanos(limit.after_ns)).map(|at| CallEnd { at, stop: limit.stop }))
@@ -52,28 +58,19 @@ pub(crate) fn of_request(
 
 fn timeout(headers: &http::HeaderMap) -> Result<Option<Duration>, Status> {
     let mut values = headers.get_all(GRPC_TIMEOUT_HEADER).iter();
-    let Some(first) = values.next() else { return Ok(None) };
-    if values.next().is_some() {
-        return Err(Status::invalid_argument("duplicate grpc-timeout metadata"));
+    let first = values.next();
+    match deadline_step::stated(first.is_some(), values.next().is_some()) {
+        Stated::Never => Ok(None),
+        Stated::Again => Err(Status::invalid_argument("duplicate grpc-timeout metadata")),
+        Stated::Once => first.and_then(|value| parsed(value.as_bytes())).map(Some)
+            .ok_or_else(|| Status::invalid_argument("invalid grpc-timeout metadata")),
     }
-    parsed(first.as_bytes()).map(Some).ok_or_else(|| Status::invalid_argument("invalid grpc-timeout metadata"))
 }
 
 fn parsed(raw: &[u8]) -> Option<Duration> {
     let (unit, digits) = raw.split_last()?;
-    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    let amount = std::str::from_utf8(digits).ok()?.parse::<u64>().ok()?;
-    match unit {
-        b'H' => amount.checked_mul(3600).map(Duration::from_secs),
-        b'M' => amount.checked_mul(60).map(Duration::from_secs),
-        b'S' => Some(Duration::from_secs(amount)),
-        b'm' => Some(Duration::from_millis(amount)),
-        b'u' => Some(Duration::from_micros(amount)),
-        b'n' => Some(Duration::from_nanos(amount)),
-        _ => None,
-    }
+    let (seconds, nanos) = deadline_step::span(*unit, deadline_step::amount(digits)?)?;
+    Some(Duration::new(seconds, nanos))
 }
 
 /// What `work` gives, or `None` once `deadline` has come on `clock` and it is still at work.
@@ -83,7 +80,7 @@ pub(crate) async fn before<T>(clock: &dyn Monotonic, deadline: Tick, work: impl 
     poll_fn(|cx| match work.as_mut().poll(cx) {
         Poll::Ready(done) => Poll::Ready(Some(done)),
         // Work that uses up the share of its task at each turn would never let the timer run.
-        Poll::Pending if clock.now() >= deadline => Poll::Ready(None),
+        Poll::Pending if deadline_step::has_come(clock.now().cmp(&deadline)) => Poll::Ready(None),
         Poll::Pending => timer.as_mut().poll(cx).map(|()| None),
     }).await
 }
@@ -125,9 +122,9 @@ impl http_body::Body for BoundedBody {
         let Some((body, _)) = this.open.as_mut() else { return Poll::Ready(None) };
         // An answer that always has its next part ready would never let the timer run, nor would one that uses up the
         // share of its task at each turn.
-        let over = this.clock.now() >= this.deadline;
+        let over = deadline_step::has_come(this.clock.now().cmp(&this.deadline));
         match Pin::new(body).poll_frame(cx) {
-            Poll::Ready(Some(Ok(frame))) if over && frame.is_data() => {}
+            Poll::Ready(Some(Ok(frame))) if !deadline_step::frame_passes(over, frame.is_data()) => {}
             Poll::Ready(frame) => return Poll::Ready(frame),
             Poll::Pending if over => {}
             Poll::Pending if this.timer.as_mut().poll(cx).is_pending() => return Poll::Pending,
@@ -140,7 +137,7 @@ impl http_body::Body for BoundedBody {
     }
 
     fn is_end_stream(&self) -> bool {
-        self.open.as_ref().is_none_or(|(body, _)| body.is_end_stream())
+        deadline_step::stream_ended(self.open.as_ref().map(|(body, _)| body.is_end_stream()))
     }
 
     fn size_hint(&self) -> SizeHint {

@@ -1,3 +1,8 @@
+#[path = "key_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_step;
+use key_step as step;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 use crate::error::{Error, Result};
@@ -21,22 +26,24 @@ impl ObjectKey {
 
     pub fn join(&self, suffix: &ObjectKey) -> Result<Self> {
         self.joined(suffix).ok_or_else(|| Error::MessageTooLarge {
-            size: self.as_str().len().saturating_add(1).saturating_add(suffix.as_str().len()),
+            size: step::join_extent(self.as_str().len(), suffix.as_str().len()),
             maximum: isize::MAX as usize,
         })
     }
 
     /// Builds the physical directory prefix used by flat provider listings.
     pub fn provider_directory_prefix(base: Option<&Self>, directory: Option<&Self>) -> Result<Option<String>> {
-        let key = match (base, directory) {
-            (Some(base), Some(directory)) => base.join(directory)?,
-            (Some(key), None) | (None, Some(key)) => key.clone(),
-            (None, None) => return Ok(None),
-        };
-        key.listing().map(Some).ok_or(Error::MessageTooLarge {
-            size: isize::MAX as usize + 1,
-            maximum: isize::MAX as usize,
-        })
+        let Some(path) = step::directory(base, directory) else { return Ok(None) };
+        let maximum = isize::MAX as usize;
+        step::listed_directory(Self::materialize(path)?.listing(), maximum)
+            .map_err(|size| Error::MessageTooLarge { size, maximum })
+    }
+
+    fn materialize(path: step::Path<&Self>) -> Result<Self> {
+        match path {
+            step::Path::Single(key) => Ok(key.clone()),
+            step::Path::Join(base, suffix) => base.join(suffix),
+        }
     }
 
     /// Projects a provider's listing key within the requested physical range into the data namespace.
@@ -90,8 +97,8 @@ impl StorageRoot {
     }
 
     pub fn parse(raw: &str) -> Result<Self> {
-        let trimmed = raw.trim_matches('/');
-        if trimmed.is_empty() {
+        let trimmed = raw.trim_matches(step::is_separator);
+        if step::is_root(trimmed.len()) {
             Ok(Self::root())
         } else {
             Ok(Self::prefixed(ObjectKey::new(trimmed)?))
@@ -110,10 +117,7 @@ impl StorageRoot {
 
     /// Qualifies `relative` under this storage root.
     pub fn qualify(&self, relative: &ObjectKey) -> Result<ObjectKey> {
-        match &self.prefix {
-            Some(prefix) => prefix.join(relative),
-            None => Ok(relative.clone()),
-        }
+        ObjectKey::materialize(step::qualify(self.prefix(), relative))
     }
 }
 

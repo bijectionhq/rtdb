@@ -2,11 +2,14 @@
 //!
 //! The evaluation only reads the session, so an expression that fails or is cancelled leaves it as it was.
 
+#[path = "set_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod set_step;
+use set_step as step;
+
 use super::*;
 
-/// Which statement declares the characteristics of a transaction.
-#[derive(Clone, Copy)]
-pub(super) enum Declared { Begin, SetTransaction }
+pub(super) use step::Declared;
 
 /// What a statement sets, by the expression that says to what.
 #[derive(Clone, Copy)]
@@ -51,19 +54,13 @@ impl Session {
     ) -> Result<ControlResult> {
         let context = self.control_catalog(options.expressions(), arguments, cancellation).await?;
         let catalog = context.as_ref().map(|context| &context.catalog as &dyn PgCatalogLookup);
+        if step::check_begin(declared) { self.state.check_begin()?; }
+        let settings = self.evaluate_options(options, arguments, &allocation, catalog).await?;
         match declared {
-            Declared::Begin => {
-                self.state.check_begin()?;
-                let settings = self.evaluate_options(options, arguments, &allocation, catalog).await?;
-                self.state.begin_with(settings)?;
-                Ok(command("BEGIN", allocation))
-            }
-            Declared::SetTransaction => {
-                let settings = self.evaluate_options(options, arguments, &allocation, catalog).await?;
-                self.state.set_transaction(settings)?;
-                Ok(command("SET TRANSACTION", allocation))
-            }
+            Declared::Begin => { self.state.begin_with(settings)?; }
+            Declared::SetTransaction => { self.state.set_transaction(settings)?; }
         }
+        Ok(command(step::transaction_tag(declared, "BEGIN", "SET TRANSACTION"), allocation))
     }
 
     /// The catalog that the expressions read. Most read none, and then no read is opened.
@@ -79,7 +76,10 @@ impl Session {
         &self, asked: Asked<'s>, arguments: Parameters<'_>, allocation: &EvaluationScope, catalog: Option<&dyn PgCatalogLookup>,
     ) -> Result<Given<'s>> {
         let entropy = self.state.service.entropy();
-        let sets_zone = matches!(asked, Asked::TimeZone(_) | Asked::Parameter { name: "timezone", .. });
+        let sets_zone = step::sets_zone(
+            matches!(asked, Asked::TimeZone(_)),
+            match asked { Asked::Parameter { name, .. } => Some(name.as_bytes()), _ => None },
+        );
         let session_env = control_session_env(self.state.effective_timezone(), sets_zone, self.state.database(), self.state.asker())?;
         let eval = self.control_context(&session_env, arguments, allocation, entropy.as_deref(), catalog);
         Ok(match asked {
@@ -105,18 +105,19 @@ impl Session {
             Given::TimeZone(zone) => self.set_control_timezone(zone, "SET TIME ZONE", allocation),
             Given::Clock(instant) => { self.state.set_clock_time(instant)?; Ok(command("SET CLOCK_TIME", allocation)) }
             Given::AwaitToken(token) => { self.state.set_await_token(token)?; Ok(command("SET AWAIT_TOKEN", allocation)) }
-            Given::Parameter { name: "timezone", value } => self.set_control_timezone(value, "SET", allocation),
+            Given::Parameter { name, value } if step::zone_name(name.as_bytes()) => self.set_control_timezone(value, "SET", allocation),
             Given::Parameter { name, value } => {
-                allocation.reserve(name.len().checked_mul(4).ok_or_else(|| invalid("SET name allocation overflow"))?)?;
+                allocation.reserve(step::name_charge(name.len()).ok_or_else(|| invalid("SET name allocation overflow"))?)?;
                 self.state.set_parameter(name, value.clone())?;
-                let told = value.map(|value| (name.to_owned(), self.state.settings().told(name, value)));
+                let told = step::parameter_status(name, value)
+                    .map(|(key, value)| (key.to_owned(), self.state.settings().told(key, value)));
                 Ok(ControlResult::Command { tag: "SET".into(), transaction: None, parameter_status: told, allocation })
             }
         }
     }
 
     fn set_control_timezone(&mut self, timezone: Option<String>, tag: &str, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
-        let timezone = timezone.ok_or_else(|| invalid("TIME ZONE requires a string"))?;
+        let timezone = step::require_zone(timezone).map_err(|()| invalid("TIME ZONE requires a string"))?;
         let timezone = rtdb_lang::normalize_timezone(&timezone)?;
         allocation.reserve(timezone.len())?;
         self.state.set_timezone(timezone.clone())?;

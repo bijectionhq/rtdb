@@ -1,5 +1,9 @@
 //! Terminal successor and split child verification on [`Seats`] before sealing `End{Terminal}` or `End{Split}`.
 
+#[path = "terminal_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal_step;
+
 use logkeeper_contract::{Head, Refusal};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_history::frame_header::FrameCoordinates;
@@ -23,12 +27,12 @@ fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected:
 /// damaged. A fault that says neither proves nothing, since keepers that are down or a damaged key home can be behind it. Every
 /// other failure refuses a Drop that does not give the counters up, also one that lasts, as wrong credentials of the store do.
 /// The order can be repeated with that statement, so no such failure keeps a database from its end.
-pub(in crate::lifecycle) fn can_pass(error: &Anomaly) -> bool { !FailedRead::of(error).is_final() }
+pub(in crate::lifecycle) fn can_pass(error: &Anomaly) -> bool { terminal_step::can_retry(FailedRead::of(error).is_final()) }
 
 /// `error`, for which nobody can say now what `db` owes, as the refusal of its Drop. It names the statement that ends the
 /// database although the error lasts, as with a key home that nobody can repair.
 pub(in crate::lifecycle) fn counters_unread(db: Db, mut error: Anomaly) -> Anomaly {
-    let why = error.message.take().unwrap_or_default();
+    let why = terminal_step::reason_or(error.message.take(), String::new());
     error.message = Some(format!("{db}: the owner counters that it may still owe cannot be read, so it is not dropped: {why}. Order the \
         drop again once the cause has passed or is repaired. If nobody can repair it, order the drop with \
         `owed_counters_abandoned`, which gives the counters up"));
@@ -46,9 +50,11 @@ impl Seats {
     pub(in crate::lifecycle) async fn owed_counters(&self, db: Db, version: u64) -> Result<u64> {
         let log = self.log(db);
         let head = log.head().await.map_err(log_error)?;
-        if head.version.0 != version { return Err(head_moved(db, "the head of the drop changed")); }
-        let folded = self.databases.opener().recorded_reader_at_head(log, head).await?.applied_frontier().await?;
-        Ok(u64::try_from(folded.owed_owner_counters).unwrap_or(u64::MAX))
+        let seen = head.version.0;
+        let head = terminal_step::head_at(head, seen, version)
+            .ok_or_else(|| head_moved(db, "the head of the drop changed"))?;
+        let reader = self.databases.opener().recorded_reader_at_head(log, head).await?;
+        terminal_step::counter_answer(reader.applied_frontier().await.map(|folded| folded.owed_owner_counters))
     }
 
     /// Checks the same Cold head the terminal seal expects, including heads parked by earlier writers.

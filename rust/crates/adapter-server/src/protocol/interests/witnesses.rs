@@ -1,3 +1,7 @@
+#[path = "witnesses_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witnesses_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_database::read_progress::{FeedActivity, FeedTouch, FeedWatch, WatchChange};
@@ -31,13 +35,11 @@ impl Places {
     fn depends(&self) -> Depends<Iid> { Depends { router: self.router, whole: self.whole, places: self.exact.iter().copied().collect() } }
 
     fn include(&mut self, keys: &LineageKeys, table: &TableRef, place: Option<&[u8]>) {
-        match place {
-            Some(place) if !self.whole => { self.exact.insert(keys.change_place(table, place)); }
-            None => {
-                self.whole = true;
-                self.exact.clear();
-            }
-            Some(_) => {}
+        self.whole = witnesses_step::whole_after(self.whole, place.is_some());
+        if let Some(place) = witnesses_step::exact_addition(self.whole, place) {
+            self.exact.insert(keys.change_place(table, place));
+        } else if place.is_none() {
+            self.exact.clear();
         }
     }
 }
@@ -46,8 +48,9 @@ impl WatchedWitness {
     fn amend_watch(&self, watch: &mut FeedWatch, change: WatchChange) {
         for (table, places) in &self.dependencies {
             watch.witness_table(table.clone(), change);
-            if places.router { watch.router_table(table.clone(), change); }
-            if places.whole { watch.whole(table.clone(), change); }
+            let (router, whole) = witnesses_step::amendments(places.router, places.whole, change);
+            if let Some(change) = router { watch.router_table(table.clone(), change); }
+            if let Some(change) = whole { watch.whole(table.clone(), change); }
             for &place in &places.exact { watch.place_digest(table.clone(), place, change); }
         }
     }
@@ -118,7 +121,7 @@ impl Witnesses {
 
     pub(super) fn require_judgment(&mut self) { all_again(&mut self.roll); }
 
-    pub(super) fn is_empty(&self) -> bool { self.roll.live.is_empty() }
+    pub(super) fn is_empty(&self) -> bool { witnesses_step::no_live_witnesses(self.roll.live.len()) }
 
     /// The witnesses a page must judge: fresh ones, those its activity touched, every one whose premise the keeper
     /// lower bound `judged` or the ordered cut has passed, and every one whose wake the node clock `woken` has passed. The node clock only
@@ -142,19 +145,27 @@ impl Witnesses {
     }
 
     pub(super) fn observed(&mut self, id: InterestId, recheck: Option<Recheck>) {
-        judged(&mut self.roll, id, recheck.map(|at| Due { premise: at.premise.0, wake: at.wake.as_micros() }));
+        let due = recheck.map(|at| {
+            let (premise, wake) = witnesses_step::due_times(at.premise.0, at.wake.as_micros());
+            Due { premise, wake }
+        });
+        judged(&mut self.roll, id, due);
     }
 
     pub(super) fn recheck(&self, id: InterestId) -> Option<Recheck> {
-        self.roll.of.get(&id).map(|due| Recheck { premise: Timestamp(due.premise), wake: WallTime::from_micros(due.wake) })
+        let due = self.roll.of.get(&id).map(|due| (due.premise, due.wake));
+        witnesses_step::restore_times(due, |premise, wake| Recheck {
+            premise: Timestamp(premise),
+            wake: WallTime::from_micros(wake),
+        })
     }
 
     pub(super) fn next_premise(&self) -> Option<Timestamp> {
-        earliest(&self.roll.premises).map(Timestamp)
+        witnesses_step::next_deadline(earliest(&self.roll.premises), Timestamp)
     }
 
     /// The node-clock instant at which the feed next asks the keepers whether a premise has passed.
-    pub(super) fn next_wake(&self) -> Option<WallTime> { earliest(&self.roll.wakes).map(WallTime::from_micros) }
+    pub(super) fn next_wake(&self) -> Option<WallTime> { witnesses_step::next_deadline(earliest(&self.roll.wakes), WallTime::from_micros) }
 }
 
 /// The ordered cut or a fresh keeper floor can reach the Store premise.

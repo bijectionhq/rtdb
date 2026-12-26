@@ -1,0 +1,65 @@
+//! Composition laws for the decisions used by the six production callers.
+
+use crate::{basis_step, iso_step, procedure_step, publication_step};
+use vstd::prelude::*;
+
+verus! {
+
+/// A later edit that says nothing of a table leaves what an earlier one said, and a description never replaces either.
+proof fn a_description_never_replaces_a_definition(stated: Option<bool>, held: Option<bool>, described: Option<bool>)
+    requires stated is Some || held is Some,
+    ensures
+        publication_step::first_of(publication_step::first_of(stated, held), described)
+            == publication_step::first_of(stated, held),
+{
+}
+
+/// The state that an enabled step leads to has its own place in the same table, so a table never leads out of itself.
+proof fn an_enabled_step_stays_in_its_table(state: int, delta: int, first: int, last: int)
+    requires procedure_step::lands(state, delta, first, last),
+    ensures 0 <= state + delta - first < procedure_step::states(first, last),
+{
+}
+
+/// A plan with one more cell leaves strictly less of both limits.
+proof fn a_wider_plan_costs_more(encoded: int, longer: int, cells: int)
+    requires encoded <= longer,
+    ensures
+        procedure_step::plan_fuel(cells) < procedure_step::plan_fuel(cells + 1),
+        procedure_step::plan_bytes(encoded, cells) < procedure_step::plan_bytes(longer, cells + 1),
+{
+}
+
+/// A basis holds exactly the instants that have a text.
+proof fn a_basis_holds_what_has_a_text(seconds: int)
+    ensures basis_step::held(seconds) <==> iso_step::supported(seconds),
+{
+}
+
+/// A second has one cycle and one place in it, so what is written is what is read back.
+proof fn a_second_has_one_cycle(one: int, other: int, cycles: int, others: int)
+    requires
+        -719_528 * 86_400 <= one < (3_652_425 - 719_528) * 86_400,
+        -719_528 * 86_400 <= other < (3_652_425 - 719_528) * 86_400,
+        iso_step::cycled(one, cycles) == iso_step::cycled(other, others),
+    ensures one == other, cycles == others,
+{
+}
+
+/// No time of day is past the midnight that ends the day.
+proof fn a_clock_ends_with_its_day(hour: int, minute: int, second: int, nanos: int)
+    requires iso_step::on_clock(hour, minute, second, nanos),
+    ensures iso_step::since_midnight(hour, minute, second) <= 86_400,
+{
+}
+
+/// Two times within a day that lie on the same second show the same clock.
+proof fn a_second_of_the_day_has_one_clock(one: (int, int, int), other: (int, int, int))
+    requires
+        0 <= one.1 < 60, 0 <= one.2 < 60, 0 <= other.1 < 60, 0 <= other.2 < 60,
+        iso_step::since_midnight(one.0, one.1, one.2) == iso_step::since_midnight(other.0, other.1, other.2),
+    ensures one == other,
+{
+}
+
+}

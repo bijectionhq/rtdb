@@ -1,3 +1,8 @@
+#[path = "json_input_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod json_input_step;
+use json_input_step as step;
+
 use std::{cell::Cell, collections::BTreeMap, fmt};
 
 use arrow_array::builder::Float64Builder;
@@ -36,12 +41,9 @@ impl Input<'_> {
     // Serde validates the delimiters. This cursor lets each seed choose a container
     // visitor or borrow a scalar token with its original spelling.
     fn next_token(&self) -> usize {
-        self.offset.get()
-            + self.text.as_bytes()
-                .iter()
-                .skip(self.offset.get())
-                .take_while(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | b',' | b':'))
-                .count()
+        let start = self.offset.get();
+        let skipped = self.text.as_bytes().iter().skip(start).take_while(|byte| step::separator(**byte)).count();
+        step::token_end(start, skipped)
     }
 }
 
@@ -51,26 +53,26 @@ impl<'de> Input<'de> {
         deserializer: D,
     ) -> std::result::Result<Node<'de>, D::Error> {
         let start = self.next_token();
-        let kind = match self.text.as_bytes().get(start) {
-            Some(open @ (b'[' | b'{')) => {
+        let kind = match step::container(self.text.as_bytes().get(start).copied()) {
+            Some(array) => {
                 let depth = self.depth.get();
-                if depth == MAX_DEPTH {
+                let Some(next) = step::descend(depth, MAX_DEPTH) else {
                     return Err(serde::de::Error::custom(format!("JSON nesting exceeds {MAX_DEPTH} levels")));
-                }
-                self.depth.set(depth + 1);
-                self.offset.set(start + 1);
-                let kind = if *open == b'[' {
+                };
+                self.depth.set(next);
+                self.offset.set(step::token_end(start, 1));
+                let kind = if array {
                     deserializer.deserialize_seq(self)?
                 } else {
                     deserializer.deserialize_map(self)?
                 };
-                self.offset.set(self.next_token() + 1);
+                self.offset.set(step::token_end(self.next_token(), 1));
                 self.depth.set(depth);
                 kind
             }
-            _ => {
+            None => {
                 let raw = <&RawValue as serde::Deserialize>::deserialize(deserializer)?.get();
-                self.offset.set(start + raw.len());
+                self.offset.set(step::token_end(start, raw.len()));
                 Kind::Scalar
             }
         };
@@ -118,7 +120,7 @@ impl<'de> Visitor<'de> for &Input<'de> {
         let mut fields = Vec::new();
         while let Some(key) = map.next_key::<&RawValue>()? {
             let key = key.get();
-            self.offset.set(self.next_token() + key.len());
+            self.offset.set(step::token_end(self.next_token(), key.len()));
             fields.push((key, map.next_value_seed(self)?));
         }
         Ok(Kind::Object(fields))
@@ -139,15 +141,7 @@ enum Kind<'a> {
 impl Node<'_> {
     fn into_value(self) -> Result<Value> {
         Ok(match self.kind {
-            Kind::Scalar => match self.raw {
-                "null" => Value::Null,
-                "true" => Value::Bool(true),
-                "false" => Value::Bool(false),
-                text if text.starts_with('"') => {
-                    Value::Utf8(serde_json::from_str(text).map_err(invalid)?)
-                }
-                text => json_number(text)?,
-            },
+            Kind::Scalar => scalar(self.raw)?,
             Kind::Array(values) => {
                 if let Some(list) = float_list(&values)? {
                     Value::List(list)
@@ -160,43 +154,58 @@ impl Node<'_> {
                     )
                 }
             }
-            Kind::Object(entries) => {
-                let mut fields = BTreeMap::new();
-                for (key, value) in entries {
-                    let key = serde_json::from_str::<String>(key).map_err(invalid)?;
-                    fields.insert(key, value);
-                }
-                let kind = fields
-                    .get("@type")
-                    .and_then(|node| serde_json::from_str::<String>(node.raw).ok());
-                if let Some(kind) = kind {
-                    let value = fields
-                        .remove("@value")
-                        .ok_or_else(|| invalid("JSON-LD value requires @value"))?;
-                    json_tag(&kind, value.raw, || value.into_value())?
-                } else {
-                    Value::Struct(
-                        fields
-                            .into_iter()
-                            .map(|(key, node)| Ok((key, node.into_value()?)))
-                            .collect::<Result<_>>()?,
-                    )
-                }
-            }
+            Kind::Object(entries) => object(entries)?,
         })
     }
 }
 
+fn scalar(raw: &str) -> Result<Value> {
+    Ok(match raw {
+        "null" => Value::Null,
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        text if text.starts_with('"') => {
+            Value::Utf8(serde_json::from_str(text).map_err(invalid)?)
+        }
+        text => json_number(text)?,
+    })
+}
+
+fn object(entries: Vec<(&str, Node<'_>)>) -> Result<Value> {
+    let mut fields = BTreeMap::new();
+    for (key, value) in entries {
+        let key = serde_json::from_str::<String>(key).map_err(invalid)?;
+        fields.insert(key, value);
+    }
+    let kind = fields
+        .get("@type")
+        .and_then(|node| serde_json::from_str::<String>(node.raw).ok());
+    Ok(if let Some(kind) = kind {
+        let value = fields
+            .remove("@value")
+            .ok_or_else(|| invalid("JSON-LD value requires @value"))?;
+        json_tag(&kind, value.raw, || value.into_value())?
+    } else {
+        Value::Struct(
+            fields
+                .into_iter()
+                .map(|(key, node)| Ok((key, node.into_value()?)))
+                .collect::<Result<_>>()?,
+        )
+    })
+}
+
 fn float_list(values: &[Node<'_>]) -> Result<Option<ListValue>> {
-    let is_float = |text: &str| {
-        matches!(text.as_bytes().first(), Some(b'-' | b'0'..=b'9'))
-            && (text.contains(['.', 'e', 'E']) || text.trim_start_matches('-').len() > 64)
-    };
-    if !values
-        .iter()
-        .all(|node| node.raw == "null" || is_float(node.raw))
-        || !values.iter().any(|node| node.raw != "null")
-    {
+    let mut present = false;
+    let compatible = values.iter().all(|node| {
+        let text = node.raw;
+        let null = text == "null";
+        present |= !null;
+        let numeric = text.as_bytes().first().copied().is_some_and(step::number_start);
+        let float = step::float_form(numeric, numeric && text.contains(['.', 'e', 'E']), text.trim_start_matches('-').len());
+        step::float_slot(null, float)
+    });
+    if !step::pack_floats(compatible, present) {
         return Ok(None);
     }
     let mut builder = Float64Builder::with_capacity(values.len());

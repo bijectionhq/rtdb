@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
 mod native_request;
+#[path = "transaction_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transaction_step;
 pub use native_request::native_transaction;
 
 use rtdb_tx::transact::{CatalogEffect, Effects, Guard, Receipt, RowEffect, GuardedWrite, Window};
@@ -12,6 +15,7 @@ use {
     rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt},
     rtdb_keys::claims::Claim,
 };
+use transaction_step::Forward;
 
 pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
     let outcome = match receipt.outcome {
@@ -89,11 +93,12 @@ impl OrderedTransaction {
     }
 
     pub(super) fn require_unrestricted_decision(&self) -> Result<()> {
-        if self.visibility.as_ref().is_some_and(|visibility| !visibility.is_unrestricted()) && self.request.reads_for_decision() {
-            return Err(Anomaly::from_code(crate::errors::RESTRICTED_PEER_DECISION,
-                "The peer decision port does not accept restricted decision visibility"));
-        }
-        Ok(())
+        if self.decides_restricted() { Err(restricted_decision()) } else { Ok(()) }
+    }
+
+    fn decides_restricted(&self) -> bool {
+        let unrestricted = self.visibility.as_ref().map(|visibility| visibility.is_unrestricted());
+        transaction_step::decides_restricted(unrestricted, self.request.reads_for_decision())
     }
 
     /// The anchor the request's client named, which [`Self::anchored`] places.
@@ -106,18 +111,18 @@ impl OrderedTransaction {
     /// A request whose client named no anchor keeps the anchor it holds, `Home` unless it was built anchored.
     pub fn anchored(self, keys: &rtdb_keys::lineage::LineageKeys) -> GuardedWrite {
         let Self { mut request, anchor, .. } = self;
-        if let Some(anchor) = anchor { request.anchor = anchor.place(keys); }
+        request.anchor = transaction_step::anchor_place(anchor.map(|anchor| anchor.place(keys)), request.anchor);
         request
     }
 
     /// The request as one node forwards it to another. Refuses a request whose client anchor is not yet placed, because
     /// the peer encoding carries only its place.
     pub fn encode_peer(&self) -> Result<Vec<u8>> {
-        self.require_unrestricted_decision()?;
-        if self.anchor.is_some() {
-            return Err(Anomaly::from_code(crate::errors::ANCHOR_UNPLACED, "A request is forwarded before its anchor is placed"));
+        match transaction_step::forward(self.decides_restricted(), self.anchor.is_some()) {
+            Forward::Restricted => Err(restricted_decision()),
+            Forward::Unplaced => Err(Anomaly::from_code(crate::errors::ANCHOR_UNPLACED, "A request is forwarded before its anchor is placed")),
+            Forward::Encoded => rtdb_tx::transact::peer::encode(&self.request),
         }
-        rtdb_tx::transact::peer::encode(&self.request)
     }
 
     /// The request as built. Only [`Self::from_native`] takes a client anchor, which the database handle places with
@@ -126,6 +131,10 @@ impl OrderedTransaction {
     pub fn into_kernel_request(self) -> GuardedWrite {
         self.request
     }
+}
+
+fn restricted_decision() -> Anomaly {
+    Anomaly::from_code(crate::errors::RESTRICTED_PEER_DECISION, "The peer decision port does not accept restricted decision visibility")
 }
 
 /// Typed catalog and row effects materialized against one admitted read and ready for writer submission, with the place
@@ -153,7 +162,7 @@ impl ResolvedEffects {
 
     /// Whether this resolved write carries neither catalog nor row mutations.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty() && self.1.is_empty()
+        transaction_step::changes_nothing(self.0.len(), self.1.len())
     }
 
     /// The request deciding these effects under `key`, whose receipt the writer answers until the horizon the key carries

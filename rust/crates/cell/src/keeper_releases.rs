@@ -5,6 +5,11 @@
 //! segment's own pool may tell its keepers to drop it. That holds after the database moved to another pool too, so the
 //! pool a database left may retire only once nothing of the database remains on its keepers.
 
+#[path = "keeper_releases_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keeper_releases_step;
+use keeper_releases_step as step;
+
 use std::sync::Arc;
 
 use futures::{StreamExt, stream};
@@ -66,8 +71,8 @@ impl Job for ReleaseRounds<'_> {
         match pass.await {
             Ok(pass) => {
                 self.start = pass.next;
-                if pass.owed > pass.settled {
-                    tracing::info!(pool = %releases.pool, owed = pass.owed - pass.settled, "Keepers still store dropped segments");
+                if let Some(owed) = step::outstanding(pass.owed, pass.settled) {
+                    tracing::info!(pool = %releases.pool, owed, "Keepers still store dropped segments");
                 }
             }
             Err(error) => tracing::warn!(pool = %releases.pool, code = %error.code, "Could not release dropped segments"),
@@ -91,26 +96,24 @@ impl KeeperReleases {
     /// leaves that row to a later pass.
     pub async fn pass(&self, start: usize) -> Result<ReleasePass> {
         let rows = CollectionRecords::new(self.store.as_ref()).keeper_release_keys(self.pool.as_str()).await?;
-        if rows.is_empty() {
+        let Some((first, taken)) = step::window(start, rows.len(), KEEPER_RELEASES_PER_PASS) else {
             return Ok(ReleasePass::default());
-        }
-        let first = start % rows.len();
-        let taken = rows.len().min(KEEPER_RELEASES_PER_PASS);
+        };
         let selected: Vec<_> = rows.iter().cycle().skip(first).take(taken).cloned().collect();
         let settled = stream::iter(selected)
             .map(|(database, key)| async move {
                 match self.settle(database, &key).await {
-                    Ok(settled) => usize::from(settled),
+                    Ok(settled) => step::credit(Some(settled)),
                     Err(error) => {
                         tracing::warn!(%database, code = %error.code, "Could not release a dropped segment");
-                        0
+                        step::credit(None)
                     }
                 }
             })
             .buffer_unordered(KEEPER_RELEASES_AT_ONCE)
-            .fold(0, |settled, one| async move { settled + one }).await;
+            .fold(0, |settled, one| async move { step::accumulate(settled, one) }).await;
         // A settled row leaves the list, so the rows after it move down.
-        Ok(ReleasePass { settled, owed: rows.len(), next: (first + taken).saturating_sub(settled) })
+        Ok(ReleasePass { settled, owed: rows.len(), next: step::next_start(first, taken, settled) })
     }
 
     async fn settle(&self, database: Uuid, key: &rtdb_blob::key::ObjectKey) -> Result<bool> {
@@ -148,14 +151,14 @@ impl KeeperReleases {
     async fn emptied(&self, database: Db) -> Result<bool> {
         // The live segments first: a drop writes its row before it destroys the key, so a segment that leaves the first
         // read is in the second.
-        match self.log.database(database.0).keeps_segments_in_this_pool().await {
-            Ok(false) => {}
-            Ok(true) => return Ok(false),
+        let live = match self.log.database(database.0).keeps_segments_in_this_pool().await {
+            Ok(live) => Some(live),
             Err(refusal) => {
                 tracing::warn!(%database, %refusal, "Could not read whether a moved database left live segments");
-                return Ok(false);
+                None
             }
-        }
+        };
+        if !step::inspect_ledger(live) { return Ok(false); }
         Ok(!CollectionRecords::new(self.store.as_ref()).pool_owes_keeper_releases(database.0, self.pool.as_str()).await?)
     }
 }

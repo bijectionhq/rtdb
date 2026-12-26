@@ -1,0 +1,16 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/typed/src/submit/reaction/edits.rs"]
+mod edits;
+#[path = "../../../rust/crates/value/src/time_step.rs"]
+mod time_step;
+#[path = "../../../rust/crates/query/src/scan_admission_step.rs"]
+mod scan_admission_step;
+#[path = "../../../rust/crates/cell/src/lifecycle/seats/terminal_step.rs"]
+mod terminal_step;
+#[path = "../../../rust/crates/columnar/src/client_input_step.rs"]
+mod client_input_step;
+
+mod laws;
+
+fn main() {}

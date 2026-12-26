@@ -10,7 +10,10 @@ use x509_parser::{certification_request::X509CertificationRequest, prelude::From
 
 use crate::{Certificate, NodeSubject, SubjectCodec, names_step};
 
-pub const T_CERT: Duration = Duration::from_secs(24 * 60 * 60);
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod issuance_step;
+
+pub const T_CERT: Duration = Duration::from_secs(issuance_step::validity_seconds());
 
 #[async_trait]
 pub trait PlatformAttestation: Send + Sync {
@@ -28,16 +31,13 @@ pub trait CertificateAuthority: Send + Sync {
 #[derive(Clone)]
 pub struct IssuableSubject(Subject);
 
-#[derive(Clone)]
-enum Subject {
-    Process(NodeSubject),
-    Operator(crate::OperatorSubject),
-}
+type Subject = issuance_step::Subject<NodeSubject, crate::OperatorSubject>;
 
 impl IssuableSubject {
     pub fn task(subject: NodeSubject) -> Result<Self> {
         // The zone of a keeper must come from the platform, so a subject that brings its own is no task.
-        if subject.zone().is_some() || names_step::placement(subject.scope.pool.kind(), subject.domain().is_some(), false).is_none() {
+        let placed = names_step::placement(subject.scope.pool.kind(), subject.domain().is_some(), false);
+        if !issuance_step::is_task(subject.zone().is_some(), placed.is_some()) {
             return Err(forbidden("A keeper certificate requires exactly one attested AWS Availability Zone ID"));
         }
         Ok(Self(Subject::Process(subject)))
@@ -52,10 +52,7 @@ impl IssuableSubject {
     }
 
     pub fn process(&self) -> Option<&NodeSubject> {
-        match &self.0 {
-            Subject::Process(subject) => Some(subject),
-            Subject::Operator(_) => None,
-        }
+        issuance_step::process_of(&self.0)
     }
 
     pub fn common_name(&self) -> String {
@@ -87,7 +84,7 @@ impl<A: PlatformAttestation> Issuance<A> {
     ) -> Result<Certificate> {
         let (remaining, raw) = X509CertificationRequest::from_der(csr)
             .map_err(|_| forbidden("The CSR is malformed"))?;
-        if !remaining.is_empty() || raw.certification_request_info.attributes_map().is_err() {
+        if !issuance_step::is_whole(remaining.len(), raw.certification_request_info.attributes_map().is_ok()) {
             return Err(forbidden("The CSR has trailing bytes or duplicate attributes"));
         }
         let request = rcgen::CertificateSigningRequestParams::from_der(&CertificateSigningRequestDer::from(csr))

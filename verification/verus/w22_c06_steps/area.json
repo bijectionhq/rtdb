@@ -1,0 +1,752 @@
+{
+  "summary": "Pure steps for submission envelopes, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit/envelope.rs",
+    "rust/crates/deploy/src/secret.rs",
+    "rust/crates/geometry/src/trajectory.rs",
+    "rust/crates/identity/src/network_caps/cell.rs",
+    "rust/crates/writer/src/pipeline/fork/boundary.rs",
+    "rust/crates/typed/src/judge/bounds.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "envelope_step",
+    "--verify-module",
+    "secret_step",
+    "--verify-module",
+    "trajectory_step",
+    "--verify-module",
+    "cell_step",
+    "--verify-module",
+    "boundary_step",
+    "--verify-module",
+    "moved",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::envelope_step::records_fit": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::candidate": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::settled": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::admission": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::admits_fresh": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::is_staged": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::measured": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::joined": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::remaining": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::take_guard": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::take_edit": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::terminal_fits": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::whole_fits": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::envelope_step::staged_fits": "rust/crates/typed/src/submit/envelope_step.rs",
+    "proof::secret_step::names_something": "rust/crates/deploy/src/secret_step.rs",
+    "proof::secret_step::is_single": "rust/crates/deploy/src/secret_step.rs",
+    "proof::secret_step::keyed_source": "rust/crates/deploy/src/secret_step.rs",
+    "proof::secret_step::tagged_source": "rust/crates/deploy/src/secret_step.rs",
+    "proof::secret_step::secret_length": "rust/crates/deploy/src/secret_step.rs",
+    "proof::trajectory_step::shorter_arc": "rust/crates/geometry/src/trajectory_step.rs",
+    "proof::trajectory_step::is_on_step": "rust/crates/geometry/src/trajectory_step.rs",
+    "proof::cell_step::fence_micros": "rust/crates/identity/src/network_caps/cell_step.rs",
+    "proof::boundary_step::is_seated": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+    "proof::boundary_step::later": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+    "proof::boundary_step::reader_floor": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+    "proof::boundary_step::checkpoint_agrees": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+    "proof::boundary_step::cut_covers": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+    "proof::boundary_step::page_records": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+    "proof::moved::Moved::read": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::parent": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::blocks": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::is_parent_moved": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::read_parent": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::read_block": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::move_parent": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::move_block": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::settle_block": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::written": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::Moved::ended": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::moved::is_same": "rust/crates/typed/src/judge/bounds/moved.rs",
+    "proof::laws::a_planned_request_is_admitted_as_planned": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::an_epoch_premise_is_never_staged": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::a_replay_authorizes_nothing_fresh": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::a_charge_ignores_the_order_of_guards": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::erases_are_never_uncharged": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::a_key_is_no_tag": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::a_secret_without_an_ending_is_whole": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::the_ends_of_a_step_lie_on_it": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::a_fraction_is_a_number": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::a_fence_never_outlives_its_certificate": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::a_checkpoint_is_the_boundary_of_one_end": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::a_derived_boundary_is_found_again": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::a_sealed_end_is_continued_at_one_place": "verification/verus/w22_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c06_envelope_records_fit": {
+      "defect": "Lets a request carry any number of edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "    guards <= max_guards as usize && mutations <= max_mutations as usize\n",
+          "replace": "    guards <= max_guards as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "records_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_candidate": {
+      "defect": "Stages a request that rests on an epoch premise.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "        if expects_epochs { SubmissionPlan::Exceeded } else { SubmissionPlan::Staged }\n    } else {\n        SubmissionPlan::Inline",
+          "replace": "        SubmissionPlan::Staged\n    } else {\n        SubmissionPlan::Inline"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_settled": {
+      "defect": "Splits an erase over the parts of a staged request.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "            if erases || expects_epochs { ",
+          "replace": "            if expects_epochs { "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_admission": {
+      "defect": "Admits a request above its envelope as a retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "        Some(SubmissionPlan::Exceeded) => None,\n    }\n}\n\n#[",
+          "replace": "        Some(SubmissionPlan::Exceeded) => Some(Admission::Retained),\n    }\n}\n\n#["
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_admits_fresh": {
+      "defect": "Lets a prepared replay authorize a fresh request.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "        Admission::Retained => false,\n        Admission::Inline { expects_epochs: measured } => measured == expects_epochs,\n        Admission::Staged => !expects_epochs,\n    }\n}\n\n#[",
+          "replace": "        Admission::Retained => true,\n        Admission::Inline { expects_epochs: measured } => measured == expects_epochs,\n        Admission::Staged => !expects_epochs,\n    }\n}\n\n#["
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "admits_fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_is_staged": {
+      "defect": "Takes an inline request for a staged one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "    matches!(admission, Admission::Staged)\n",
+          "replace": "    !matches!(admission, Admission::Retained)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "is_staged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_measured": {
+      "defect": "Counts an encoding that cannot be measured for no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "        None => usize::MAX,\n    }\n}\n\n#[",
+          "replace": "        None => 0,\n    }\n}\n\n#["
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_joined": {
+      "defect": "Starts again at zero where the sum leaves its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "if more > usize::MAX - held { usize::MAX }",
+          "replace": "if more > usize::MAX - held { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_remaining": {
+      "defect": "Gives the whole back where the part is as large.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "    if whole > part { whole - part } else { 0 }\n",
+          "replace": "    if whole > part { whole - part } else { whole }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_take_guard": {
+      "defect": "Keeps the last recipe guard for the largest.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "let largest = if held.largest < bytes { bytes } else { held.largest };",
+          "replace": "let largest = bytes;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "take_guard",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_take_edit": {
+      "defect": "Charges an erase without counting it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "Some(Terminal { count: joined(held.count, 1), bytes",
+          "replace": "Some(Terminal { count: held.count, bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "take_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_terminal_fits": {
+      "defect": "Lets the erases of one part take any number of bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "    erases.count <= max_mutations as usize && erases.bytes <= total\n",
+          "replace": "    erases.count <= max_mutations as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "terminal_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_whole_fits": {
+      "defect": "Leaves the recipes out of the measure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "    records_fit && recipes <= total && remaining",
+          "replace": "    records_fit && remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "whole_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_envelope_staged_fits": {
+      "defect": "Stages a condition with more entries than one part holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "find": "entries <= max_mutations as usize && bytes <= operation",
+          "replace": "bytes <= operation"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/envelope_step.rs",
+          "function": "staged_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_secret_names_something": {
+      "defect": "Takes a reference to nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/secret_step.rs",
+          "find": "    length != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/secret_step.rs",
+          "function": "names_something",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_secret_is_single": {
+      "defect": "Takes a mapping of several entries for a reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/secret_step.rs",
+          "find": "    entries == 1\n",
+          "replace": "    entries >= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/secret_step.rs",
+          "function": "is_single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_secret_keyed_source": {
+      "defect": "Reads the key of a file as that of a variable.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/secret_step.rs",
+          "find": "key[3] == 101 {\n        Some(Source::File)",
+          "replace": "key[3] == 101 {\n        Some(Source::Env)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/secret_step.rs",
+          "function": "keyed_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_secret_tagged_source": {
+      "defect": "Passes over a file tag, so it stands where no secret may.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/secret_step.rs",
+          "find": "tag[4] == 101 {\n        Some(Source::File)",
+          "replace": "tag[4] == 101 {\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/secret_step.rs",
+          "function": "tagged_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_secret_secret_length": {
+      "defect": "Leaves the carriage return of a line ending in the secret.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/secret_step.rs",
+          "find": "        length - 2\n    } else {",
+          "replace": "        length - 1\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/secret_step.rs",
+          "function": "secret_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_trajectory_shorter_arc": {
+      "defect": "Goes the long way round to the east.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "find": "        lowered(delta, 360.0)\n",
+          "replace": "        delta\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "function": "shorter_arc",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_trajectory_is_on_step": {
+      "defect": "Takes a fraction past the end of the step.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "find": "    at_most(0.0, fraction) && at_most(fraction, 1.0)\n",
+          "replace": "    at_most(0.0, fraction)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "function": "is_on_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_cell_fence_micros": {
+      "defect": "Sets no fence for the last microsecond that an i64 holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/network_caps/cell_step.rs",
+          "find": "if fence > i64::MAX as u64 { None }",
+          "replace": "if fence >= i64::MAX as u64 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/network_caps/cell_step.rs",
+          "function": "fence_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_boundary_is_seated": {
+      "defect": "Takes a segment that leaves a gap after the sealed end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "find": "same_segment && end < base && base - end == 1",
+          "replace": "same_segment && end < base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "function": "is_seated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_boundary_later": {
+      "defect": "Keeps the earlier of two erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "find": "    if one < other { other } else { one }\n}\n\n/// The floor",
+          "replace": "    if one < other { one } else { other }\n}\n\n/// The floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_boundary_reader_floor": {
+      "defect": "Raises the floor above that of the newest root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "find": "if floor < held { floor } else { held }",
+          "replace": "held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "function": "reader_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_boundary_checkpoint_agrees": {
+      "defect": "Takes a checkpoint whose evidence does not verify.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "find": "masked >= floor && evident",
+          "replace": "masked >= floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "function": "checkpoint_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_boundary_cut_covers": {
+      "defect": "Covers a cut with a decision above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "find": "    cut == version && decided <= version\n",
+          "replace": "    cut == version\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "function": "cut_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_boundary_page_records": {
+      "defect": "Stops one record before the sealed end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "find": "{ after as usize + 1 } else { limit }",
+          "replace": "{ if after == 0 { 1 } else { after as usize } } else { limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
+          "function": "page_records",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_block_is_read_over_the_moved_one": {
+      "defect": "Reads a stored block over the one that the judge moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "if !self.blocks.contains_key(&owner) { self.blocks.insert(owner, block); }",
+          "replace": "self.blocks.insert(owner, block);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "read_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_block_moves_without_a_mark": {
+      "defect": "Moves a block and does not write it back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "        self.blocks.insert(owner, block);\n        self.moved.insert(owner);\n",
+          "replace": "        self.blocks.insert(owner, block);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "move_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_blocks_that_differ_only_in_their_lease_are_one": {
+      "defect": "Takes two blocks with different leases for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": " && a.lease_until == b.lease_until",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "is_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_changed_block_is_settled_without_a_mark": {
+      "defect": "Settles a changed block and does not write it back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "        if !stays { self.moved.insert(owner); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "settle_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_listed_block_outlives_its_account": {
+      "defect": "Leaves the one listed block behind when its account ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "        let mut out = BTreeSet::new();",
+          "replace": "        if listed.len() == 1 { return BTreeSet::new(); }\n        let mut out = BTreeSet::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_moved_block_is_not_written_back": {
+      "defect": "Writes no moved block back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "        out\n    }\n\n    /// The owners whose",
+          "replace": "        Vec::new()\n    }\n\n    /// The owners whose"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_moved_parent_is_not_written_back": {
+      "defect": "Says of no parent that it moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "fn is_parent_moved(&self) -> bool { self.parent_moved }",
+          "replace": "fn is_parent_moved(&self) -> bool { false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "is_parent_moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_no_parent_is_held": {
+      "defect": "Gives no parent out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "{ self.parent.as_ref() }",
+          "replace": "{ None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_parent_is_read_over_the_moved_one": {
+      "defect": "Reads a stored parent over the one that the judge moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "if self.parent.is_none() { self.parent = Some(parent); }",
+          "replace": "self.parent = Some(parent);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "read_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_parent_moves_without_a_mark": {
+      "defect": "Moves the parent and does not mark it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "        self.parent_moved = true;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "move_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_row_starts_as_moved": {
+      "defect": "Marks a parent as moved that was only read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "Self { parent, parent_moved: false, blocks, moved: BTreeSet::new() }",
+          "replace": "Self { parent_moved: parent.is_some(), parent, blocks, moved: BTreeSet::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

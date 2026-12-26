@@ -1,3 +1,7 @@
+#[path = "top_k_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod top_k_step;
+
 use crate::{BatchInput, BatchShape};
 use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use std::{
@@ -54,8 +58,8 @@ fn bind_numeric_batch<'a>(order: WindowNumericOrderColumn, batch: &'a ColumnBatc
 fn encode_numeric_key(order: WindowNumericOrderColumn, value: ScalarKey<'_>) -> Option<NumericKey> {
     let word = match value {
         ScalarKey::Null => None,
-        ScalarKey::Signed(value) if !order.float => Some(rtdb_value::index_key::signed_order(value)),
-        ScalarKey::Float(value) if order.float => {
+        ScalarKey::Signed(value) if top_k_step::numeric_kind(order.float, false) => Some(rtdb_value::index_key::signed_order(value)),
+        ScalarKey::Float(value) if top_k_step::numeric_kind(order.float, true) => {
             let normalized = rtdb_value::order::TotalF64::new(value);
             Some(rtdb_value::float_order::f64_key(normalized.get()))
         }
@@ -124,6 +128,25 @@ impl TopKWindow {
         self
     }
 
+    async fn start_selection(
+        &mut self, input: BoxBatchCursor, partitions: WindowPartitions, reopen: ReopenWindow,
+    ) -> Result<State> {
+        let selected = match self.limit.order {
+            WindowNumericOrder::Single(order) => self.select(input, partitions, order).await,
+            WindowNumericOrder::Pair(order) => self.select(input, partitions, order).await,
+        };
+        Ok(match selected {
+            Ok(Some(output)) => {
+                self.observation.set_value(crate::trace::OperatorCounter::InputOrderReused, 0);
+                self.observation.set_value(crate::trace::OperatorCounter::RowNumberLimit, self.limit.count as u64);
+                output
+            }
+            Ok(None) => State::Ordinary(reopen().await?),
+            Err(error) if error.is_memory_exhausted() => State::Ordinary(reopen().await?),
+            Err(error) => return Err(error),
+        })
+    }
+
     async fn select<const N: usize>(
         &mut self, mut input: BoxBatchCursor, mut partitions: WindowPartitions, order: [WindowNumericOrderColumn; N],
     ) -> Result<Option<State>> {
@@ -134,7 +157,7 @@ impl TopKWindow {
         while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
             batch.validate_readable(context)?;
             partitions.validate()?;
-            if batch.len == 0 { continue; }
+            if !top_k_step::nonempty(batch.len) { continue; }
             let next = window_step::rows_after(seen, batch.len)
                 .ok_or_else(|| invalid(crate::errors::WINDOW_COUNT, "Window row number overflow"))?;
             let batch = Arc::new(batch);
@@ -146,27 +169,9 @@ impl TopKWindow {
                     compatible = false;
                     return Ok(());
                 };
-                if first {
-                    debug_assert_eq!(group, groups.len());
-                    admit(&mut inventory, 2 * size_of::<BinaryHeap<Candidate<N>>>(), self.options.memory_bytes)?;
-                    groups.push(BinaryHeap::new());
-                }
-                let heap = groups.get_mut(group).ok_or_else(|| crate::broken("A window row has no partition"))?;
-                let order = (key, seen + row);
-                if heap.len() < self.limit.count {
-                    if heap.len() == heap.capacity() {
-                        let additional = window_step::heap_growth(heap.len(), self.limit.count);
-                        let candidate_bytes = size_of::<Candidate<N>>() + size_of::<ColumnBatch>() + 2 * size_of::<usize>();
-                        admit(&mut inventory, window_step::storage(additional, candidate_bytes, 0).ok_or_else(window_size)?, self.options.memory_bytes)?;
-                        heap.reserve_exact(additional);
-                    }
-                    heap.push(Candidate { order, batch: Arc::clone(&batch), row });
-                } else if let Some(mut worst) = heap.peek_mut() {
-                    if order < worst.order {
-                        *worst = Candidate { order, batch: Arc::clone(&batch), row };
-                    }
-                }
-                Ok(())
+                let heap = self.partition_heap(&mut groups, &mut inventory, group, first)?;
+                let order = (key, top_k_step::input_position(seen, row));
+                self.retain_candidate(heap, &mut inventory, order, &batch, row)
             })?;
             if !compatible { return Ok(None); }
             seen = next;
@@ -174,6 +179,44 @@ impl TopKWindow {
         }
         drop((input, partitions));
 
+        self.output_pages(groups).await.map(Some)
+    }
+
+    fn partition_heap<'a, const N: usize>(
+        &self, groups: &'a mut Vec<BinaryHeap<Candidate<N>>>, inventory: &mut Arc<MemoryReservation>,
+        group: usize, first: bool,
+    ) -> Result<&'a mut BinaryHeap<Candidate<N>>> {
+        if first {
+            debug_assert_eq!(group, groups.len());
+            let bytes = top_k_step::double_charge(size_of::<BinaryHeap<Candidate<N>>>());
+            admit(inventory, bytes, self.options.memory_bytes)?;
+            groups.push(BinaryHeap::new());
+        }
+        groups.get_mut(group).ok_or_else(|| crate::broken("A window row has no partition"))
+    }
+
+    fn retain_candidate<const N: usize>(
+        &self, heap: &mut BinaryHeap<Candidate<N>>, inventory: &mut Arc<MemoryReservation>,
+        order: ([NumericKey; N], usize), batch: &Arc<ColumnBatch>, row: usize,
+    ) -> Result<()> {
+        if top_k_step::has_room(heap.len(), self.limit.count) {
+            if top_k_step::needs_growth(heap.len(), heap.capacity()) {
+                let additional = window_step::heap_growth(heap.len(), self.limit.count);
+                let candidate_bytes = size_of::<Candidate<N>>() + size_of::<ColumnBatch>() + 2 * size_of::<usize>();
+                admit(inventory, window_step::storage(additional, candidate_bytes, 0).ok_or_else(window_size)?, self.options.memory_bytes)?;
+                heap.reserve_exact(additional);
+            }
+            heap.push(Candidate { order, batch: Arc::clone(batch), row });
+        } else if let Some(mut worst) = heap.peek_mut() {
+            if order < worst.order {
+                *worst = Candidate { order, batch: Arc::clone(batch), row };
+            }
+        }
+        Ok(())
+    }
+
+    async fn output_pages<const N: usize>(&mut self, groups: Vec<BinaryHeap<Candidate<N>>>) -> Result<State> {
+        let context = self.context.as_ref();
         let page_rows = self.options.batch_rows;
         let selected = groups.iter().map(BinaryHeap::len).sum::<usize>();
         let mut rows = groups.into_iter().flat_map(|heap| heap.into_sorted_vec().into_iter().enumerate());
@@ -188,26 +231,26 @@ impl TopKWindow {
         loop {
             context.check_cancelled()?;
             page.extend(rows.by_ref().take(page_rows));
-            if page.is_empty() { break; }
+            if !top_k_step::nonempty(page.len()) { break; }
             let sources = page.iter().map(|(_, candidate)| candidate.batch.as_ref()).collect::<Vec<_>>();
             let picks = page.iter().enumerate().map(|(index, (_, candidate))| (index, candidate.row)).collect::<Vec<_>>();
             let mut batch = gather_rows(&sources, &picks, &self.positions, GatherCustody::Compact, context.memory())?;
             #[allow(clippy::indexing_slicing, reason = "`ordinal_column_by` asks only for rows below `page.len()`.")]
-            let ordinal = |row: usize| page[row].0 as i64 + 1;
+            let ordinal = |row: usize| top_k_step::ordinal(page[row].0);
             let (rank, reservation) = ordinal_column_by(page.len(), &self.rank_name, context, ordinal)?;
             batch.append_column(rank, reservation, context.memory())?;
-            admit(&mut output_inventory, 2 * size_of::<ColumnBatch>(), self.options.memory_bytes)?;
+            admit(&mut output_inventory, top_k_step::double_charge(size_of::<ColumnBatch>()), self.options.memory_bytes)?;
             output.push_back(batch);
             page.clear();
             rtdb_effects::consume_budget().await;
         }
-        Ok(Some(State::Selected { batches: output, _inventory: output_inventory }))
+        Ok(State::Selected { batches: output, _inventory: output_inventory })
     }
 }
 
 fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize, memory_bytes: usize) -> Result<()> {
-    let total = reservation.bytes().checked_add(bytes).ok_or_else(window_size)?;
-    if total > memory_bytes {
+    let total = top_k_step::reserved(reservation.bytes(), bytes).ok_or_else(window_size)?;
+    if !top_k_step::fits(total, memory_bytes) {
         return Err(rtdb_value::error::Anomaly::from_code(crate::errors::WINDOW_TOP_K_SIZE, "Window top-k exceeds the sort memory limit"));
     }
     crate::sole(reservation)?.cover(total)
@@ -239,20 +282,7 @@ impl BatchCursor for TopKWindow {
         self.context.check_cancelled()?;
         let state = std::mem::replace(&mut self.state, State::Finished);
         if let State::Pending { input, partitions, reopen } = state {
-            let selected = match self.limit.order {
-                WindowNumericOrder::Single(order) => self.select(input, partitions, order).await,
-                WindowNumericOrder::Pair(order) => self.select(input, partitions, order).await,
-            };
-            self.state = match selected {
-                Ok(Some(output)) => {
-                    self.observation.set_value(crate::trace::OperatorCounter::InputOrderReused, 0);
-                    self.observation.set_value(crate::trace::OperatorCounter::RowNumberLimit, self.limit.count as u64);
-                    output
-                }
-                Ok(None) => State::Ordinary(reopen().await?),
-                Err(error) if error.is_memory_exhausted() => State::Ordinary(reopen().await?),
-                Err(error) => return Err(error),
-            };
+            self.state = self.start_selection(input, partitions, reopen).await?;
         } else {
             self.state = state;
         }

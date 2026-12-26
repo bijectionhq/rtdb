@@ -3,7 +3,12 @@
 //! the analytic derivative of the auxiliary-sphere dot product, with bounded
 //! subdivision rather than a grid of sampled positions; separations between
 //! them are ellipsoidal.
+#[path = "geodesic_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod geodesic_step;
+
 use super::Encounter;
+use geodesic_step::Crossing;
 use crate::{
     predicates::point_distance,
     trajectory::position_at,
@@ -61,21 +66,7 @@ fn derivative_waves(left: [Pos; 2], right: [Pos; 2]) -> Vec<Wave> {
         (w1 - w2, 0.5 * (aa + tt), -0.5 * dot(p, both)),
         (w1 + w2, fast, -0.5 * dot(p, v)),
     ] {
-        if frequency == 0.0 {
-            continue;
-        }
-        let sine = sine * frequency.signum();
-        let frequency = frequency.abs();
-        if let Some(wave) = waves.iter_mut().find(|wave| wave.frequency == frequency) {
-            wave.cosine += cosine;
-            wave.sine += sine;
-        } else {
-            waves.push(Wave {
-                frequency,
-                cosine,
-                sine,
-            });
-        }
+        combine(&mut waves, frequency, cosine, sine);
     }
     // Unit vectors round, so a separation that stays the same leaves residues
     // near ε times the differences rather than exact zeros. A wave this small
@@ -83,6 +74,51 @@ fn derivative_waves(left: [Pos; 2], right: [Pos; 2]) -> Vec<Wave> {
     let apart = dot(p, p).sqrt() + dot(v, v).sqrt();
     waves.retain(|wave| libm::hypot(wave.cosine, wave.sine) > 8.0 * f64::EPSILON * apart);
     waves
+}
+
+/// Adds a term to the wave of its frequency. A term that does not vary is none.
+fn combine(waves: &mut Vec<Wave>, frequency: f64, cosine: f64, sine: f64) {
+    if frequency == 0.0 {
+        return;
+    }
+    let sine = sine * frequency.signum();
+    let frequency = frequency.abs();
+    if let Some(wave) = waves.iter_mut().find(|wave| wave.frequency == frequency) {
+        wave.cosine += cosine;
+        wave.sine += sine;
+    } else {
+        waves.push(Wave {
+            frequency,
+            cosine,
+            sine,
+        });
+    }
+}
+
+/// The derivative of the separation at `fraction`: the sum of the terms, and that of their sizes.
+fn slope(waves: &[Wave], fraction: f64) -> (f64, f64) {
+    let (mut derivative, mut size) = (0.0_f64, 0.0_f64);
+    for wave in waves {
+        let phase = wave.frequency * fraction;
+        let (rising, falling) = (wave.sine * libm::cos(phase), wave.cosine * libm::sin(phase));
+        derivative += wave.frequency * (rising - falling);
+        size += wave.frequency * (rising.abs() + falling.abs());
+    }
+    (derivative, size)
+}
+
+/// Notes that the interval holds a critical point, together with one just before it.
+fn note_root(roots: &mut Vec<(f64, f64)>, from: f64, to: f64, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
+    if let Some(previous) = roots
+        .last_mut()
+        .filter(|previous| to - previous.0 <= FRACTION_PRECISION)
+    {
+        previous.1 = to;
+    } else {
+        work.allocate(256)?;
+        roots.push((from, to));
+    }
+    Ok(())
 }
 
 fn critical_points(waves: &[Wave], work: &mut GeometryWork) -> Result<Vec<f64>, GeometryRefusal> {
@@ -97,16 +133,9 @@ fn critical_points(waves: &[Wave], work: &mut GeometryWork) -> Result<Vec<f64>, 
     let mut pending = vec![(0.0, 1.0, 0)];
     let mut roots: Vec<(f64, f64)> = Vec::new();
     while let Some((from, to, depth)) = pending.pop() {
-        work.charge(1 + waves.len() * 4)?;
+        work.charge(geodesic_step::evaluation_steps(waves.len()))?;
         let middle = (from + to) * 0.5;
-        // The sum of the terms, and that of their sizes.
-        let (mut derivative, mut size) = (0.0_f64, 0.0_f64);
-        for wave in waves {
-            let phase = wave.frequency * middle;
-            let (rising, falling) = (wave.sine * libm::cos(phase), wave.cosine * libm::sin(phase));
-            derivative += wave.frequency * (rising - falling);
-            size += wave.frequency * (rising.abs() + falling.abs());
-        }
+        let (derivative, size) = slope(waves, middle);
         // Mean-value bound of the derivative over the whole interval, and an
         // allowance for the rounding of these terms. An allowance for the
         // waves' whole amplitude would be far above the terms of a short path,
@@ -115,22 +144,14 @@ fn critical_points(waves: &[Wave], work: &mut GeometryWork) -> Result<Vec<f64>, 
         if derivative.abs() > error {
             continue;
         }
-        if depth == CRITICAL_DEPTH || middle == from || middle == to {
-            if let Some(previous) = roots
-                .last_mut()
-                .filter(|previous| to - previous.0 <= FRACTION_PRECISION)
-            {
-                previous.1 = to;
-            } else {
-                work.allocate(256)?;
-                roots.push((from, to));
-            }
-        } else {
-            // LIFO visits intervals in ascending order; stack depth is at
-            // most 51. Resource exhaustion propagates without a prefix.
-            pending.push((middle, to, depth + 1));
-            pending.push((from, middle, depth + 1));
-        }
+        let Some(halves) = geodesic_step::split_depth(depth, CRITICAL_DEPTH, middle == from || middle == to) else {
+            note_root(&mut roots, from, to, work)?;
+            continue;
+        };
+        // LIFO visits intervals in ascending order; stack depth is at
+        // most 51. Resource exhaustion propagates without a prefix.
+        pending.push((middle, to, halves));
+        pending.push((from, middle, halves));
     }
     Ok(roots
         .into_iter()
@@ -162,7 +183,7 @@ fn zero_contacts(
 }
 
 pub(super) fn validate_radius(within_m: f64) -> Result<(), GeometryRefusal> {
-    if !within_m.is_finite() || !(0.0..=100_000_000.0).contains(&within_m) {
+    if !geodesic_step::admits_radius(within_m.is_finite(), (0.0..=100_000_000.0).contains(&within_m)) {
         return Err(crate::invalid(
             "Geodesic encounters require radius 0..100000000 metres",
         ));
@@ -170,8 +191,36 @@ pub(super) fn validate_radius(within_m: f64) -> Result<(), GeometryRefusal> {
     Ok(())
 }
 
+/// The paths stay apart by one distance the whole time.
+fn throughout(distance_m: f64) -> Encounter {
+    Encounter {
+        from: 0.0,
+        to: 1.0,
+        closest: 0.0,
+        distance_m,
+    }
+}
+
+/// The paths meet for one instant.
+fn instant(at: f64, distance_m: f64) -> Encounter {
+    Encounter {
+        from: at,
+        to: at,
+        closest: at,
+        distance_m,
+    }
+}
+
+/// Whether both paths stand on the pole that the left one starts on.
+fn share_pole(left: [Pos; 2], right: [Pos; 2]) -> bool {
+    let latitude = left[0][1];
+    geodesic_step::stands_on_pole(
+        latitude.abs() == 90.0,
+        left.iter().chain(right.iter()).all(|point| point[1] == latitude),
+    )
+}
+
 /// All positions must already pass ground-profile admission.
-#[allow(clippy::indexing_slicing, reason = "`tangent` and `distances` are as long as `cuts`, and each neighbour is checked to exist.")]
 pub fn intervals(
     left: [Pos; 2],
     right: [Pos; 2],
@@ -181,134 +230,189 @@ pub fn intervals(
     validate_radius(within_m)?;
     work.charge(128)?;
     work.allocate(2048)?;
-    if left[0][1].abs() == 90.0
-        && left
-            .iter()
-            .chain(right.iter())
-            .all(|point| point[1] == left[0][1])
-    {
-        return Ok(vec![Encounter {
-            from: 0.0,
-            to: 1.0,
-            closest: 0.0,
-            distance_m: 0.0,
-        }]);
+    if share_pole(left, right) {
+        return Ok(vec![throughout(0.0)]);
     }
     let waves = derivative_waves(left, right);
     if waves.is_empty() {
         let value = distance(left, right, 0.0);
-        return Ok(if value <= within_m + DISTANCE_PRECISION {
-            vec![Encounter {
-                from: 0.0,
-                to: 1.0,
-                closest: 0.0,
-                distance_m: value,
-            }]
-        } else {
-            Vec::new()
-        });
+        return Ok(if value <= within_m + DISTANCE_PRECISION { vec![throughout(value)] } else { Vec::new() });
     }
     if within_m == 0.0 {
-        let mut contacts = zero_contacts(left, right, &waves, work)?;
-        contacts.sort_by(f64::total_cmp);
-        contacts.dedup();
-        return Ok(contacts
-            .into_iter()
-            .map(|at| Encounter {
-                from: at,
-                to: at,
-                closest: at,
-                distance_m: distance(left, right, at),
-            })
-            .collect());
+        return contacts(left, right, &waves, work);
     }
-    let mut cuts = vec![0.0];
-    let endpoint_distances = [distance(left, right, 0.0), distance(left, right, 1.0)];
-    cuts.extend(critical_points(&waves, work)?.into_iter().filter(|at| {
-        !(*at <= FRACTION_PRECISION && endpoint_distances[0] == within_m)
-            && !(1.0 - *at <= FRACTION_PRECISION && endpoint_distances[1] == within_m)
-    }));
-    cuts.push(1.0);
-    cuts.sort_by(f64::total_cmp);
-    cuts.dedup();
-    let distances = cuts
-        .iter()
-        .map(|at| distance(left, right, *at))
-        .collect::<Vec<_>>();
-    let mut tangent = vec![false; cuts.len()];
-    for index in 1..cuts.len() - 1 {
-        let value = distances[index];
-        tangent[index] = value <= distances[index - 1]
-            && value <= distances[index + 1]
-            && distances[index - 1] > within_m
-            && distances[index + 1] > within_m
-            && (value - within_m).abs() <= DISTANCE_PRECISION;
+    let profile = Profile::of(left, right, within_m, &waves, work)?;
+    let mut pieces = profile.crossings(work)?;
+    profile.lone_contacts(&mut pieces);
+    work.charge(geodesic_step::sort_steps(
+        pieces.len(),
+        pieces.len().max(2).ilog2() as usize + 1,
+    ))?;
+    pieces.sort_by(|a, b| a.from.total_cmp(&b.from).then(a.to.total_cmp(&b.to)));
+    Ok(joined(pieces))
+}
+
+/// The encounters within a radius of zero: single instants.
+fn contacts(
+    left: [Pos; 2],
+    right: [Pos; 2],
+    waves: &[Wave],
+    work: &mut GeometryWork,
+) -> Result<Vec<Encounter>, GeometryRefusal> {
+    let mut contacts = zero_contacts(left, right, waves, work)?;
+    contacts.sort_by(f64::total_cmp);
+    contacts.dedup();
+    Ok(contacts
+        .into_iter()
+        .map(|at| instant(at, distance(left, right, at)))
+        .collect())
+}
+
+/// The separation at the ends and at each critical point between them, in ascending order. Between two neighbouring cuts it
+/// only rises or only falls.
+struct Profile {
+    left: [Pos; 2],
+    right: [Pos; 2],
+    within_m: f64,
+    cuts: Vec<f64>,
+    distances: Vec<f64>,
+    /// The cuts where the paths touch the radius from outside.
+    tangent: Vec<bool>,
+}
+
+#[allow(clippy::indexing_slicing, reason = "`tangent` and `distances` are as long as `cuts`, which holds both ends.")]
+impl Profile {
+    fn of(
+        left: [Pos; 2],
+        right: [Pos; 2],
+        within_m: f64,
+        waves: &[Wave],
+        work: &mut GeometryWork,
+    ) -> Result<Self, GeometryRefusal> {
+        let ends = [distance(left, right, 0.0), distance(left, right, 1.0)];
+        let mut cuts = vec![0.0];
+        cuts.extend(critical_points(waves, work)?.into_iter().filter(|at| {
+            geodesic_step::keeps_cut(
+                *at <= FRACTION_PRECISION,
+                ends[0] == within_m,
+                1.0 - *at <= FRACTION_PRECISION,
+                ends[1] == within_m,
+            )
+        }));
+        cuts.push(1.0);
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup();
+        let distances = cuts
+            .iter()
+            .map(|at| distance(left, right, *at))
+            .collect::<Vec<_>>();
+        let mut profile = Self { left, right, within_m, cuts, distances, tangent: Vec::new() };
+        profile.tangent = (0..profile.cuts.len()).map(|index| profile.is_tangent(index)).collect();
+        Ok(profile)
     }
-    let mut pieces = Vec::new();
-    for index in 0..cuts.len() - 1 {
-        work.charge(8)?;
-        let (from, to) = (cuts[index], cuts[index + 1]);
-        let inside_from = !tangent[index] && distances[index] <= within_m;
-        let inside_to = !tangent[index + 1] && distances[index + 1] <= within_m;
-        let (start, end) = match (inside_from, inside_to) {
-            (false, false) => continue,
-            (true, true) => (from, to),
-            (true, false) if distances[index] == within_m => (from, from),
-            (false, true) if distances[index + 1] == within_m => (to, to),
-            (is_inside, _) => {
-                let (mut low, mut high) = (from, to);
-                while high - low > FRACTION_PRECISION {
-                    work.charge(32)?;
-                    let middle = (low + high) * 0.5;
-                    if (distance(left, right, middle) <= within_m) == is_inside {
-                        low = middle;
-                    } else {
-                        high = middle;
-                    }
-                }
-                let boundary = (low + high) * 0.5;
-                if is_inside {
-                    (from, boundary)
-                } else {
-                    (boundary, to)
-                }
-            },
-        };
-        let closest = if distances[index] <= distances[index + 1] {
-            from
-        } else {
-            to
-        };
-        pieces.push(Encounter {
-            from: start,
-            to: end,
-            closest,
-            distance_m: distance(left, right, closest),
-        });
+
+    /// How a neighbour of the cut at `index` stands to it. None past either end.
+    fn neighbour(&self, index: usize, neighbour: Option<usize>) -> Option<(bool, bool)> {
+        let beside = *self.distances.get(neighbour?)?;
+        Some((self.distances[index] <= beside, beside > self.within_m))
     }
-    for (index, at) in cuts.iter().copied().enumerate() {
-        if tangent[index]
-            || ((index == 0 || distances[index] <= distances[index - 1])
-                && (index + 1 == cuts.len() || distances[index] <= distances[index + 1])
-                && distances[index] >= within_m
-                && distances[index] - within_m <= DISTANCE_PRECISION
-                && (index == 0 || distances[index - 1] > within_m)
-                && (index + 1 == cuts.len() || distances[index + 1] > within_m))
-        {
+
+    fn before(&self, index: usize) -> Option<(bool, bool)> {
+        self.neighbour(index, index.checked_sub(1))
+    }
+
+    fn after(&self, index: usize) -> Option<(bool, bool)> {
+        self.neighbour(index, index.checked_add(1))
+    }
+
+    fn is_tangent(&self, index: usize) -> bool {
+        let near = (self.distances[index] - self.within_m).abs() <= DISTANCE_PRECISION;
+        geodesic_step::is_tangent(self.before(index), self.after(index), near)
+    }
+
+    fn is_inside(&self, index: usize) -> bool {
+        !self.tangent[index] && self.distances[index] <= self.within_m
+    }
+
+    /// The part of each piece between two neighbouring cuts that lies within the radius.
+    fn crossings(&self, work: &mut GeometryWork) -> Result<Vec<Encounter>, GeometryRefusal> {
+        let mut pieces = Vec::new();
+        for index in 0..self.cuts.len() - 1 {
+            work.charge(8)?;
+            let crossing = geodesic_step::crossing(
+                self.is_inside(index),
+                self.is_inside(index + 1),
+                self.distances[index] == self.within_m,
+                self.distances[index + 1] == self.within_m,
+            );
+            let (from, to) = (self.cuts[index], self.cuts[index + 1]);
+            let Some((start, end)) = self.span(crossing, from, to, work)? else {
+                continue;
+            };
+            let closest = if self.distances[index] <= self.distances[index + 1] { from } else { to };
             pieces.push(Encounter {
-                from: at,
-                to: at,
-                closest: at,
-                distance_m: distances[index],
+                from: start,
+                to: end,
+                closest,
+                distance_m: distance(self.left, self.right, closest),
             });
         }
+        Ok(pieces)
     }
-    work.charge(
-        pieces
-            .len()
-            .saturating_mul(pieces.len().max(2).ilog2() as usize + 1),
-    )?;
-    pieces.sort_by(|a, b| a.from.total_cmp(&b.from).then(a.to.total_cmp(&b.to)));
+
+    fn span(
+        &self,
+        crossing: Crossing,
+        from: f64,
+        to: f64,
+        work: &mut GeometryWork,
+    ) -> Result<Option<(f64, f64)>, GeometryRefusal> {
+        Ok(match crossing {
+            Crossing::Outside => None,
+            Crossing::Whole => Some((from, to)),
+            Crossing::AtStart => Some((from, from)),
+            Crossing::AtEnd => Some((to, to)),
+            Crossing::Leaves => Some((from, self.boundary(from, to, true, work)?)),
+            Crossing::Enters => Some((self.boundary(from, to, false, work)?, to)),
+        })
+    }
+
+    /// The instant between `from` and `to` at which the paths cross the radius.
+    fn boundary(
+        &self,
+        from: f64,
+        to: f64,
+        starts_inside: bool,
+        work: &mut GeometryWork,
+    ) -> Result<f64, GeometryRefusal> {
+        let (mut low, mut high) = (from, to);
+        while high - low > FRACTION_PRECISION {
+            work.charge(32)?;
+            let middle = (low + high) * 0.5;
+            let inside = distance(self.left, self.right, middle) <= self.within_m;
+            if geodesic_step::is_above_middle(inside, starts_inside) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        Ok((low + high) * 0.5)
+    }
+
+    /// Adds the cuts that are encounters of their own.
+    fn lone_contacts(&self, pieces: &mut Vec<Encounter>) {
+        for (index, at) in self.cuts.iter().copied().enumerate() {
+            let value = self.distances[index];
+            let just_outside = value >= self.within_m && value - self.within_m <= DISTANCE_PRECISION;
+            if geodesic_step::is_lone_contact(self.tangent[index], just_outside, self.before(index), self.after(index)) {
+                pieces.push(instant(at, value));
+            }
+        }
+    }
+}
+
+/// The union of pieces in ascending order. Pieces that meet are one encounter.
+fn joined(pieces: Vec<Encounter>) -> Vec<Encounter> {
     let mut answer: Vec<Encounter> = Vec::new();
     for piece in pieces {
         if let Some(previous) = answer
@@ -324,7 +428,7 @@ pub fn intervals(
             answer.push(piece);
         }
     }
-    Ok(answer)
+    answer
 }
 
 #[cfg(test)]

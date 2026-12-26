@@ -1,5 +1,10 @@
 //! Opens the cell's register namespace and the bucket-root Logkeeper objects over the shared S3 adapter.
 
+#[path = "registers_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod registers_step;
+use registers_step as step;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_blob::StorageRoot;
@@ -26,7 +31,7 @@ pub async fn bind_pool_domain(deployment: &Deployment, name: &str, effects: &Eff
 /// Gives `from`'s storage domain the media `to` names, after the operator stopped every pool of it and copied the media.
 /// Both documents name the same registers.
 pub async fn move_domain_media(from: &Deployment, to: &Deployment, effects: &Effects) -> Result<()> {
-    if !from.same_registers(to)? {
+    if step::refuse_move(from.same_registers(to)?) {
         return Err(crate::deployment::invalid("Both documents must name the registers that hold the pools' bindings"));
     }
     let bound = Bound::open(to, effects.clone()).await?;
@@ -46,7 +51,7 @@ pub async fn pool_domains<'a>(
 
 fn data_pool(name: &str) -> Result<Pool> {
     let pool = PoolName::try_from(name.to_owned())?;
-    if pool.as_str() == KEEPERS_POOL {
+    if !step::data_pool(pool.as_str() == KEEPERS_POOL) {
         return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, "keepers is reserved for Logkeeper"));
     }
     Ok(Pool::new(pool.as_str()))
@@ -125,6 +130,25 @@ async fn controls(
 /// Read the raw files published by local Logkeeper servers in their configured hint directory.
 struct LocalHints(std::path::PathBuf);
 
+fn hint_tag(digest: &[u8]) -> logkeeper::Tag {
+    let mut tag = String::with_capacity(step::tag_length(digest.len()));
+    for &byte in digest {
+        let (high, low) = step::hex_pair(byte);
+        tag.push(char::from(high));
+        tag.push(char::from(low));
+    }
+    logkeeper::Tag(tag)
+}
+
+fn hint_error(key: &str, error: std::io::Error) -> std::result::Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError> {
+    use std::io::ErrorKind;
+    match step::read_failure(error.kind() == ErrorKind::NotFound, error.kind() == ErrorKind::PermissionDenied) {
+        step::ReadFailure::Missing => Ok(None),
+        step::ReadFailure::Denied => Err(logkeeper::RegisterError::denied(logkeeper_contract::ObjectOperation::Get, key)),
+        step::ReadFailure::Failed => Err(logkeeper::RegisterError::Failed(error.to_string())),
+    }
+}
+
 impl logkeeper::Objects for LocalHints {
     fn get<'a>(
         &'a self, key: &'a str,
@@ -135,14 +159,9 @@ impl logkeeper::Objects for LocalHints {
             match tokio::fs::read(self.0.join(key.as_str())).await {
                 Ok(data) => {
                     let digest = logkeeper_contract::root_digest(&data);
-                    let tag: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-                    Ok(Some((data.into(), logkeeper::Tag(tag))))
+                    Ok(Some((data.into(), hint_tag(&digest))))
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-                    Err(logkeeper::RegisterError::denied(logkeeper_contract::ObjectOperation::Get, key.as_str()))
-                }
-                Err(error) => Err(logkeeper::RegisterError::Failed(error.to_string())),
+                Err(error) => hint_error(key.as_str(), error),
             }
         })
     }

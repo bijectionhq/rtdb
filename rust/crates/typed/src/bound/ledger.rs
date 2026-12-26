@@ -32,8 +32,13 @@
 //! Time is the commit's history time in microseconds, which every replay of the commit judges at again: a lease decision is a
 //! pure function of the rows and the commit.
 
+#[path = "ledger_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ledger_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
+use ledger_step::FirstMove;
 use rtdb_value::byte_reader::Reader;
 
 pub use super::account::{Accounts, BlockRow, BoundRow, LEASE_MICROS, Mode, Refused, Short};
@@ -53,7 +58,7 @@ impl BoundRow {
     /// Whether the account may be deleted, where `blocks` are the blocks that were read and `leased` says that a lease still
     /// counts on their headroom. An absent account gives every later answer that this one would give.
     pub fn emptied(&self, blocks: &BTreeMap<u64, BlockRow>, leased: bool) -> bool {
-        let headroom = blocks.values().try_fold(0u64, |held, block| held.checked_add(block.headroom));
+        let headroom = blocks.values().try_fold(0u64, |held, block| ledger_step::summed(held, block.headroom));
         let (Some(headroom), Some(accounts)) = (headroom, self.accounts()) else { return false };
         pool::emptied(self.max, accounts.blocks, headroom, self.free, self.debt, !self.credits.is_empty(), leased)
     }
@@ -69,11 +74,11 @@ impl BoundRow {
         let mut seen = std::collections::BTreeSet::new();
         let mut back = 0u64;
         for (other, block) in others {
-            if other == owner { continue; }
+            if !ledger_step::folds_back(owner, other) { continue; }
             seen.insert(other);
-            back = back.saturating_add(self.fold(other, block));
+            back = ledger_step::reclaimed(back, self.fold(other, block));
         }
-        let missing: Vec<u64> = self.owners().filter(|other| *other != owner && !seen.contains(other)).collect();
+        let missing: Vec<u64> = self.owners().filter(|other| ledger_step::is_missing(owner, *other, seen.contains(other))).collect();
         if missing.is_empty() { Ok(back) } else { Err(Missing { owners: missing }) }
     }
 
@@ -130,31 +135,51 @@ pub fn judge(
     owner: u64, block: BlockRow, delta: i64, max: u64, now: i64, bound: Option<&BoundRow>, others: Option<&BTreeMap<u64, BlockRow>>,
     on_full: OnFull,
 ) -> Judged {
-    if let Some(bound) = bound.filter(|bound| bound.mode == Mode::Exact) {
-        let mut parent = bound.clone();
-        parent.set_max(max);
-        return match parent.settle_exact(owner, block, delta, on_full == OnFull::Refuse) {
-            Settled::Spent(block) => Judged::Borrowed { bound: parent, block },
-            Settled::Refused(refused) => Judged::Refused(refused),
-            Settled::Unrepresentable => Judged::Unrepresentable,
-        };
+    let exact = bound.is_some_and(|bound| bound.mode == Mode::Exact);
+    match ledger_step::first_move(bound, exact, block.credits_the_parent(delta)) {
+        FirstMove::Settle(bound) => judge_exact(owner, block, delta, max, bound, on_full),
+        FirstMove::AskParent => Judged::NeedsParent,
+        FirstMove::Spend(bound) => judge_lending(owner, block, delta, max, now, bound, others, on_full),
     }
-    if bound.is_none() && block.credits_the_parent(delta) {
-        return Judged::NeedsParent;
+}
+
+/// A spend or a credit on an exact bound, which its parent settles alone.
+fn judge_exact(owner: u64, block: BlockRow, delta: i64, max: u64, bound: &BoundRow, on_full: OnFull) -> Judged {
+    let mut parent = bound.clone();
+    parent.set_max(max);
+    match parent.settle_exact(owner, block, delta, on_full == OnFull::Refuse) {
+        Settled::Spent(block) => Judged::Borrowed { bound: parent, block },
+        Settled::Refused(refused) => Judged::Refused(refused),
+        Settled::Unrepresentable => Judged::Unrepresentable,
     }
+}
+
+/// A spend on a lending bound: from the block while it has room, and then from what the parent has free.
+#[allow(clippy::too_many_arguments)]
+fn judge_lending(
+    owner: u64, block: BlockRow, delta: i64, max: u64, now: i64, bound: Option<&BoundRow>, others: Option<&BTreeMap<u64, BlockRow>>,
+    on_full: OnFull,
+) -> Judged {
     if let Ok(spent) = block.spend(delta, max, now) {
         return Judged::Local(spent);
     }
     let Some(bound) = bound else { return Judged::NeedsParent };
-    let add = delta.unsigned_abs();
     let mut parent = bound.clone();
     parent.set_max(max);
     let mut block = block;
     match parent.borrow(owner, &mut block, delta, now) {
-        Loan::Spent(block) => return Judged::Borrowed { bound: parent, block },
-        Loan::NoEnd => return Judged::Unrepresentable,
-        Loan::Full => {}
+        Loan::Spent(block) => Judged::Borrowed { bound: parent, block },
+        Loan::NoEnd => Judged::Unrepresentable,
+        Loan::Full => judge_reclaimed(owner, parent, block, delta, now, others, on_full),
     }
+}
+
+/// A spend that what the parent has free does not cover: judged once more after every other block was folded back at one cut.
+fn judge_reclaimed(
+    owner: u64, mut parent: BoundRow, mut block: BlockRow, delta: i64, now: i64, others: Option<&BTreeMap<u64, BlockRow>>,
+    on_full: OnFull,
+) -> Judged {
+    let add = delta.unsigned_abs();
     let Some(others) = others else {
         let owners: Vec<_> = parent.owners().filter(|other| *other != owner).collect();
         if owners.is_empty() {
@@ -167,11 +192,10 @@ pub fn judge(
         return Judged::NeedsBlocks(missing);
     }
     match parent.borrow(owner, &mut block, delta, now) {
-        Loan::Spent(block) => return Judged::Reclaimed { bound: parent, block, others: folded },
-        Loan::NoEnd => return Judged::Unrepresentable,
-        Loan::Full => {}
+        Loan::Spent(block) => Judged::Reclaimed { bound: parent, block, others: folded },
+        Loan::NoEnd => Judged::Unrepresentable,
+        Loan::Full => past_full(on_full, owner, parent, block, add, folded),
     }
-    past_full(on_full, owner, parent, block, add, folded)
 }
 
 /// A spend that does not fit once every other block was folded back at one cut: refused to a writer cleared for the bound, every
@@ -193,7 +217,7 @@ fn past_full(
 
 /// The parent row's `blocks` column: a version byte, then each owner and its outstanding block, both little-endian `u64`.
 pub fn encode_blocks(blocks: &BTreeMap<u64, u64>) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(1 + blocks.len() * 16);
+    let mut bytes = Vec::with_capacity(ledger_step::column_bytes(blocks.len()));
     bytes.push(BLOCKS_VERSION);
     for (owner, granted) in blocks {
         bytes.extend_from_slice(&owner.to_le_bytes());
@@ -209,15 +233,18 @@ pub fn decode_blocks(bytes: &[u8]) -> Option<BTreeMap<u64, u64>> {
     let mut blocks = BTreeMap::new();
     let mut last = None;
     while reader.peek().is_some() {
-        let owner = reader.u64_le().ok()?;
-        let granted = reader.u64_le().ok()?;
-        if last.is_some_and(|last| last >= owner) || granted == 0 {
-            return None;
-        }
+        let (owner, granted) = next_block(&mut reader)?;
+        if !ledger_step::lists_next(last, owner, granted) { return None; }
         last = Some(owner);
         blocks.insert(owner, granted);
     }
     Some(blocks)
+}
+
+/// The next owner and its outstanding block.
+fn next_block(reader: &mut Reader<'_>) -> Option<(u64, u64)> {
+    let owner = reader.u64_le().ok()?;
+    Some((owner, reader.u64_le().ok()?))
 }
 
 /// The format version of the parent row's `blocks` column.

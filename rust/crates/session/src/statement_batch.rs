@@ -1,3 +1,7 @@
+#[path = "statement_batch_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod statement_batch_step;
+
 use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -16,11 +20,11 @@ impl<'sql> StatementBatch<'sql> {
     }
 
     pub fn is_single(&self) -> bool {
-        self.0.len() == 1
+        statement_batch_step::single(self.0.len())
     }
 
     pub fn next_for_execution(&mut self) -> Option<BatchExecution<'_, 'sql>> {
-        Some(match self.0.next_for_execution()? {
+        statement_batch_step::next_execution(self.0.next_for_execution(), |execution| match execution {
             sql::BatchExecution::Command { syntax, allocation } => BatchExecution::Command(BatchCommand { syntax, _allocation: allocation }),
             sql::BatchExecution::Prepare(prepare) => BatchExecution::Prepare(BatchPrepare(prepare)),
         })
@@ -55,15 +59,19 @@ impl<'sql> BatchCommand<'sql> {
         self.syntax.source()
     }
 
+    fn kind(&self) -> statement_batch_step::Command {
+        match &self.syntax {
+            ExecutableSyntax::Sql(syntax) => statement_batch_step::sql_kind(syntax.kind() == sql::StatementKind::Query),
+            ExecutableSyntax::Control(syntax) => statement_batch_step::control_kind(syntax.starts_implicit_transaction()),
+        }
+    }
+
     pub fn is_query(&self) -> bool {
-        matches!(&self.syntax, ExecutableSyntax::Sql(syntax) if syntax.kind() == sql::StatementKind::Query)
+        statement_batch_step::is_query(self.kind())
     }
 
     pub fn starts_implicit_transaction(&self) -> bool {
-        match &self.syntax {
-            ExecutableSyntax::Control(syntax) => syntax.starts_implicit_transaction(),
-            _ => true,
-        }
+        statement_batch_step::implicit_transaction(self.kind())
     }
 
     pub fn bind(self, options: &StatementOptions) -> Result<(BatchStatement<'sql>, Arc<MemoryReservation>)> {
@@ -120,9 +128,12 @@ impl<'sql> ExtendedParse<'sql> {
     }
 
     pub fn take_statement(&mut self) -> ExtendedStatement<'sql> {
-        match std::mem::replace(&mut self.0.statement, sql::ExtendedStatement::Empty) {
-            sql::ExtendedStatement::Empty => ExtendedStatement::Empty,
-            sql::ExtendedStatement::Multiple => ExtendedStatement::Multiple,
+        match statement_batch_step::take_extended(&mut self.0.statement, sql::ExtendedStatement::Empty) {
+            shape @ (sql::ExtendedStatement::Empty | sql::ExtendedStatement::Multiple) => {
+                statement_batch_step::non_statement(
+                    matches!(shape, sql::ExtendedStatement::Multiple), ExtendedStatement::Empty, ExtendedStatement::Multiple,
+                )
+            }
             sql::ExtendedStatement::Ordinary(source) => ExtendedStatement::Ordinary(source),
             sql::ExtendedStatement::Prepare(prepare) => ExtendedStatement::Prepare(StatementToPrepare(prepare)),
         }

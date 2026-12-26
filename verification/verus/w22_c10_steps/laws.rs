@@ -1,0 +1,84 @@
+//! Composition laws for the decisions used by the five production callers.
+
+use vstd::prelude::*;
+
+verus! {
+
+/// A cut that is past the empty one is never taken for it, whatever it says of its time.
+proof fn only_the_empty_cut_goes_without_a_time(position: u64, time: Option<i64>)
+    ensures
+        epochs::timed(position, time) == epochs::CutTime::Genesis ==> position == 0 && time is None,
+        position > 0 ==> epochs::timed(position, time) == epochs::CutTime::Stated(time),
+{
+}
+
+/// A null that covers a struct covers each child below it, however deep.
+proof fn a_cover_reaches_every_level(masked: bool, nullable: bool, below: bool)
+    requires layout::null_covers(masked, nullable),
+    ensures layout::null_covers(layout::null_covers(masked, nullable), below),
+{
+}
+
+/// The values of two rows that follow each other share no byte and leave none between them.
+proof fn packed_values_lie_side_by_side(row: int, offset: int, width: int)
+    ensures layout::value_start(row + 1, offset, width) == layout::value_start(row, offset, width) + width,
+{
+    assert((row + 1 + offset) * width == (row + offset) * width + width) by (nonlinear_arith);
+}
+
+/// Bytes are clean exactly when both parts of them are.
+proof fn clean_parts_make_a_clean_whole(left: Seq<u8>, right: Seq<u8>)
+    ensures layout::all_zero(left) && layout::all_zero(right) ==> layout::all_zero(left + right),
+{
+    if layout::all_zero(left) && layout::all_zero(right) {
+        assert forall|i: int| 0 <= i < (left + right).len() implies #[trigger] (left + right)[i] == 0u8 by {
+            if i < left.len() {
+                assert((left + right)[i] == left[i]);
+            } else {
+                assert((left + right)[i] == right[i - left.len()]);
+            }
+        }
+    }
+}
+
+/// A longer message never reserves less.
+proof fn framing_grows_with_the_message(metadata: int, body: int, more: int)
+    requires 0 <= more,
+    ensures
+        copy::framing(metadata, body) <= copy::framing(metadata + more, body),
+        copy::framing(metadata, body) <= copy::framing(metadata, body + more),
+{
+}
+
+/// Without enough in the entries, every question goes to the rows. With enough, none does.
+proof fn rows_are_fetched_only_where_entries_fail(asked: cover::Asked, answers: bool)
+    ensures cover::routed(asked, answers) == cover::Route::Fetch <==> !answers,
+{
+}
+
+/// A name that is a partition is read there, whatever else has it.
+proof fn a_partition_goes_before_the_rest(at: usize, key: Option<usize>, filter: Option<usize>)
+    ensures
+        cover::first(Some(at), key, filter) == Some(cover::Held::Partition(at)),
+        cover::first(None, None, None) is None,
+{
+}
+
+/// A table with no declared time reads both of its times from any entries.
+proof fn an_untimed_table_needs_no_slices(sliced: bool)
+    ensures
+        !cover::has_time(false, false),
+        cover::tells_time(false, sliced),
+{
+}
+
+/// A part that fits stays within a larger bound, and an empty one never fits.
+proof fn a_larger_bound_keeps_every_key(length: usize, most: usize, more: usize)
+    requires most <= more,
+    ensures
+        placer::fits(length, most) ==> placer::fits(length, more),
+        !placer::fits(0, more),
+{
+}
+
+}

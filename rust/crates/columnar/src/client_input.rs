@@ -2,6 +2,10 @@
 //! nothing.
 //! `rtdb_value::coercion` judges each value, so every door refuses the same ones with the same code.
 
+#[path = "client_input_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod client_input_step;
+
 use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field, Fields};
 use rtdb_value::{coercion::{Entering, Refusal, Width, refusal}, error::{Anomaly, Result}, logical::{LogicalType, TimeUnit}, value::Value};
@@ -32,14 +36,7 @@ fn own_leg_names(field: &Field) -> Result<()> {
             let types = from_field(field)?.legs();
             for (_, leg) in legs.iter() {
                 own_leg_names(leg)?;
-                let own = from_field(leg)?.legs();
-                // Every struct has the name `struct`. A reader takes the first type of the name, so that one has to be the leg's own.
-                let read = types.iter().find(|ty| leg_name(ty).is_ok_and(|name| name == *leg.name()));
-                if let Some(other) = read.filter(|ty| !own.contains(*ty)) {
-                    let own = own.iter().filter(|ty| **ty != LogicalType::Null).map(leg_name).collect::<Result<Vec<_>>>()?.join(", ");
-                    return Err(Anomaly::from_code(crate::errors::INVALID_UNION_LAYOUT, format!(
-                        "Union leg \"{}\" of field \"{}\" holds {own}, but it has the name of the type {other:?} of another leg", leg.name(), field.name())));
-                }
+                check_leg(field, leg, types.iter())?;
             }
             Ok(())
         }
@@ -48,6 +45,20 @@ fn own_leg_names(field: &Field) -> Result<()> {
             own_leg_names(field),
         _ => Ok(()),
     }
+}
+
+// A reader takes the first type of the name, including shared names such as `struct`.
+fn check_leg<'a>(field: &Field, leg: &Field, mut types: impl Iterator<Item = &'a LogicalType>) -> Result<()> {
+    let own = from_field(leg)?.legs();
+    let read = types.find(|ty| client_input_step::matches_name(leg_name(ty).map(|name| name == *leg.name())));
+    let selected = read.map(|ty| (ty, own.contains(ty)));
+    if let Some(other) = client_input_step::conflicting_leg(selected) {
+        let own = own.iter().filter(|ty| client_input_step::list_type(**ty == LogicalType::Null))
+            .map(leg_name).collect::<Result<Vec<_>>>()?.join(", ");
+        return Err(Anomaly::from_code(crate::errors::INVALID_UNION_LAYOUT, format!(
+            "Union leg \"{}\" of field \"{}\" holds {own}, but it has the name of the type {other:?} of another leg", leg.name(), field.name())));
+    }
+    Ok(())
 }
 
 /// Refuses a parameter of an SQL or XTQL statement that holds an unsigned integer above the largest signed integer of its
@@ -75,15 +86,18 @@ impl Refused {
     }
 }
 
-fn judged(entering: Entering) -> Option<Refused> { refusal(entering).map(|why| Refused { entering, why }) }
+fn judged(entering: Entering) -> Option<Refused> {
+    let (entering, why) = client_input_step::with_cause(entering, refusal(entering))?;
+    Some(Refused { entering, why })
+}
 
 fn can_be_refused(data_type: &DataType) -> bool {
     ColumnKind::of(data_type).is_some_and(is_judged)
 }
 
 fn entering_cell(ArrowCell { array, row, .. }: ArrowCell<'_>) -> Option<Entering> {
-    let (kind, raw) = raw_cell::read(array, row).ok()??;
-    if !is_judged(kind) { return None; }
+    let (kind, raw) = client_input_step::read_cell(raw_cell::read(array, row))?;
+    let raw = client_input_step::judged_cell(is_judged(kind), raw)?;
     let width = match raw {
         Raw::U8(_) => Width::W8,
         Raw::U16(_) => Width::W16,
@@ -92,7 +106,8 @@ fn entering_cell(ArrowCell { array, row, .. }: ArrowCell<'_>) -> Option<Entering
         Raw::Count64(ticks) => return Some(Entering::LocalTime { ticks, unit: TimeUnit::Second }),
         _ => return None,
     };
-    raw.unsigned().map(|value| Entering::Unsigned { value, width })
+    let (value, width) = client_input_step::unsigned_cell(raw.unsigned(), width)?;
+    Some(Entering::Unsigned { value, width })
 }
 
 /// The first refused part of `value`.
@@ -102,14 +117,20 @@ fn first_refused(value: &Value) -> Option<Refused> {
         Value::U16(value) => Entering::Unsigned { value: u64::from(*value), width: Width::W16 },
         Value::U32(value) => Entering::Unsigned { value: u64::from(*value), width: Width::W32 },
         Value::U64(value) => Entering::Unsigned { value: *value, width: Width::W64 },
-        Value::List(items) | Value::FixedSizeList(items) => return items.iter().find_map(|item| first_refused(&item)),
-        Value::Set(items) => return items.iter().find_map(first_refused),
-        Value::Struct(cells) => return cells.values().find_map(first_refused),
-        Value::Map { entries, .. } => return entries.iter()
-            .find_map(|(key, value)| first_refused(key).or_else(|| first_refused(value))),
-        _ => return None,
+        _ => return nested_refusal(value),
     };
     judged(entering)
+}
+
+fn nested_refusal(value: &Value) -> Option<Refused> {
+    match value {
+        Value::List(items) | Value::FixedSizeList(items) => items.iter().find_map(|item| first_refused(&item)),
+        Value::Set(items) => items.iter().find_map(first_refused),
+        Value::Struct(cells) => cells.values().find_map(first_refused),
+        Value::Map { entries, .. } => entries.iter()
+            .find_map(|(key, value)| first_refused(key).or_else(|| first_refused(value))),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

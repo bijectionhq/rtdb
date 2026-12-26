@@ -7,6 +7,9 @@ use super::admitted_cut::AdmittedCut;
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
 use rtdb_value::{coord::Version, error::Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod masks_step;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SeriesMasks(VersionedRetractions);
 
@@ -31,7 +34,7 @@ impl SeriesMasks {
     pub fn deltas(&self) -> &[(Version, RoaringBitmap)] { self.0.deltas() }
 
     /// Whether any stored mask names the row, whatever its version.
-    pub(super) fn ever_hides(&self, slot: u32) -> bool { self.0.is_retracted_at(slot, Version(u64::MAX)) }
+    pub(super) fn ever_hides(&self, slot: u32) -> bool { self.0.is_retracted_at(slot, Version(masks_step::last_cut())) }
 
     /// Whether the row was gone once the block made at `created` stood, for the admission of that block. No read is answered
     /// from it. A block of a settled history is made at or below the floor, and there the base mask answers.

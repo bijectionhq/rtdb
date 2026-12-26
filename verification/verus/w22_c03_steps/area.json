@@ -1,0 +1,803 @@
+{
+  "summary": "Pure decisions for publication plans, staged pages, basis tokens, shard procedures, instant texts and parked rewinds.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/publication.rs",
+    "rust/crates/fold-persisted/src/history/staging/objects.rs",
+    "rust/crates/format/src/basis.rs",
+    "rust/crates/typed/src/procedure.rs",
+    "rust/crates/value/src/instant_text.rs",
+    "rust/crates/log/src/parked_root.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::publication_step::binds_target": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::known_place": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::owes_description": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::has_second_arm": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::has_no_terminal": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::part_number": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::objects_step::page_bytes": "rust/crates/fold-persisted/src/history/staging/objects_step.rs",
+    "proof::basis_step::is_supported": "rust/crates/format/src/basis_step.rs",
+    "proof::basis_step::written_nanos": "rust/crates/format/src/basis_step.rs",
+    "proof::basis_step::read_nanos": "rust/crates/format/src/basis_step.rs",
+    "proof::procedure_step::admission": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::is_bounded": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::is_cell": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::fuel_after_plan": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::memory_after_plan": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::state_count": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::image_bytes": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::fuel_after_lookup": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::memory_after_table": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::may_decide": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::table_place": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::is_enabled": "rust/crates/typed/src/procedure_step.rs",
+    "proof::procedure_step::admits_amount": "rust/crates/typed/src/procedure_step.rs",
+    "proof::iso_step::is_within_second": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::signed_nanos": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::unsigned_nanos": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::since_epoch": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::is_supported": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::has_date_widths": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::admits_sign": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::year_in_cycle": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::is_numeric_offset": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::settled_second": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::is_clock": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::second_of_day": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::epoch_second": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::in_cycle": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::civil_parts": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::full_year": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::year_form": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::time_of_day": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::shown_fraction": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::rewind_step::ends_rewind": "rust/crates/log/src/parked_root/rewind_step.rs",
+    "proof::laws::a_description_never_replaces_a_definition": "verification/verus/w22_c03_steps/laws.rs",
+    "proof::laws::an_enabled_step_stays_in_its_table": "verification/verus/w22_c03_steps/laws.rs",
+    "proof::laws::a_wider_plan_costs_more": "verification/verus/w22_c03_steps/laws.rs",
+    "proof::laws::a_basis_holds_what_has_a_text": "verification/verus/w22_c03_steps/laws.rs",
+    "proof::laws::a_second_has_one_cycle": "verification/verus/w22_c03_steps/laws.rs",
+    "proof::laws::a_clock_ends_with_its_day": "verification/verus/w22_c03_steps/laws.rs",
+    "proof::laws::a_second_of_the_day_has_one_clock": "verification/verus/w22_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c03_publication_binds_target": {
+      "defect": "Stages a submission for a target of another key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "    same_database && same_key && !blinded && !fenced\n",
+          "replace": "    same_database && !blinded && !fenced\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "binds_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_publication_known_place": {
+      "defect": "Lets what was found before replace a definition of the request.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "        Some(placed) => Some(placed),\n",
+          "replace": "        Some(_) => held,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "known_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_publication_owes_description": {
+      "defect": "Never asks for the description of a table.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "owes_description",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_publication_has_second_arm": {
+      "defect": "Leaves out a second arm that has a condition and no edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "    condition || edits > 0\n",
+          "replace": "    edits > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "has_second_arm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_publication_has_no_terminal": {
+      "defect": "Leaves out the terminal part where only the second arm erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "    primary == 0 && second == 0\n",
+          "replace": "    primary == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "has_no_terminal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_publication_part_number": {
+      "defect": "Gives every part one name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "    ordinal as u64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "part_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_objects_page_bytes": {
+      "defect": "Reads no byte of a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/objects_step.rs",
+          "find": "    0..length\n",
+          "replace": "    0..0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/objects_step.rs",
+          "function": "page_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_basis_is_supported": {
+      "defect": "Refuses the last second that a basis holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/basis_step.rs",
+          "find": "seconds <= 31_556_889_864_403_199\n}\n\n/// The nanoseconds",
+          "replace": "seconds < 31_556_889_864_403_199\n}\n\n/// The nanoseconds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/basis_step.rs",
+          "function": "is_supported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_basis_written_nanos": {
+      "defect": "Drops the nanoseconds of an instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/basis_step.rs",
+          "find": "    nanos as i32\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/basis_step.rs",
+          "function": "written_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_basis_read_nanos": {
+      "defect": "Reads nanoseconds below zero as none at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/basis_step.rs",
+          "find": "else { None }",
+          "replace": "else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/basis_step.rs",
+          "function": "read_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_admission": {
+      "defect": "Judges the writes by a limit that is one too high.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "        Admission::Writes\n",
+          "replace": "        Admission::Admitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_is_bounded": {
+      "defect": "Admits a plan of one cell too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "    cells <= 256\n",
+          "replace": "    cells <= 257\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "is_bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_is_cell": {
+      "defect": "Admits a cell that never moves.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "    same_place && min <= max && delta != 0\n",
+          "replace": "    same_place && min <= max\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "is_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_fuel_after_plan": {
+      "defect": "Charges a plan nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "{ Some(fuel - cost) }",
+          "replace": "{ Some(fuel) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "fuel_after_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_memory_after_plan": {
+      "defect": "Charges a plan no memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "{ Some((memory as u64 - cost) as u32) }",
+          "replace": "{ Some(memory) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "memory_after_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_state_count": {
+      "defect": "Admits a table without a state.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "    if 1 <= count && count",
+          "replace": "    if 0 <= count && count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "state_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_image_bytes": {
+      "defect": "Counts a table that is too long as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "{ Some(bytes as u32) } else { None }",
+          "replace": "{ Some(bytes as u32) } else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "image_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_fuel_after_lookup": {
+      "defect": "Reads a table for nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "{ Some(fuel - 1) }",
+          "replace": "{ Some(fuel) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "fuel_after_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_memory_after_table": {
+      "defect": "Holds a table for nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "{ Some(memory - image) }",
+          "replace": "{ Some(memory) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "memory_after_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_may_decide": {
+      "defect": "Lets an enabled step leave the bounds above.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "(first as i128 <= next && next <= last as i128)",
+          "replace": "(first as i128 <= next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "may_decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_table_place": {
+      "defect": "Decides every state by the first entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "{ Some(distance as usize) }",
+          "replace": "{ Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "table_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_is_enabled": {
+      "defect": "Enables what the table disables.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "    entry == 1\n",
+          "replace": "    entry != 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "is_enabled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_procedure_admits_amount": {
+      "defect": "Scales the fixed delta of a finite table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "find": "    amount > 0 && (!finite || amount == 1)\n",
+          "replace": "    amount > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/procedure_step.rs",
+          "function": "admits_amount",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_is_within_second": {
+      "defect": "Takes a whole second for a part of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "    nanos < 1_000_000_000\n",
+          "replace": "    nanos <= 1_000_000_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "is_within_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_signed_nanos": {
+      "defect": "Drops the nanoseconds of an instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "    nanos as i32\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "signed_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_unsigned_nanos": {
+      "defect": "Drops the nanoseconds of a timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "    nanos as u32\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "unsigned_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_since_epoch": {
+      "defect": "Drops the nanoseconds within the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "    seconds as i128 * 1_000_000_000 + nanos as i128\n",
+          "replace": "    seconds as i128 * 1_000_000_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "since_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_is_supported": {
+      "defect": "Refuses the last supported second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "<= seconds && seconds <= 31_556_889_864_403_199\n",
+          "replace": "<= seconds && seconds < 31_556_889_864_403_199\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "is_supported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_has_date_widths": {
+      "defect": "Admits a month of any width.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "    day == 2 && month == 2 && 4 <= digits && digits <= 10\n",
+          "replace": "    day == 2 && 4 <= digits && digits <= 10\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "has_date_widths",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_admits_sign": {
+      "defect": "Admits a plus sign before four digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "{ digits > 4 }",
+          "replace": "{ digits >= 4 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "admits_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_year_in_cycle": {
+      "defect": "Drops the cycles of a year that is not negative.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "        ((year as u64 / 10_000) as i64, ",
+          "replace": "        (0, "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "year_in_cycle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_is_numeric_offset": {
+      "defect": "Admits an offset without a colon.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "    (length == 6 || length == 9) && colon\n",
+          "replace": "    length == 6 || length == 9\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "is_numeric_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_settled_second": {
+      "defect": "Moves a leap second to the start of its minute.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "second == 60 { 59 } else { second }\n}",
+          "replace": "second == 60 { 0 } else { second }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "settled_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_is_clock": {
+      "defect": "Admits times after 24:00.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "(hour == 24 && minute == 0 && second == 0 && nanos == 0))\n}\n\n/// The seconds",
+          "replace": "(hour == 24 && minute == 0))\n}\n\n/// The seconds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "is_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_second_of_day": {
+      "defect": "Drops the seconds of a time of day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "    hour * 3600 + minute * 60 + second\n",
+          "replace": "    hour * 3600 + minute * 60\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "second_of_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_epoch_second": {
+      "defect": "Takes a local clock for one in UTC.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "    day * 86_400 + second as i64 - offset as i64\n",
+          "replace": "    day * 86_400 + second as i64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "epoch_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_in_cycle": {
+      "defect": "Gives a second that no instant holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "{ Some(at as i64) } else { None }",
+          "replace": "{ Some(at as i64) } else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "in_cycle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_civil_parts": {
+      "defect": "Drops the seconds of the day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "        (in_cycle % 86_400) as u32,\n",
+          "replace": "        0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "civil_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_full_year": {
+      "defect": "Drops the cycles before a year.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "    year as i64 + cycles * 10_000\n",
+          "replace": "    year as i64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "full_year",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_year_form": {
+      "defect": "Writes a year of five digits without a sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "        YearForm::Long\n",
+          "replace": "        YearForm::Plain\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "year_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_time_of_day": {
+      "defect": "Shows no second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "second % 3600 / 60, second % 60)",
+          "replace": "second % 3600 / 60, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "time_of_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_iso_shown_fraction": {
+      "defect": "Shows milliseconds with six digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "(nanos / 1_000_000, 3)",
+          "replace": "(nanos / 1_000_000, 6)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "function": "shown_fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_rewind_ends_rewind": {
+      "defect": "Ends a rewind with a root that masks less.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/parked_root/rewind_step.rs",
+          "find": "    same_end && last_masking == through\n",
+          "replace": "    same_end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/parked_root/rewind_step.rs",
+          "function": "ends_rewind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

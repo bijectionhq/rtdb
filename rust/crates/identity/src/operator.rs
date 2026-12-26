@@ -11,6 +11,9 @@ use rustls::{ClientConfig, pki_types::{CertificateDer, ServerName}};
 use crate::{Certificate, NodeIdentity, NodeKey, PeerPolicy, PoolAddress, Trust, Usage, names_step, peer_step,
     certificate::{alternative_names, leaf, parse_certificate, text}, node::tls_error, subject::{invalid, same_cell}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operator_step;
+
 const PREFIX: &str = "urn:rtdb:operator:";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -21,7 +24,7 @@ pub struct OperatorSubject {
 
 impl OperatorSubject {
     pub fn new(cell: &str, name: &str) -> Result<Self> {
-        if !peer_step::is_operator_name(name.as_bytes()) || matches!(name, "node" | "worker" | "follower" | "analytical") {
+        if !operator_step::may_name_operator(peer_step::is_operator_name(name.as_bytes()), name.as_bytes()) {
             return Err(invalid("Invalid operator name"));
         }
         Ok(Self { cell: CellName::try_from(cell.to_owned())?, name: name.to_owned() })
@@ -93,7 +96,7 @@ impl OperatorIdentity {
         let (stream, ()) = stream.admit_peer_lifetime(wall, |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("Missing Control certificate"))?;
             let peer = self.trust.verify(chain, now, Usage::Server)?;
-            if peer.scope != self.control || stream.alpn_protocol() != Some(b"h2") {
+            if !operator_step::is_control_endpoint(peer.scope == self.control, stream.alpn_protocol()) {
                 return Err(invalid("Expected the cell's Control operator endpoint"));
             }
             Ok(((), peer.not_after))
@@ -130,7 +133,7 @@ impl OperatorAdmission {
         stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("Missing operator certificate"))?;
             let actor = CertifiedOperator::verify(self.control.trust(), chain, now)?;
-            if !same_cell(&actor.subject.cell, &self.control.scope().cell) || stream.alpn_protocol() != Some(b"h2") {
+            if !same_cell(&actor.subject.cell, &self.control.scope().cell) || !operator_step::speaks_h2(stream.alpn_protocol()) {
                 return Err(invalid("Expected an operator of this cell over HTTP/2"));
             }
             let cutoff = actor.not_after;

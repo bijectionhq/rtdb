@@ -9,6 +9,10 @@
 //! `SucceedsLoss { lost: source, start: At(point) }` at position one, on the stream aligned at the certified cut.
 //! The committed birth digest is the digest of the birth root's bytes, which the head names.
 
+#[path = "root_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod root_step;
+
 use std::{convert::Infallible, future::Future, sync::Arc};
 
 use async_trait::async_trait;
@@ -85,7 +89,7 @@ impl ImportedRoots {
     /// The import refused the image if one of them is not masked in the replacement.
     async fn keep_open_erases(&self, source: Uuid, image: &CertifiedImage) -> Result<()> {
         let open = rtdb_writer::image_export::answered_erases(image)?;
-        if open.is_empty() { return Ok(()); }
+        if !root_step::needs_marks(open.len()) { return Ok(()); }
         let marks = self.databases.opener().masking_marks()
             .ok_or_else(|| rtdb_erase_ledger::erase_ledger::unmarked_domain(source))?;
         for erase in open { marks.carried().record(source, &erase).await?; }
@@ -99,8 +103,10 @@ impl ImportedRoots {
         let realm = self.realm()?;
         match published.decode()? {
             ColdRoot::Imported(imported)
-                if imported.matches_birth(replacement, binding, image, &realm)
-                    && matches!(published.basis, RootBasis::Empty) => Ok(Some(published)),
+                if root_step::same_birth(
+                    imported.matches_birth(replacement, binding, image, &realm),
+                    matches!(published.basis, RootBasis::Empty),
+                ) => Ok(Some(published)),
             _ => Err(another_birth()),
         }
     }
@@ -123,23 +129,34 @@ impl ReplacementRoot for ImportedRoots {
 
     async fn bear(&self, birth: &ReplacementBirth<'_>) -> Result<[u8; 32]> {
         let ReplacementBirth { source, replacement, point, binding, image, .. } = birth;
-        if image.database() != *source || *binding != image.binding(binding.certificate_digest)
-            || point.cut != binding.cut || point.filter.is_some()
-        {
+        let basis = root_step::same_basis(
+            point.cut.basis.database == binding.cut.basis.database,
+            point.cut.basis.version.0, binding.cut.basis.version.0,
+        );
+        let cut = root_step::same_cut(basis, point.cut.system_time.0, binding.cut.system_time.0);
+        if !root_step::accept_image(
+            root_step::source_matches(image.database().as_u128(), source.as_u128()),
+            *binding == image.binding(binding.certificate_digest),
+            root_step::whole_image(cut, point.filter.is_some()),
+        ) {
             return Err(Anomaly::from_code(
                 Kind::Incorrect(IncorrectKind::Invalid).code(), "A replacement root disagrees with its checked image",
             ));
         }
         let port = |act| async move { Ok::<_, Infallible>(self.birth_act(birth, act).await.unwrap_or_else(Told::Failed)) };
         let Ok(end) = drive(replacement_run::begin(), port).await;
-        end.map(|(cold, _)| logkeeper_contract::root_digest(&cold.root)).map_err(|unfinished| match unfinished {
-            Unfinished::Disposed => disposed(*replacement),
-            Unfinished::Another => another_birth(),
-            Unfinished::Failed(why) => why,
-            Unfinished::Unsettled => Anomaly::from_code(
-                rtdb_cell_records::errors::ACT_OUTCOME, "An act of the import got the answer to another one; retry",
-            ).with_prior_use_unknown(),
-        })
+        end.map(|(cold, _)| logkeeper_contract::root_digest(&cold.root)).map_err(|why| birth_error(*replacement, why))
+    }
+}
+
+fn birth_error(replacement: Uuid, unfinished: Unfinished<Anomaly>) -> Anomaly {
+    match unfinished {
+        Unfinished::Disposed => disposed(replacement),
+        Unfinished::Another => another_birth(),
+        Unfinished::Failed(why) => why,
+        Unfinished::Unsettled => Anomaly::from_code(
+            rtdb_cell_records::errors::ACT_OUTCOME, "An act of the import got the answer to another one; retry",
+        ).with_prior_use_unknown(),
     }
 }
 
@@ -171,7 +188,11 @@ impl ImportedRoots {
         let storage = self.databases.opener();
         Ok(match act {
             Act::Look | Act::Confirm => self.published(*replacement, binding, image).await?.map_or(Told::NoRoot, Told::Root),
-            Act::Ask => if storage.disposal_admitted(*replacement).await? { Told::Disposed } else { Told::Lives },
+            Act::Ask => if root_step::may_inherit(storage.disposal_admitted(*replacement).await?) {
+                Told::Lives
+            } else {
+                Told::Disposed
+            },
             // This attempt outlived the replacement that another one bore. Its timer takes the birth record back too.
             Act::Withdraw => {
                 self.databases.collection().withdraw_late_birth(*replacement).await?;

@@ -10,6 +10,10 @@ use bijection_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use zeroize::Zeroizing;
 
+#[path = "service_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod service_step;
+
 /// A key as bytes: zeroed on drop and printed as its type alone. It cannot be serialized, because no crate of this
 /// workspace enables `zeroize`'s `serde` feature.
 pub type DataKey = Zeroizing<[u8; 32]>;
@@ -72,7 +76,7 @@ impl ServiceId {
     pub fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        let id = NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, service_step::next_identity)
             .expect("key service identities exhausted");
         Self(id)
     }
@@ -190,7 +194,7 @@ impl KeyRetirement {
     }
 
     pub(crate) fn belongs_to(&self, service: &dyn KeyService) -> bool {
-        service.service_id() == self.service_id
+        service_step::same_service(service.service_id().0, self.service_id.0)
     }
 
     pub(crate) async fn destroy_generation(&self, generation: ServiceGeneration) -> Result<()> {
@@ -219,11 +223,12 @@ pub(crate) fn unwrap_wrapped_key(
     let binding = Binding::new("rtdb/keys/wrapped-data-key/v1").with_part(context);
     let sealed = Sealed::from_bytes(wrapped.to_vec());
     let bytes = Record::open(&master, &binding, &sealed).map_err(KeyFailure::InvalidEnvelope)?;
-    let bytes: &[u8; 32] = bytes.as_slice().try_into().map_err(|_| KeyFailure::InvalidEnvelope(
-        Anomaly::from_code(crate::errors::KEY_OBJECT, "A wrapped data key must contain 32 bytes"),
-    ))?;
     let mut key = DataKey::new([0; 32]);
-    key.copy_from_slice(bytes);
+    if !service_step::fill_key(bytes.as_slice(), &mut key) {
+        return Err(KeyFailure::InvalidEnvelope(
+            Anomaly::from_code(crate::errors::KEY_OBJECT, "A wrapped data key must contain 32 bytes"),
+        ));
+    }
     Ok(key)
 }
 

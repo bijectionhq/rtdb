@@ -1,5 +1,11 @@
 //! The monotone lower bound on new writes under each wrapping protection.
 
+#[path = "generation_floor_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "The step contracts and loop invariants bound every index.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod generation_floor_step;
+use generation_floor_step as step;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_value::codec::{CanonicalCodec, Committed, read_image};
@@ -26,7 +32,7 @@ impl GenerationFloor {
 pub struct GenerationFloors(Arc<BTreeMap<[u8; 32], GenerationFloor>>);
 
 impl GenerationFloors {
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn is_empty(&self) -> bool { step::no_floors(self.0.len()) }
 
     pub fn get(&self, protection: &[u8; 32]) -> GenerationFloor {
         floor_at(&self.0, protection)
@@ -98,12 +104,12 @@ impl GenerationLease {
     pub fn new(
         database: [u8; 16], position: u64, before: Timestamp, entries: impl IntoIterator<Item = GenerationUnit>,
     ) -> Option<Self> {
-        if matches!(before.0, i64::MIN | i64::MAX) {
+        if !step::finite_cutoff(before.0) {
             return None;
         }
         let mut generations = BTreeMap::new();
         for unit in entries {
-            if generations.insert(unit.protection, unit.generation).is_some() {
+            if !step::fresh_protection(generations.insert(unit.protection, unit.generation)) {
                 return None;
             }
         }
@@ -131,10 +137,13 @@ impl GenerationLease {
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let (stored::LeaseHeader { database, position, before }, entries) = stored::LeaseHeader::restore(bytes).ok()?;
-        let (rows, rest) = entries.as_chunks::<40>();
-        if !rest.is_empty() { return None; }
-        let units = rows.iter().map(|row| read_image::<GenerationUnit>(row).ok()).collect::<Option<Vec<_>>>()?;
-        if !units.is_sorted_by(|earlier, later| earlier.protection < later.protection) { return None; }
+        if !step::whole_units(entries.len()) { return None; }
+        let mut units: Vec<GenerationUnit> = Vec::with_capacity(step::unit_count(entries.len()));
+        for row in entries.chunks_exact(40) {
+            let unit = read_image::<GenerationUnit>(row).ok()?;
+            if !step::follows(units.last().map(|last| &last.protection), &unit.protection) { return None; }
+            units.push(unit);
+        }
         Self::new(database, position, Timestamp(before), units)
     }
 }
@@ -177,5 +186,17 @@ mod tests {
         assert!(GenerationLease::decode(&[&bytes[..], &bytes[32..]].concat()).is_none(), "a protection stands once");
         assert!(GenerationLease::decode(&bytes[..bytes.len() - 1]).is_none());
         assert!(GenerationLease::decode(&[]).is_none());
+    }
+
+    #[test]
+    fn lease_order_uses_the_first_differing_protection_byte() {
+        let mut left = GenerationUnit { protection: [255; 32], generation: 9 };
+        let right = GenerationUnit { protection: [255; 32], generation: 0 };
+        left.protection[31] = 254;
+        let lease = GenerationLease::new([1; 16], 3, Timestamp(10), [right, left]).unwrap();
+        let bytes = lease.encode();
+        assert_eq!(GenerationLease::decode(&bytes), Some(lease));
+        let reversed = [&bytes[..32], &bytes[72..], &bytes[32..72]].concat();
+        assert!(GenerationLease::decode(&reversed).is_none());
     }
 }

@@ -1,6 +1,10 @@
 //! Which edits of reactions one commit may make, and what an edit has to agree with in its enrollment.
 #![allow(unexpected_cfgs)]
 
+#[path = "edits_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod edits_step;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -70,8 +74,8 @@ pub(super) open spec fn ascending(hashes: Seq<u32>) -> bool {
 pub(super) fn may_edit(does: Does, registered: bool, advanced: bool) -> bool {
     match does {
         Does::Registers => !registered && !advanced,
-        Does::Advances => !registered,
-        Does::Lanes { again } => !registered && !again,
+        Does::Advances => edits_step::advance_allowed(registered),
+        Does::Lanes { again } => edits_step::lanes_allowed(registered, again),
     }
 }
 
@@ -87,7 +91,7 @@ pub(super) fn has_room(owner: u32, database: u32, most_of_owner: u32, most_of_da
 ))]
 pub(super) fn layout_fits(keyed: bool, layout: Option<u64>, enrolled_at: u64) -> bool {
     match layout {
-        Some(generation) => keyed && generation != 0 && enrolled_at <= generation,
+        Some(generation) => edits_step::layout_allowed(keyed, generation, enrolled_at),
         None => !keyed,
     }
 }
@@ -103,7 +107,7 @@ pub(super) fn repartition(keyed: bool, layout: Option<u64>, expected: u64, same_
     if !keyed { return Repartition::NotKeyed; }
     match layout {
         Some(generation) if generation == expected => {
-            if same_count || at <= expected { Repartition::Unchanged } else { Repartition::Moves }
+            if edits_step::layout_moves(same_count, expected, at) { Repartition::Moves } else { Repartition::Unchanged }
         }
         _ => Repartition::Stale,
     }
@@ -145,16 +149,7 @@ pub(super) fn may_withdraw(owes: bool, gives_up: bool) -> bool { !owes || gives_
         out.1 == (exists|i: int| next <= i < hashes@.len() && start <= #[trigger] hashes@[i] && hashes@[i] < end),
 ))]
 pub(super) fn first_within(hashes: &[u32], next: usize, start: u32, end: u64) -> (usize, bool) {
-    let mut at = next;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            next <= at <= hashes@.len(),
-            forall|i: int| next <= i < at ==> #[trigger] hashes@[i] < start,
-        decreases hashes@.len() - at,
-    ))]
-    while at < hashes.len() && hashes[at] < start {
-        at += 1;
-    }
+    let at = edits_step::lower_bound(hashes, next, start);
     let met = at < hashes.len() && (hashes[at] as u64) < end;
     #[cfg(verus_keep_ghost)]
     proof! {

@@ -1,3 +1,7 @@
+#[path = "trace_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod trace_step;
+
 use std::{sync::{Arc, OnceLock}, time::Duration};
 
 use rtdb_observe::{TraceSpan, TraceValue};
@@ -21,17 +25,21 @@ pub enum OperatorCounter {
 impl OperatorCounter {
     pub fn name(self) -> &'static str {
         match self {
-            Self::PeakMemoryBytes => "cursor.peak_memory_bytes",
-            Self::InnerExecutions => "cursor.apply.inner_executions",
-            Self::LeftUnnestCandidates => "cursor.left_unnest.candidates",
-            Self::LeftUnnestSurvivors => "cursor.left_unnest.survivors",
-            Self::SpillBytesWritten => "cursor.spill.bytes_written",
-            Self::InputOrderReused => "cursor.window.input_order_reused",
-            Self::RowNumberLimit => "cursor.window.row_number_limit",
-            Self::JoinSpillBuildReplayFrames => "cursor.join_spill.build_replay_frames",
-            Self::JoinSpillProbeReplayFrames => "cursor.join_spill.probe_replay_frames",
-            Self::JoinSpillPeakBuildPartitionRows => "cursor.join_spill.peak_build_partition_rows",
-            Self::MarkSpillCandidateReplayFrames => "cursor.mark_spill.candidate_replay_frames",
+            Self::PeakMemoryBytes | Self::SpillBytesWritten => {
+                trace_step::byte_counter(self == Self::SpillBytesWritten)
+            }
+            Self::InnerExecutions => trace_step::inner_executions(),
+            Self::LeftUnnestCandidates | Self::LeftUnnestSurvivors => {
+                trace_step::unnest_counter(self == Self::LeftUnnestSurvivors)
+            }
+            Self::InputOrderReused | Self::RowNumberLimit => {
+                trace_step::window_counter(self == Self::RowNumberLimit)
+            }
+            Self::JoinSpillBuildReplayFrames | Self::JoinSpillProbeReplayFrames => {
+                trace_step::join_replay(self == Self::JoinSpillProbeReplayFrames)
+            }
+            Self::JoinSpillPeakBuildPartitionRows => trace_step::peak_partition(),
+            Self::MarkSpillCandidateReplayFrames => trace_step::mark_replay(),
         }
     }
 
@@ -50,9 +58,10 @@ pub enum OperatorFlag {
 impl OperatorFlag {
     pub fn name(self) -> &'static str {
         match self {
-            Self::UnionAllColumnar => "union_all_columnar",
-            Self::SortColumnar => "sort_columnar",
-            Self::SortColumnarSpill => "sort_columnar_spill",
+            Self::UnionAllColumnar => trace_step::union_flag(),
+            Self::SortColumnar | Self::SortColumnarSpill => {
+                trace_step::sort_flag(self == Self::SortColumnarSpill)
+            }
         }
     }
 

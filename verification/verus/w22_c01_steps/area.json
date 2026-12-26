@@ -1,0 +1,593 @@
+{
+  "summary": "Pure decisions for journaled controls, cells left out of a read, filtered forks, recorded submissions, pool keys and seal packs.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/controls.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/aside.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/selection.rs",
+    "rust/crates/typed/src/submit/recorded.rs",
+    "rust/crates/unit-store/src/crypt/pool_keys.rs",
+    "rust/crates/log/src/seal_pack.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::controls_step::body_end": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::same_digest": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::follows": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::clock_advances": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::basis_stands": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::register_move": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::stationary_entry": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::advanced_entry": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::floor_admitted": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::register_head": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::fires": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::collected_through": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::controls_step::collection_admitted": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::aside_step::version_name": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+    "proof::aside_step::is_marked": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+    "proof::aside_step::may_lack": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+    "proof::aside_step::is_shown": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+    "proof::aside_step::is_cut": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+    "proof::aside_step::lacking": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+    "proof::aside_step::set_aside": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+    "proof::aside_step::settled": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+    "proof::selection_step::precedes": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+    "proof::selection_step::selects_row": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+    "proof::selection_step::takes_version": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+    "proof::selection_step::seen_entry": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+    "proof::selection_step::kept_entry": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+    "proof::recorded_step::byte_difference": "rust/crates/typed/src/submit/recorded_step.rs",
+    "proof::recorded_step::joined_difference": "rust/crates/typed/src/submit/recorded_step.rs",
+    "proof::recorded_step::difference": "rust/crates/typed/src/submit/recorded_step.rs",
+    "proof::recorded_step::is_same": "rust/crates/typed/src/submit/recorded_step.rs",
+    "proof::recorded_step::place_of": "rust/crates/typed/src/submit/recorded_step.rs",
+    "proof::recorded_step::in_arm": "rust/crates/typed/src/submit/recorded_step.rs",
+    "proof::recorded_step::named_place": "rust/crates/typed/src/submit/recorded_step.rs",
+    "proof::recorded_step::named_edit": "rust/crates/typed/src/submit/recorded_step.rs",
+    "proof::pool_keys_step::stages": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+    "proof::pool_keys_step::has_format": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+    "proof::pool_keys_step::key_start": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+    "proof::pool_keys_step::envelope": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+    "proof::pool_keys_step::same_key": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+    "proof::pool_keys_step::own_key": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+    "proof::pool_keys_step::read_answer": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+    "proof::pool_keys_step::write_answer": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+    "proof::seal_pack_step::opening_fits": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::seal_pack_step::stated": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::seal_pack_step::pack_admitted": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::seal_pack_step::distance": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::seal_pack_step::batch_span": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::seal_pack_step::ends_before": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::seal_pack_step::owner_at": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::seal_pack_step::birth_at_base": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::seal_pack_step::header_end": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::laws::a_folded_time_does_not_advance_the_clock_again": "verification/verus/w22_c01_steps/laws.rs",
+    "proof::laws::a_decision_moves_the_head_by_one_at_most": "verification/verus/w22_c01_steps/laws.rs",
+    "proof::laws::a_collected_floor_is_admitted_by_a_register": "verification/verus/w22_c01_steps/laws.rs",
+    "proof::laws::a_read_without_a_cell_left_out_is_refused": "verification/verus/w22_c01_steps/laws.rs",
+    "proof::laws::a_read_of_all_columns_shows_each": "verification/verus/w22_c01_steps/laws.rs",
+    "proof::laws::the_first_put_ignores_the_order_of_rows": "verification/verus/w22_c01_steps/laws.rs",
+    "proof::laws::a_named_place_is_in_the_arm": "verification/verus/w22_c01_steps/laws.rs",
+    "proof::laws::a_written_envelope_is_read": "verification/verus/w22_c01_steps/laws.rs",
+    "proof::laws::successive_batches_share_one_boundary": "verification/verus/w22_c01_steps/laws.rs",
+    "proof::laws::an_admitted_pack_is_based": "verification/verus/w22_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w22_c01_selection_precedes": {
+      "defect": "Replaces the first put by one of the same time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "find": "at < held, None => true",
+          "replace": "at <= held, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_selection_selects_row": {
+      "defect": "Takes a put that names no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "find": "Some(within) => within, None => false",
+          "replace": "Some(within) => within, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "function": "selects_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_selection_takes_version": {
+      "defect": "Leaves out the versions of every other table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "find": "Some(taken) => taken, None => true",
+          "replace": "Some(taken) => taken, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "function": "takes_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_selection_seen_entry": {
+      "defect": "Forgets the versions seen before.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "find": "    match held { Some(entry) => entry, None => unseen }\n",
+          "replace": "    unseen\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "function": "seen_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_selection_kept_entry": {
+      "defect": "Keeps an entry that the fork does not select.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "find": "    if selected { Some(entry) } else { None }\n",
+          "replace": "    Some(entry)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "function": "kept_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_recorded_byte_difference": {
+      "defect": "Finds no difference between two bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "find": "    one ^ other\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "function": "byte_difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_recorded_joined_difference": {
+      "defect": "Forgets an earlier difference.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "find": "    differs | more\n}",
+          "replace": "    more\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "function": "joined_difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_recorded_difference": {
+      "defect": "Takes any two values for the same one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "find": "\n    differs\n}",
+          "replace": "\n    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "function": "difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_recorded_is_same": {
+      "defect": "Takes a difference for sameness.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "find": "    differs == 0\n}",
+          "replace": "    differs != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "function": "is_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_recorded_place_of": {
+      "defect": "Reads every ordinal as the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "find": "    ordinal as usize\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_recorded_in_arm": {
+      "defect": "Reaches one operation past the arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "find": "    place < count\n}",
+          "replace": "    place <= count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "function": "in_arm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_recorded_named_place": {
+      "defect": "Takes a place outside the arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "find": "{ Ok(place) } else { Err(place) }",
+          "replace": "{ Ok(place) } else { Ok(place) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "function": "named_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_recorded_named_edit": {
+      "defect": "Refuses with the wrong place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "find": "None => Err(place) }\n}",
+          "replace": "None => Err(0) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "function": "named_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_pool_keys_stages": {
+      "defect": "Draws a key for a caller that only opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "find": "Purpose::Open => false",
+          "replace": "Purpose::Open => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "function": "stages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_pool_keys_has_format": {
+      "defect": "Takes an envelope of another format.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "find": "if bytes[i] != format[i] { return false; }",
+          "replace": "if bytes[i] != format[i] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "function": "has_format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_pool_keys_key_start": {
+      "defect": "Reads the format as part of the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "find": "{ Some(format.len()) }",
+          "replace": "{ Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "function": "key_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_pool_keys_envelope": {
+      "defect": "Stores an empty envelope.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "find": "    wrapped\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "function": "envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_pool_keys_same_key": {
+      "defect": "Takes the key of another node for the own one.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "find": "!has_format(own, kept) { return false; }",
+          "replace": "!has_format(own, kept) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "function": "same_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_pool_keys_own_key": {
+      "defect": "Uses a drawn key that no bucket kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "find": "if kept { Some(key) } else { None }",
+          "replace": "Some(key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "function": "own_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_pool_keys_read_answer": {
+      "defect": "Tells a failed read as a bucket that does not answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "find": "ReadAnswer::Failed(error) },\n    }\n}",
+          "replace": "ReadAnswer::Silent(error) },\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "function": "read_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_pool_keys_write_answer": {
+      "defect": "Tells a failed write as a key that is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "find": "WriteAnswer::Failed(error) },\n    }\n}",
+          "replace": "WriteAnswer::Taken },\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "function": "write_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_seal_pack_opening_fits": {
+      "defect": "Refuses the shortest opening of its kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "    length as usize >= least\n",
+          "replace": "    length as usize > least\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "opening_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_seal_pack_stated": {
+      "defect": "States every length as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "{ Some(length as u32) }",
+          "replace": "{ Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_seal_pack_pack_admitted": {
+      "defect": "Admits a pack without a frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "    frames != 0 && frames <= most",
+          "replace": "    frames <= most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "pack_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_seal_pack_distance": {
+      "defect": "Places every batch at the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "{ Some((at - start) as usize) }",
+          "replace": "{ Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_seal_pack_batch_span": {
+      "defect": "Swaps the two ends of a batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "(Some(from), Some(end)) => Some((from, end)),",
+          "replace": "(Some(from), Some(end)) => Some((end, from)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "batch_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_seal_pack_ends_before": {
+      "defect": "Passes over bytes that are no seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "end < position, None => false",
+          "replace": "end < position, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "ends_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_seal_pack_owner_at": {
+      "defect": "Finds an owner after the last seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "    if first < count { Some(first) } else { None }\n",
+          "replace": "    Some(first)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "owner_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_seal_pack_birth_at_base": {
+      "defect": "Asks every pack to begin at the base.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "    !birth || base == first\n",
+          "replace": "    base == first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "birth_at_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_seal_pack_header_end": {
+      "defect": "Reads a header of no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "{ Some(header as usize) }",
+          "replace": "{ Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "header_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
