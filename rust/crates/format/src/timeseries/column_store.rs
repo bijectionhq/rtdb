@@ -77,6 +77,30 @@ pub(super) proof fn integers_read_back(values: Seq<i64>, before: i64, after: Seq
     }
 }
 
+/// Every accepted prefix is already canonical, including the first step from zero.
+pub(super) proof fn accepted_integers_are_canonical(input: Seq<u8>, rows: nat, before: i64)
+    ensures integers_in(input, rows, before) matches Some((values, after)) ==>
+        values.len() == rows && input == written_integers(values, before) + after,
+    decreases rows,
+{
+    if rows == 0 {
+        assert(written_integers(Seq::empty(), before) + input =~= input);
+    } else if let Ok((code, rest)) = varint::parse_u128(input, u128::MAX) {
+        if let Some(next) = followed(before, code) {
+            varint::canonical_u128(input, u128::MAX);
+            a_step_has_one_code(before, next, code);
+            accepted_integers_are_canonical(rest, (rows - 1) as nat, next);
+            if let Some((tail, after)) = integers_in(rest, (rows - 1) as nat, next) {
+                let values = seq![next] + tail;
+                assert(values[0] == next);
+                assert(values.skip(1) =~= tail);
+                assert(written_integers(values, before) == varint::bytes_u128(code) + written_integers(tail, next));
+                assert(input =~= written_integers(values, before) + after);
+            }
+        }
+    }
+}
+
 /// Lengths are read back as the offsets that they were taken from.
 proof fn lengths_read_back(offsets: Seq<u32>, after: Seq<u8>)
     requires
@@ -283,6 +307,20 @@ pub(super) fn pack_bits(items: &[bool]) -> PackedBits {
 mod tests {
     use super::*;
     use crate::timeseries::column_values::{read_bits, read_cells, read_integers};
+
+    #[test]
+    fn accepted_integer_steps_rewrite_exactly_the_consumed_prefix() {
+        let bytes = [1, 0x80, 1, 0, 0xfe, 0];
+        let mut rest = bytes.as_slice();
+        let values = read_integers(&mut rest, 3).unwrap();
+        assert_eq!(values, [-1, 63, 63]);
+        let mut written = Vec::new();
+        write_integers(&mut written, &values);
+        assert_eq!(written.as_slice(), &bytes[..4]);
+        assert_eq!(rest, &bytes[4..]);
+        assert_eq!(read_integers(&mut rest, 1), Err(crate::timeseries::column_values::Misread::Number(varint::Issue::NonMinimal)));
+        assert_eq!(rest, &bytes[4..]);
+    }
 
     #[test]
     fn what_is_written_behind_other_bytes_reads_back() {

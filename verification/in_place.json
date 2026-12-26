@@ -42776,6 +42776,7 @@
         "rtdb_format::timeseries::column_frame::read_column": "rust/crates/format/src/timeseries/column_frame.rs",
         "rtdb_format::timeseries::column_frame::write_column": "rust/crates/format/src/timeseries/column_frame.rs",
         "rtdb_format::timeseries::column_store::a_step_has_one_code": "rust/crates/format/src/timeseries/column_store.rs",
+        "rtdb_format::timeseries::column_store::accepted_integers_are_canonical": "rust/crates/format/src/timeseries/column_store.rs",
         "rtdb_format::timeseries::column_store::cells_read_back": "rust/crates/format/src/timeseries/column_store.rs",
         "rtdb_format::timeseries::column_store::integers_read_back": "rust/crates/format/src/timeseries/column_store.rs",
         "rtdb_format::timeseries::column_store::lengths_read_back": "rust/crates/format/src/timeseries/column_store.rs",
@@ -42784,6 +42785,7 @@
         "rtdb_format::timeseries::column_store::word_bytes": "rust/crates/format/src/timeseries/column_store.rs",
         "rtdb_format::timeseries::column_store::write_cells": "rust/crates/format/src/timeseries/column_store.rs",
         "rtdb_format::timeseries::column_store::write_integers": "rust/crates/format/src/timeseries/column_store.rs",
+        "rtdb_format::timeseries::column_values::Misread::reason": "rust/crates/format/src/timeseries/column_values.rs",
         "rtdb_format::timeseries::column_values::one_more_is_led": "rust/crates/format/src/timeseries/column_values.rs",
         "rtdb_format::timeseries::column_values::read_bits": "rust/crates/format/src/timeseries/column_values.rs",
         "rtdb_format::timeseries::column_values::read_cells": "rust/crates/format/src/timeseries/column_values.rs",
@@ -43137,6 +43139,12 @@
           "file": "rust/crates/format/src/timeseries/row_masks.rs",
           "find": "    if added == 0 { return 0; }",
           "replace": "    if added <= 1 { return added; }"
+        },
+        "a_cell_length_is_reported_as_total_overflow": {
+          "function": "rtdb_format::timeseries::column_values::Misread::reason",
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "find": "Self::Length => \"Variable-width cell length exceeds u32\",",
+          "replace": "Self::Length => \"Variable-width column offset overflow\","
         },
         "a_single_bit_is_never_marked": {
           "function": "rtdb_format::timeseries::column_store::pack_bits",

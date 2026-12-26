@@ -256,9 +256,17 @@ pub(super) fn read_bits(bytes: &[u8], len: usize) -> Option<PackedBits> {
     PackedBits::masked(words, len)
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Misread {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match self {
+            Misread::Number(issue) => varint::reason_for(issue),
+            Misread::Step => "Int64 column value out of range",
+            Misread::Length => "Variable-width cell length exceeds u32",
+            Misread::Total => "Variable-width column offset overflow",
+            Misread::Cells => "Variable-width column byte length mismatch",
+        },
+    ))]
     pub(super) fn reason(self) -> &'static str {
         match self {
             Self::Number(why) => why.reason(),

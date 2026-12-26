@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::accepted_prefix_rewrites_identically": "verification/verus/column_values/laws.rs",
+    "proof::laws::integer_column_leaves_its_suffix": "verification/verus/column_values/laws.rs",
     "proof::laws::plain_columns_read_back": "verification/verus/column_values/laws.rs",
     "proof::column::stored_columns_read_back": "rust/crates/format/src/timeseries/column.rs",
     "proof::column::each_row_takes_a_byte": "rust/crates/format/src/timeseries/column.rs",
@@ -19,6 +21,7 @@
     "proof::column::TimeSeriesColumn::write_plain": "rust/crates/format/src/timeseries/column.rs",
     "proof::column::read_plain": "rust/crates/format/src/timeseries/column.rs",
     "proof::column_store::a_step_has_one_code": "rust/crates/format/src/timeseries/column_store.rs",
+    "proof::column_store::accepted_integers_are_canonical": "rust/crates/format/src/timeseries/column_store.rs",
     "proof::column_store::integers_read_back": "rust/crates/format/src/timeseries/column_store.rs",
     "proof::column_store::lengths_read_back": "rust/crates/format/src/timeseries/column_store.rs",
     "proof::column_store::cells_read_back": "rust/crates/format/src/timeseries/column_store.rs",
@@ -27,6 +30,7 @@
     "proof::column_store::word_bytes": "rust/crates/format/src/timeseries/column_store.rs",
     "proof::column_store::pack": "rust/crates/format/src/timeseries/column_store.rs",
     "proof::column_store::pack_bits": "rust/crates/format/src/timeseries/column_store.rs",
+    "proof::column_values::Misread::reason": "rust/crates/format/src/timeseries/column_values.rs",
     "proof::column_values::one_more_is_led": "rust/crates/format/src/timeseries/column_values.rs",
     "proof::column_values::read_integers": "rust/crates/format/src/timeseries/column_values.rs",
     "proof::column_values::read_lengths": "rust/crates/format/src/timeseries/column_values.rs",
@@ -37,6 +41,33 @@
     "proof::laws::written_integers_read_back": "verification/verus/column_values/laws.rs"
   },
   "controls": {
+    "a_cell_length_is_reported_as_total_overflow": {
+      "defect": "The reader reports a single oversized cell as overflow of the column total.",
+      "mutate": [
+        {"file": "rust/crates/format/src/timeseries/column_values.rs", "find": "Self::Length => \"Variable-width cell length exceeds u32\",", "replace": "Self::Length => \"Variable-width column offset overflow\","}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/column_values.rs", "function": "reason", "category": "postcondition not satisfied"}
+      ]
+    },
+    "rewriting_swallows_the_next_column": {
+      "defect": "Re-encoding the accepted prefix includes every byte after the last requested row.",
+      "mutate": [
+        {"file": "verification/verus/column_values/laws.rs", "find": "write_integers(&mut encoded, values.as_slice());", "replace": "write_integers(&mut encoded, values.as_slice());\n        encoded.extend_from_slice(rest);"}
+      ],
+      "expect": [
+        {"file": "verification/verus/column_values/laws.rs", "function": "accepted_prefix_rewrites_identically", "category": "assertion failed"}
+      ]
+    },
+    "a_suffix_is_discarded": {
+      "defect": "The column writer drops the entire following payload.",
+      "mutate": [
+        {"file": "verification/verus/column_values/laws.rs", "find": "    encoded.extend_from_slice(suffix);", "replace": ""}
+      ],
+      "expect": [
+        {"file": "verification/verus/column_values/laws.rs", "function": "integer_column_leaves_its_suffix", "category": "assertion failed"}
+      ]
+    },
     "a_zero_step_has_no_bytes": {
       "defect": "The writer drops a singleton zero integer.",
       "mutate": [

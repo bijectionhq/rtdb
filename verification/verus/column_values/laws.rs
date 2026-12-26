@@ -1,12 +1,42 @@
 // What a reader of a series block relies on.
 
 use crate::column::{TimeSeriesColumn, read_plain, stored_columns_read_back};
+use crate::column_store::{accepted_integers_are_canonical, integers_read_back, write_integers, written_integers};
 use crate::column_values::{ends_in, integers_in, read_cells, read_integers};
 use crate::int_step::followed;
 use crate::varint::{bytes_u128, prepend_u128};
 use vstd::prelude::*;
 
 verus! {
+
+/// M59. Re-encoding an accepted integer column reconstructs precisely its consumed bytes.
+fn accepted_prefix_rewrites_identically(input: &[u8], rows: usize) {
+    let mut rest = input;
+    if let Ok(values) = read_integers(&mut rest, rows) {
+        proof { accepted_integers_are_canonical(input@, rows as nat, 0); }
+        assert(values@.len() == rows);
+        let mut encoded = Vec::<u8>::new();
+        write_integers(&mut encoded, values.as_slice());
+        assert(encoded@ =~= written_integers(values@, 0));
+        assert(input@ == encoded@ + rest@);
+    }
+}
+
+/// M59. Every integer sequence survives a write and read next to any following bytes.
+fn integer_column_leaves_its_suffix(values: &[i64], suffix: &[u8]) {
+    let mut encoded = Vec::<u8>::new();
+    write_integers(&mut encoded, values);
+    encoded.extend_from_slice(suffix);
+    proof {
+        assert(encoded@ =~= written_integers(values@, 0) + suffix@);
+        integers_read_back(values@, 0, suffix@);
+    }
+    let mut rest = encoded.as_slice();
+    match read_integers(&mut rest, values.len()) {
+        Ok(read) => assert(read@ == values@ && rest@ == suffix@),
+        Err(_) => assert(false),
+    }
+}
 
 /// COLUMN-VALUES-3: the production writer, tag codec and reader agree on every plain column.
 /// Floating-point pages have their own codecs.
