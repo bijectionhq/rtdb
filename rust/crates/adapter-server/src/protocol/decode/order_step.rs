@@ -157,6 +157,14 @@ pub(super) fn audience(inherited: bool, fresh: bool, consent: bool) -> Audience 
     if inherited { Audience::TwoNamed } else { Audience::Fresh }
 }
 
+/// The reservation's parent is the entire directory key and its child is a different database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (parent@ =~= database@) && !(child@ =~= database@),
+))]
+pub(super) fn reservation_pair(database: &[u8; 16], parent: &[u8], child: &[u8; 16]) -> bool {
+    parent == database.as_slice() && child.as_slice() != database.as_slice()
+}
+
 /// Whether a cut can be the end of a parent: it holds a commit and names the time of it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (position > 0 && timed)))]
 pub(super) fn ends_a_parent(position: u64, timed: bool) -> bool { position > 0 && timed }

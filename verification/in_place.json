@@ -4385,6 +4385,7 @@
         "rtdb_adapter_server::protocol::decode::order_step::audience": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
         "rtdb_adapter_server::protocol::decode::order_step::cursor_fault": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
         "rtdb_adapter_server::protocol::decode::order_step::ends_a_parent": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+        "rtdb_adapter_server::protocol::decode::order_step::reservation_pair": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
         "rtdb_adapter_server::protocol::decode::order_step::feed_fault": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
         "rtdb_adapter_server::protocol::decode::order_step::fired": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
         "rtdb_adapter_server::protocol::decode::order_step::is_inline_seal": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
@@ -4938,6 +4939,13 @@
           "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
           "find": "        Verb::Fork | Verb::DiscardFork | Verb::CopyAttach => if holds",
           "replace": "        Verb::Fork | Verb::DiscardFork | Verb::CopyAttach | Verb::Drop => if holds"
+        },
+        "a_fork_reserves_its_parent": {
+          "function": "rtdb_adapter_server::protocol::decode::order_step::reservation_pair",
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "parent == database.as_slice() && child.as_slice() != database.as_slice()",
+          "replace": "parent == database.as_slice()",
+          "defect": "Permit the parent itself as the fork child."
         },
         "a_feed_ends_at_its_start": {
           "function": "rtdb_adapter_server::protocol::decode::order_step::feed_fault",

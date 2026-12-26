@@ -29,7 +29,7 @@ use super::cell_step::{
 use super::order_step::{
     ReplayEnd, ReplayFault, replay_fault,
     ArmedAsk, ArmedFault, Audience, CursorFault, Fired, MAX_ROW_KEY_PREFIX, SealBytes, armed_fault, audience, cursor_fault, ends_a_parent, fired,
-    is_inline_seal, splits,
+    is_inline_seal, reservation_pair, splits,
 };
 use crate::protocol::proto;
 use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, retry_key};
@@ -158,7 +158,7 @@ impl TryFrom<proto::RouteRequest> for DecodedRoute {
         let Some(query) = request.fork_reservation else { return Ok(Self { database, reservation: None }) };
         let child = crate::protocol::fields::reserved_uuid(&query.child_database_id)?;
         let parent = query.parent_cut.as_ref().ok_or_else(|| invalid_request_status("a reservation requires the parent cut"))?;
-        require(parent.database_id == request.database_id && child.0 != database.uuid(), "a reservation requires its parent and a distinct child")?;
+        require(reservation_pair(&database.0, &parent.database_id, child.0.as_bytes()), "a reservation requires its parent and a distinct child")?;
         let cut = parent.told().map_err(field_refused)?;
         require(ends_a_parent(cut.position, cut.time_micros.is_some()), "a reservation requires an exact timed parent cut")?;
         require_at_most(query.feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
@@ -1300,6 +1300,30 @@ fn decode_scope(scope: Option<&proto::ScopeRef>) -> std::result::Result<ScopeRef
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fork_route_binds_the_whole_parent_and_a_distinct_child() {
+        let parent = Bytes::copy_from_slice(&7_u128.to_be_bytes());
+        let child = Bytes::copy_from_slice(&8_u128.to_be_bytes());
+        let ask = |owner: Bytes, child_database_id: Bytes| proto::RouteRequest {
+            database_id: parent.clone(),
+            fork_reservation: Some(proto::ForkReservationQuery {
+                child_database_id,
+                parent_cut: Some(proto::Cut { database_id: owner, position: Some(2), time_micros: Some(0) }),
+                feed_key: Bytes::from_static(b"fork-feed"),
+            }),
+        };
+        let request = ask(parent.clone(), child.clone());
+        let decoded = DecodedRoute::try_from(request.clone()).unwrap();
+        let (db, cut, query) = decoded.reservation.unwrap();
+        assert_eq!(db.0.as_bytes().as_slice(), child.as_ref());
+        assert_eq!(cut.position, 2);
+        assert_eq!(cut.time_micros, Some(0));
+        assert_eq!(Some(query), request.fork_reservation);
+        assert!(DecodedRoute::try_from(ask(parent.slice(..15), child.clone())).is_err());
+        assert!(DecodedRoute::try_from(ask(child.clone(), child)).is_err());
+        assert!(DecodedRoute::try_from(ask(parent.clone(), parent.clone())).is_err());
+    }
 
     #[test]
     fn a_route_snapshot_continuation_can_repeat_long_cell_and_pool_names() {

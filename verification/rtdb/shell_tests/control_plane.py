@@ -4172,8 +4172,13 @@ class ControlPlaneShellTests(ShellCase):
         shell = "route-journal"
         self.check_rejected_replacements(
             shell, "route and scope directory calls pass decoded database identities",
-            "backend.database_route(database).await",
-            ("backend.database_route(request.database_id).await",),
+            "backend.route(asked).await",
+            ("backend.route(crate::protocol::decode::cell::DecodedRoute { reservation: None, ..asked }).await",),
+        )
+        self.check_rejected_replacements(
+            shell, "a reservation carries the original query only for its own parent and exact cut",
+            "reservation_pair(&database.0, &parent.database_id, child.0.as_bytes())",
+            ("reservation_pair(&database.0, &database.0, child.0.as_bytes())",),
         )
         self.check_rejected_replacements(
             shell, "confirm scopes uses decoded identities and preserves batch order",

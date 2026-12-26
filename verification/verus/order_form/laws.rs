@@ -6,6 +6,16 @@ use crate::order_step::{
 
 verus! {
 
+/// A reservation cannot be moved to its child, even if the exact timed cut is replayed.
+pub(crate) fn reservation_stays_at_parent(
+    asked: &[u8; 16], parent: &[u8], child: &[u8; 16], position: u64, timed: bool,
+) {
+    let bound = crate::order_step::reservation_pair(asked, parent, child);
+    let exact = crate::order_step::ends_a_parent(position, timed);
+    let moved = crate::order_step::reservation_pair(child, parent, asked);
+    assert(bound && exact ==> parent@.len() == 16 && position > 0 && timed && !moved);
+}
+
 /// A feed that opens never both reads under a pin that stands and makes its own cursor one.
 pub(crate) fn an_open_feed_has_one_pin(ask: FeedAsk) {
     let fault = feed_fault(ask);

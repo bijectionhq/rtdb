@@ -317,9 +317,15 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "route and scope directory calls pass decoded database identities": "let DecodedDirectoryDatabase\\(database\\) = DecodedDirectoryDatabase::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.opened_scope\\(database\\)\\.await[\\s\\S]*?let DecodedDirectoryDatabase\\(database\\) = DecodedDirectoryDatabase::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.database_route\\(database\\)\\.await",
+        "route and scope directory calls pass decoded database identities": "let DecodedDirectoryDatabase\\(database\\) = DecodedDirectoryDatabase::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.opened_scope\\(database\\)\\.await[\\s\\S]*?let asked = crate::protocol::decode::cell::DecodedRoute::try_from\\(request\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(&asked\\.database\\.0\\);\\s*Ok\\(UnaryAnswer::from_unerasable\\(backend\\.route\\(asked\\)\\.await, NoErasable::Directory,[\\s\\S]*?proto::RouteReply \\{ database_id, outcome: Some\\(outcome\\) \\}",
         "confirm scopes uses decoded identities and preserves batch order": "let DecodedConfirmScopes\\(databases\\) = DecodedConfirmScopes::try_from\\(request\\)\\?;\\s*let mut scopes = futures::stream::iter\\(databases\\)[\\s\\S]*?backend\\.classed_scope\\(database\\)\\.await[\\s\\S]*?\\.buffered\\(32\\)\\s*\\.collect::<Vec<Result<_, Status>>>\\(\\)[\\s\\S]*?directory::release_scope\\(backend, scope, Verb::ConfirmScopes\\)\\)\\s*\\.buffered\\(32\\)",
         "route journal calls dispatch decoded requests": "let decoded = DecodedRouteChanges::try_from\\(request\\)\\?;\\s*Ok\\(UnaryAnswer::from_unerasable\\(backend\\.route_changes\\(decoded\\)\\.await[\\s\\S]*?let decoded = DecodedRouteSnapshot::try_from\\(request\\)\\?;\\s*Ok\\(UnaryAnswer::from_unerasable\\(backend\\.route_snapshot\\(decoded\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/decode/cell.rs"],
+      "require": {
+        "a reservation carries the original query only for its own parent and exact cut": "(?s)impl TryFrom<proto::RouteRequest> for DecodedRoute.*?let database = decode_database_id\\(&request\\.database_id\\)\\?;\\s*let Some\\(query\\) = request\\.fork_reservation else \\{ return Ok\\(Self \\{ database, reservation: None \\}\\) \\};\\s*let child = crate::protocol::fields::reserved_uuid\\(&query\\.child_database_id\\)\\?;\\s*let parent = query\\.parent_cut\\.as_ref\\(\\).*?require\\(reservation_pair\\(&database\\.0, &parent\\.database_id, child\\.0\\.as_bytes\\(\\)\\),.*?let cut = parent\\.told\\(\\)\\.map_err\\(field_refused\\)\\?;\\s*require\\(ends_a_parent\\(cut\\.position, cut\\.time_micros\\.is_some\\(\\)\\),.*?require_at_most\\(query\\.feed_key\\.len\\(\\), rtdb_log::feed_key::MAX_FEED_KEY,.*?let cut = TerminalCut \\{ position: cut\\.position, time_micros: cut\\.time_micros \\};\\s*Ok\\(Self \\{ database, reservation: Some\\(\\(child, cut, query\\)\\) \\}\\)"
       }
     },
     {

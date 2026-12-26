@@ -15,6 +15,8 @@
     "proof::order_step::fired": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
     "proof::order_step::audience": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
     "proof::order_step::ends_a_parent": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::order_step::reservation_pair": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::laws::reservation_stays_at_parent": "verification/verus/order_form/laws.rs",
     "proof::order_step::splits": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
     "proof::laws::an_open_feed_has_one_pin": "verification/verus/order_form/laws.rs",
     "proof::laws::who_holds_nothing_starts_whole": "verification/verus/order_form/laws.rs",
@@ -34,6 +36,11 @@
     "proof::laws::no_replay_ends_elsewhere": "verification/verus/order_form/laws.rs"
   },
   "controls": {
+    "reservation_uses_a_foreign_parent": {
+      "defect": "A different parent with the right width can name a reservation.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/decode/order_step.rs","find":"parent == database.as_slice() && child.as_slice() != database.as_slice()","replace":"parent.len() == 16 && child.as_slice() != database.as_slice()"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/decode/order_step.rs","function":"reservation_pair","category":"postcondition not satisfied"}]
+    },
     "a_feed_ends_at_its_start": {
       "defect": "A feed that ends at its opening cursor opens, and it never ends.",
       "mutate": [

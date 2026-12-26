@@ -2424,7 +2424,7 @@ rust/crates/adapter-server/src/verbs.rs	confirm_scopes	shell	thin verb dispatch 
 rust/crates/adapter-server/src/verbs.rs	create	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	data_features	shell	Reads the feature names from the compiled release manifest once and borrows the cached list
 rust/crates/adapter-server/src/verbs.rs	database_end	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	database_route	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-server/src/verbs.rs	database_route	shell	Dispatches the entire DecodedRoute including its optional fork reservation and echoes the decoded directory identity.
 rust/crates/adapter-server/src/verbs.rs	decide_loss_holds	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	discard_fork	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	dispatch_pin_feed_order	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
