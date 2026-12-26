@@ -55,6 +55,86 @@ fn rollback_after_release<T>(
     (parent, excess, permit, charged)
 }
 
+/// Count the original holders' releases independently of how the reserve pays them.
+spec fn released_prefix(drops: Seq<usize>, end: int) -> int
+    decreases end,
+{
+    if end <= 0 || end > drops.len() { 0 }
+    else { released_prefix(drops, end - 1) + drops[end - 1] }
+}
+
+proof fn prefix_fits(drops: Seq<usize>, end: int)
+    requires 0 <= end <= drops.len(),
+    ensures released_prefix(drops, end) <= released_prefix(drops, drops.len() as int),
+    decreases drops.len() - end,
+{
+    if end < drops.len() {
+        assert(released_prefix(drops, end + 1) == released_prefix(drops, end) + drops[end]);
+        prefix_fits(drops, end + 1);
+    }
+}
+
+/// Before the pending claim reaches its counter, any number of other holders may release.
+/// The reserve can pay even a release originally funded entirely by the parent.
+/// Once the pending claim is cancelled, the final distribution depends only on the total released.
+fn rollback_after_releases<T>(
+    funded: usize, beyond: usize, pending: usize, drops: &[usize],
+    turn: Option<T>, available: Option<T>, waited: bool,
+) -> (out: (usize, usize, Option<T>, bool))
+    requires
+        released_prefix(drops@, drops@.len() as int) <= funded + beyond,
+        (waited || beyond > 0) ==> turn is Some,
+    ensures
+        out.3 <==> beyond + pending <= usize::MAX && ((turn is Some) || (available is Some)),
+        out.0 <= funded,
+        out.0 + out.1 + released_prefix(drops@, drops@.len() as int) == funded + beyond,
+        out.1 == if released_prefix(drops@, drops@.len() as int) < beyond {
+            beyond - released_prefix(drops@, drops@.len() as int)
+        } else { 0 },
+        out.2 == if waited || out.1 > 0 || (!out.3 && drops@.len() == 0) { turn } else { None },
+{
+    let mut parent = funded;
+    let mut balance = beyond;
+    let mut permit = turn;
+    let candidate = if needs_turn(balance, pending, permit.is_some()) { available } else { None };
+    let charged = hold(&mut balance, pending, &mut permit, candidate).is_ok();
+    let ghost initial = balance;
+    let ghost owned = permit;
+    let mut index = 0usize;
+    while index < drops.len()
+        invariant
+            index <= drops@.len(),
+            released_prefix(drops@, drops@.len() as int) <= funded + beyond,
+            charged <==> beyond + pending <= usize::MAX && ((turn is Some) || (available is Some)),
+            initial == beyond + if charged { pending as int } else { 0 },
+            charged ==> owned is Some,
+            (waited || beyond > 0 || !charged) ==> owned == turn,
+            parent <= funded,
+            0 <= released_prefix(drops@, index as int),
+            parent + balance + released_prefix(drops@, index as int) == funded + initial,
+            balance == if released_prefix(drops@, index as int) < initial {
+                initial - released_prefix(drops@, index as int)
+            } else { 0 },
+            permit == if index == 0 || waited || balance > 0 { owned } else { None },
+        decreases drops@.len() - index,
+    {
+        proof {
+            prefix_fits(drops@, index + 1);
+            assert(released_prefix(drops@, index + 1)
+                == released_prefix(drops@, index as int) + drops@[index as int]);
+        }
+        let bytes = drops[index];
+        let paid = repay(&mut balance, bytes, &mut permit, waited);
+        parent -= bytes - paid;
+        index += 1;
+    }
+    if charged {
+        let refund = repay(&mut balance, pending, &mut permit, waited);
+        parent -= pending - refund;
+    }
+    (parent, balance, permit, charged)
+}
+
 /// An overdraft holds `funded` bytes of its parent's room and `beyond` bytes more. A release of `bytes` leaves exactly the rest
 /// of both, and the parent gets back no byte that it did not give.
 fn the_parent_gets_back_what_it_gave(funded: usize, beyond: usize, bytes: usize) -> (out: (usize, usize))

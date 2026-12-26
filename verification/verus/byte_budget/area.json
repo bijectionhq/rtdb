@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused. An overdraft, which may go beyond its parent, gives its parent back no more than the parent gave, and gives up its turn only when it holds nothing beyond it. If another holder releases bytes during a pending excess charge, refunding the charge leaves the same parent balance, reserve and turn as the release alone.",
+  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused. An overdraft, which may go beyond its parent, gives its parent back no more than the parent gave, and gives up its turn only when it holds nothing beyond it. For any sequence of releases bounded by the original holders' charges, every prefix conserves the sum of the parent charge, reserve and releases, including any pending charge. After cancellation the reserve and parent balances depend only on how many bytes the original holders released.",
   "caller_sources": [
     "rust/crates/typed/src/workspace.rs",
     "rust/crates/typed/src/maintained/ranked_state.rs",
@@ -38,10 +38,63 @@
     "proof::overdraft::keeps_turn": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::laws::rolling_back_an_excess_restores_the_balance": "verification/verus/byte_budget/laws.rs",
     "proof::laws::rollback_after_release": "verification/verus/byte_budget/laws.rs",
+    "proof::laws::prefix_fits": "verification/verus/byte_budget/laws.rs",
+    "proof::laws::rollback_after_releases": "verification/verus/byte_budget/laws.rs",
     "proof::laws::the_parent_gets_back_what_it_gave": "verification/verus/byte_budget/laws.rs",
     "proof::laws::one_overdraft_at_a_time_goes_beyond": "verification/verus/byte_budget/laws.rs"
   },
   "controls": {
+    "intervening_release_shortchanges_the_parent": {
+      "defect": "The reserve pays its part of a release but the parent never receives its part.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "parent -= bytes - paid;",
+          "replace": "let _ = paid;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "rollback_after_releases",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "cancelled_charge_keeps_an_ordinary_turn": {
+      "defect": "Cancelling a charge after the other holders' releases keeps an ordinary turn even when the balance reaches zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "let refund = repay(&mut balance, pending, &mut permit, waited);",
+          "replace": "let refund = repay(&mut balance, pending, &mut permit, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "rollback_after_releases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cancellation_ignores_the_depleted_reserve": {
+      "defect": "The intervening releases spent some pending reserve but cancellation omits the corresponding parent refund.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "parent -= pending - refund;",
+          "replace": "let _ = refund;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "rollback_after_releases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "rollback_forgets_parent_after_concurrent_release": {
       "defect": "Another holder repaid some of the pending excess. Cancelling leaves the parent charged for that part.",
       "mutate": [

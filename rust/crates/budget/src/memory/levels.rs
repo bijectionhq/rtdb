@@ -979,23 +979,30 @@ impl<'a, C, T, E, L, B: Books<'a, C, T, E, L>> Account<Denied<'a, C, T, E, L>> f
 fn a_release_during_overdraft_admission_moves_part_of_the_rollback_to_the_parent() {
     use super::{Counters, MemoryBudget};
 
-    let node = MemoryBudget::new(8);
-    let child = node.overdraft_within(10, Default::default());
-    let mut books = Counters;
-    let pending = 5;
-    assert!(admitted(books.shown(&child), pending, child.limit).is_some());
+    for drops in [&[4usize][..], &[1, 0, 2, 1]] {
+        let node = MemoryBudget::new(8);
+        let child = node.overdraft_within(10, Default::default());
+        let mut books = Counters;
+        let pending = 5;
+        assert!(admitted(books.shown(&child), pending, child.limit).is_some());
 
-    let first = child.reserve(4).unwrap();
-    let second = child.reserve(4).unwrap();
-    let third = child.reserve(2).unwrap();
-    assert!(take_above(&child, &mut books, pending).is_ok());
-    drop(first);
-    assert_eq!((node.used_bytes(), child.used_bytes()), (8, 6));
-    let observed = books.shown(&child);
-    assert!(matches!(count(&child, &mut books, observed, pending), Err(Denied::Full { shown: 6, bytes: 5, .. })));
-    give_above(&child, &mut books, pending);
-    assert_eq!((node.used_bytes(), child.used_bytes()), (6, 6));
-    assert!(node.overdraft().try_reserve(9).is_some());
-    drop((second, third));
-    assert_eq!((node.used_bytes(), child.used_bytes()), (0, 0));
+        let releasing: Vec<_> = drops.iter().map(|&bytes| child.reserve(bytes).unwrap()).collect();
+        let second = child.reserve(4).unwrap();
+        let third = child.reserve(2).unwrap();
+        assert!(take_above(&child, &mut books, pending).is_ok());
+        let mut left = 10;
+        for lease in releasing {
+            left -= lease.bytes();
+            drop(lease);
+            assert_eq!((node.used_bytes(), child.used_bytes()), (8, left));
+            assert!(node.overdraft().try_reserve(9).is_none());
+        }
+        let observed = books.shown(&child);
+        assert!(matches!(count(&child, &mut books, observed, pending), Err(Denied::Full { shown: 6, bytes: 5, .. })));
+        give_above(&child, &mut books, pending);
+        assert_eq!((node.used_bytes(), child.used_bytes()), (6, 6));
+        assert!(node.overdraft().try_reserve(9).is_some());
+        drop((second, third));
+        assert_eq!((node.used_bytes(), child.used_bytes()), (0, 0));
+    }
 }
