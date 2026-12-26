@@ -191,11 +191,19 @@ async fn quantified_subquery_truth_tables_keep_nulls_and_empty_sets() {
     for (haystack, any_one, all_one, any_null, all_null) in [
         ("SELECT 1 WHERE FALSE", Value::Bool(false), Value::Bool(true), Value::Bool(false), Value::Bool(true)),
         ("VALUES (1), (NULL)", Value::Bool(true), Value::Null, Value::Null, Value::Null),
+        ("ARRAY[1,NULL]", Value::Bool(true), Value::Null, Value::Null, Value::Null),
         ("VALUES (2), (NULL)", Value::Null, Value::Bool(false), Value::Null, Value::Null),
+        ("ARRAY[2,NULL]", Value::Null, Value::Bool(false), Value::Null, Value::Null),
         ("VALUES (1), (1)", Value::Bool(true), Value::Bool(true), Value::Null, Value::Null),
     ] {
         let sql = format!("SELECT 1 = ANY ({haystack}), 1 = ALL ({haystack}), NULL = ANY ({haystack}), NULL = ALL ({haystack})");
         assert_eq!(query(&sql, vec![]).await.unwrap(), vec![vec![any_one, all_one, any_null, all_null]], "{sql}");
+    }
+    for source in ["VALUES (2), (3)", "ARRAY[2,3]"] {
+        let sql = format!("SELECT 2 < ANY ({source}), 2 < ALL ({source}), 2 <= ALL ({source}), 2 <> ALL ({source})");
+        assert_eq!(query(&sql, vec![]).await.unwrap(), vec![vec![
+            Value::Bool(true), Value::Bool(false), Value::Bool(true), Value::Bool(false),
+        ]], "{sql}");
     }
     assert_eq!(query("SELECT 1 IN (VALUES (1), (NULL)), 1 NOT IN (VALUES (2), (NULL)), 3 > ALL (VALUES (1), (2)), 1 <> SOME (VALUES (1), (2))", vec![]).await.unwrap(), vec![vec![Value::Bool(true), Value::Null, Value::Bool(true), Value::Bool(true)]]);
 }

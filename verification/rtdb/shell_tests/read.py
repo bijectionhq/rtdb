@@ -2148,6 +2148,38 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("scalar-trace", law, original, (mutant,))
 
+    def test_sql_predicates_and_effects_reach_the_selected_lowering(self):
+        for law, original, mutant in (
+            ("the comparison and its mark polarity reach both quantified inputs",
+             "step::quantified_test(op, negated_operator(op)?, *all)",
+             "step::quantified_test(op, op, *all)"),
+            ("the comparison and its mark polarity reach both quantified inputs",
+             "self.quantified_subquery(left, query, test.0, test.1,",
+             "self.quantified_subquery(left, query, test.0, false,"),
+            ("only a missing USER column takes the session fallback",
+             "call_step::user_column(*niladic,",
+             "call_step::user_column(ast::NiladicFunction::CurrentUser,"),
+            ("scalar modifiers precede argument effects and a written unit defers treatment refusal",
+             "step::scalar_syntax(aggregate, modified, units.as_ref(), null_treatment.is_some())",
+             "step::scalar_syntax(aggregate, false, units.as_ref(), null_treatment.is_some())"),
+            ("SLEEP routes only the selected dispatch to a live effect attachment",
+             "step::sleep_answer(demand, self.setting_metadata, result_type == LogicalType::Null)",
+             "step::sleep_answer(EffectDemand::Scalar, self.setting_metadata, result_type == LogicalType::Null)"),
+            ("SLEEP routes only the selected dispatch to a live effect attachment",
+             "input.attach(ExpressionAttachment::Effect { dispatch, args, output })?;",
+             "drop((dispatch, args, output));"),
+            ("infix binding preserves both operands and negates the regex result after matching",
+             "call(B::LikeRegex, vec![left, rhs, flags])?",
+             "call(B::LikeRegex, vec![rhs, left, flags])?"),
+            ("ordinary bound expressions receive the binder clock timezone",
+             "rtdb_plan::bind_clock_timezone(bound, self.state.cast_timezone)",
+             "rtdb_plan::bind_clock_timezone(bound, None)"),
+            ("the array mark uses its selected comparison without another inversion",
+             "self.quantified(needle.expression(), dependent, arguments, comparison, all, input)",
+             "self.quantified(needle.expression(), dependent, arguments, comparison, false, input)"),
+        ):
+            self.check_rejected_replacements("scalar-trace", law, original, (mutant,))
+
     def test_scalar_trace_characterization_preserves_its_observations(self):
         for law, original, mutant in (
             ("the result matrix distinguishes a null-only equality from nullable Boolean OR",

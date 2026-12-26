@@ -3,6 +3,23 @@
     {
       "paths": ["rust/crates/sql/src/expression.rs"],
       "require": {
+        "the comparison and its mark polarity reach both quantified inputs": "(?s)let test = step::quantified_test\\(op, negated_operator\\(op\\)\\?, \\*all\\);.*?self\\.quantified_subquery\\(left, query, test\\.0, test\\.1, input, replacements\\)\\?.*?self\\.quantified_array\\(left, right, test, input, replacements\\)\\?",
+        "only a missing USER column takes the session fallback": "(?s)let column = call_step::user_column\\(\\*niladic, \\|\\| \\{\\s*let name = rtdb_plan::Identifier \\{ text: \"user\"\\.into\\(\\), quoted: false \\};\\s*input\\.scope\\(\\)\\.resolve\\(&mut self\\.state\\.columns, &mut self\\.state\\.ids, &\\[name\\]\\)\\s*\\}\\)\\?;\\s*match column \\{\\s*Some\\(column\\) => column,\\s*None => call\\(niladic_function\\(\\*niladic\\), Vec::new\\(\\)\\)\\?",
+        "scalar modifiers precede argument effects and a written unit defers treatment refusal": "(?s)step::scalar_syntax\\(aggregate, modified, units\\.as_ref\\(\\), null_treatment\\.is_some\\(\\)\\).*?let explicit = !matches!\\(unit, LengthUnit::Default\\);\\s*if !explicit\\s*&& let Some\\(constant\\) = catalog_constant.*?self\\.scalar_arguments\\(\\s*&scalar, args, explicit, input, replacements, demand,.*?LengthUnit::InvalidTreatment => return Err",
+        "SLEEP routes only the selected dispatch to a live effect attachment": "(?s)Selected::Effect \\{ dispatch, result_type \\} = selected else.*?match step::sleep_answer\\(demand, self\\.setting_metadata, result_type == LogicalType::Null\\) \\{\\s*SleepAnswer::Metadata => \\{\\s*self\\.setting_effect_args\\.extend\\(args\\);.*?SleepAnswer::Attach => \\{.*?input\\.attach\\(ExpressionAttachment::Effect \\{ dispatch, args, output \\}\\)\\?;\\s*value\\s*\\}\\s*SleepAnswer::Null => Expr::Literal\\(Value::Null\\),\\s*SleepAnswer::Call => call\\(B::Sleep, args\\)\\?",
+        "infix binding preserves both operands and negates the regex result after matching": "(?s)let left = self\\.expr_bound\\(left, input, replacements\\)\\?;\\s*let rhs = self\\.expr_bound\\(right, input, replacements\\)\\?;\\s*match crate::infix_step::operator\\(\\*op\\).*?Lowering::Regex \\{ insensitive, negated \\}.*?if insensitive \\{ \"i\"\\.into\\(\\) \\} else \\{ String::new\\(\\) \\}.*?call\\(B::LikeRegex, vec!\\[left, rhs, flags\\]\\)\\?;\\s*with_negation\\(matched, negated\\)",
+        "ordinary bound expressions receive the binder clock timezone": "ast::ExprKind::Tuple\\(_\\) => return Err\\(grammar_rejected\\(\"Row tuple expression\"\\)\\),\\s*\\};\\s*rtdb_plan::bind_clock_timezone\\(bound, self\\.state\\.cast_timezone\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/sql/src/subquery.rs"],
+      "require": {
+        "the array mark uses its selected comparison without another inversion": "(?s)fn quantified_array\\(.*?\\(comparison, all\\): \\(BinaryOp, bool\\).*?all, equality: comparison == BinaryOp::Eq,.*?if step::looks_up\\(lookup\\).*?self\\.quantified\\(needle\\.expression\\(\\), dependent, arguments, comparison, all, input\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/sql/src/expression.rs"],
+      "require": {
         "the exact window or aggregate occurrence precedes the expression key": "(?s)if over\\.is_some\\(\\) \\{\\s*ReplacementKey::Window\\(expression\\.span\\)\\s*\\} else \\{\\s*ReplacementKey::Aggregate\\(expression\\.span\\).*?step::replacement\\(occurrence, !replacements\\.is_empty\\(\\), \\|\\| \\{\\s*replacements\\.get\\(&ReplacementKey::Expression\\(expr_key\\(self\\.state\\.source, expression\\)\\)\\)",
         "only searched CASE guards can close the following arms": "(?s)Expr::Literal\\(Value::Null\\) => Some\\(false\\),\\s*_ => None,.*?let \\(demand, remaining\\) = step::case_arm\\(can_reach, operand\\.is_some\\(\\), literal\\);\\s*can_reach = remaining;.*?self\\.expr_with_demand\\(result, input, replacements, demand\\)\\?.*?step::result_demand\\(can_reach, None\\)",
         "the current argument demand precedes the next COALESCE reachability decision": "(?s)call_step::scalar_inputs\\(scalar\\.builtin\\(\\), units, interval\\).*?call_step::bind_argument\\(scalar\\.builtin\\(\\), index\\).*?let demand = step::argument_demand\\(demand, step::argument_rule\\(usage, index, can_reach\\)\\);\\s*let value = self\\.expr_with_demand\\(expr, input, replacements, demand\\)\\?;.*?Expr::Literal\\(value\\) if !matches!\\(value, Value::Null \\| Value::Undefined\\).*?can_reach = step::argument_suffix\\(usage, can_reach, known_value\\);",

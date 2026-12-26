@@ -28466,6 +28466,7 @@ rust/crates/sql/src/expression.rs	exact_sum_input	shell	Visits non-null scalars 
 rust/crates/sql/src/expression.rs	expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	expr_bound	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	expr_in	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	expr_inner	shell	Dispatches AST variants to literal, name, subquery, predicate, infix, case and scalar binders. replacement, quantified_test, user_column, scalar_syntax, sleep_answer and extraction determine the conditional paths. The scalar-trace controls pin argument order, mark polarity, occurrence lookup, effect attachment and final clock binding.
 rust/crates/sql/src/expression.rs	expr_key	shell	Indexes assigned parameter slots by source span and feeds lexer slices and slot text to key_token in token order.
 rust/crates/sql/src/expression.rs	expr_with_demand	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	field_access	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
