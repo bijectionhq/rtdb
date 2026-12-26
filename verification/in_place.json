@@ -94198,6 +94198,8 @@
         "rtdb_value::key_order::by_absence": "rust/crates/value/src/key_order.rs",
         "rtdb_value::key_order::by_rank": "rust/crates/value/src/key_order.rs",
         "rtdb_value::key_order::directed": "rust/crates/value/src/key_order.rs",
+        "rtdb_value::key_range::KeyRange::bounds": "rust/crates/value/src/key_range.rs",
+        "rtdb_value::key_range::KeyRange::checked": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::contains": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::covers": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::a_spanned_key_is_held": "rust/crates/value/src/key_range.rs",
@@ -97657,6 +97659,18 @@
           "file": "rust/crates/value/src/retry_identity/minted_step.rs",
           "find": "if horizon < 0 { 0 } else { horizon }",
           "replace": "horizon"
+        },
+        "key_range_drops_an_end": {
+          "function": "rtdb_value::key_range::KeyRange::bounds",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "Some(end) => Some(end.as_slice()),",
+          "replace": "Some(_) => None,"
+        },
+        "key_range_admits_a_reversed_interval": {
+          "function": "rtdb_value::key_range::KeyRange::checked",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "if bounds.is_proper() { Some(range) } else { None }",
+          "replace": "Some(range)"
         },
         "keyed_map_probe_misses": {
           "function": "rtdb_value::keyed::map_probe",

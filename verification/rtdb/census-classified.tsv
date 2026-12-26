@@ -34226,6 +34226,9 @@ rust/crates/value/src/instant_text.rs	parse_iso	shell	splits a text into date, c
 rust/crates/value/src/instant_text.rs	parse_offset	shell	reads Z or the offset that iso_step::is_numeric_offset admits
 rust/crates/value/src/instant_text.rs	to_iso_string	shell	formats the parts that iso_step::civil_parts, time_of_day, year_form and shown_fraction give
 rust/crates/value/src/instant_text.rs	try_from	shell	hands both parts to Instant::new
+rust/crates/value/src/key_range.rs	bounded	shell	key-range keeps the upper bound present and forwards both endpoints to new
+rust/crates/value/src/key_range.rs	new	shell	key-range binds checked to the original endpoints and the invalid range refusal
+rust/crates/value/src/key_range.rs	try_from	shell	key-range requires decoded fields to pass through the checked constructor
 rust/crates/value/src/keyed.rs	bound	shell	gives an edge its bound of the standard library
 rust/crates/value/src/keyed.rs	bounds	shell	keyed_step decides whether a key can lie between and which end each bound is
 rust/crates/value/src/keyed.rs	into_stored	shell	gives the stored form of a key

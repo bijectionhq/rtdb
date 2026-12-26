@@ -10,6 +10,8 @@ pub mod byte_order_keys;
 #[path = "../../../rust/crates/value/src/lex_native.rs"]
 pub mod lex_native;
 
+#[path = "../../../rust/crates/value/src/key_bounds.rs"]
+pub mod key_bounds;
 #[path = "../../../rust/crates/value/src/key_range.rs"]
 pub mod key_range;
 

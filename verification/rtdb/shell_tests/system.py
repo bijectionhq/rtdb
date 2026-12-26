@@ -249,6 +249,21 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("scalar-list-reads", law, original, (mutant,))
 
+    def test_key_range_constructors(self):
+        for law, original, mutant in (
+            ("new forwards both endpoints and maps only a failed check to invalid key range",
+             "Self::checked(start, end)", "Self::checked(start, None)"),
+            ("new forwards both endpoints and maps only a failed check to invalid key range",
+             "crate::errors::INVALID_KEY_RANGE", "crate::errors::INVALID_VALUE"),
+            ("bounded preserves the supplied end even when empty",
+             "Self::new(start, Some(end))", "Self::new(start, None)"),
+            ("the wire representation must pass through the same range constructor",
+             'try_from = "KeyRangeFields"', 'from = "KeyRangeFields"'),
+            ("the wire representation must pass through the same range constructor",
+             "Self::new(fields.start, fields.end)", "Self::new(fields.start, None)"),
+        ):
+            self.check_rejected_replacements("key-range", law, original, (mutant,))
+
     def test_keyed_adapter_forwarding(self):
         for law, original, mutant in (
             ("only the three proved key forms receive the erased marker",

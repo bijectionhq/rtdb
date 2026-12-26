@@ -15,6 +15,9 @@
     "proof::narrowing::ends_within": "rust/crates/trust/src/capability/narrowing.rs",
     "proof::narrowing::delegation_stands": "rust/crates/trust/src/capability/narrowing.rs",
     "proof::narrowing::leaf_stands": "rust/crates/trust/src/capability/narrowing.rs",
+    "proof::key_bounds::KeyBounds::is_proper": "rust/crates/value/src/key_bounds.rs",
+    "proof::key_range::KeyRange::bounds": "rust/crates/value/src/key_range.rs",
+    "proof::key_range::KeyRange::checked": "rust/crates/value/src/key_range.rs",
     "proof::key_range::KeyRange::contains": "rust/crates/value/src/key_range.rs",
     "proof::key_range::KeyRange::covers": "rust/crates/value/src/key_range.rs",
     "proof::key_range::a_spanned_key_is_held": "rust/crates/value/src/key_range.rs",
@@ -26,6 +29,42 @@
     "proof::laws::no_leaf_holds_what_a_link_above_does_not": "verification/verus/capability_narrowing/laws.rs"
   },
   "controls": {
+    "a_borrowed_range_loses_its_upper_bound": {
+      "defect": "The borrowed range keeps its start and silently drops a finite upper bound.",
+      "mutate": [
+        {"file": "rust/crates/value/src/key_range.rs", "find": "Some(end) => Some(end.as_slice()),", "replace": "Some(_) => None,"}
+      ],
+      "expect": [
+        {"file": "rust/crates/value/src/key_range.rs", "function": "bounds", "category": "postcondition not satisfied"}
+      ]
+    },
+    "a_maximal_start_is_refused": {
+      "defect": "A valid 64-byte start is treated as too wide.",
+      "mutate": [
+        {"file": "rust/crates/value/src/key_range.rs", "find": "bounds.low.len() > MAX_KEY_RANGE_BYTES", "replace": "bounds.low.len() >= MAX_KEY_RANGE_BYTES"}
+      ],
+      "expect": [
+        {"file": "rust/crates/value/src/key_range.rs", "function": "checked", "category": "postcondition not satisfied"}
+      ]
+    },
+    "an_oversized_end_is_admitted": {
+      "defect": "A short start is checked a second time in place of the upper bound.",
+      "mutate": [
+        {"file": "rust/crates/value/src/key_range.rs", "find": "stop.len() > MAX_KEY_RANGE_BYTES", "replace": "bounds.low.len() > MAX_KEY_RANGE_BYTES"}
+      ],
+      "expect": [
+        {"file": "rust/crates/value/src/key_range.rs", "function": "checked", "category": "postcondition not satisfied"}
+      ]
+    },
+    "a_reversed_range_is_admitted": {
+      "defect": "Admission accepts both empty and reversed boundaries.",
+      "mutate": [
+        {"file": "rust/crates/value/src/key_range.rs", "find": "if bounds.is_proper() { Some(range) } else { None }", "replace": "Some(range)"}
+      ],
+      "expect": [
+        {"file": "rust/crates/value/src/key_range.rs", "function": "checked", "category": "postcondition not satisfied"}
+      ]
+    },
     "a_range_holds_its_end": {
       "defect": "The end of a range counts as one of its keys, so a grant reaches a database that is born at the end.",
       "mutate": [

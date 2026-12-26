@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/key_range.rs"],
+      "require": {
+        "new forwards both endpoints and maps only a failed check to invalid key range": "pub fn new\\(start: Vec<u8>, end: Option<Vec<u8>>\\) -> Result<Self> \\{\\s*Self::checked\\(start, end\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(\\s*crate::errors::INVALID_KEY_RANGE, \"A key range requires bounds of at most 64 bytes with start < end\",\\s*\\)\\)\\s*\\}",
+        "bounded preserves the supplied end even when empty": "pub fn bounded\\(start: Vec<u8>, end: Vec<u8>\\) -> Result<Self> \\{\\s*Self::new\\(start, Some\\(end\\)\\)\\s*\\}",
+        "the wire representation must pass through the same range constructor": "#\\[cfg_attr\\(any\\(not\\(verus_keep_ghost\\), feature = \"verus\"\\), serde\\(try_from = \"KeyRangeFields\", into = \"KeyRangeFields\"\\)\\)\\]\\s*(?:#\\[[^\\n]+\\]\\s*)*pub struct KeyRange \\{[\\s\\S]*?impl TryFrom<KeyRangeFields> for KeyRange \\{\\s*type Error = Anomaly;\\s*fn try_from\\(fields: KeyRangeFields\\) -> Result<Self> \\{\\s*Self::new\\(fields\\.start, fields\\.end\\)\\s*\\}\\s*\\}"
+      }
+    }
+  ]
+}

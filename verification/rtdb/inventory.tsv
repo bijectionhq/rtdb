@@ -8721,6 +8721,8 @@ rust/crates/value/src/interval_step.rs	row_span	verus	keep	r-w1-core	A write rea
 rust/crates/value/src/interval_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
 rust/crates/value/src/interval_step.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: the intersection of two half-open intervals and the check of a fragment	inferred	active
 rust/crates/value/src/junction.rs	junction	verus	keep	r-w4-query	RTDB.Query.Aggregates junction, junctionFold_none_iff, every_all, any_any, junctionFold_perm, reduceTyped_refuses_iff (link junction)	design	active
+rust/crates/value/src/key_bounds.rs	capability_chain	verus	keep	r-w4-query	Byte boundaries for the ranges of every capability link	design	active
+rust/crates/value/src/key_bounds.rs	capability_narrowing	verus	keep	r-w10-system	Capability range admission preserves both endpoints and requires strict byte order	design	active
 rust/crates/value/src/key_bounds.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
 rust/crates/value/src/key_order.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
 rust/crates/value/src/key_order.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
@@ -11331,6 +11333,7 @@ verification/rtdb/shells/kept-evidence.json	-	shell	keep	r-w1-log-link	only the 
 verification/rtdb/shells/kept-settlement.json	-	shell	keep	r-shard-xact	embedded reflection admits each ancestor's mask at the original erase time in family order [rtdb-fold-persisted, rtdb-tx, rtdb-typed-memory]	design	active
 verification/rtdb/shells/kept-total-erasure.json	-	shell	keep	r-shard-xact	kept totals exclude every field covered by erasable units, including keys [rtdb-tx, rtdb-typed, rtdb-index, rtdb-adapter-api, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/kept-versioned.json	-	shell	retire	r-w2-fold	retired Place absorption and carry (5dc3964398); former binding: a replace carry is versioned: the giver's partial is absorbed under the Place that moved it and the first carry under K2 is recorded, nothing deleted (SHARD-v2 R60 P1 K2, K-c) [rtdb-fold-persisted]	design	retired
+verification/rtdb/shells/key-range.json	-	shell	keep	r-w1-core	Key range constructors and decoded fields forward both bounds to the checked range	design	active
 verification/rtdb/shells/keyed-adapters.json	-	shell	keep	r-w1-core	Key bounds and collection forwarding under the unproved map and set contracts [rtdb-value]	design	active
 verification/rtdb/shells/keyed-certified-history.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/keyed-changes.json	-	shell	keep	r-shard-xact	the hosted predecessor binds declared keys from the captured deadline register (R74) [rtdb-fold-persisted, rtdb-tx, rtdb-typed-memory, rtdb-adapter-server, rtdb-typed, rtdb-writer, rtdb-index, rtdb-database]	design	active

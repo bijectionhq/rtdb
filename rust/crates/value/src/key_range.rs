@@ -12,12 +12,13 @@ use serde::{Deserialize, Serialize};
 use vstd::prelude::*;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use crate::{error::{Anomaly, Result}, key_bounds::KeyBounds};
+use crate::error::{Anomaly, Result};
+use crate::key_bounds::KeyBounds;
 #[cfg(verus_keep_ghost)]
 use crate::lex;
 use crate::lex_native;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_KEY_RANGE_BYTES: usize = 64;
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize))]
@@ -70,6 +71,45 @@ pub proof fn a_spanned_key_is_held(outer: KeyRange, inner: KeyRange, key: Seq<u8
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl KeyRange {
+    /// The range as the verified [`KeyBounds`] read it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.low@ == self.low(),
+        match out.high {
+            Some(end) => self.high() == Some(end@),
+            None => self.high() == None,
+        },
+        forall|key: Seq<u8>| #[trigger] out.holds(key) == self.holds(key),
+    ))]
+    fn bounds(&self) -> KeyBounds<'_> {
+        let high = match &self.end {
+            Some(end) => Some(end.as_slice()),
+            None => None,
+        };
+        KeyBounds { low: self.start.as_slice(), high }
+    }
+
+    /// Both limits include byte 64. A missing upper bound is distinct from an empty one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if start@.len() <= 64 && (match end {
+            Some(stop) => stop@.len() <= 64 && lex::before(start@, stop@),
+            None => true,
+        }) {
+            Some(Self { start, end })
+        } else {
+            None
+        },
+        out matches Some(range) ==> range.holds(start@),
+    ))]
+    fn checked(start: Vec<u8>, end: Option<Vec<u8>>) -> Option<Self> {
+        let range = Self { start, end };
+        let bounds = range.bounds();
+        if bounds.low.len() > MAX_KEY_RANGE_BYTES { return None; }
+        if let Some(stop) = bounds.high {
+            if stop.len() > MAX_KEY_RANGE_BYTES { return None; }
+        }
+        if bounds.is_proper() { Some(range) } else { None }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holds(key@)))]
     pub fn contains(&self, key: &[u8]) -> bool {
         !matches!(lex_native::compare(key, self.start.as_slice()), Ordering::Less) && match &self.end {
@@ -117,15 +157,9 @@ struct KeyRangeFields {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl KeyRange {
     pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Result<Self> {
-        let bounds = KeyBounds { low: &start, high: end.as_deref() };
-        if start.len() > MAX_KEY_RANGE_BYTES || end.as_ref().is_some_and(|upper| upper.len() > MAX_KEY_RANGE_BYTES)
-            || !bounds.is_proper()
-        {
-            return Err(Anomaly::from_code(crate::errors::INVALID_KEY_RANGE,
-                "A key range requires bounds of at most 64 bytes with start < end",
-            ));
-        }
-        Ok(Self { start, end })
+        Self::checked(start, end).ok_or_else(|| Anomaly::from_code(
+            crate::errors::INVALID_KEY_RANGE, "A key range requires bounds of at most 64 bytes with start < end",
+        ))
     }
 
     pub fn bounded(start: Vec<u8>, end: Vec<u8>) -> Result<Self> {
@@ -138,11 +172,6 @@ impl KeyRange {
 
     pub fn end(&self) -> Option<&[u8]> {
         self.end.as_deref()
-    }
-
-    /// The range as the verified [`KeyBounds`] read it.
-    fn bounds(&self) -> KeyBounds<'_> {
-        KeyBounds { low: &self.start, high: self.end.as_deref() }
     }
 
     /// The range of the keys that both hold, or `None` where they share none ([`KeyBounds::shared`]).
@@ -189,6 +218,23 @@ impl From<KeyRange> for KeyRangeFields {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_bounds_accept_exactly_sixty_four_bytes_and_preserve_every_byte() {
+        let start = vec![0; 64];
+        let mut stop = start.clone();
+        stop[63] = 1;
+        let range = KeyRange::bounded(start.clone(), stop.clone()).unwrap();
+        assert_eq!(range.start(), start.as_slice());
+        assert_eq!(range.end(), Some(stop.as_slice()));
+        assert!(range.contains(&start));
+        assert!(!range.contains(&stop));
+        stop.push(0);
+        assert!(KeyRange::bounded(start.clone(), stop.clone()).is_err());
+        assert!(serde_json::from_value::<KeyRange>(serde_json::json!({"start": start, "end": stop})).is_err());
+        assert!(KeyRange::bounded(Vec::new(), Vec::new()).is_err());
+        assert!(KeyRange::new(Vec::new(), None).unwrap().contains(&[]));
+    }
 
     #[test]
     fn key_range_validates_bounds_and_containment() {
