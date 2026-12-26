@@ -42,6 +42,8 @@
     "proof::laws::sole_header_requires_exactly_one": "verification/verus/wire_rules/laws.rs",
     "proof::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
     "proof::laws::proof_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::fields_rule::field_route": "rust/crates/wire/src/fields_rule.rs",
+    "proof::laws::child_route_preserves_index": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::nested_frame_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::laws::evidence_requires_a_witness": "verification/verus/wire_rules/laws.rs",
@@ -51,6 +53,40 @@
     "proof::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
+    "child_route_checks_wrong_descriptor": {
+      "defect": "The child is checked against the first schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "Some(remaining) => FieldRoute::Descend { index, remaining },",
+          "replace": "Some(remaining) => FieldRoute::Descend { index: 0, remaining },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "field_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "child_route_skips_exhausted_depth": {
+      "defect": "Exhaustion bypasses nested validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "None => FieldRoute::TooDeep,",
+          "replace": "None => FieldRoute::Skip,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "field_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "field_kind_conflates_map_with_message": {
       "defect": "`field_kind_of` ignores `map` and classifies map entries as plain messages.",
       "mutate": [

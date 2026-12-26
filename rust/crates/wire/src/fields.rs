@@ -16,7 +16,7 @@ use prost_types::{
 };
 
 use crate::{
-    fields_rule::{self, FieldMemory, RECURSION_LIMIT},
+    fields_rule::{self, FieldMemory, FieldRoute, RECURSION_LIMIT},
     told::table::{Outside, field_at},
 };
 
@@ -149,18 +149,17 @@ impl<E> Schemas<E> {
             let memory = field.memory;
             walked.memory = fields_rule::charge_each(walked.memory, memory.each);
             record_limit(&mut entries, tag, field.most, &mut walked.too_many);
-            if wire == WireType::LengthDelimited
-                && let Some(nested) = field.child
-            {
-                let remaining = fields_rule::descend_depth(depth).ok_or(Fault::TooDeep)?;
-                let length = usize::try_from(decode_varint(&mut fields).map_err(Fault::Malformed)?).map_err(|_| Fault::TooLarge)?;
-                let (body, rest) = fields_rule::nested_frame(fields, length).ok_or(Fault::Truncated)?;
-                let inner = self.check(body, &self.messages[nested], admits, remaining)?;
-                walked.memory = fields_rule::charge_each(walked.memory, inner.memory);
-                walked.too_many |= inner.too_many;
-                fields = rest;
-            } else {
-                skip_value(wire, tag, &mut fields, memory, &mut walked.memory)?;
+            match fields_rule::field_route(wire == WireType::LengthDelimited, field.child, depth) {
+                FieldRoute::Skip => skip_value(wire, tag, &mut fields, memory, &mut walked.memory)?,
+                FieldRoute::TooDeep => return Err(Fault::TooDeep),
+                FieldRoute::Descend { index, remaining } => {
+                    let length = usize::try_from(decode_varint(&mut fields).map_err(Fault::Malformed)?).map_err(|_| Fault::TooLarge)?;
+                    let (body, rest) = fields_rule::nested_frame(fields, length).ok_or(Fault::Truncated)?;
+                    let inner = self.check(body, &self.messages[index], admits, remaining)?;
+                    walked.memory = fields_rule::charge_each(walked.memory, inner.memory);
+                    walked.too_many |= inner.too_many;
+                    fields = rest;
+                }
             }
         }
         admit_message(admits, schema.admit, bytes)?;
@@ -250,6 +249,15 @@ pub fn check<M: Name>(bytes: &[u8]) -> Result<(), Fault<'static, Infallible>> {
 mod tests {
     use super::*;
     use crate::{error::v1::Error, idle_owner::v1::{MarkReply, MarkRequest}};
+
+    #[test]
+    fn only_a_nested_message_needs_depth() {
+        use fields_rule::field_route;
+        assert_eq!(field_route(false, Some(7), 0), FieldRoute::Skip);
+        assert_eq!(field_route(true, None, 0), FieldRoute::Skip);
+        assert_eq!(field_route(true, Some(7), 0), FieldRoute::TooDeep);
+        assert_eq!(field_route(true, Some(7), 1), FieldRoute::Descend { index: 7, remaining: 0 });
+    }
 
     #[test]
     fn nested_frame_returns_only_the_declared_prefix() {

@@ -220,3 +220,30 @@ pub fn nested_frame(input: &[u8], width: usize) -> Option<(&[u8], &[u8])> {
     }
     Some(input.split_at(width))
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum FieldRoute {
+    Skip,
+    TooDeep,
+    Descend { index: usize, remaining: usize },
+}
+
+/// Only a length-delimited child spends a level, before reading its length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Skip <==> !delimited || child is None,
+        out is TooDeep <==> delimited && child is Some && depth == 0,
+        out matches FieldRoute::Descend { index, remaining } ==>
+            delimited && child == Some(index) && remaining as int + 1 == depth,
+))]
+pub(crate) fn field_route(delimited: bool, child: Option<usize>, depth: usize) -> FieldRoute {
+    match (delimited, child) {
+        (true, Some(index)) => match descend_depth(depth) {
+            Some(remaining) => FieldRoute::Descend { index, remaining },
+            None => FieldRoute::TooDeep,
+        },
+        _ => FieldRoute::Skip,
+    }
+}

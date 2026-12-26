@@ -64523,6 +64523,7 @@
         "rtdb_wire::fields_rule::field_kind_of": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::listed_bytes": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::memory_of": "rust/crates/wire/src/fields_rule.rs",
+        "rtdb_wire::fields_rule::field_route": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::told::cut::named_form": "rust/crates/wire/src/told/cut.rs",
@@ -64547,6 +64548,12 @@
         "rtdb_wire::told::unit::unit_of": "rust/crates/wire/src/told/unit.rs"
       },
       "controls": {
+        "child_route_checks_wrong_descriptor": {
+          "function": "rtdb_wire::fields_rule::field_route",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "Some(remaining) => FieldRoute::Descend { index, remaining },",
+          "replace": "Some(remaining) => FieldRoute::Descend { index: 0, remaining },"
+        },
         "genesis_delivery": {
           "function": "rtdb_wire::admission_rule::row_delivery",
           "file": "rust/crates/wire/src/admission_rule.rs",

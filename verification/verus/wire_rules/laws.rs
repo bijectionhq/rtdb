@@ -73,6 +73,14 @@ fn evidence_requires_a_witness(answer: usize, recipe: usize, contributors: bool)
     assert(allowed <==> answer == 0 && recipe == 0 && !contributors);
 }
 
+/// A known child keeps its descriptor index and spends exactly one level.
+fn child_route_preserves_index(index: usize, depth: usize)
+    requires depth > 0,
+{
+    let route = crate::fields_rule::field_route(true, Some(index), depth);
+    assert(route == crate::fields_rule::FieldRoute::Descend { index, remaining: (depth - 1) as usize });
+}
+
 /// Depth 0 refuses further descent, and a positive depth strictly decreases.
 fn depth_zero_refuses_and_positive_decreases(depth: usize)
 {
