@@ -29,6 +29,8 @@ class OrderedNumberShellTests(ShellCase):
 
     def test_components_carry_the_supplied_bytes(self):
         for law, original, mutant in (
+            ("standalone identifiers use the exact physical key byte reader",
+             "fixed::decode_id(text.as_bytes())?", "fixed::decode_id(text.trim().as_bytes())?"),
             ("the sixteen encoded bytes reach the formatter unchanged",
              "let bytes = fixed::encode(self.0);", "let bytes = fixed::encode(0);"),
             ("the standalone reader hands over every byte and only maps absence to a refusal",

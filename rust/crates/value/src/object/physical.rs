@@ -62,7 +62,7 @@ pub(super) fn read_key(key: &[u8]) -> Option<([u8; 16], u64)> {
     let Some((from, end, position)) = split else { return None; };
     let uuid = &key[from..end];
     let suffix = &key[position..];
-    let allocation = fixed::decode_bytes::<16>(uuid);
+    let allocation = fixed::decode_id(uuid);
     let number = shortest::read(suffix);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -70,12 +70,6 @@ pub(super) fn read_key(key: &[u8]) -> Option<([u8; 16], u64)> {
             implies allocation is Some && allocation->Some_0@ == id && number == Some(n) by {
             components(key@, id, n);
             assert(uuid@ =~= fixed::hex(id));
-            fixed::width(id);
-            assert forall|i: int| 0 <= i < uuid@.len() implies fixed::valid(#[trigger] uuid@[i]) by {
-                assert(fixed::valid(fixed::hex(id)[i]));
-            }
-            assert(allocation is Some);
-            fixed::equal_bytes(allocation->Some_0@, id);
             assert(suffix@ =~= shortest::text(n));
         }
     }

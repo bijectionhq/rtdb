@@ -21,6 +21,7 @@
     {
       "paths": ["rust/crates/value/src/ordered_hex.rs"],
       "require": {
+        "standalone identifiers use the exact physical key byte reader": "pub fn parse_simple_uuid\\(text: &str\\) -> Option<uuid::Uuid> \\{\\s*Some\\(uuid::Uuid::from_bytes\\(fixed::decode_id\\(text\\.as_bytes\\(\\)\\)\\?\\)\\)\\s*\\}",
         "the sixteen encoded bytes reach the formatter unchanged": "impl std::fmt::Display for Hex16 \\{\\s*fn fmt\\(&self, out: &mut std::fmt::Formatter<'_>\\) -> std::fmt::Result \\{\\s*let bytes = fixed::encode\\(self\\.0\\);\\s*out\\.write_str\\(std::str::from_utf8\\(&bytes\\)\\.map_err\\(\\|_\\| std::fmt::Error\\)\\?\\)\\s*\\}",
         "the standalone reader hands over every byte and only maps absence to a refusal": "pub fn parse_lex_hex\\(value: &str\\) -> Result<u64> \\{\\s*shortest::read_either_case\\(value\\.as_bytes\\(\\)\\)\\.ok_or_else\\(\\|\\| invalid_storage_key\\(value\\)\\)\\s*\\}",
         "invalid components keep their complete text and typed refusal": "pub fn invalid_storage_key\\(value: &str\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INVALID_KEY, format!\\(\"Invalid storage key: \\{value\\}\"\\)\\)\\s*\\}"

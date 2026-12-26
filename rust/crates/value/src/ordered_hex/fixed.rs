@@ -366,3 +366,28 @@ pub fn decode_bytes<const N: usize>(text: &[u8]) -> Option<[u8; N]> {
     }
     Some(out)
 }
+
+/// A storage identifier is any sixteen bytes in their unique lowercase spelling.
+/// Producer version and variant requirements apply separately when resolving a history name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(id) ==> text@ == hex(id@),
+        forall|id: Seq<u8>| id.len() == 16 && text@ == #[trigger] hex(id) ==>
+            (out matches Some(bytes) && bytes@ == id),
+))]
+pub(crate) fn decode_id(text: &[u8]) -> Option<[u8; 16]> {
+    let decoded = decode_bytes::<16>(text);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|id: Seq<u8>| id.len() == 16 && text@ == #[trigger] hex(id)
+            implies decoded is Some && decoded->Some_0@ == id by {
+            width(id);
+            assert forall|i: int| 0 <= i < text@.len() implies valid(#[trigger] text@[i]) by {
+                assert(valid(hex(id)[i]));
+            }
+            assert(decoded is Some);
+            equal_bytes(decoded->Some_0@, id);
+        }
+    }
+    decoded
+}

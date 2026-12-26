@@ -100042,6 +100042,7 @@
         "rtdb_value::ordered_hex::fixed::decode": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::decode_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::decode_digits": "rust/crates/value/src/ordered_hex/fixed.rs",
+        "rtdb_value::ordered_hex::fixed::decode_id": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::digit_of": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::encode": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::equal_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
@@ -101451,6 +101452,12 @@
           "file": "rust/crates/value/src/place/selector.rs",
           "find": "if held {\n            return true;",
           "replace": "if held {\n            return false;"
+        },
+        "a_simple_database_id_is_discarded": {
+          "function": "rtdb_value::ordered_hex::fixed::decode_id",
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "    decoded\n}",
+          "replace": "    None\n}"
         },
         "a_short_number_accepts_a_wrong_header": {
           "function": "rtdb_value::ordered_hex::shortest::read",

@@ -9162,7 +9162,7 @@ rust/crates/value/src/order/settled.rs	settled_keys	verus	keep	r-w1-core	The ord
 rust/crates/value/src/ordered.rs	w11_fccfv_steps	verus	keep	r-w1-core	Pure state-machine, validation, framing, and accounting steps carved from catalog/trie_catalog, columnar/values, fold-persisted/{history/text_epochs,live/state/index,catalog/pages/root,catalog/pages}, value/ordered, and format/ipc/canonical. (w11_fccfv_steps)	inferred	active
 rust/crates/value/src/ordered_hex.rs	ordered_number	verus	keep	r-w1-core	The standalone reader allows capitals but requires the exact length and shortest digits of lex_hex.	design	active
 rust/crates/value/src/ordered_hex.rs	page_reach	verus	keep	r-w3-reclaim	Fixed-width physical key suffix parser for claims and catalog slots	design	active
-rust/crates/value/src/ordered_hex/fixed.rs	ordered_number	verus	keep	r-w1-core	Within one namespace, shortest hexadecimal components order first by number and only then by following bytes (ordered_number)	design	active
+rust/crates/value/src/ordered_hex/fixed.rs	ordered_number	verus	keep	r-w1-core	The same exact lowercase database identifier is recovered in component and physical key reads.	design	active
 rust/crates/value/src/ordered_hex/fixed.rs	page_reach	verus	keep	r-w3-reclaim	Exact ASCII text append, prefix preservation, canonical sequences, injectivity and malformed component refusal	design	active
 rust/crates/value/src/ordered_hex/fixed.rs	root_name	verus	keep	r-w2-fold	A root object is taken for the position, the writer and the catalog that its name was written from	design	active
 rust/crates/value/src/ordered_hex/fixed.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: a fork reservation recovers all 32 bytes of its canonical spelling.	design	active
