@@ -61,6 +61,8 @@
 -- Exported RTDB spans identify their instrumentation scope as `rtdb` independently of the configured service name.
 -- The in-memory recorder assigns span and root trace identifiers from one sequence.
 -- Each successful allocation stores the identifier it returns, including one after the maximum unsigned 64-bit identifier.
+-- In a weighted least-recently-used cache a hit or insertion gives its entry a distinct age newer than every retained age.
+-- When the unsigned 128-bit counter is exhausted, the cache first numbers retained entries from one in increasing age order without changing their charges.
 -- An incoming trace parent has exactly four hexadecimal fields of one, sixteen, eight and one bytes respectively.
 -- Version 255 and all-zero trace or span identifiers are refused.
 -- The default database name and configured single-root account name are rtdb.

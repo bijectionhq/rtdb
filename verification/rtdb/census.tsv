@@ -404,8 +404,8 @@ rust/crates/budget/src/fair/shares.rs	rust/crates/budget	kernel	10	10	0	0	0	0	0	
 rust/crates/budget/src/fair/tenant.rs	rust/crates/budget	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
 rust/crates/budget/src/fair_share.rs	rust/crates/budget	kernel	5	5	0	0	0	0	0	0	0	0	5	0	fair_shares
 rust/crates/budget/src/future.rs	rust/crates/budget	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
-rust/crates/budget/src/lru.rs	rust/crates/budget	kernel+test	7	0	0	1	0	2	0	2	2	0	0	0	-
-rust/crates/budget/src/lru_step.rs	rust/crates/budget	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w24_c04_steps
+rust/crates/budget/src/lru.rs	rust/crates/budget	kernel+test	10	0	0	1	0	1	0	4	4	0	0	0	-
+rust/crates/budget/src/lru_step.rs	rust/crates/budget	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c04_steps
 rust/crates/budget/src/memory.rs	rust/crates/budget	kernel+test	73	0	0	17	0	8	0	35	13	0	0	8	-
 rust/crates/budget/src/memory/held.rs	rust/crates/budget	kernel	9	9	0	0	0	0	0	0	0	0	9	0	budget_level;memory_reservation
 rust/crates/budget/src/memory/kinds.rs	rust/crates/budget	kernel	3	0	0	1	0	0	0	1	0	1	0	0	-

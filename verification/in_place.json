@@ -8750,6 +8750,7 @@
         "rtdb_budget::traffic_lane::lanes::part": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::lru::lru_step::admitted": "rust/crates/budget/src/lru_step.rs",
         "rtdb_budget::lru::lru_step::charged": "rust/crates/budget/src/lru_step.rs",
+        "rtdb_budget::lru::lru_step::compact_to": "rust/crates/budget/src/lru_step.rs",
         "rtdb_budget::lru::lru_step::is_admissible": "rust/crates/budget/src/lru_step.rs",
         "rtdb_budget::lru::lru_step::is_crowded": "rust/crates/budget/src/lru_step.rs",
         "rtdb_budget::lru::lru_step::next_age": "rust/crates/budget/src/lru_step.rs",
@@ -9288,6 +9289,12 @@
           "file": "rust/crates/budget/src/lru_step.rs",
           "find": "    if weight == 0 { 1 } else { weight }\n}\n\n#[",
           "replace": "    weight\n}\n\n#["
+        },
+        "w24_c04_lru_compact_to": {
+          "function": "rtdb_budget::lru::lru_step::compact_to",
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "if last == u128::MAX { Some(live as u128) }",
+          "replace": "if last == u128::MAX { Some(last) }"
         },
         "w24_c04_lru_is_admissible": {
           "function": "rtdb_budget::lru::lru_step::is_admissible",

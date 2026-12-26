@@ -45,6 +45,7 @@
     "proof::bound_merge_step::bounds_order": "rust/crates/query-scan/src/bound_merge_step.rs",
     "proof::bound_merge_step::is_before": "rust/crates/query-scan/src/bound_merge_step.rs",
     "proof::lru_step::charged": "rust/crates/budget/src/lru_step.rs",
+    "proof::lru_step::compact_to": "rust/crates/budget/src/lru_step.rs",
     "proof::lru_step::is_admissible": "rust/crates/budget/src/lru_step.rs",
     "proof::lru_step::admitted": "rust/crates/budget/src/lru_step.rs",
     "proof::lru_step::is_crowded": "rust/crates/budget/src/lru_step.rs",
@@ -61,6 +62,8 @@
     "proof::laws::only_a_bounded_head_states_a_bound": "verification/verus/w24_c04_steps/laws.rs",
     "proof::laws::one_of_two_bounds_covers_the_other": "verification/verus/w24_c04_steps/laws.rs",
     "proof::laws::a_cache_with_room_counts_exactly": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::the_next_age_stands_above_every_retained_age": "verification/verus/w24_c04_steps/laws.rs",
+    "proof::laws::compaction_preserves_the_order_of_every_pair": "verification/verus/w24_c04_steps/laws.rs",
     "proof::laws::insertion_and_removal_balance": "verification/verus/w24_c04_steps/laws.rs",
     "proof::laws::every_entry_takes_room": "verification/verus/w24_c04_steps/laws.rs"
   },
@@ -617,6 +620,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "lru_reuses_the_exhausted_age": {
+      "defect": "The last age survives compaction as the base for the next hit.",
+      "mutate": [{"file":"rust/crates/budget/src/lru_step.rs","find":"if last == u128::MAX { Some(live as u128) }","replace":"if last == u128::MAX { Some(last) }"}],
+      "expect": [{"file":"rust/crates/budget/src/lru_step.rs","function":"compact_to","category":"postcondition not satisfied"}]
+    },
+    "lru_restarts_before_the_last_retained_entry": {
+      "defect": "The next hit uses the last retained age after compaction.",
+      "mutate": [{"file":"verification/verus/w24_c04_steps/laws.rs","find":"let issued = lru::next_age(base);","replace":"let issued = base;"}],
+      "expect": [{"file":"verification/verus/w24_c04_steps/laws.rs","function":"the_next_age_stands_above_every_retained_age","category":"assertion failed"}]
+    },
+    "lru_applies_one_rank_twice": {
+      "defect": "Two retained entries get the same age after compaction.",
+      "mutate": [{"file":"verification/verus/w24_c04_steps/laws.rs","find":"let later = lru::next_age(younger as u128);","replace":"let later = lru::next_age(older as u128);"}],
+      "expect": [{"file":"verification/verus/w24_c04_steps/laws.rs","function":"compaction_preserves_the_order_of_every_pair","category":"assertion failed"}]
     },
     "w24_c04_lru_next_age": {
       "defect": "Gives two entries one age.",

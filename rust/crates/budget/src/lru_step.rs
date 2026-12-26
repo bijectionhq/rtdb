@@ -58,7 +58,17 @@ pub(super) fn used_without(used: usize, weight: usize) -> usize {
     if weight <= used { used - weight } else { 0 }
 }
 
-/// The age of the entry used last. It is above every age given before.
+/// At exhaustion the live entries take ages one through their count in recency order.
+/// The returned base leaves room for the next hit or insertion.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> last == u128::MAX,
+    out matches Some(base) ==> base == live && base < u128::MAX,
+))]
+pub(super) fn compact_to(last: u128, live: usize) -> Option<u128> {
+    if last == u128::MAX { Some(live as u128) } else { None }
+}
+
+/// The caller compacts an exhausted counter before issuing the next age.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     age < u128::MAX ==> out == age + 1,
     age == u128::MAX ==> out == age,
