@@ -1696,11 +1696,12 @@ rust/crates/fold-persisted/src/durable_roots/retained.rs	rust/crates/fold-persis
 rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs	rust/crates/fold-persisted	kernel	7	5	0	0	0	0	0	0	0	2	5	0	w17_c06_steps
 rust/crates/fold-persisted/src/durable_roots/retained/selection.rs	rust/crates/fold-persisted	kernel	3	2	0	0	0	0	0	0	0	1	2	0	segment_collection
 rust/crates/fold-persisted/src/durable_roots/root_choice.rs	rust/crates/fold-persisted	kernel+test	16	12	0	0	0	0	0	0	3	1	11	0	root_choice
-rust/crates/fold-persisted/src/durable_roots/root_evidence.rs	rust/crates/fold-persisted	kernel+test	33	21	0	0	0	0	0	0	6	6	21	0	root_evidence;root_identity
+rust/crates/fold-persisted/src/durable_roots/root_evidence.rs	rust/crates/fold-persisted	kernel+test	33	21	0	0	0	0	0	0	6	6	21	0	root_evidence;root_identity;w26_c01_steps
 rust/crates/fold-persisted/src/durable_roots/root_identity.rs	rust/crates/fold-persisted	kernel+test	22	14	0	0	0	0	0	0	4	4	14	0	root_identity
 rust/crates/fold-persisted/src/durable_roots/root_layout.rs	rust/crates/fold-persisted	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	root_frame
 rust/crates/fold-persisted/src/durable_roots/roots_step.rs	rust/crates/fold-persisted	kernel	29	20	0	0	0	0	0	0	0	9	20	0	fold_tx_engine_steps
 rust/crates/fold-persisted/src/durable_roots/staged_selection.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
+rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs	rust/crates/fold-persisted	kernel+test	10	8	0	0	0	0	0	0	2	0	8	0	w26_c01_steps
 rust/crates/fold-persisted/src/durable_roots/stored.rs	rust/crates/fold-persisted	kernel	6	0	0	0	0	0	0	0	0	6	0	0	-
 rust/crates/fold-persisted/src/erasure.rs	rust/crates/fold-persisted	kernel+test	19	0	0	0	0	1	0	15	3	0	0	0	-
 rust/crates/fold-persisted/src/erasure/event_step.rs	rust/crates/fold-persisted	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	masked_row;w19_c01_steps

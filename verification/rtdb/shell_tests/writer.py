@@ -3064,19 +3064,25 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-address", "a key home that does not answer never says that a selection is closed",
-            "staged_opening(reply.map_err(|error| (error.code == rtdb_blob::error::UNIT_UNREADABLE, error)))",
-            ("Ok(false)", "staged_opening(reply.map_err(|error| (true, error)))"),
+            "root_evidence::staged_opening(reply.map_err(|error| destroyed(error, |cause| cause.code == rtdb_blob::error::UNIT_UNREADABLE)))",
+            ("Ok(false)", "root_evidence::staged_opening(reply.map_err(|error| destroyed(error, |_| true)))"),
         )
         self.check_rejected_replacements(
             "frame-address", "only an unreadable unit can settle a failed selection puncture",
-            "staged_puncture(reply.map_err(|error| (error.code == rtdb_blob::error::UNIT_UNREADABLE, error)))",
-            ("Ok(())", "staged_puncture(reply.map_err(|error| (true, error)))"),
+            "punctured(reply, |error| error.code == rtdb_blob::error::UNIT_UNREADABLE)",
+            ("Ok(())", "punctured(reply, |_| true)", "punctured(reply, |error| error.code == rtdb_blob::error::UNIT_KEY_MISSING)"),
         )
-        self.check_rejected_replacements(
-            "frame-address", "the sealed selection belongs to the filtered child and its birth address",
-            "fork.filtered_child(fork.parent, child).map(|image| (image.sealed_filter.len(), &image.sealed_filter))",
-            ("fork.filtered_child(fork.parent, fork.parent).map(|image| (1, &image.sealed_filter))",),
-        )
+        for original, replacement in (
+            ("image.owner.as_u128(), image.sealed_filter.len()", "child.as_u128(), 1"),
+            ("selection(fork.parent.as_u128(), child.as_u128(), image)", "selection(fork.parent.as_u128(), fork.parent.as_u128(), image)"),
+            ("lineage_of(store, owner)", "lineage_of(store, fork.parent)"),
+            ("LineageId(founder.into_bytes()), owner", "LineageId(founder.into_bytes()), fork.parent"),
+            ("address: fork.birth_address()?", "address: FrameAddress::birth(Lsn(fork.at))"),
+        ):
+            self.check_rejected_replacements(
+                "frame-address", "the sealed selection belongs to the filtered child and its birth address",
+                original, (replacement,),
+            )
 
     def test_only_a_fork_at_a_point_is_sealed_above_its_log_position(self):
         shell = "frame-address"

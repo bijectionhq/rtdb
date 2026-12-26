@@ -8,6 +8,7 @@
     "silent"
   ],
   "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
     "rust/crates/fold-persisted/src/durable_roots/staged_selection.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs",
     "rust/crates/fold-persisted/src/durable_roots/retained.rs",

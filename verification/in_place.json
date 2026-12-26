@@ -37173,6 +37173,14 @@
         "rtdb_fold_persisted::durable_roots::root_evidence::staged_opening": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
         "rtdb_fold_persisted::durable_roots::root_evidence::staged_puncture": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
         "rtdb_fold_persisted::durable_roots::root_evidence::still_owned": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+        "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::keeps_selection": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+        "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::owns_filter": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+        "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::eligible": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+        "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::owned_filter": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+        "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::selection": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+        "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::destroyed": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+        "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::failed_puncture": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+        "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::punctured": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::Import::is_at_its_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::ends_at": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::genesis_cap": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -44257,6 +44265,54 @@
           "file": "rust/crates/fold-persisted/src/head/head_step.rs",
           "find": "    meta_empty && snapshot_empty\n}",
           "replace": "    meta_empty\n}"
+        },
+        "w26_staged_loses_every_nonempty_filter": {
+          "function": "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::keeps_selection",
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "root_evidence::staged_image(Some((size, ()))).is_some()",
+          "replace": "root_evidence::staged_image(Some((0, ()))).is_some()"
+        },
+        "w26_staged_image_claims_itself": {
+          "function": "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::owns_filter",
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "filtered_birth(parent, parent, child, Some((owner, ())))",
+          "replace": "filtered_birth(parent, parent, owner, Some((owner, ())))"
+        },
+        "w26_staged_skips_the_size_check": {
+          "function": "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::eligible",
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "owns_filter(parent, child, owner) && keeps_selection(size)",
+          "replace": "owns_filter(parent, child, owner)"
+        },
+        "w26_staged_skips_one_byte_images": {
+          "function": "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::owned_filter",
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "if eligible(parent, child, owner, size) =>",
+          "replace": "if size > 1 && eligible(parent, child, owner, size) =>"
+        },
+        "w26_staged_selects_the_wrong_image": {
+          "function": "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::selection",
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "match owned_filter(parent, child, image) {",
+          "replace": "match owned_filter(parent, parent, image) {"
+        },
+        "w26_staged_inverts_the_cause": {
+          "function": "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::destroyed",
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "(unreadable(&error), error)",
+          "replace": "(!unreadable(&error), error)"
+        },
+        "w26_staged_all_failed_punctures_settle": {
+          "function": "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::failed_puncture",
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "staged_puncture(Err(destroyed(error, unreadable)))",
+          "replace": "staged_puncture(Err((true, error)))"
+        },
+        "w26_staged_unreadable_unit_is_a_failure": {
+          "function": "rtdb_fold_persisted::durable_roots::staged_selection::staged_selection_step::punctured",
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "Err(error) => failed_puncture(error, unreadable),",
+          "replace": "Err(error) => Err(error),"
         },
         "w8_head_cold_meta_ignores_successor": {
           "function": "rtdb_fold_persisted::head::head_step::cold_meta_update",

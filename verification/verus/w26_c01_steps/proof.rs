@@ -2,6 +2,10 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/census/live_step.rs"]
 mod live_step;
+#[path = "../../../rust/crates/fold-persisted/src/durable_roots/root_evidence.rs"]
+mod root_evidence;
+#[path = "../../../rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs"]
+mod staged_selection_step;
 #[path = "../../../rust/crates/host/src/metrics/carry_step.rs"]
 mod carry_step;
 #[path = "../../../rust/crates/host/src/metrics/counter_step.rs"]

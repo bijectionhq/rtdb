@@ -6,6 +6,7 @@ use crate::funding::{admission, EmittedFunding};
 use crate::live_step::{coordinates, fields};
 use crate::read_step::{last_step, open_step};
 use crate::record_step::{charge, header, resident};
+use crate::staged_selection_step::{ending, selected, selection, punctured};
 use crate::sample_step::Meter;
 use vstd::prelude::*;
 
@@ -52,6 +53,21 @@ proof fn an_empty_filter_has_no_key<T>(owner: u128, bytes: T)
 proof fn a_failed_destruction_stands<E>(error: E, unreadable: bool)
     ensures ending(Err::<(), E>(error), unreadable) is Ok <==> unreadable,
 {
+}
+
+/// The key's database and bytes come from the same matching, nonempty image.
+fn a_filter_and_its_key_stay_together<T>(parent: u128, owner: u128, child: u128, size: usize, bytes: T) {
+    let output = selection(parent, child, Some((owner, size, bytes)));
+    assert(output == if owner == child && size > 0 { Some((owner, bytes)) } else { None });
+}
+
+/// A refusal is classified by its own code. Only an unreadable unit can settle it.
+fn a_puncture_keeps_its_refusal<E, F: FnOnce(&E) -> bool>(error: E, unreadable: F)
+    requires call_requires(unreadable, (&error,)),
+{
+    let output = punctured(Err(error), unreadable);
+    assert(output == Ok(()) ==> call_ensures(unreadable, (&error,), true));
+    assert(output is Err ==> output == Err(error) && call_ensures(unreadable, (&error,), false));
 }
 
 /// A record that pays for an array pays no less than one that borrows it.

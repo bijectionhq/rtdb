@@ -12489,9 +12489,9 @@ rust/crates/fold-persisted/src/durable_roots/retained.rs	require_fork_pin	shell	
 rust/crates/fold-persisted/src/durable_roots/retained.rs	require_image	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	require_published	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	unregistered	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/durable_roots/staged_selection.rs	destroy	shell	Punctures the birth address and supplies the typed unreadable-unit comparison with the original error to staged_puncture.
-rust/crates/fold-persisted/src/durable_roots/staged_selection.rs	of	shell	Reads a fork birth, projects the filtered child into staged_image and binds the returned bytes to that child’s lineage and birth address.
-rust/crates/fold-persisted/src/durable_roots/staged_selection.rs	opens	shell	Opens the sealed bytes at the birth address and forwards the exact reply and unreadable-unit comparison to staged_opening.
+rust/crates/fold-persisted/src/durable_roots/staged_selection.rs	destroy	shell	Punctures the birth address and supplies the exact reply and typed unreadable-unit predicate to punctured.
+rust/crates/fold-persisted/src/durable_roots/staged_selection.rs	of	shell	Reads the fork birth and binds the selected owner and bytes to that same child’s lineage and birth address.
+rust/crates/fold-persisted/src/durable_roots/staged_selection.rs	opens	shell	Opens the sealed bytes at the birth address and passes failures classified by destroyed to staged_opening.
 rust/crates/fold-persisted/src/erasure.rs	captured_mask	shell	supplies the attachment loader to event_mask and checks opened units through closes_any
 rust/crates/fold-persisted/src/erasure.rs	closes_any	shell	uses seen_of to select receipt dependencies or in-memory closure lookups for the attached units
 rust/crates/fold-persisted/src/erasure.rs	event_mask	shell	loads only the attachments selected by read_op::attachments and passes the result to EventMask::of

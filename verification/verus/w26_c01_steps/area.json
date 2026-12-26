@@ -70,6 +70,8 @@
     "proof::laws::a_successor_never_uses_another_childs_key": "verification/verus/w26_c01_steps/laws.rs",
     "proof::laws::an_empty_filter_has_no_key": "verification/verus/w26_c01_steps/laws.rs",
     "proof::laws::a_failed_destruction_stands": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::a_filter_and_its_key_stay_together": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::a_puncture_keeps_its_refusal": "verification/verus/w26_c01_steps/laws.rs",
     "proof::laws::an_owned_column_costs_no_less": "verification/verus/w26_c01_steps/laws.rs",
     "proof::laws::an_opening_covers_the_schema": "verification/verus/w26_c01_steps/laws.rs",
     "proof::laws::a_compared_input_is_paid_for": "verification/verus/w26_c01_steps/laws.rs",
@@ -77,6 +79,142 @@
     "proof::laws::negative_fraction_floors_before_zero": "verification/verus/w26_c01_steps/laws.rs"
   },
   "controls": {
+    "w26_staged_empty_filter_opens": {
+      "defect": "The successor inherits a key for empty ciphertext.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "root_evidence::staged_image(Some((size, ()))).is_some()",
+          "replace": "root_evidence::staged_image(Some((1, ()))).is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "function": "keeps_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_staged_parent_owns_the_filter": {
+      "defect": "The parent is mistaken for the requested child.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "filtered_birth(parent, parent, child, Some((owner, ())))",
+          "replace": "filtered_birth(parent, parent, parent, Some((owner, ())))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "function": "owns_filter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_staged_one_witness_is_enough": {
+      "defect": "Ownership or any bytes alone suffice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "owns_filter(parent, child, owner) && keeps_selection(size)",
+          "replace": "owns_filter(parent, child, owner) || keeps_selection(size)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "function": "eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_staged_uses_the_wrong_database": {
+      "defect": "The caller can claim every image as its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "if eligible(parent, child, owner, size) =>",
+          "replace": "if eligible(parent, child, child, size) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "function": "owned_filter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_staged_picks_the_parent_key": {
+      "defect": "Correct ciphertext is returned under the wrong key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "Some(bytes) => Some((child, bytes)),\n        None => None,\n    }\n}",
+          "replace": "Some(bytes) => Some((parent, bytes)),\n        None => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "function": "selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_staged_ordinary_error_is_destruction": {
+      "defect": "Every error is classified as loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "(unreadable(&error), error)",
+          "replace": "(true, error)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "function": "destroyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_staged_key_loss_is_never_final": {
+      "defect": "A lost key is reported as an unsettled puncture.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "staged_puncture(Err(destroyed(error, unreadable)))",
+          "replace": "staged_puncture(Err((false, error)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "function": "failed_puncture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_staged_puncture_forgets_its_error": {
+      "defect": "A failed call bypasses the key loss decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "find": "Err(error) => failed_puncture(error, unreadable),",
+          "replace": "Err(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+          "function": "punctured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w26_c01_read_looked_at": {
       "defect": "Closes the meter during a read.",
       "mutate": [
