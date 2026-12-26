@@ -1,5 +1,5 @@
 {
-  "summary": "The handle of a session or prepared statement ends at its idle limit only while no request uses it, and a release ends one use. Idle time clips clock reversals and saturates at the signed microsecond ceiling. Clock readings, duration conversion and the lock around each step are premises.",
+  "summary": "The handle of a session or prepared statement reserves its identity plus 256 bytes without wrapping. It ends at its idle limit only while no request uses it, and a release ends one use. Idle time clips clock reversals and saturates at the signed microsecond ceiling. Clock readings, duration conversion and the lock around each step are premises.",
   "caller_sources": [
     "rust/crates/session/src/node_runtime/registry.rs"
   ],
@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::lease_step::expires": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+    "proof::lease_step::reservation_bytes": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::lease_step::idle_limit_reached": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::lease_step::lapses": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
     "proof::lease_step::presented": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
@@ -15,6 +17,40 @@
     "proof::laws::a_release_leaves_the_other_user": "verification/verus/handle_lease/laws.rs"
   },
   "controls": {
+    "session_lease_undercharges_entry": {
+      "defect": "The first unrepresentable reservation is admitted by omitting one byte of registry storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "key_bytes.checked_add(256)",
+          "replace": "key_bytes.checked_add(255)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "reservation_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_lease_counts_time_backwards": {
+      "defect": "Expiry tests the time since a future presentation instead of the elapsed idle time.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "lapses(users, idle_limit_reached(since, now, limit_ns))",
+          "replace": "lapses(users, idle_limit_reached(now, since, limit_ns))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "expires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "session_idle_deadline_slips": {
       "defect": "A handle remains live at the exact idle deadline.",
       "mutate": [

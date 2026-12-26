@@ -51490,10 +51490,12 @@
         "rtdb_session::node_runtime::node_step::open_memory": "rust/crates/session/src/node_runtime/node_step.rs",
         "rtdb_session::node_runtime::node_step::opening": "rust/crates/session/src/node_runtime/node_step.rs",
         "rtdb_session::node_runtime::node_step::owner_place": "rust/crates/session/src/node_runtime/node_step.rs",
+        "rtdb_session::node_runtime::registry::lease_step::expires": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::idle_limit_reached": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::lapses": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::presented": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::node_runtime::registry::lease_step::released": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+        "rtdb_session::node_runtime::registry::lease_step::reservation_bytes": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::portable::floor_step::floor_named": "rust/crates/session/src/portable/floor_step.rs",
         "rtdb_session::portable::floor_step::lets_go": "rust/crates/session/src/portable/floor_step.rs",
         "rtdb_session::restart::step::needs_transaction": "rust/crates/session/src/restart/step.rs",
@@ -51855,6 +51857,18 @@
           "file": "rust/crates/session/src/session/state/session_state_step.rs",
           "find": "} else if has_client_key {\n        ReturningGate::HasRetryKey",
           "replace": "} else if has_client_key {\n        ReturningGate::Proceed"
+        },
+        "session_lease_undercharges_entry": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::reservation_bytes",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "key_bytes.checked_add(256)",
+          "replace": "key_bytes.checked_add(255)"
+        },
+        "session_lease_counts_time_backwards": {
+          "function": "rtdb_session::node_runtime::registry::lease_step::expires",
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "lapses(users, idle_limit_reached(since, now, limit_ns))",
+          "replace": "lapses(users, idle_limit_reached(now, since, limit_ns))"
         },
         "session_full_count_loses_users": {
           "function": "rtdb_session::node_runtime::registry::lease_step::presented",

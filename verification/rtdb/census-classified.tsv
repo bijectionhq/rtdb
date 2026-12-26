@@ -22722,7 +22722,10 @@ rust/crates/session/src/node_runtime/database.rs	cancel	shell	passes the call on
 rust/crates/session/src/node_runtime/database.rs	closed	shell	constructs DATABASE_CLOSED with fixed wording
 rust/crates/session/src/node_runtime/database.rs	submitted_bytes	shell	one atomic load
 rust/crates/session/src/node_runtime/metrics.rs	overflow	shell	constructs METRIC_ALLOCATION with fixed wording
+rust/crates/session/src/node_runtime/registry.rs	expire	shell	expires decides the live transition, which closes the resource, retains its reservation and decrements the count once
 rust/crates/session/src/node_runtime/registry.rs	len	shell	one atomic load
+rust/crates/session/src/node_runtime/registry.rs	release	shell	released computes the remaining users and permits the clock update only for a matched acquisition
+rust/crates/session/src/node_runtime/registry.rs	sweep	shell	applies expire under the mutex and uses idle_limit_reached to drop elapsed notices
 rust/crates/session/src/portable.rs	basis_for	shell	looks the database up in the floor
 rust/crates/session/src/portable.rs	digest	shell	encodes the floor and takes its digest
 rust/crates/session/src/portable.rs	forget	shell	removes the database from the versions map

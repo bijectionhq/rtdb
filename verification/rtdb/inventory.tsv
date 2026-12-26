@@ -4952,7 +4952,7 @@ rust/crates/session/src/node_runtime.rs	attachment_access	verus	keep	r-w1-core	W
 rust/crates/session/src/node_runtime.rs	w18_c10_steps	verus	keep	r-w1-core	W18-C10: Pure decisions for join-order plans, directory answers, node openings, text phrases, derived codecs and read allocations. (w18_c10_steps)	inferred	active
 rust/crates/session/src/node_runtime/node_step.rs	w18_c10_steps	verus	keep	r-w1-core	W18-C10: Pure decisions for join-order plans, directory answers, node openings, text phrases, derived codecs and read allocations. (w18_c10_steps)	design	active
 rust/crates/session/src/node_runtime/registry.rs	handle_lease	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
-rust/crates/session/src/node_runtime/registry/lease_step.rs	handle_lease	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
+rust/crates/session/src/node_runtime/registry/lease_step.rs	handle_lease	verus	keep	r-w4-query	A lease charges the entry and identity without wrapping and expires only after its full idle limit with no active user (handle_lease)	design	active
 rust/crates/session/src/portable.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/session/src/portable.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	inferred	active
 rust/crates/session/src/portable/floor_step.rs	session_floor	verus	keep	r-w4-query	Which floors a session takes from an await token (session_floor)	design	active

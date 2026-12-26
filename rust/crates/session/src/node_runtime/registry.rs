@@ -4,7 +4,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_step;
-use lease_step::{idle_limit_reached, lapses, presented, released};
+use lease_step::{expires, idle_limit_reached, presented, released, reservation_bytes};
 
 pub trait Leased: Send + Sync {
     fn close(&self);
@@ -26,10 +26,11 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
     pub fn insert(&self, key: K, value: Arc<V>, idle: Duration, first: Duration, acquired: bool, key_bytes: usize) -> Result<()> {
-        let reservation = self.memory.reserve(key_bytes.checked_add(256).ok_or_else(|| Anomaly::from_code(crate::errors::LEASE_SIZE, "Lease identity exceeds addressable memory"))?)?;
+        let bytes = reservation_bytes(key_bytes).ok_or_else(|| Anomaly::from_code(crate::errors::LEASE_SIZE, "Lease identity exceeds addressable memory"))?;
+        let reservation = self.memory.reserve(bytes)?;
         let mut entries = self.entries();
         if entries.contains_key(&key) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_HANDLE, "Generated Flight handle already exists")); }
-        entries.insert(key, Entry::Live(Live { value, since: (self.clock)(), limit: first, idle, users: usize::from(acquired), _reservation: reservation }));
+        entries.insert(key, Entry::Live(Live { value, since: (self.clock)(), limit: first, idle, users: presented(0, acquired), _reservation: reservation }));
         self.live.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         Ok(())
     }
@@ -105,7 +106,7 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
 /// Expires a live entry that nobody uses at its idle limit.
 fn expire<V: Leased>(entry: &mut Entry<V>, now: Timestamp) -> bool {
     if let Entry::Live(live) = entry
-        && lapses(live.users, idle_limit_reached(live.since.0, now.0, live.limit.as_nanos()))
+        && expires(live.users, live.since.0, now.0, live.limit.as_nanos())
     {
         live.value.close();
         *entry = Entry::Expired { at: now, after: live.limit, _reservation: Arc::clone(&live._reservation) };
@@ -140,6 +141,23 @@ mod tests {
     }
     struct Resource(AtomicUsize);
     impl Leased for Resource { fn close(&self) { self.0.fetch_add(1, Ordering::Relaxed); } }
+    #[test]
+    fn a_lease_charges_the_key_and_entry_without_wrapping() {
+        assert_eq!(reservation_bytes(usize::MAX - 256), Some(usize::MAX));
+        assert_eq!(reservation_bytes(usize::MAX - 255), None);
+        let memory = MemoryBudget::new(264);
+        let registry = Registry::new(Arc::new(TestClock(AtomicI64::new(0))).source(), memory.clone());
+        let resource = Arc::new(Resource(AtomicUsize::new(0)));
+        let limit = Duration::from_secs(1);
+        let error = registry.insert(1, resource.clone(), limit, limit, false, usize::MAX).unwrap_err();
+        assert_eq!(error.code, crate::errors::LEASE_SIZE);
+        assert_eq!((memory.used_bytes(), registry.len()), (0, 0));
+        registry.insert(1, resource, limit, limit, false, 8).unwrap();
+        assert_eq!((memory.used_bytes(), registry.len()), (264, 1));
+        registry.retire(&1);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
     #[test]
     fn idle_time_clips_clock_jumps_and_preserves_fractional_limits() {
         assert!(idle_limit_reached(1, -1, 0));

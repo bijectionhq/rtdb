@@ -7,6 +7,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The reservation covers both the identity and the registry entry, including its expiry notice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(bytes) ==> bytes == key_bytes + 256,
+    out is None <==> key_bytes + 256 > usize::MAX,
+))]
+pub(super) fn reservation_bytes(key_bytes: usize) -> Option<usize> {
+    key_bytes.checked_add(256)
+}
+
 /// Live handles and their expiry notices each keep their full limit.
 /// A clock reversal counts as no idle time, and elapsed microseconds saturate at the signed timestamp ceiling.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -22,6 +31,14 @@ pub(super) fn idle_limit_reached(since: i64, now: i64, limit_ns: u128) -> bool {
 /// Whether a live handle ends: it was idle for its limit, and no request uses it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> users == 0 && idle_for_its_limit))]
 pub(super) fn lapses(users: usize, idle_for_its_limit: bool) -> bool { users == 0 && idle_for_its_limit }
+
+/// Lookups, claims and sweeps use the same test, including when a zero limit meets an active user.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> users == 0 && (limit_ns == 0 || (limit_ns <= i64::MAX * 1_000 && limit_ns <= (now - since) * 1_000)),
+))]
+pub(super) fn expires(users: usize, since: i64, now: i64, limit_ns: u128) -> bool {
+    lapses(users, idle_limit_reached(since, now, limit_ns))
+}
 
 /// The users of a handle after a request presented it. A request that `acquires` it is one of them until it releases it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
