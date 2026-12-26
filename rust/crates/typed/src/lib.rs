@@ -58,6 +58,7 @@ pub mod fence;
 pub mod generation_floor;
 pub mod judge;
 pub mod submit;
+pub mod suspension;
 pub mod summary_witness;
 pub mod witness_expiry;
 pub mod interest;

@@ -399,6 +399,9 @@ enum RegisterClass {
     tagged_cas
 }
 
+-- A local register retains either its standing suspension or its last lift, never both.
+-- Only the same writer, suspension key and cut can replay a lift while that writer’s successor still serves.
+-- Failure to allocate a successor leaves the fence in force.
 value SuspensionId {
     -- The writer epoch and the retry key of the order that began the suspension, and who sent it.
     -- A caller of a hosted cell resumes only a suspension that it began itself, because the epoch and the key are told to every member of the audience.

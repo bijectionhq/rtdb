@@ -1205,6 +1205,10 @@ The configured operator presents no capability and lifts any suspension that it 
 [`resume_answers`](../../rust/crates/cell-records/src/records/restore_step.rs) decides whether a finished Resume answers an order under another key.
 So a caller whose key expired before it learned the outcome orders again under a new one and changes nothing.
 The expired key itself stays refused.
+The embedded `rtdb_typed::suspension::Standing` stores exactly one serving, suspended or resumed state.
+An authorized replay compares the writer, suspension key and exact resumed cut before rejecting a retired epoch.
+A later suspension or a restored writer forgets that replay.
+The host supplies authenticated receipts and administrative authority, including admission of the caller.
 [`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) asks a hosted `Restore` only for the kind of the beginner: a hosted caller, and not the operator or Control.
 
 No Resume and no Restore of a hosted caller ends a suspension on which a Drop or a fence rebuild relies (`Service::Suspended.relied_on`).
