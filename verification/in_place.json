@@ -32612,6 +32612,12 @@
           "find": "name.len() > 0 && name.len() <= 200 && ",
           "replace": "name.len() > 0 && "
         },
+        "keyring_rejects_largest_patch_name": {
+          "function": "rtdb_keys::keyrings::keyring::keyring_step::names_object",
+          "file": "rust/crates/keys/src/keyrings/keyring/keyring_step.rs",
+          "find": "length > 0 && length <= u16::MAX as usize",
+          "replace": "length > 0 && length < u16::MAX as usize"
+        },
         "w15_c06_keyring_names_object": {
           "function": "rtdb_keys::keyrings::keyring::keyring_step::names_object",
           "file": "rust/crates/keys/src/keyrings/keyring/keyring_step.rs",

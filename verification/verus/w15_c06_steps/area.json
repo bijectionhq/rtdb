@@ -6,6 +6,7 @@
     "rust/crates/tx/src/typed/router_maintenance.rs",
     "rust/crates/blob/src/probe.rs",
     "rust/crates/keys/src/keyrings/keyring.rs",
+    "rust/crates/keys/src/keyrings/keyring/rotation.rs",
     "rust/crates/budget/src/credit.rs"
   ],
   "flags": [

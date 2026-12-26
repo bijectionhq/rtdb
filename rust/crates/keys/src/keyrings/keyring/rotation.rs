@@ -28,7 +28,7 @@ pub(super) fn successor_for<'a>(
 
 pub(super) fn add_successor(keyring: &mut Keyring, leaf: Leaf, successor: Successor) -> Result<()> {
     leaf.index()?;
-    if successor.patch.is_empty() || successor.patch.len() > usize::from(u16::MAX) {
+    if !super::keyring_step::names_object(successor.patch.len()) {
         return Err(Error::Invalid("a successor's patch name".into()));
     }
     keyring
