@@ -35,8 +35,9 @@ pub(super) open spec fn ends_after<K>(edge: Edge<K>, below: bool, at: bool) -> b
 /// Whether a key can lie above one bound and at or below the other. `crossed` says that the first is not below the second, and is
 /// `None` where a side is open.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> crossed != Some(true),
+    ensures out == (crossed != Some(true)),
 ))]
+// lean-link: erase_acknowledgement = RTDB.Erase.Inflight.inRange
 pub(super) fn leaves_room(crossed: Option<bool>) -> bool {
     match crossed {
         Some(crossed) => !crossed,

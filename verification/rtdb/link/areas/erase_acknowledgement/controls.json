@@ -1,5 +1,19 @@
 [
  {
+  "name": "a_first_erase_needs_a_prior_cut",
+  "file": "rust/crates/value/src/keyed_step.rs",
+  "find": "out == (crossed != Some(true))",
+  "replace": "out == (crossed == Some(false))",
+  "theorem": "link_leaves_room"
+ },
+ {
+  "name": "an_erase_can_be_its_own_predecessor",
+  "find": "previous.map fun first => decide (first ≥ latest)) ↔\n      Inflight.inRange",
+  "replace": "previous.map fun first => decide (first > latest)) ↔\n      Inflight.inRange",
+  "theorem": "link_leaves_room",
+  "also_fails": ["search_has_an_instant"]
+ },
+ {
   "name": "acknowledged_at_the_margin",
   "file": "rust/crates/value/src/lapse/deadline.rs",
   "find": "    ceiling + recorded as int <= i64::MAX && upper < ceiling + recorded as int - reserve as int\n",

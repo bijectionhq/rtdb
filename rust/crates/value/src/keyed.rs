@@ -490,6 +490,19 @@ mod tests {
     }
 
     #[test]
+    fn a_timestamp_search_excludes_the_previous_cut_and_includes_the_last_instant() {
+        let times = BTreeMap::from([(i64::MIN, 1), (0, 2), (i64::MAX, 3)]);
+        let first = |after: Option<i64>, through: i64| {
+            times.first_where(after.as_ref(), Some(&through), |_, _| true).map(|(&time, _)| time)
+        };
+        assert_eq!(first(None, i64::MIN), Some(i64::MIN));
+        assert_eq!(first(Some(i64::MIN), 0), Some(0));
+        assert_eq!(first(Some(0), i64::MAX), Some(i64::MAX));
+        assert_eq!(first(Some(i64::MAX), i64::MAX), None);
+        assert_eq!(first(Some(0), i64::MIN), None);
+    }
+
+    #[test]
     fn a_standard_map_is_a_map() {
         let (mut map, mut plain) = (BTreeMap::<u32, u32>::default(), Plain::default());
         let mut before = Vec::new();
