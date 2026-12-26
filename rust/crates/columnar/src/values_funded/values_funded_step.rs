@@ -116,7 +116,7 @@ pub(super) fn time32(value: i64) -> Option<i32> {
         out is Some <==> end <= i16::MAX,
         out matches Some(stored) ==> stored == end,
 ))]
-pub(super) fn run_end16(end: usize) -> Option<i16> {
+pub(crate) fn run_end16(end: usize) -> Option<i16> {
     if end <= i16::MAX as usize { Some(end as i16) } else { None }
 }
 
@@ -126,7 +126,7 @@ pub(super) fn run_end16(end: usize) -> Option<i16> {
         out is Some <==> end <= i32::MAX,
         out matches Some(stored) ==> stored == end,
 ))]
-pub(super) fn run_end32(end: usize) -> Option<i32> {
+pub(crate) fn run_end32(end: usize) -> Option<i32> {
     if end <= i32::MAX as usize { Some(end as i32) } else { None }
 }
 
@@ -136,6 +136,6 @@ pub(super) fn run_end32(end: usize) -> Option<i32> {
         out is Some <==> end <= i64::MAX,
         out matches Some(stored) ==> stored == end,
 ))]
-pub(super) fn run_end64(end: usize) -> Option<i64> {
+pub(crate) fn run_end64(end: usize) -> Option<i64> {
     if end as u64 <= i64::MAX as u64 { Some(end as i64) } else { None }
 }

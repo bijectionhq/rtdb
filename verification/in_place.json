@@ -14011,6 +14011,7 @@
         "rtdb_columnar::read_check::read_check_step::plan_bytes": "rust/crates/columnar/src/read_check/read_check_step.rs",
         "rtdb_columnar::read_check::read_check_step::sequence_progress": "rust/crates/columnar/src/read_check/read_check_step.rs",
         "rtdb_columnar::read_check::read_check_step::stored_alias": "rust/crates/columnar/src/read_check/read_check_step.rs",
+        "rtdb_columnar::read_rules::iid_values": "rust/crates/columnar/src/read_rules.rs",
         "rtdb_columnar::read_rules::is_bottom": "rust/crates/columnar/src/read_rules.rs",
         "rtdb_columnar::read_rules::reading": "rust/crates/columnar/src/read_rules.rs",
         "rtdb_columnar::read_rules::reads_as": "rust/crates/columnar/src/read_rules.rs",
@@ -14396,6 +14397,12 @@
           "file": "rust/crates/columnar/src/join_growth.rs",
           "find": "if doubled < 16 { 16 }",
           "replace": "if doubled < 16 { 8 }"
+        },
+        "a_missing_identifier_is_admitted": {
+          "function": "rtdb_columnar::read_rules::iid_values",
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "find": "    width == 16 && nulls == 0",
+          "replace": "    width == 16"
         },
         "null_runs_lose_their_source_slots": {
           "function": "rtdb_columnar::charge_step::span_charges",

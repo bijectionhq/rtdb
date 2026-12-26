@@ -1,6 +1,7 @@
 {
   "summary": "Pure state-machine, validation, framing, and accounting steps carved from catalog/trie_catalog, columnar/values, fold-persisted/{history/text_epochs,live/state/index,catalog/pages/root,catalog/pages}, value/ordered, and format/ipc/canonical.",
   "caller_sources": [
+    "rust/crates/columnar/src/iid.rs",
     "rust/crates/catalog/src/trie_catalog.rs",
     "rust/crates/columnar/src/values.rs",
     "rust/crates/fold-persisted/src/history/text_epochs.rs",

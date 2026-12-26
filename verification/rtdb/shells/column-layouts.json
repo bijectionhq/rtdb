@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/columnar/src/iid.rs"
+      ],
+      "require": {
+        "the run writer compares each IID to the immediately preceding one and writes exactly each opener": "let mut runs = RunEnds::new\\(\\);\\s+let mut previous = None;\\s+for iid in iids \\{\\s+if runs\\.row\\(previous == Some\\(iid\\)\\) \\{\\s+builder\\.append_value\\(iid\\.0\\)\\.map_err\\(super::arrow_error\\)\\?;\\s+\\}\\s+previous = Some\\(iid\\);\\s+\\}\\s+pack_runs\\(width, runs\\.ends\\(\\), builder\\.finish\\(\\)\\)",
+        "each IID row is checked against the logical length before Arrow selects its run": "if crate::values_step::row_out_of_bounds\\(index, self\\.len\\(\\)\\) \\{\\s+return Err\\([^;]*IID_INDEX[^;]*;\\s+\\}\\s+let bytes = match self",
+        "the physical IID check takes the width and null count of the same array": "if !crate::read_rules::iid_values\\(values\\.value_length\\(\\), values\\.null_count\\(\\)\\) \\{\\s+Err\\(Anomaly::from_code\\(crate::errors::IID_VALUES,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/format/src/batch/columns.rs"
       ],
       "require": {

@@ -6680,6 +6680,16 @@ rust/crates/columnar/src/hash.rs	run	shell	is_unordered decides; opens the items
 rust/crates/columnar/src/hash.rs	says	shell	tells the walk of each kind of node whether it is a leaf, a sequence or a sum
 rust/crates/columnar/src/hash.rs	says_value	shell	tells the walk of each kind of value whether it is a leaf, a sequence or a sum
 rust/crates/columnar/src/hash.rs	xxhash32	shell	word_round, byte_round and avalanche compute; walks the words and bytes after the stripes
+rust/crates/columnar/src/iid.rs	build_iids	shell	writes the plain array or offers adjacent IID equality to RunEnds and appends exactly each run opener
+rust/crates/columnar/src/iid.rs	downcast	shell	Arrow downcast with the array type anomaly on mismatch
+rust/crates/columnar/src/iid.rs	get	shell	row_out_of_bounds checks the logical index before Arrow maps it to a plain or physical run cell
+rust/crates/columnar/src/iid.rs	iid	shell	widens a row number and calls the same get method
+rust/crates/columnar/src/iid.rs	iid_data_type	shell	wraps the fixed sixteen-byte field in the requested run-end layout using to_field
+rust/crates/columnar/src/iid.rs	is_empty	shell	reports whether the underlying Arrow length is zero
+rust/crates/columnar/src/iid.rs	len	shell	forwards the logical Arrow length of each layout
+rust/crates/columnar/src/iid.rs	pack_runs	shell	maps run_end16, run_end32 or run_end64 over every end before constructing the corresponding Arrow RunArray
+rust/crates/columnar/src/iid.rs	run_overflow	shell	constructs the fixed run-end overflow anomaly
+rust/crates/columnar/src/iid.rs	validate_values	shell	iid_values decides the physical width and null count from Arrow
 rust/crates/columnar/src/interleave.rs	add	shell	Arrow selection and child copying around interleave_step range checks
 rust/crates/columnar/src/interleave.rs	byte_range_capacity	shell	Arrow selection and child copying around interleave_step range checks
 rust/crates/columnar/src/interleave.rs	cells	shell	Arrow selection and child copying around interleave_step range checks

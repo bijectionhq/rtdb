@@ -4,6 +4,8 @@ use arrow_array::{Array, ArrayRef, FixedSizeBinaryArray, Int16Array, Int32Array,
 use arrow_schema::DataType;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, IidReader}, logical::{LogicalType, RunEndWidth, ScalarType}};
 
+use crate::{RunEnds, values_funded::values_funded_step as step};
+
 pub enum IidView<'a> {
     Plain(&'a FixedSizeBinaryArray),
     Run16(&'a RunArray<Int16Type>),
@@ -49,7 +51,9 @@ impl<'a> IidView<'a> {
     pub fn is_empty(&self) -> bool { self.len() == 0 }
 
     pub fn get(&self, index: usize) -> Result<Iid> {
-        if index >= self.len() { return Err(Anomaly::from_code(crate::errors::IID_INDEX, "IID row index exceeds array length")); }
+        if crate::values_step::row_out_of_bounds(index, self.len()) {
+            return Err(Anomaly::from_code(crate::errors::IID_INDEX, "IID row index exceeds array length"));
+        }
         let bytes = match self {
             Self::Plain(a) => a.value(index),
             Self::Run16(a) => downcast::<FixedSizeBinaryArray>(a.values().as_ref())?.value(a.get_physical_index(index)),
@@ -71,7 +75,7 @@ fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> {
 }
 
 fn validate_values(values: &FixedSizeBinaryArray) -> Result<()> {
-    if values.value_length() != 16 || values.null_count() != 0 {
+    if !crate::read_rules::iid_values(values.value_length(), values.null_count()) {
         Err(Anomaly::from_code(crate::errors::IID_VALUES, "Every IID must be exactly sixteen non-null bytes"))
     } else { Ok(()) }
 }
@@ -87,34 +91,37 @@ pub fn iid_data_type(encoding: Option<RunEndWidth>) -> Result<DataType> {
 /// Logical length must fit the selected signed run-end width.
 pub fn build_iids(iids: &[Iid], encoding: Option<RunEndWidth>) -> Result<ArrayRef> {
     let mut builder = FixedSizeBinaryBuilder::with_capacity(iids.len(), 16);
-    if encoding.is_none() {
+    let Some(width) = encoding else {
         for iid in iids { builder.append_value(iid.0).map_err(super::arrow_error)?; }
         return Ok(Arc::new(builder.finish()));
-    }
-    let mut ends = Vec::new();
-    for (index, iid) in iids.iter().enumerate() {
-        if iids.get(index + 1) != Some(iid) {
+    };
+    let mut runs = RunEnds::new();
+    let mut previous = None;
+    for iid in iids {
+        if runs.row(previous == Some(iid)) {
             builder.append_value(iid.0).map_err(super::arrow_error)?;
-            ends.push(index + 1);
         }
+        previous = Some(iid);
     }
-    let values = builder.finish();
-    let runs: ArrayRef = match encoding {
-        Some(RunEndWidth::I16) => {
-            let ends = ends.into_iter().map(i16::try_from).collect::<std::result::Result<Vec<_>, _>>().map_err(|_| run_overflow())?;
+    pack_runs(width, runs.ends(), builder.finish())
+}
+
+fn pack_runs(width: RunEndWidth, ends: Vec<usize>, values: FixedSizeBinaryArray) -> Result<ArrayRef> {
+    let runs: ArrayRef = match width {
+        RunEndWidth::I16 => {
+            let ends = ends.into_iter().map(step::run_end16).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
             Arc::new(RunArray::<Int16Type>::try_new(&Int16Array::from(ends), &values).map_err(super::arrow_error)?)
         }
-        Some(RunEndWidth::I32) => {
-            let ends = ends.into_iter().map(i32::try_from).collect::<std::result::Result<Vec<_>, _>>().map_err(|_| run_overflow())?;
+        RunEndWidth::I32 => {
+            let ends = ends.into_iter().map(step::run_end32).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
             Arc::new(RunArray::<Int32Type>::try_new(&Int32Array::from(ends), &values).map_err(super::arrow_error)?)
         }
-        Some(RunEndWidth::I64) => {
-            let ends = ends.into_iter().map(i64::try_from).collect::<std::result::Result<Vec<_>, _>>().map_err(|_| run_overflow())?;
+        RunEndWidth::I64 => {
+            let ends = ends.into_iter().map(step::run_end64).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
             Arc::new(RunArray::<Int64Type>::try_new(&Int64Array::from(ends), &values).map_err(super::arrow_error)?)
         }
-        None => return Err(Anomaly::from_code(crate::errors::IID_ENCODING, "Plain IID encoding was not handled")),
     };
-    let data = runs.to_data().into_builder().data_type(iid_data_type(encoding)?).build().map_err(super::arrow_error)?;
+    let data = runs.to_data().into_builder().data_type(iid_data_type(Some(width))?).build().map_err(super::arrow_error)?;
     Ok(make_array(data))
 }
 

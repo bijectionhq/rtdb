@@ -260,6 +260,25 @@ fn run_end_slices_and_every_width_read_logical_rows() {
 }
 
 #[test]
+fn iid_runs_keep_distinct_reappearances_and_check_the_last_end() {
+    let a = Iid([1; 16]);
+    let b = Iid([2; 16]);
+    let iids = [a, a, b, a, a];
+    let array = build_iids(&iids, Some(RunEndWidth::I32)).unwrap();
+    let runs = array.as_any().downcast_ref::<RunArray<Int32Type>>().unwrap();
+    assert_eq!(runs.run_ends().values(), &[2, 3, 5]);
+    let view = IidView::new(array.as_ref()).unwrap();
+    for (row, iid) in iids.into_iter().enumerate() {
+        assert_eq!(view.get(row).unwrap(), iid);
+    }
+    let mut repeated = vec![a; i16::MAX as usize];
+    let at_limit = build_iids(&repeated, Some(RunEndWidth::I16)).unwrap();
+    assert_eq!(at_limit.len(), repeated.len());
+    repeated.push(a);
+    assert_eq!(build_iids(&repeated, Some(RunEndWidth::I16)).unwrap_err().code, rtdb_columnar::errors::RUN_END_OVERFLOW);
+}
+
+#[test]
 fn iid_field_keeps_values_nonnullable_in_every_encoding() {
     for width in [RunEndWidth::I16, RunEndWidth::I32, RunEndWidth::I64] {
         let ty = LogicalType::RunEndEncoded { width, value: Box::new(scalar(ScalarType::FixedSizeBinary(16))) };

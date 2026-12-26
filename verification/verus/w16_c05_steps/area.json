@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for certificate keys, flush bases, funded columns, series ranges, move fences and lost holds.",
   "caller_sources": [
+    "rust/crates/columnar/src/iid.rs",
     "rust/crates/identity/src/node.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/columnar/src/values_funded.rs",

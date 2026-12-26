@@ -30,6 +30,12 @@ pub fn reading(renamed: bool, unsure: bool, periods: bool) -> Reading {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (null && !nullable && !under_struct)))]
 pub fn is_bottom(null: bool, nullable: bool, under_struct: bool) -> bool { null && !nullable && !under_struct }
 
+/// Every physical IID, including a run value, supplies sixteen bytes and is present.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (width == 16 && nulls == 0)))]
+pub fn iid_values(width: i32, nulls: usize) -> bool {
+    width == 16 && nulls == 0
+}
+
 /// What a sequence is read as.
 pub enum Shape {
     Entries,
@@ -54,6 +60,14 @@ pub fn reads_as(shape: Shape, count: usize, stamps: bool, entries: bool) -> bool
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn iid_values_keep_their_full_width_and_reject_nulls() {
+        assert!(iid_values(16, 0));
+        assert!(!iid_values(16, 1));
+        assert!(!iid_values(15, 0));
+        assert!(!iid_values(17, 0));
+    }
 
     #[test]
     fn a_column_goes_unchecked_only_where_no_cell_can_fail() {

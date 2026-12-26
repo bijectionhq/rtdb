@@ -44,7 +44,7 @@ use crate::{
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod values_funded_step;
+pub(crate) mod values_funded_step;
 use values_funded_step as step;
 
 /// Builds a funded Arrow column with exact logical value types, allocating every buffer on `memory`.

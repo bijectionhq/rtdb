@@ -1,6 +1,7 @@
 {
   "summary": "A column of values reads back as it was written: a row of a dense union finds its own cell in the leg its tag names, and a row of a run-end column finds the value of its own run.",
   "caller_sources": [
+    "rust/crates/columnar/src/iid.rs",
     "rust/crates/columnar/src/values_funded.rs",
     "rust/crates/columnar/src/interleave.rs",
     "rust/crates/columnar/src/batch.rs",

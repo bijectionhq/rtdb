@@ -1,6 +1,7 @@
 {
   "summary": "A column goes without a check of its cells only if none of them can fail to read, and a period is read only from two timestamps.",
   "caller_sources": [
+    "rust/crates/columnar/src/iid.rs",
     "rust/crates/columnar/src/read_check.rs"
   ],
   "flags": [
@@ -8,11 +9,29 @@
   ],
   "required_functions": {
     "proof::read_rules::reading": "rust/crates/columnar/src/read_rules.rs",
+    "proof::read_rules::iid_values": "rust/crates/columnar/src/read_rules.rs",
     "proof::read_rules::is_bottom": "rust/crates/columnar/src/read_rules.rs",
     "proof::read_rules::reads_as": "rust/crates/columnar/src/read_rules.rs",
     "proof::laws::a_period_is_never_passed_over": "verification/verus/read_rules/laws.rs"
   },
   "controls": {
+    "a_missing_identifier_is_admitted": {
+      "defect": "A null in a sixteen-byte IID array passes validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "find": "    width == 16 && nulls == 0",
+          "replace": "    width == 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "function": "iid_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_period_is_passed_over": {
       "defect": "A column that holds periods is taken without a look at them.",
       "mutate": [

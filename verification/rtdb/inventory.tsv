@@ -1218,6 +1218,10 @@ rust/crates/columnar/src/hash.rs	w15_c05_steps	verus	keep	r-w1-core	W15-C05: Pur
 rust/crates/columnar/src/hash/family.rs	vector_hash	verus	keep	r-w1-core	Hash children retain their parent and ordinal position	design	active
 rust/crates/columnar/src/hash/vector_step.rs	w15_c05_steps	verus	keep	r-w1-core	W15-C05: Pure decisions for seek windows, vector hashes, rebindable batches, the unit segment index, replaced regions and the fence census. (w15_c05_steps)	design	active
 rust/crates/columnar/src/hash_step.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
+rust/crates/columnar/src/iid.rs	read_rules	verus	keep	r-w1-core	Every IID is present and occupies sixteen bytes	design	active
+rust/crates/columnar/src/iid.rs	value_columns	verus	keep	r-w4-query	RunEnds groups adjacent equal IIDs and records their exclusive ends	design	active
+rust/crates/columnar/src/iid.rs	w11_fccfv_steps	verus	keep	r-w1-core	IID row reads respect the logical array length	design	active
+rust/crates/columnar/src/iid.rs	w16_c05_steps	verus	keep	r-w1-core	IID run ends must fit their declared signed width	design	active
 rust/crates/columnar/src/interleave.rs	cell_ranges	verus	keep	r-w4-query	A copy of nested cells takes the cells that it was given, in their order (cell_ranges)	inferred	active
 rust/crates/columnar/src/interleave.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
 rust/crates/columnar/src/interleave.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	inferred	active
@@ -10038,7 +10042,7 @@ verification/rtdb/shells/checkpoint-made.json	-	shell	keep	r-w10-system	each cal
 verification/rtdb/shells/child-floor-is-birth.json	-	shell	keep	r-shard-xact	a placed member refuses a cut below its birth [rtdb-fold-persisted, rtdb-cell]	design	active
 verification/rtdb/shells/child-places.json	-	shell	keep	r-w1-core	The places that a column summary names are made, moved and counted by the judged steps (element_place)	design	active
 verification/rtdb/shells/collector.json	-	shell	keep	r-w3-reclaim	collection key decode refuses keys of another database [rtdb-erasure, rtdb-unit-store]	design	active
-verification/rtdb/shells/column-layouts.json	-	shell	keep	r-w1-core	A column that is stored, projected or gathered keeps its layout, its rows and the id of its schema: the matches over the types of Arrow that no contract reaches [rtdb-format]	design	active
+verification/rtdb/shells/column-layouts.json	-	shell	keep	r-w1-core	A column that is stored, projected or gathered keeps its layout, its rows and the id of its schema: the matches over the types of Arrow that no contract reaches [rtdb-columnar, rtdb-format]	design	active
 verification/rtdb/shells/complete-listing.json	-	shell	keep	r-w3-reclaim	a deletion rests on whole listings read after its probe [rtdb-blob, rtdb-unit-store, rtdb-lineage, rtdb-erasure]	design	active
 verification/rtdb/shells/completeness-cache-proves-or-asks.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/condemned-holder-slots.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
