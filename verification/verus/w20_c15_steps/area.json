@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::decimal_patch::write": "rust/crates/format/src/ipc_decimal/patch.rs",
+    "proof::ipc_decimal_step::read_width": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::laws::decimal_words_round_trip": "verification/verus/w20_c15_steps/laws.rs",
     "proof::ipc_decimal_step::child_depth": "rust/crates/format/src/ipc_decimal_step.rs",
     "proof::ipc_decimal_step::supported_width": "rust/crates/format/src/ipc_decimal_step.rs",
     "proof::decimal_storage::decimal_storage_precision": "rust/crates/value/src/decimal_storage.rs",
@@ -83,6 +86,16 @@
     "proof::laws::retry_advances": "verification/verus/w20_c15_steps/laws.rs"
   },
   "controls": {
+    "decimal_write_skips_first_slot": {
+      "defect": "The first four bytes remain unchanged on a successful replacement.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "bytes[start..stop].copy_from_slice(&word);", "replace": "if start == 0 { return Ok(()); } bytes[start..stop].copy_from_slice(&word);"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "write", "category": "postcondition not satisfied"}]
+    },
+    "decimal_wrong_error_for_invalid_width": {
+      "defect": "Byte order hides an unsupported coefficient width.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "None => Err(WidthFault::Unsupported),", "replace": "None => Err(WidthFault::BigEndian),"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "read_width", "category": "postcondition not satisfied"}]
+    },
     "w20_c15_decimal_nesting": {
       "defect": "A field at the deepest legal level can have another child.",
       "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "if depth_allowed(child) {", "replace": "if depth_allowed(depth) {"}],

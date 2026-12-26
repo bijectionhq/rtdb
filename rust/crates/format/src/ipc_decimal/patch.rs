@@ -82,6 +82,29 @@ pub(super) fn end(start: usize, len: usize) -> Result<usize, Fault> {
     }
 }
 
+/// Replace exactly one encoded parameter. A refused write has no effect on the metadata.
+#[allow(clippy::indexing_slicing, reason = "The checked end establishes a complete four-byte slot.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    final(bytes)@.len() == old(bytes)@.len(),
+    out is Ok <==> start + 4 <= old(bytes)@.len(),
+    out matches Err(Fault::Overflow) <==> start + 4 > usize::MAX,
+    out matches Err(Fault::Outside) <==> old(bytes)@.len() < start + 4 <= usize::MAX,
+    out is Err ==> final(bytes)@ == old(bytes)@,
+    out is Ok ==> final(bytes)@.subrange(start as int, start + 4) == word@,
+    forall|i: int| 0 <= i < old(bytes)@.len() && (i < start || i >= start + 4)
+        ==> #[trigger] final(bytes)@[i] == old(bytes)@[i],
+))]
+pub(super) fn write(bytes: &mut [u8], start: usize, word: [u8; 4]) -> Result<(), Fault> {
+    let stop = match end(start, bytes.len()) {
+        Ok(stop) => stop,
+        Err(fault) => return Err(fault),
+    };
+    bytes[start..stop].copy_from_slice(&word);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@.subrange(start as int, start + 4) =~= word@); }
+    Ok(())
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -97,6 +120,21 @@ mod tests {
         for mismatch in [(6, 1, 128), (7, 0, 128), (7, 1, 256)] {
             assert_eq!(wire(7, -129, 128, mismatch), None);
         }
+    }
+
+    #[test]
+    fn disjoint_parameters_keep_each_other_and_the_rest_of_the_table() {
+        let mut bytes = [0x55; 11];
+        for (start, value) in [(6, i32::MIN), (1, i32::MAX)] {
+            write(&mut bytes, start, value.to_le_bytes()).unwrap();
+        }
+        assert_eq!(i32::from_le_bytes(bytes[1..5].try_into().unwrap()), i32::MAX);
+        assert_eq!(i32::from_le_bytes(bytes[6..10].try_into().unwrap()), i32::MIN);
+        assert_eq!([bytes[0], bytes[5], bytes[10]], [0x55; 3]);
+        let before = bytes;
+        assert_eq!(write(&mut bytes, 8, [0; 4]), Err(Fault::Outside));
+        assert_eq!(write(&mut bytes, usize::MAX, [0; 4]), Err(Fault::Overflow));
+        assert_eq!(bytes, before);
     }
 
     #[test]

@@ -39356,10 +39356,12 @@
         "rtdb_format::ipc_decimal::patch::native": "rust/crates/format/src/ipc_decimal/patch.rs",
         "rtdb_format::ipc_decimal::patch::position": "rust/crates/format/src/ipc_decimal/patch.rs",
         "rtdb_format::ipc_decimal::patch::wire": "rust/crates/format/src/ipc_decimal/patch.rs",
+        "rtdb_format::ipc_decimal::patch::write": "rust/crates/format/src/ipc_decimal/patch.rs",
         "rtdb_format::ipc_decimal::step::all_consumed": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::child_depth": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::depth_allowed": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::needs_copy": "rust/crates/format/src/ipc_decimal_step.rs",
+        "rtdb_format::ipc_decimal::step::read_width": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::reserved_key": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::root_size": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::ipc_decimal::step::supported_width": "rust/crates/format/src/ipc_decimal_step.rs",
@@ -40437,6 +40439,12 @@
           "find": "if scale == s { None } else { Some(scale) }",
           "replace": "None"
         },
+        "decimal_width_accepts_big_endian": {
+          "function": "rtdb_format::ipc_decimal::step::read_width",
+          "file": "rust/crates/format/src/ipc_decimal_step.rs",
+          "find": "Some(_) if big =>",
+          "replace": "Some(_) if big && width != 128 =>"
+        },
         "decimal_width_is_truncated": {
           "function": "rtdb_format::ipc_decimal::step::wire_width",
           "file": "rust/crates/format/src/ipc_decimal_step.rs",
@@ -40449,6 +40457,12 @@
           "file": "rust/crates/format/src/ipc_decimal_step.rs",
           "find": "matches!(width, 32 |",
           "replace": "matches!(width as u16, 32 |"
+        },
+        "decimal_write_skips_last_slot": {
+          "function": "rtdb_format::ipc_decimal::patch::write",
+          "file": "rust/crates/format/src/ipc_decimal/patch.rs",
+          "find": "bytes[start..stop].copy_from_slice(&word);",
+          "replace": "if stop == bytes.len() { return Ok(()); } bytes[start..stop].copy_from_slice(&word);"
         },
         "diagnostic_array_loses_slot_width": {
           "function": "rtdb_format::diagnostic::charges::node",

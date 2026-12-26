@@ -42,6 +42,24 @@ pub(super) fn wire_width(width: i32) -> Option<u16> {
     if supported_width(width) { Some(width as u16) } else { None }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WidthFault { Unsupported, BigEndian }
+
+/// The field's signed width is checked before the byte order of the schema.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Err(WidthFault::Unsupported) <==> !(width == 32 || width == 64 || width == 128 || width == 256),
+    out matches Err(WidthFault::BigEndian) <==> big && (width == 32 || width == 64 || width == 128 || width == 256),
+    out matches Ok(bits) ==> !big && bits == width,
+))]
+pub(super) fn read_width(width: i32, big: bool) -> Result<u16, WidthFault> {
+    match wire_width(width) {
+        None => Err(WidthFault::Unsupported),
+        Some(_) if big => Err(WidthFault::BigEndian),
+        Some(bits) => Ok(bits),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> replacements > 0))]
 pub(super) fn needs_copy(replacements: usize) -> bool { replacements != 0 }
 
@@ -68,6 +86,10 @@ mod tests {
         assert_eq!(child_depth(usize::MAX), None);
         for width in [32, 64, 128, 256] {
             assert!(supported_width(width));
+            assert_eq!(read_width(width, false), Ok(width as u16));
+            assert_eq!(read_width(width, true), Err(WidthFault::BigEndian));
+            assert_eq!(read_width(width - 65_536, true), Err(WidthFault::Unsupported));
+            assert_eq!(read_width(width + 65_536, false), Err(WidthFault::Unsupported));
             assert_eq!(wire_width(width), Some(width as u16));
             assert_eq!(wire_width(width + 65_536), None);
             assert_eq!(wire_width(width - 65_536), None);

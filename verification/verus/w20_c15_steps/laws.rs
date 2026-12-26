@@ -22,6 +22,25 @@ fn slot_and_parameter_compose(base: usize, delta: u16) -> (end: usize)
     }
 }
 
+/// M59: the precision and scale words read back independently in either physical slot order.
+fn decimal_words_round_trip(bytes: &mut [u8], p: usize, s: usize, precision: [u8; 4], scale: [u8; 4])
+    requires
+        p + 4 <= old(bytes)@.len(), s + 4 <= old(bytes)@.len(),
+        p + 4 <= s || s + 4 <= p,
+    ensures
+        final(bytes)@.subrange(p as int, p + 4) == precision@,
+        final(bytes)@.subrange(s as int, s + 4) == scale@,
+        forall|i: int| 0 <= i < old(bytes)@.len() && (i < p || i >= p + 4) && (i < s || i >= s + 4)
+            ==> #[trigger] final(bytes)@[i] == old(bytes)@[i],
+{
+    let first = decimal_patch::write(bytes, p, precision);
+    assert(first is Ok);
+    let ghost after_precision = bytes@;
+    let second = decimal_patch::write(bytes, s, scale);
+    assert(second is Ok);
+    assert(bytes@.subrange(p as int, p + 4) =~= after_precision.subrange(p as int, p + 4));
+}
+
 /// Empty partitions cannot undo evidence for a table, even when it has zero rows.
 proof fn empty_partition_preserves_evidence(known: bool, flushed: Option<i64>, live: i64)
     ensures join::evidence(join::evidence(known, flushed, live), None, 0)

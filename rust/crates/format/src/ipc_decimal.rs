@@ -55,6 +55,14 @@ fn visit<'a>(schema: arrow_ipc::Schema<'a>, mut field: impl FnMut(arrow_ipc::Fie
     Ok(())
 }
 
+fn bit_width(schema: arrow_ipc::Schema<'_>, decimal: arrow_ipc::Decimal<'_>) -> Result<u16> {
+    step::read_width(decimal.bitWidth(), schema.endianness() == arrow_ipc::Endianness::Big)
+        .map_err(|error| invalid(match error {
+            step::WidthFault::Unsupported => "Arrow decimal bit width is unsupported",
+            step::WidthFault::BigEndian => "Big-endian decimal IPC is unsupported",
+        }))
+}
+
 pub fn validate(schema: arrow_ipc::Schema<'_>) -> Result<()> {
     if schema.custom_metadata().is_some_and(|entries| entries.iter().any(|entry| entry.key().is_some_and(reserved))) {
         return Err(invalid("External schema contains reserved decimal metadata"));
@@ -65,10 +73,7 @@ pub fn validate(schema: arrow_ipc::Schema<'_>) -> Result<()> {
         }
         if field.type_type() == arrow_ipc::Type::Decimal {
             let decimal = field.type_as_decimal().ok_or_else(|| invalid("Arrow decimal field has no metadata"))?;
-            if !step::supported_width(decimal.bitWidth()) {
-                return Err(invalid("Arrow decimal bit width is unsupported"));
-            }
-            if schema.endianness() == arrow_ipc::Endianness::Big { return Err(invalid("Big-endian decimal IPC is unsupported")); }
+            bit_width(schema, decimal)?;
         }
         Ok(())
     })
@@ -80,7 +85,7 @@ pub fn decode(schema: arrow_ipc::Schema<'_>) -> Result<Schema> {
     let mut replacements = Vec::new();
     visit(schema, |field| {
         if let Some(decimal) = field.type_as_decimal() {
-            let bit_width = step::wire_width(decimal.bitWidth()).ok_or_else(|| invalid("Arrow decimal bit width is unsupported"))?;
+            let bit_width = bit_width(schema, decimal)?;
             decimals.push(DecimalParameters { precision: decimal.precision(), scale: decimal.scale(), bit_width });
             append(&mut replacements, decimal, patch::native(decimal.precision(), decimal.scale()))?;
         }
@@ -133,8 +138,7 @@ fn append(patches: &mut Vec<(usize, i32)>, decimal: arrow_ipc::Decimal<'_>, repl
 }
 fn apply(bytes: &mut [u8], patches: &[(usize, i32)]) -> Result<()> {
     for (offset, value) in patches {
-        let end = patch::end(*offset, bytes.len()).map_err(patch_error)?;
-        bytes[*offset..end].copy_from_slice(&value.to_le_bytes());
+        patch::write(bytes, *offset, value.to_le_bytes()).map_err(patch_error)?;
     }
     Ok(())
 }
