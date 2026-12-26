@@ -14,9 +14,21 @@
     "--verify-module",
     "held_keys",
     "--verify-module",
+    "place_step",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::held_keys::held_keys_step::same_texts": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
+    "proof::place_step::listed": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::id_limit": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::range_end": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::range_ends": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::field_term": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::pinned": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::filed": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::laws::range_keeps_both_bounds": "verification/verus/interest_keys/laws.rs",
+    "proof::laws::posting_budget_survives_fanout": "verification/verus/interest_keys/laws.rs",
     "proof::held_keys::is_same_column": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
     "proof::held_keys::read_field": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
     "proof::held_keys::read_cell": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
@@ -31,6 +43,26 @@
     "proof::laws::a_row_that_ties_is_found": "verification/verus/interest_keys/laws.rs"
   },
   "controls": {
+    "range_reads_the_lower_bound_twice": {
+      "defect": "The index ignores the upper key of the range.",
+      "mutate": [{"file":"verification/verus/interest_keys/laws.rs","find":"place::range_ends(after, through)","replace":"place::range_ends(after, after)"}],
+      "expect": [{"file":"verification/verus/interest_keys/laws.rs","function":"range_keeps_both_bounds","category":"assertion failed"}]
+    },
+    "unorderable_upper_bound_becomes_open": {
+      "defect": "The absence of an ordered key is taken for the absence of an upper bound.",
+      "mutate": [{"file":"verification/verus/interest_keys/laws.rs","find":"place::range_end(upper, right)","replace":"place::range_end(right.is_some(), right)"}],
+      "expect": [{"file":"verification/verus/interest_keys/laws.rs","function":"range_keeps_both_bounds","category":"assertion failed"}]
+    },
+    "destinations_all_get_four_ids": {
+      "defect": "Every destination spends the full posting budget.",
+      "mutate": [{"file":"verification/verus/interest_keys/laws.rs","find":"place::id_limit(destinations)","replace":"place::id_limit(1)"}],
+      "expect": [{"file":"verification/verus/interest_keys/laws.rs","function":"posting_budget_survives_fanout","category":"assertion failed"}]
+    },
+    "different_column_names_share_a_heading": {
+      "defect": "A heading comparison accepts the first different column name.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs","find":"            return false;\n        }","replace":"            return true;\n        }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs","function":"same_texts","category":"postcondition not satisfied"}]
+    },
     "an_absent_column_has_no_order": {
       "defect": "A row without a column is taken for one that no key can hold.",
       "mutate": [

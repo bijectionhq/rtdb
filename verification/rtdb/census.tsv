@@ -260,11 +260,13 @@ rust/crates/adapter-server/src/protocol/fields/fields_step.rs	rust/crates/adapte
 rust/crates/adapter-server/src/protocol/fields/shape_step.rs	rust/crates/adapter-server	kernel	5	4	0	0	0	0	0	0	0	1	4	0	field_shape
 rust/crates/adapter-server/src/protocol/interests.rs	rust/crates/adapter-server	kernel+test	89	0	0	10	0	0	0	51	26	2	0	0	-
 rust/crates/adapter-server/src/protocol/interests/admission_step.rs	rust/crates/adapter-server	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	feed_admission
-rust/crates/adapter-server/src/protocol/interests/held_keys.rs	rust/crates/adapter-server	kernel	15	4	0	5	0	6	0	0	0	0	4	0	interest_keys
+rust/crates/adapter-server/src/protocol/interests/held_keys.rs	rust/crates/adapter-server	kernel	15	4	0	5	0	0	0	6	0	0	4	0	interest_keys
+rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs	rust/crates/adapter-server	kernel	1	1	0	0	0	0	0	0	0	0	1	0	interest_keys;w23_c04_steps
 rust/crates/adapter-server/src/protocol/interests/interests_step.rs	rust/crates/adapter-server	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w11_awmhc_steps
 rust/crates/adapter-server/src/protocol/interests/interval_step.rs	rust/crates/adapter-server	kernel+test	9	4	0	0	0	0	0	0	3	2	4	0	interest_postings;interest_reach;interval_tree;witness_recheck
 rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	rust/crates/adapter-server	kernel+test	19	13	0	0	0	0	0	0	6	0	13	0	interest_postings;interval_tree;witness_recheck
-rust/crates/adapter-server/src/protocol/interests/place.rs	rust/crates/adapter-server	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
+rust/crates/adapter-server/src/protocol/interests/place.rs	rust/crates/adapter-server	kernel	8	0	0	0	0	0	0	8	0	0	0	0	-
+rust/crates/adapter-server/src/protocol/interests/place_step.rs	rust/crates/adapter-server	kernel+test	9	7	0	0	0	0	0	0	2	0	7	0	interest_keys;w24_c06_steps
 rust/crates/adapter-server/src/protocol/interests/posting_step.rs	rust/crates/adapter-server	kernel+test	35	23	0	0	0	0	0	0	11	1	23	0	interest_postings;witness_recheck
 rust/crates/adapter-server/src/protocol/interests/read_step.rs	rust/crates/adapter-server	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	interest_postings
 rust/crates/adapter-server/src/protocol/interests/recheck_step.rs	rust/crates/adapter-server	kernel+test	14	11	0	0	0	0	0	0	3	0	10	0	witness_recheck

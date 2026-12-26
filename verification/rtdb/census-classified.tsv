@@ -1990,9 +1990,9 @@ rust/crates/adapter-server/src/protocol/interests.rs	witness_candidates	shell	In
 rust/crates/adapter-server/src/protocol/interests.rs	witness_invalidated	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-server/src/protocol/interests.rs	witness_observed	shell	passes the call on with its own arguments; open callees: observed (adapter-server/src/protocol/interests/witnesses.rs)
 rust/crates/adapter-server/src/protocol/interests.rs	witness_recheck	shell	gives back what it holds
-rust/crates/adapter-server/src/protocol/interests/held_keys.rs	agrees	shell	compares two orders by is_same_column; area interest_keys checks it against the contract of Heading
+rust/crates/adapter-server/src/protocol/interests/held_keys.rs	agrees	shell	compares the column names with same_texts or the order with is_same_column and the direction, checked against Heading in interest_keys
 rust/crates/adapter-server/src/protocol/interests/held_keys.rs	compare	shell	hands the directions of the order to compare_under; area interest_keys checks it against the contract of Order
-rust/crates/adapter-server/src/protocol/interests/held_keys.rs	copy	shell	clones the bytes; area interest_keys checks it against the contract of Key
+rust/crates/adapter-server/src/protocol/interests/held_keys.rs	copy	shell	copies the bytes, identifier or shared key, checked against Key in interest_keys
 rust/crates/adapter-server/src/protocol/interests/held_keys.rs	position	shell	copies each ordered cell that read_cell gives, and then the id; area interest_keys checks it against the contract of Image
 rust/crates/adapter-server/src/protocol/interests/held_keys.rs	values	shell	copies each named cell that read_field gives; area interest_keys checks it against the contract of Image
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	amend_watch	shell	Forwards amendments and exact place digests to the applied feed watch.

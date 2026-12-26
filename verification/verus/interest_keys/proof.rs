@@ -205,6 +205,8 @@ mod interval_tree;
 mod posting_step;
 #[path = "../../../rust/crates/adapter-server/src/protocol/interests/held_keys.rs"]
 mod held_keys;
+#[path = "../../../rust/crates/adapter-server/src/protocol/interests/place_step.rs"]
+mod place_step;
 
 mod laws;
 

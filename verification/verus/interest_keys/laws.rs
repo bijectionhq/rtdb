@@ -13,6 +13,7 @@ use crate::{
     key_laws::{keys_are_ordered, three_values, two_values, values_are_ordered},
     keyset::{a_chained_position, a_mirrored_position, between, shorter},
     model::{Row as Stored, Value},
+    place_step as place,
     position::{Steps, beside, settled},
     posting_step::{
         Alike, Destinations, Found, Row, Shape, Table, asks, concerned, enlist, grouped, listed, meets, plain, premises, ranks_alike,
@@ -22,6 +23,30 @@ use crate::{
 use vstd::{laws_cmp::{group_laws_cmp, obeys_cmp}, prelude::*, std_specs::btree::btree_map_inv};
 
 verus! {
+
+/// An omitted bound stays open. An unorderable bound makes the entire range ineligible.
+fn range_keeps_both_bounds(lower: bool, upper: bool, left: Option<u64>, right: Option<u64>) {
+    let after = place::range_end(lower, left);
+    let through = place::range_end(upper, right);
+    let range = place::range_ends(after, through);
+    assert(range is None <==> (lower && left is None) || (upper && right is None));
+    if let Some((lo, hi)) = range {
+        assert(lo == if lower { left } else { None });
+        assert(hi == if upper { right } else { None });
+    }
+}
+
+/// Counting all destinations, including the default listing, no id selection can take five postings.
+fn posting_budget_survives_fanout(destinations: usize) {
+    let listings = place::listed(destinations);
+    let ids = place::id_limit(destinations);
+    proof {
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(4, listings as int);
+        vstd::arithmetic::div_mod::lemma_mod_pos_bound(4, listings as int);
+        assert(listings * ids <= 4);
+        assert(destinations == 0 ==> ids == 4);
+    }
+}
 
 /// INTEREST-KEYS-1. The positions of rows serve as the bounds of a range under every order.
 proof fn positions_are_bounds(by: By)

@@ -338,6 +338,7 @@ rust/crates/adapter-server/src/protocol/interests/place.rs	filter_shape	verus	ke
 rust/crates/adapter-server/src/protocol/interests/place.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
 rust/crates/adapter-server/src/protocol/interests/place.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/place.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/place_step.rs	interest_keys	verus	keep	r-w11-adapter	Filing both ordered bounds and sharing the posting limit across all destinations	design	active
 rust/crates/adapter-server/src/protocol/interests/posting_step.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
 rust/crates/adapter-server/src/protocol/interests/posting_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/posting_step.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
