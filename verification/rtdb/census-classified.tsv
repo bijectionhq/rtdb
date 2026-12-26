@@ -1121,6 +1121,7 @@ rust/crates/adapter-server/src/cell/heads/route.rs	retained_floor	shell	passes t
 rust/crates/adapter-server/src/cell/heads/route.rs	retained_footprint	shell	passes the call on with its own arguments; open callees: footprints (adapter-server/src/cell/heads/route/footprint.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	roots_for	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	roots_rotated	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-server/src/cell/heads/route.rs	route	shell	reads the reservation under parent authority, applies pool_told to the discovered pool, renews the release and delegates an absent reservation to database_route
 rust/crates/adapter-server/src/cell/heads/route.rs	route_view_follower	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/cell/heads/route.rs	sealed_changes	shell	passes the call on with its own arguments; open callees: sealed_changes_read (adapter-server/src/cell/heads/route/sealed_changes.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	sealed_read	shell	passes the call on with its own arguments; open callees: sealed_snapshot_read (adapter-server/src/cell/heads/route/sealed_read.rs)

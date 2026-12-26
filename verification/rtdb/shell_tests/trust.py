@@ -509,6 +509,20 @@ class TrustShellTests(ShellCase):
             ("route and departure lookups require the resolved pool in the signed ceiling",
              "match pool_told(principal.capability().map(|capability| in_ceiling(capability, &moved.pool))) {",
              "match pool_told(None) {"),
+            ("reservation discovery checks the parent read and the actual reserved pool before release",
+             "|_, key| reads(capability, database.uuid(), key, now)", "|_, _| Ok(true)"),
+            ("reservation discovery checks the parent read and the actual reserved pool before release",
+             "pool_told(Some(in_ceiling(capability, pool.as_str())))", "pool_told(None)"),
+            ("reservation discovery checks the parent read and the actual reserved pool before release",
+             "pool: &pool, id: database.0, birth_key: &birth_key,\n                    })?;",
+             "pool: &pool, id: database.0, birth_key: &query.feed_key,\n                    })?;"),
+            ("a configured reservation uses a renewed whole name read and absence resolves the parent",
+             "|name, _| authorize_whole_name(&self.principal, name, Right::Read)", "|_, _| Ok(true)"),
+            ("a configured reservation uses a renewed whole name read and absence resolves the parent",
+             "configured_whole_release(self.renewed().await?, name.as_deref())?",
+             "configured_whole_release(old, name.as_deref())?"),
+            ("a configured reservation uses a renewed whole name read and absence resolves the parent",
+             "self.database_route(database).await.map(|(route, release)|", "self.database_route(child).await.map(|(route, release)|"),
         ):
             self.check_rejected_replacements("authz-signed-pools", law, original, (mutant,))
 

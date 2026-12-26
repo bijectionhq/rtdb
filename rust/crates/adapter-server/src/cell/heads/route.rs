@@ -622,7 +622,9 @@ impl BoundHeads {
                 let reservation = self.heads.access.fork_reservation_route(source, child, &query.feed_key, member,
                     |_, key| reads(capability, database.uuid(), key, now)).await.map_err(|error| refusal(&error))?;
                 if let Some((pool, birth_key, _)) = reservation {
-                    if !in_ceiling(capability, pool.as_str()) { return Err(outside_ceiling()); }
+                    if let PoolTold::OutsideCeiling = pool_told(Some(in_ceiling(capability, pool.as_str()))) {
+                        return Err(outside_ceiling());
+                    }
                     let pool = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
                         .map_err(|_| Reason::Unauthorized(Default::default()))?;
                     let release = watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route {
