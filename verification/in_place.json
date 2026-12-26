@@ -115799,6 +115799,7 @@
         "rtdb_writer::pipeline::writer::leave::leave_step::initial": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
         "rtdb_writer::pipeline::writer::leave::leave_step::pending": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
         "rtdb_writer::pipeline::writer::leave::leave_step::remaining": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+        "rtdb_writer::pipeline::writer::member_start::start_step::member_start": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
         "rtdb_writer::pipeline::writer::park_step::next_round": "rust/crates/writer/src/pipeline/writer/park_step.rs",
         "rtdb_writer::pipeline::writer::park_step::park_room": "rust/crates/writer/src/pipeline/writer/park_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::adaptive_burst_capacity": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -116230,6 +116231,12 @@
         "rtdb_writer::speculation::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs"
       },
       "controls": {
+        "a_check_starts_before_enrollment": {
+          "function": "rtdb_writer::pipeline::writer::member_start::start_step::member_start",
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "find": "Start::CheckAfter(complete.max(enrolled_at))",
+          "replace": "Start::CheckAfter(complete)"
+        },
         "a_prefix_is_published_before_its_erase_notice": {
           "function": "rtdb_writer::pipeline::writer::confirmed::prefix_step::captured_through",
           "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",

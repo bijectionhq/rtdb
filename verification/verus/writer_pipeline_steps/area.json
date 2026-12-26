@@ -1,6 +1,7 @@
 {
   "summary": "Pure decision steps carved out of the writer, flush and restore pipeline orchestrators: append-witness and plain-put eligibility, maintenance admission, cut continuation and side-effect flags, flush cut due and table/cut/retention/sweep gating, and restore record, attempt, cut and answer-floor checks.",
   "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/member_start.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
@@ -10,6 +11,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::start_step::member_start": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+    "proof::laws::the_host_owes_nothing_before_a_continuity_check": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::writer_plan::allows_append_witness": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::skips_deadline_decode": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::admit_maintenance_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -71,6 +74,57 @@
     "proof::laws::maintenance_requires_the_original_target_and_epoch": "verification/verus/writer_pipeline_steps/laws.rs"
   },
   "controls": {
+    "a_retired_wake_promises_a_page": {
+      "defect": "A wake below the floor permits a continuity check over a page the host cannot read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "find": "    if !retained { return Start::OwnCursor; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "function": "member_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_host_skips_its_earlier_debt": {
+      "defect": "The continuity check proceeds before the host cursor covers what was already consumed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "find": "    if complete < consumed { return Start::OwesEarlier(consumed); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "function": "member_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_check_starts_before_enrollment": {
+      "defect": "The host rechecks a definition already known at enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "find": "Start::CheckAfter(complete.max(enrolled_at))",
+          "replace": "Start::CheckAfter(complete)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "function": "member_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "append_witness_ignores_round_requirement": {
       "defect": "A mutation requiring a witness round still uses an append witness.",
       "mutate": [

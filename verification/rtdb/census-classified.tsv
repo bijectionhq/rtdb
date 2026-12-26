@@ -39054,6 +39054,8 @@ rust/crates/writer/src/pipeline/writer/leave.rs	ask	shell	Publishes leave_step::
 rust/crates/writer/src/pipeline/writer/leave.rs	asked	shell	Waits for a positive command count and remains pending after sender closure.
 rust/crates/writer/src/pipeline/writer/leave.rs	default	shell	Opens the watch channel at leave_step::initial.
 rust/crates/writer/src/pipeline/writer/leave.rs	drop	shell	Publishes leave_step::finish when the command guard drops.
+rust/crates/writer/src/pipeline/writer/member_start.rs	member_start	shell	Binds a gated member or enrollment loss to the requested address and forwards the retained wake, host cursor and enrollment to start. The wake evidence search remains in woken
+rust/crates/writer/src/pipeline/writer/member_start.rs	start	shell	Maps start_step::member_start and invokes the history continuity check only at its CheckAfter bound
 rust/crates/writer/src/pipeline/writer/record_sections.rs	claimed	shell	Maps the database and epoch checked by PublishableNow::append_by to the claimed value and optional Timestamp, or ROOT_OVERTAKEN
 rust/crates/writer/src/pipeline/writer/record_sections.rs	plain	shell	Projects Entry::any_in over SectionFamily::names_stored_objects into RECORD_NAMES_UNSTORED or the unchanged entry
 rust/crates/writer/src/pipeline/writer/record_sections.rs	root	shell	Binds AdmittedRoot::record_at to the exact claimed object by equality, serializes it and forwards the claim deadline

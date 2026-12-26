@@ -9,6 +9,25 @@ def wakeOf : Wake → KeyedWake.Wake
   | .One h => .one h
   | .Every => .every
 
+def startOf : Start → KeyedWake.Start
+  | .OwnCursor => .ownCursor
+  | .OwesEarlier through => .owesEarlier through
+  | .CheckAfter after => .checkAfter after
+
+theorem link_member_start_spec (retained : Bool) (consumed complete enrolledAt : Nat) :
+    startOf (member_start_spec retained consumed complete enrolledAt) =
+      KeyedWake.memberStart retained consumed complete enrolledAt := by
+  cases retained with
+  | false => simp [startOf, member_start_spec, KeyedWake.memberStart]
+  | true =>
+    by_cases earlier : complete < consumed
+    · simp [startOf, member_start_spec, KeyedWake.memberStart, earlier]
+    · by_cases before : complete < enrolledAt
+      · simp [startOf, member_start_spec, KeyedWake.memberStart, earlier, before,
+          Nat.max_eq_right (Nat.le_of_lt before)]
+      · simp [startOf, member_start_spec, KeyedWake.memberStart, earlier, before,
+          Nat.max_eq_left (Nat.le_of_not_lt before)]
+
 theorem link_enrolled (start frame : Nat) :
     enrolled start frame ↔ KeyedWake.enrolled start frame = true := by
   simp [enrolled, KeyedWake.enrolled]
@@ -26,6 +45,8 @@ theorem link_combined {H : Type} [Nonempty H] (held : Option H) (wake : Wake) :
   cases held <;> cases wake <;> rfl
 
 #print axioms link_enrolled
+#print axioms link_member_start_spec
+#print axioms KeyedWake.checked_history_is_enrolled
 #print axioms link_visible_layout
 #print axioms link_addressed
 #print axioms link_combined

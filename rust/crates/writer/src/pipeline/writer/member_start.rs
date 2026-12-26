@@ -22,6 +22,10 @@ use uuid::Uuid;
 
 use super::{WriterCore, firing_sources::{place_commits, series_commits, unbound}, row_deadlines::ReactionHead};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod start_step;
+use start_step::Start;
+
 /// The commits of a place that are tried. The one that armed the wake is the first after the consumed position.
 const CANDIDATES: usize = 256;
 
@@ -61,10 +65,14 @@ pub(super) async fn woken(
 impl Woken {
     /// The answer for a host whose cursor covers every change through `complete`. `goes_on` says up to where a reaction that
     /// owed nothing at a version can pass what lies after it: no restore, and no definition that changes what it is owed.
-    fn start(self, complete: Version, enrolled_at: Version, goes_on: impl FnOnce(Version) -> Option<Version>) -> MemberStart {
-        if complete < self.consumed { return MemberStart::OwesEarlier { through: self.consumed }; }
-        // The enrollment knew the definition of its own commit.
-        goes_on(complete.max(enrolled_at)).map_or(MemberStart::OwnCursor, MemberStart::After)
+    fn start(
+        self, retained: bool, complete: Version, enrolled_at: Version, goes_on: impl FnOnce(Version) -> Option<Version>,
+    ) -> MemberStart {
+        match start_step::member_start(retained, self.consumed.0, complete.0, enrolled_at.0) {
+            Start::OwnCursor => MemberStart::OwnCursor,
+            Start::OwesEarlier(through) => MemberStart::OwesEarlier { through: Version(through) },
+            Start::CheckAfter(after) => goes_on(Version(after)).map_or(MemberStart::OwnCursor, MemberStart::After),
+        }
     }
 }
 
@@ -91,9 +99,9 @@ impl WriterCore {
         };
         // The floor has passed the change itself, so a start before it promises a page that is expired.
         let woke_at = woken.quiet_through.next_or_last();
-        if head.meta.check_retained_version(woke_at).is_err() { return Ok(MemberStart::OwnCursor); }
+        let retained = head.meta.check_retained_version(woke_at).is_ok();
         let complete = wake.host.first_version().previous_or_first();
-        Ok(woken.start(complete, entry.enrolled_at, |after| {
+        Ok(woken.start(retained, complete, entry.enrolled_at, |after| {
             head.meta.idle_lane_goes_on_from(&row.table, after, woke_at)
         }))
     }
@@ -106,18 +114,27 @@ mod tests {
     #[test]
     fn a_host_starts_before_the_commit_that_woke_it_only_if_it_owes_nothing_earlier() {
         let woken = Woken { quiet_through: Version(89), consumed: Version(20) };
-        let start = |complete| woken.start(Version(complete), Version(5), |after| (after < Version(89)).then_some(Version(89)));
+        let start = |complete| woken.start(true, Version(complete), Version(5), |after| (after < Version(89)).then_some(Version(89)));
         assert_eq!(start(10), MemberStart::OwesEarlier { through: Version(20) }, "the host consumed ahead of its cursor");
         assert_eq!(start(20), MemberStart::After(Version(89)));
         assert_eq!(start(50), MemberStart::After(Version(89)));
         assert_eq!(start(95), MemberStart::OwnCursor, "its own cursor is as good");
-        assert_eq!(woken.start(Version(20), Version(5), |_| None), MemberStart::OwnCursor, "a restore or a definition lies in between");
+        assert_eq!(woken.start(true, Version(20), Version(5), |_| None), MemberStart::OwnCursor, "a restore or a definition lies in between");
     }
 
     #[test]
     fn a_host_that_never_consumed_reads_the_definition_of_its_enrollment() {
         let woken = Woken { quiet_through: Version(89), consumed: Version(4) };
-        let start = woken.start(Version(4), Version(5), |after| { assert_eq!(after, Version(5)); Some(Version(89)) });
+        let start = woken.start(true, Version(4), Version(5), |after| { assert_eq!(after, Version(5)); Some(Version(89)) });
         assert_eq!(start, MemberStart::After(Version(89)));
+    }
+
+    #[test]
+    fn a_retired_wake_or_earlier_debt_never_probes_for_a_jump() {
+        let woken = Woken { quiet_through: Version(89), consumed: Version(20) };
+        let start = |retained, complete| woken.start(retained, Version(complete), Version(5), |_| unreachable!());
+        assert_eq!(start(false, 20), MemberStart::OwnCursor);
+        assert_eq!(start(false, 19), MemberStart::OwnCursor);
+        assert_eq!(start(true, 19), MemberStart::OwesEarlier { through: Version(20) });
     }
 }

@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_retired_wake_asks_for_continuity",
+    "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+    "find": "if !retained { Start::OwnCursor }",
+    "replace": "if !retained { Start::CheckAfter(complete) }",
+    "theorem": "link_member_start_spec"
+  },
+  {
+    "name": "a_caught_up_host_still_owes",
+    "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+    "find": "else if complete < consumed { Start::OwesEarlier(consumed) }",
+    "replace": "else if complete <= consumed { Start::OwesEarlier(consumed) }",
+    "theorem": "link_member_start_spec"
+  },
+  {
+    "name": "the_host_checks_before_its_enrollment",
+    "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+    "find": "Start::CheckAfter(if complete < enrolled_at { enrolled_at } else { complete })",
+    "replace": "Start::CheckAfter(complete)",
+    "theorem": "link_member_start_spec"
+  },
+  {
     "name": "zero_generation_passes_as_visible",
     "file": "rust/crates/typed/src/submit/reaction/layout/stored.rs",
     "find": "out == (id != 0 && generation > 0 && generation <= observed)",

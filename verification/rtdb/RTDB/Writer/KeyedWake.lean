@@ -30,6 +30,38 @@ theorem witnessed_generation_is_enrolled {id generation observed frame : Nat}
   simp [enrolled]
   exact Nat.le_trans seen.2.2 later
 
+/-- An unkeyed member keeps its own cursor.
+Only a wake still in history lets the writer check continuity on its behalf. -/
+inductive Start where
+  | ownCursor
+  | owesEarlier (through : Nat)
+  | checkAfter (after : Nat)
+  deriving DecidableEq
+
+def memberStart (retained : Bool) (consumed complete enrolledAt : Nat) : Start :=
+  if retained then
+    if complete < consumed then .owesEarlier consumed
+    else .checkAfter (max complete enrolledAt)
+  else .ownCursor
+
+theorem check_after_iff (retained : Bool) (consumed complete enrolledAt after : Nat) :
+    memberStart retained consumed complete enrolledAt = .checkAfter after ↔
+      retained = true ∧ consumed ≤ complete ∧ after = max complete enrolledAt := by
+  cases retained with
+  | false => simp [memberStart]
+  | true =>
+    by_cases earlier : complete < consumed
+    · simp [memberStart, earlier, Nat.not_le.mpr earlier]
+    · simp [memberStart, earlier, Nat.le_of_not_lt earlier, eq_comm]
+
+/-- Every interval checked for continuity starts in the enrolled history.
+The host already covers each earlier consumption. -/
+theorem checked_history_is_enrolled {retained : Bool} {consumed complete enrolledAt after : Nat}
+    (checked : memberStart retained consumed complete enrolledAt = .checkAfter after) :
+    retained = true ∧ consumed ≤ complete ∧ complete ≤ after ∧ enrolled enrolledAt after = true := by
+  obtain ⟨kept, caught, rfl⟩ := (check_after_iff _ _ _ _ _).mp checked
+  exact ⟨kept, caught, Nat.le_max_left _ _, decide_eq_true (Nat.le_max_right _ _)⟩
+
 def addressed (coordinate : Option Nat) (erase : Bool) : Option Wake :=
   match coordinate with
   | some h => some (.one h)

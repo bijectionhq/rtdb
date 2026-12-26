@@ -2,10 +2,26 @@
 
 use crate::flush_plan;
 use crate::restore_plan;
+use crate::start_step::{Start, member_start};
 use crate::writer_plan;
 use vstd::prelude::*;
 
 verus! {
+
+/// Checking the idle interval starts at the least position covering both enrollment and the host cursor.
+/// A retired wake can never justify such a check, even if the host has caught up.
+fn the_host_owes_nothing_before_a_continuity_check(
+    retained: bool, consumed: u64, complete: u64, enrolled_at: u64, candidate: u64,
+) {
+    match member_start(retained, consumed, complete, enrolled_at) {
+        Start::OwnCursor => assert(!retained),
+        Start::OwesEarlier(through) => assert(retained && complete < through && through == consumed),
+        Start::CheckAfter(after) => {
+            assert(retained && consumed <= complete && complete <= after && enrolled_at <= after);
+            assert(complete <= candidate && enrolled_at <= candidate ==> after <= candidate);
+        }
+    }
+}
 
 /// A waiting derived publication or an upcoming log roll forces a finishing cut to drain,
 /// and a failed cut step never keeps a next task or skips failure recovery.
