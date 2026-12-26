@@ -63,8 +63,7 @@ impl VoteLedger {
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
         let mut rest = bytes.strip_prefix(TAG)?;
         let mut sets = Vec::new();
-        while !rest.is_empty() {
-            if sets.len() == MAX_SEGMENTS { return None; }
+        while quorum_step::next_set(sets.len(), MAX_SEGMENTS, rest.len())? {
             let (segment, last, votes, tail) = entry::read(rest)?;
             if votes.len() > MAX_HELD_BYTES { return None; }
             let votes = HeldVotes::decode(votes)?;
@@ -106,7 +105,7 @@ impl DatabaseLog {
         if link_budget(Some(&kept.votes)).is_none() { return Ok(()); }
         let mut votes = Vec::new();
         kept.votes.put(&mut votes);
-        if votes.len() > MAX_HELD_BYTES { return Ok(()); }
+        if !quorum_step::storable(votes.len(), MAX_HELD_BYTES) { return Ok(()); }
         registers.keep_votes(segment, kept).await.map_err(crate::scoped_head::read_error)
     }
 
@@ -157,6 +156,17 @@ mod tests {
         assert_eq!(VoteLedger::decode(b""), None);
         let over = VoteLedger { sets: (0..=MAX_SEGMENTS as u128).map(|segment| (SegmentId(segment), kept(20))).collect() };
         assert_eq!(VoteLedger::decode(&over.encode()), None, "no ledger keeps that many sets");
+    }
+
+    #[test]
+    fn a_full_ledger_ends_at_the_last_byte_and_the_vote_budget_is_inclusive() {
+        assert_eq!(quorum_step::next_set(MAX_SEGMENTS - 1, MAX_SEGMENTS, 1), Some(true));
+        assert_eq!(quorum_step::next_set(MAX_SEGMENTS, MAX_SEGMENTS, 0), Some(false));
+        assert_eq!(quorum_step::next_set(MAX_SEGMENTS, MAX_SEGMENTS, 1), None);
+        assert!(quorum_step::storable(MAX_HELD_BYTES, MAX_HELD_BYTES));
+        assert!(!quorum_step::storable(MAX_HELD_BYTES + 1, MAX_HELD_BYTES));
+        #[cfg(target_pointer_width = "64")]
+        assert!(!quorum_step::storable(u32::MAX as usize + 1, usize::MAX));
     }
 
     #[test]

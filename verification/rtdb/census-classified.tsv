@@ -19627,10 +19627,15 @@ rust/crates/log/src/fresh.rs	quorum_head	shell	Wraps the two positions of the se
 rust/crates/log/src/fresh.rs	rounds	shell	Acquires the rounds mutex and recovers its guard after poisoning.
 rust/crates/log/src/fresh.rs	upgrade	shell	Wraps a successful weak reference upgrade as a probe.
 rust/crates/log/src/given_up.rs	by_loss	shell	the certificate's verify decides
+rust/crates/log/src/held_votes.rs	collect_votes	shell	For a configured register, forwards a keeper response with its own last position to store_votes.
+rust/crates/log/src/held_votes.rs	decode	shell	Strips the tag and delegates the ledger bound to next_set, each frame to entry::read and its opaque payload to HeldVotes::decode.
 rust/crates/log/src/held_votes.rs	encode	shell	Writes the ledger tag and hands each opaque vote set to entry::append.
-rust/crates/log/src/held_votes.rs	keep_votes	shell	passes the store of the votes to before_fence; open callees: before_fence (this file), store_votes (this file)
+rust/crates/log/src/held_votes.rs	keep_open_votes	shell	Uses the head's segment accessor and schedules collection through before_fence when it returns a segment.
+rust/crates/log/src/held_votes.rs	keep_votes	shell	Passes the store request to before_fence, which owns the timeout.
+rust/crates/log/src/held_votes.rs	kept_votes	shell	Reads the optional scoped register and translates its error or reports the absent register as no votes.
 rust/crates/log/src/held_votes.rs	ledger_key	shell	Forwards the database and fixed ledger name to the Logkeeper annex locator.
 rust/crates/log/src/held_votes.rs	of	shell	Pairs the end of the verified append with HeldVotes::of from the same append.
+rust/crates/log/src/held_votes.rs	store_votes	shell	Serializes a vote set for the storable size check and passes accepted sets to the configured scoped register.
 rust/crates/log/src/keeper/read_only.rs	get	shell	passes the call to the inner port
 rust/crates/log/src/keeper/read_only.rs	get_if_changed	shell	passes the call to the inner port
 rust/crates/log/src/keeper/read_only.rs	key	shell	forwards the identity digest from the wrapped port

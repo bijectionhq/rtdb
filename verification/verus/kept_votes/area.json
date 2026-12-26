@@ -1,16 +1,35 @@
 {
   "summary": "Only a later set of votes for the same segment replaces the retained one. Logkeeper selects the highest open quorum and the links for the votes it keeps.",
   "caller_sources": [
+    "rust/crates/log/src/held_votes.rs",
     "rust/crates/log/src/held_votes/ledger.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::quorum_step::next_set": "rust/crates/log/src/held_votes/quorum_step.rs",
+    "proof::quorum_step::storable": "rust/crates/log/src/held_votes/quorum_step.rs",
+    "proof::laws::a_last_set_uses_the_remaining_slot": "verification/verus/kept_votes/laws.rs",
     "proof::quorum_step::reaches_past": "rust/crates/log/src/held_votes/quorum_step.rs",
     "proof::laws::an_equal_set_adds_nothing": "verification/verus/kept_votes/laws.rs"
   },
   "controls": {
+    "a_full_ledger_takes_another_set": {
+      "defect": "Read an extra vote set after the final slot.",
+      "mutate": [{"file": "rust/crates/log/src/held_votes/quorum_step.rs", "find": "if count == limit { return None; }", "replace": "if count > limit { return None; }"}],
+      "expect": [{"file": "rust/crates/log/src/held_votes/quorum_step.rs", "function": "next_set", "category": "postcondition not satisfied"}]
+    },
+    "a_vote_set_at_budget_is_refused": {
+      "defect": "Drop a vote set exactly at the byte limit.",
+      "mutate": [{"file": "rust/crates/log/src/held_votes/quorum_step.rs", "find": "bytes <= budget && bytes <= u32::MAX as usize", "replace": "bytes < budget && bytes <= u32::MAX as usize"}],
+      "expect": [{"file": "rust/crates/log/src/held_votes/quorum_step.rs", "function": "storable", "category": "postcondition not satisfied"}]
+    },
+    "a_last_set_reuses_its_slot": {
+      "defect": "Read the next entry without counting the previous set.",
+      "mutate": [{"file": "verification/verus/kept_votes/laws.rs", "find": "next_set(count + 1, limit, tail)", "replace": "next_set(count, limit, tail)"}],
+      "expect": [{"file": "verification/verus/kept_votes/laws.rs", "function": "a_last_set_uses_the_remaining_slot", "category": "postcondition not satisfied"}]
+    },
     "an_earlier_set_replaces_a_later_one": {
       "defect": "A set that ends earlier replaces the kept one.",
       "mutate": [

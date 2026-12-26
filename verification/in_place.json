@@ -52318,7 +52318,9 @@
         "rtdb_log::held_votes::ledger::Ledger::keep": "rust/crates/log/src/held_votes/ledger.rs",
         "rtdb_log::held_votes::ledger::Ledger::of": "rust/crates/log/src/held_votes/ledger.rs",
         "rtdb_log::held_votes::ledger::Ledger::place": "rust/crates/log/src/held_votes/ledger.rs",
+        "rtdb_log::held_votes::quorum_step::next_set": "rust/crates/log/src/held_votes/quorum_step.rs",
         "rtdb_log::held_votes::quorum_step::reaches_past": "rust/crates/log/src/held_votes/quorum_step.rs",
+        "rtdb_log::held_votes::quorum_step::storable": "rust/crates/log/src/held_votes/quorum_step.rs",
         "rtdb_log::keeper::tier::tier_step::append_budget": "rust/crates/log/src/keeper/tier_step.rs",
         "rtdb_log::keeper::tier::tier_step::has_zones": "rust/crates/log/src/keeper/tier_step.rs",
         "rtdb_log::keeper::tier::tier_step::initial_members": "rust/crates/log/src/keeper/tier_step.rs",
@@ -53042,6 +53044,18 @@
           "file": "rust/crates/log/src/held_votes/ledger.rs",
           "find": "if quorum_step::reaches_past(Some(held.last.0), next.last.0) { next } else { held }",
           "replace": "held"
+        },
+        "held_votes_quorum_exceeds_ledger": {
+          "function": "rtdb_log::held_votes::quorum_step::next_set",
+          "file": "rust/crates/log/src/held_votes/quorum_step.rs",
+          "find": "if count == limit { return None; }",
+          "replace": "if count > limit { return None; }"
+        },
+        "held_votes_quorum_narrows_wire_length": {
+          "function": "rtdb_log::held_votes::quorum_step::storable",
+          "file": "rust/crates/log/src/held_votes/quorum_step.rs",
+          "find": "bytes <= budget && bytes <= u32::MAX as usize",
+          "replace": "bytes <= budget"
         },
         "keeper_release_accepts_another_end": {
           "function": "rtdb_log::database_scope::release_step::newest",
