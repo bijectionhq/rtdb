@@ -8,6 +8,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A register answer is valid for one database and one marker of that database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (left.0 == right.0 && left.1 == right.1),
+))]
+pub(super) fn same_incarnation(left: (u128, u64), right: (u128, u64)) -> bool {
+    left.1 == right.1 && left.0 == right.0
+}
+
 /// What the writer knows from the register at this incarnation.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -45,6 +53,7 @@ pub enum Readiness {
         out is Named <==> register is Pending,
         out is Ready ==> enrolled@.len() == 0
             || register is Confirmed && forall|i: int| 0 <= i < enrolled@.len() ==> #[trigger] enrolled@[i],
+        out matches Readiness::Claim(claim) ==> (forall|i: int| 0 <= i < claim ==> #[trigger] enrolled@[i]),
         out matches Readiness::Claim(claim) ==> claim < enrolled@.len()
             && (register is Unasked && claim == 0 || register is Confirmed && !enrolled@[claim as int]),
 ))]
@@ -73,6 +82,13 @@ pub fn readiness(register: Register, enrolled: &[bool]) -> Readiness {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn register_answers_do_not_follow_a_name_across_incarnations() {
+        assert!(same_incarnation((1, 2), (1, 2)));
+        assert!(!same_incarnation((1, 2), (1, 3)));
+        assert!(!same_incarnation((1, 2), (1 + (1 << 127), 2)));
+    }
 
     #[test]
     fn claims_are_judged_only_over_confirmed_lineages() {

@@ -9,7 +9,8 @@
   "required_functions": {
     "proof::fence_gate::readiness": "rust/crates/tx/src/transact/fence_gate.rs",
     "proof::laws::a_claim_is_judged_by_a_confirmed_floor": "verification/verus/fence_gate/laws.rs",
-    "proof::laws::no_claim_asks_for_nothing": "verification/verus/fence_gate/laws.rs"
+    "proof::laws::no_claim_asks_for_nothing": "verification/verus/fence_gate/laws.rs",
+    "proof::fence_gate::same_incarnation": "rust/crates/tx/src/transact/fence_gate.rs"
   },
   "controls": {
     "an_unasked_register_confirms": {
@@ -127,6 +128,23 @@
         {
           "file": "verification/verus/fence_gate/laws.rs",
           "function": "no_claim_asks_for_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fence_gate_wrong_same_incarnation": {
+      "defect": "A register answer is reused across databases with the same marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "find": "    left.1 == right.1 && left.0 == right.0",
+          "replace": "    left.1 == right.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "function": "same_incarnation",
           "category": "postcondition not satisfied"
         }
       ]

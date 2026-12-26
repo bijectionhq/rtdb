@@ -49003,6 +49003,7 @@
         "rtdb_tx::transact::failed_guards::prepend": "rust/crates/tx/src/transact/failed_guards.rs",
         "rtdb_tx::transact::failed_guards::recover": "rust/crates/tx/src/transact/failed_guards.rs",
         "rtdb_tx::transact::failed_guards::valid_iff": "rust/crates/tx/src/transact/failed_guards.rs",
+        "rtdb_tx::transact::fence_gate::same_incarnation": "rust/crates/tx/src/transact/fence_gate.rs",
         "rtdb_tx::transact::fence_gate::readiness": "rust/crates/tx/src/transact/fence_gate.rs",
         "rtdb_tx::transact::fence_premise::fence_premise": "rust/crates/tx/src/transact/fence_premise.rs",
         "rtdb_tx::transact::fence_premise::must_enroll": "rust/crates/tx/src/transact/fence_premise.rs",
@@ -49215,6 +49216,12 @@
         "rtdb_tx::values::values_step::text_bytes": "rust/crates/tx/src/values/values_step.rs"
       },
       "controls": {
+        "fence_gate_fence_gate_wrong_same_incarnation": {
+          "function": "rtdb_tx::transact::fence_gate::same_incarnation",
+          "file": "rust/crates/tx/src/transact/fence_gate.rs",
+          "find": "    left.1 == right.1 && left.0 == right.0",
+          "replace": "    left.1 == right.1"
+        },
         "record_shape_record_shape_wrong_text_erase_allowed": {
           "function": "rtdb_tx::transact::record_shape::text_erase_allowed",
           "file": "rust/crates/tx/src/transact/record_shape.rs",

@@ -14,14 +14,18 @@ use rtdb_value::{
     error::{Anomaly, BusyKind, CurrentLineage, Kind, Result as TxResult},
 };
 
-use super::{fence_gate::{Readiness, Register, readiness}, fence_premise::{FencePremise, fence_premise}};
+use super::{fence_gate::{Readiness, Register, readiness, same_incarnation}, fence_premise::{FencePremise, fence_premise}};
 
 pub use crate::model::{FenceAdmission, FenceEnrollment, FenceGate, FencePremises};
+
+fn incarnation_key(at: FenceIncarnation) -> (u128, u64) {
+    (u128::from_be_bytes(at.database.0), at.marker.0)
+}
 
 impl FenceGate {
     pub(super) fn for_predecessor(head: &DbHead, owner_gate: Option<Self>) -> Self {
         let incarnation = head.fence_incarnation();
-        owner_gate.filter(|gate| gate.incarnation == incarnation)
+        owner_gate.filter(|gate| same_incarnation(incarnation_key(gate.incarnation), incarnation_key(incarnation)))
             .unwrap_or(Self { incarnation, enrollment: FenceEnrollment::Unenrolled })
     }
 
@@ -48,7 +52,7 @@ impl FenceGate {
         self,
         expected: Option<FenceIncarnation>,
     ) -> Result<(), Refusal> {
-        if expected.is_some_and(|expected| self.incarnation != expected) {
+        if expected.is_some_and(|expected| !same_incarnation(incarnation_key(self.incarnation), incarnation_key(expected))) {
             return Err(Refusal::IncarnationChanged);
         }
         Ok(())
@@ -79,8 +83,9 @@ pub(super) fn prepare_fence_edits(
     let Some(edits) = FenceEdits::new(namespace, incarnation, operations) else {
         return Ok(None);
     };
-    let authority =
-        authorization.filter(|auth| auth.namespace == namespace && auth.incarnation == incarnation);
+    let authority = authorization.filter(|auth| {
+        auth.namespace == namespace && same_incarnation(incarnation_key(auth.incarnation), incarnation_key(incarnation))
+    });
     for operation in edits.operations() {
         let ledger = operation.ledger();
         let tag = head.fence_floors().enrollment(namespace, ledger);
