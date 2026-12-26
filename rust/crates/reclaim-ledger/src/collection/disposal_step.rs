@@ -44,7 +44,7 @@ pub(super) enum Receipt {
     Conflict,
 }
 
-/// Two records of one database name different ends.
+/// Two records of one database disagree about its ending.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -70,6 +70,19 @@ pub(super) open spec fn end_of(ending: DisposalEnd) -> u64 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DisposalEnd {
+    /// Only a stored loss can release the checked end of a lost log.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Ok <==> self is DeclaredLoss,
+            out matches Ok(end) ==> end == checked,
+    ))]
+    pub(super) fn loss_end(self, checked: u64) -> Result<u64, Disagree> {
+        match self {
+            Self::DeclaredLoss => Ok(checked),
+            Self::Dropped { .. } | Self::UnsealedFork { .. } | Self::Unborn => Err(Disagree),
+        }
+    }
+
     /// The last position of a local log that was dropped. An unborn database has no log, and a loss does not say where its log ended.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures

@@ -12,6 +12,7 @@
     "rust/crates/reclaim-ledger/src/collection/ending.rs"
   ],
   "required_functions": {
+    "proof::disposal_step::DisposalEnd::loss_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::DisposalEnd::log_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::DisposalEnd::is": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::agreed": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
@@ -27,6 +28,40 @@
     "proof::laws::two_endings_are_none": "verification/verus/disposal_step/laws.rs"
   },
   "controls": {
+    "unborn_releases_a_lost_log": {
+      "defect": "An unborn fence of the same database releases a declared loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Self::Dropped { .. } | Self::UnsealedFork { .. } | Self::Unborn => Err(Disagree),",
+          "replace": "Self::Dropped { .. } | Self::UnsealedFork { .. } => Err(Disagree), Self::Unborn => Ok(checked),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "loss_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_releases_past_its_checked_end": {
+      "defect": "A loss gives up every position without regard to the checked end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Self::DeclaredLoss => Ok(checked),",
+          "replace": "Self::DeclaredLoss => Ok(u64::MAX),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "loss_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_fork_gives_up_no_log": {
       "defect": "A fork that never sealed its birth gives up no log.",
       "mutate": [

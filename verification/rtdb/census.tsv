@@ -3314,11 +3314,11 @@ rust/crates/reclaim-ledger/src/collection/boundary.rs	rust/crates/reclaim-ledger
 rust/crates/reclaim-ledger/src/collection/codec.rs	rust/crates/reclaim-ledger	kernel	10	10	0	0	0	0	0	0	0	0	10	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/create_doubt.rs	rust/crates/reclaim-ledger	kernel	4	3	0	0	0	0	0	0	0	1	3	0	create_doubt
 rust/crates/reclaim-ledger/src/collection/demand_run.rs	rust/crates/reclaim-ledger	kernel	7	3	0	0	0	0	0	0	0	4	2	0	demand_run
-rust/crates/reclaim-ledger/src/collection/disposal_step.rs	rust/crates/reclaim-ledger	kernel	9	7	0	0	0	0	0	0	0	2	7	0	disposal_step
+rust/crates/reclaim-ledger/src/collection/disposal_step.rs	rust/crates/reclaim-ledger	kernel	10	8	0	0	0	0	0	0	0	2	8	0	disposal_step
 rust/crates/reclaim-ledger/src/collection/drop_gate.rs	rust/crates/reclaim-ledger	kernel	6	4	0	0	0	0	0	0	0	2	4	0	drop_gate
 rust/crates/reclaim-ledger/src/collection/drop_step.rs	rust/crates/reclaim-ledger	kernel	19	12	0	0	0	0	0	0	0	7	12	0	collection_steps
 rust/crates/reclaim-ledger/src/collection/edit.rs	rust/crates/reclaim-ledger	kernel	14	11	0	1	0	0	0	0	0	2	11	0	segment_collection
-rust/crates/reclaim-ledger/src/collection/ending.rs	rust/crates/reclaim-ledger	kernel	5	0	0	3	0	1	0	1	0	0	0	0	-
+rust/crates/reclaim-ledger/src/collection/ending.rs	rust/crates/reclaim-ledger	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/frontier.rs	rust/crates/reclaim-ledger	kernel	17	17	0	0	0	0	0	0	0	0	17	0	reclaim_kernel;segment_collection
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	rust/crates/reclaim-ledger	kernel+test	35	0	0	2	0	0	0	27	6	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs	rust/crates/reclaim-ledger	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w18_c09_steps

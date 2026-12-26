@@ -50,9 +50,7 @@ impl CollectionRecords<'_> {
     /// goes to the lost log again. A record of any other ending is refused.
     pub async fn released_loss(&self, lost: LostEnd) -> Result<Option<HistoryGivenUp>> {
         let Some(stored) = self.stored_ending(lost.db()).await? else { return Ok(None) };
-        match stored.ending {
-            DisposalEnd::DeclaredLoss => Ok(Some(ending::recorded(stored.database, Lsn(lost.end())))),
-            DisposalEnd::Dropped { .. } | DisposalEnd::UnsealedFork { .. } | DisposalEnd::Unborn => Err(malformed_disposal()),
-        }
+        let end = stored.ending.loss_end(lost.end()).map_err(|_| malformed_disposal())?;
+        Ok(Some(ending::recorded(stored.database, Lsn(end))))
     }
 }

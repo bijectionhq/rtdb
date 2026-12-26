@@ -316,7 +316,7 @@
       ],
       "require": {
         "a stored ending is read back from its records, which must agree": "pub struct StoredEnding \\{\\s*database: Uuid,\\s*ending: DisposalEnd,\\s*\\}[\\s\\S]*?pub async fn stored_ending\\([\\s\\S]*?self\\.final_retirement\\(database\\)\\.await\\?[\\s\\S]*?self\\.tombstones\\(database\\)\\.await\\?;[\\s\\S]*?let\\s*ending\\s*=\\s*disposal_step::agreed\\(&endings\\)\\.map_err\\(\\|_\\|\\s*malformed_disposal\\(\\)\\)\\?;",
-        "a released loss needs the stored record of a declared loss": "pub async fn released_loss\\([\\s\\S]*?self\\.stored_ending\\(lost\\.db\\(\\)\\)\\.await\\?[\\s\\S]*?DisposalEnd::DeclaredLoss => Ok\\(Some\\(ending::recorded\\(stored\\.database, Lsn\\(lost\\.end\\(\\)\\)\\)\\)\\),\\s*DisposalEnd::Dropped \\{ \\.\\. \\} \\| DisposalEnd::UnsealedFork \\{ \\.\\. \\} \\| DisposalEnd::Unborn => Err\\(malformed_disposal\\(\\)\\),"
+        "a released loss needs the stored record of a declared loss": "pub async fn released_loss\\(&self, lost: LostEnd\\) -> Result<Option<HistoryGivenUp>> \\{\\s*let Some\\(stored\\) = self\\.stored_ending\\(lost\\.db\\(\\)\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let end = stored\\.ending\\.loss_end\\(lost\\.end\\(\\)\\)\\.map_err\\(\\|_\\| malformed_disposal\\(\\)\\)\\?;\\s*Ok\\(Some\\(ending::recorded\\(stored\\.database, Lsn\\(end\\)\\)\\)\\)\\s*\\}"
       }
     },
     {

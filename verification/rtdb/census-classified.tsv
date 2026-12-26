@@ -21697,6 +21697,7 @@ rust/crates/reclaim-ledger/src/collection.rs	write_retirement	shell	prepare deci
 rust/crates/reclaim-ledger/src/collection.rs	write_root_register	shell	thin collection shell; key_step::should_delete_before_install decides
 rust/crates/reclaim-ledger/src/collection.rs	write_tagged_bytes	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	write_tombstone	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection/ending.rs	released_loss	shell	propagates the stored ending read and absence, maps loss_end refusal to malformed disposal and records its checked position
 rust/crates/reclaim-ledger/src/collection/ending.rs	stored_ending	shell	reads the final retirement before tombstones and maps disposal_step::agreed to the stored ending or a malformed disposal
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	decode	shell	row_stands of the verified owed_step decides; reads each field once
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	drops_completed	shell	drops_complete decides; open callees: owes_keeper_releases (this file)

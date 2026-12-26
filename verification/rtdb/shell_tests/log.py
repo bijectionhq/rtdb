@@ -1324,8 +1324,8 @@ class LogShellTests(ShellCase):
             ("a stored ending is read back from its records, which must agree",
              "disposal_step::agreed(&endings)", "disposal_step::agreed(&endings[..1])"),
             ("a released loss needs the stored record of a declared loss",
-             "| DisposalEnd::Unborn => Err(malformed_disposal()),",
-             "| DisposalEnd::Unborn => Ok(Some(ending::recorded(stored.database, Lsn(lost.end())))),"),
+             "stored.ending.loss_end(lost.end()).map_err(|_| malformed_disposal())?",
+             "lost.end()"),
             ("a root register goes only with its database's stored ending",
              "delete_root_register(&self, ended: &StoredEnding,", "delete_root_register(&self, ended: &Tombstone,"),
         ):
