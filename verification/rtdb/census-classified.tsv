@@ -14351,13 +14351,11 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	ho
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	index	shell	selects the index admitted by index_available
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	keep_capped_edit	shell	applies the displaced sample clipping rules before looking up surviving starts
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	merge_settled	shell	packs reached blocks by the settled run placement rule
-rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	of	shell	joins delta and absorbed base slots in the edit extent to their block's erased bitmap, folding Found until a definite witness stands under series-slots
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	pack_settled	shell	packs runs in block order according to the settled run placement
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	removes_kept_start	shell	looks for an ended or retained put within the nonempty clipped range
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	retain_samples	shell	reuses unchanged blocks and re-encodes filtered slots
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	retained_samples	shell	combines held blocks with their matching events and rejects duplicate starts
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	rewrite_excluding	shell	forwards the closure set without a loss observer
-rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	seek	shell	visits unmasked chains at the admitted cut, fetches the standing slot with same_block and grow_scratch, then returns checked_slot under series-slots
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	transaction_slots	shell	zips decoded samples with their slot ends
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	versioned_samples	shell	decodes a charged block and visits each slot
 rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs	all	shell	one read of the effective mask at the admitted cut; open callee: effective_at (format/src/timeseries.rs)
@@ -15597,16 +15595,12 @@ rust/crates/format/src/ipc/read.rs	verify	shell	read_step decides
 rust/crates/format/src/ipc/read.rs	wide	shell	read_step decides
 rust/crates/format/src/ipc/read.rs	wide_composite	shell	read_step decides
 rust/crates/format/src/ipc/read.rs	with_header	shell	read_step decides
-rust/crates/format/src/ipc/record_spans.rs	column	shell	Dispatches Arrow layouts, uses ColumnShape for implicit nulls, funds column_allocation and takes fixed_span coordinates for both child and value slices.
 rust/crates/format/src/ipc/record_spans.rs	concat	shell	retains the input pages and copy reservations while forwarding the cleared views to plan
 rust/crates/format/src/ipc/record_spans.rs	exact	shell	reserves the schema and borrows only a cleared batch accepted by exact_span_layout
-rust/crates/format/src/ipc/record_spans.rs	exact_span_layout	shell	Dispatches the span_walk on Arrow buffers and children with exact_tail, span_bitmap_matches and checked fixed_span coordinates.
 rust/crates/format/src/ipc/record_spans.rs	exact_span_list	shell	passes the checked terminal offset and rebased child length to exact_span_layout
 rust/crates/format/src/ipc/record_spans.rs	framed_metadata	shell	frames the record metadata with checked padding and Arrow V5 options
 rust/crates/format/src/ipc/record_spans.rs	metadata	shell	emits Arrow metadata and uses placed_buffer for the stored lengths and next positions
-rust/crates/format/src/ipc/record_spans.rs	offset_column	shell	Lends only share_offsets slices, reserves offset_storage before rebuilding and applies moved_offset to each selected interval and terminal word.
 rust/crates/format/src/ipc/record_spans.rs	pad	shell	maps overflow from record_spans_step::padded to an invalid span
-rust/crates/format/src/ipc/record_spans.rs	plan	shell	Checks the shared Arrow schema and alignment, reserves page_descriptors plus schema translation and walks the columns. Each child goes through the same concatenable check.
 rust/crates/format/src/ipc/record_spans.rs	row_offsets	shell	borrows the inclusive offset slice and maps missing endpoints to the layout anomaly
 rust/crates/format/src/ipc/record_spans.rs	supported	shell	Applies concatenable to each translated column and recurses through Arrow struct and list fields.
 rust/crates/format/src/ipc/record_spans.rs	write_body	shell	writes the borrowed spans and the exact zero gap selected by record_spans_step::padding
@@ -21127,15 +21121,13 @@ rust/crates/log/src/restorable_floor.rs	compare_hot_retention	shell	Checks the h
 rust/crates/log/src/restorable_floor.rs	decode	shell	projects the floor from HeadAnnex::decode and propagates decode failure
 rust/crates/log/src/restorable_floor.rs	decoded_snapshot	shell	Decodes one head annex and passes its coordinates to restorable_floor_step::snapshot.
 rust/crates/log/src/restorable_floor.rs	from_head	shell	projects floor and retention fields from the annex and maps decode failure to Corrupted
-rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	Passes the call to install_restorable_floor_over and a failure to SealSends::conclude.
-rust/crates/log/src/restorable_floor.rs	install_restorable_floor_over	shell	Projects the original and observed head into same_authority, direct_park and judge. The retry loop applies held_by before resend and reached on a receipt.
+rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	Passes failures to SealSends::conclude. The install_restorable_floor_over retry remains open.
 rust/crates/log/src/restorable_floor.rs	raise_restorable_floor	shell	passes the call to install_restorable_floor with its own cut as the archive boundary
 rust/crates/log/src/restorable_floor.rs	record_collection	shell	Reads keeper time and commits the annex only when record_release advances it.
 rust/crates/log/src/restorable_floor.rs	record_release	shell	release::advance judges the floor, prior candidate and collection receipt using the witnessed deadline and lease callbacks
 rust/crates/log/src/restorable_floor.rs	recorded_lsn	shell	projects the archive position from HeadAnnex::decode or reports Corrupted
 rust/crates/log/src/retry.rs	new	shell	initializes an empty last pause and the configured Fuel budget
 rust/crates/log/src/retry.rs	pause	shell	delegates exhaustion to Fuel::burn and duration to next_pause then records the completed sleep
-rust/crates/log/src/scoped_head.rs	admit_resume_seal	shell	checks the seal predecessor and prepares the selected control only when ownership::prepares_resume admits the requested wake
 rust/crates/log/src/scoped_head.rs	after_seal	shell	head_step::held_predecessor, refusal::unread_evidence, refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	base	shell	head_step::seal_over decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	base_of	shell	thin structural dispatch over log state and verified helpers

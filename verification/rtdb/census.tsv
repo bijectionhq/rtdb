@@ -1963,7 +1963,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs	rust/cr
 rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs	rust/crates/fold-persisted	kernel+test	5	2	0	0	0	0	0	0	1	2	2	0	owed_end
 rust/crates/fold-persisted/src/persisted/timeseries_store/replay_model.rs	rust/crates/fold-persisted	test	15	0	0	0	0	0	0	0	15	0	0	0	-
 rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs	rust/crates/fold-persisted	kernel+test	10	0	0	0	0	0	0	4	6	0	0	0	-
-rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	rust/crates/fold-persisted	kernel+test	47	0	0	3	0	0	0	22	22	0	0	0	-
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	rust/crates/fold-persisted	kernel+test	47	0	0	3	0	2	0	20	22	0	0	0	-
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs	rust/crates/fold-persisted	kernel+test	9	7	0	0	0	0	0	0	1	1	7	0	slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs	rust/crates/fold-persisted	kernel+test	19	15	1	0	0	0	0	0	3	0	16	0	w19_c11_steps
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs	rust/crates/fold-persisted	kernel+test	11	8	0	0	0	0	0	0	2	1	8	0	settled_run
@@ -2144,7 +2144,7 @@ rust/crates/format/src/ipc/projection/layout_step.rs	rust/crates/format	kernel	1
 rust/crates/format/src/ipc/projection_step.rs	rust/crates/format	kernel+test	11	7	0	0	0	0	0	0	3	1	7	0	projection_step
 rust/crates/format/src/ipc/read.rs	rust/crates/format	kernel+test	144	0	0	8	0	0	0	125	5	6	0	0	-
 rust/crates/format/src/ipc/read_step.rs	rust/crates/format	kernel	26	22	0	0	0	0	0	0	0	4	22	0	format_col_engine_steps
-rust/crates/format/src/ipc/record_spans.rs	rust/crates/format	kernel+test	20	0	0	0	0	0	0	14	6	0	0	0	-
+rust/crates/format/src/ipc/record_spans.rs	rust/crates/format	kernel+test	20	0	0	0	0	4	0	10	6	0	0	0	-
 rust/crates/format/src/ipc/record_spans_step.rs	rust/crates/format	kernel	19	13	5	0	0	0	0	0	0	1	18	0	w19_c13_steps;w20_c10_steps
 rust/crates/format/src/ipc/slice_rules.rs	rust/crates/format	kernel+test	9	5	0	0	0	0	0	0	4	0	5	0	arrow_slice_rules
 rust/crates/format/src/ipc/tests.rs	rust/crates/format	test	41	0	0	0	0	0	0	0	41	0	0	0	-
@@ -3098,13 +3098,13 @@ rust/crates/log/src/refusal/refusal_step.rs	rust/crates/log	kernel	9	7	0	0	0	0	0
 rust/crates/log/src/refusal/word.rs	rust/crates/log	kernel	3	2	0	0	0	0	0	0	0	1	2	0	told_word;w16_c07_steps
 rust/crates/log/src/region_answer.rs	rust/crates/log	kernel	3	1	1	0	0	0	0	0	0	1	2	0	region_answer
 rust/crates/log/src/released_record.rs	rust/crates/log	kernel	3	2	0	1	0	0	0	0	0	0	2	0	segment_collection
-rust/crates/log/src/restorable_floor.rs	rust/crates/log	kernel+test	16	0	0	2	0	0	0	11	3	0	0	0	-
+rust/crates/log/src/restorable_floor.rs	rust/crates/log	kernel+test	16	0	0	2	0	1	0	10	3	0	0	0	-
 rust/crates/log/src/restorable_floor/raise.rs	rust/crates/log	kernel	12	4	5	0	0	0	0	0	0	3	9	0	floor_raise
 rust/crates/log/src/restorable_floor/release.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_collection
 rust/crates/log/src/restorable_floor_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c20_steps
 rust/crates/log/src/retry.rs	rust/crates/log	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
 rust/crates/log/src/scope_step.rs	rust/crates/log	kernel	25	16	0	0	0	0	0	0	0	9	16	0	log_engine_steps
-rust/crates/log/src/scoped_head.rs	rust/crates/log	kernel+test	226	0	0	12	0	11	7	120	70	6	0	0	-
+rust/crates/log/src/scoped_head.rs	rust/crates/log	kernel+test	226	0	0	12	0	12	7	119	70	6	0	0	-
 rust/crates/log/src/scoped_head/annex_records.rs	rust/crates/log	kernel+test	40	0	0	0	0	0	1	32	7	0	0	0	-
 rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs	rust/crates/log	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w14_c08_steps
 rust/crates/log/src/scoped_head/annex_step.rs	rust/crates/log	kernel	13	12	0	0	0	0	0	0	0	1	12	0	segment_collection
