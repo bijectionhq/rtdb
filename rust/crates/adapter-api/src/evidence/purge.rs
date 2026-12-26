@@ -82,6 +82,16 @@ fn put_optional(hash: &mut Sha256, value: Option<i64>) {
 
 /// The SHA-256 digest of `receipt`'s canonical content, its `seal` excluded.
 pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
+    content_digest(receipt, receipt.retired.as_ref())
+}
+
+/// The content the pool archived before amending the receipt. This is a
+/// comparison identity only. Verification always uses the complete receipt.
+pub(crate) fn archived_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
+    content_digest(receipt, None)
+}
+
+fn content_digest(receipt: &proto::PurgeReceipt, retirement: Option<&proto::purge_receipt::Retirement>) -> [u8; 32] {
     use proto::purge_receipt::member_settlement::Discharge;
     use proto::surface_purge::Status;
     let mut hash = Sha256::new();
@@ -164,7 +174,7 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
         hash.update(b"family-mask\0");
         put_bytes(&mut hash, &receipt.family_mask_digest);
     }
-    if let Some(retired) = &receipt.retired {
+    if let Some(retired) = retirement {
         hash.update(b"retirement\0");
         hash.update(retired.floor.to_be_bytes());
         put_bytes(&mut hash, &retired.digest);
@@ -300,12 +310,19 @@ mod tests {
     fn a_purge_seal_authenticates_retirement_floor_and_digest() {
         let signer = PoolSigner::new(1, &[7; 32]);
         let mut sealed = receipt();
+        let original = receipt_digest(&sealed);
         sealed.retired = Some(proto::purge_receipt::Retirement {
             floor: 11,
             digest: Bytes::from_static(&[8; 32]),
         });
         seal(&mut sealed, "cell", "pool", &signer).unwrap();
         assert!(verify(&sealed, &signer.slot()).is_ok());
+
+        assert_ne!(original, receipt_digest(&sealed));
+        assert_eq!(original, super::archived_digest(&sealed));
+        let mut revised = sealed.clone();
+        revised.requested_micros = Some(12345);
+        assert_ne!(original, super::archived_digest(&revised));
 
         let mut different_floor = sealed.clone();
         different_floor.retired.as_mut().unwrap().floor += 1;

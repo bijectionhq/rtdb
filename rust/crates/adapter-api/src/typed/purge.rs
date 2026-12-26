@@ -271,6 +271,11 @@ impl<'a> SettledPurge<'a> {
     pub fn lost_regions(&self) -> &[DestroyedLostRegion] { &self.lost_regions }
     pub fn recorded_at(&self) -> Timestamp { self.recorded_at }
     pub fn retired(&self) -> Option<Retirement> { self.retired }
+
+    /// The original receipt identity, excluding any later retirement amendment.
+    pub fn archived_digest(&self) -> [u8; 32] {
+        crate::evidence::purge::archived_digest(self.receipt)
+    }
 }
 
 fn evidence_from_wire(receipt: &proto::PurgeReceipt, issuer: DatabaseId, erased: u64) -> Result<PurgeEvidence, Status> {
