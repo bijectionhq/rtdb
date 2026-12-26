@@ -18,6 +18,7 @@ mod tenant_step;
 use layout::Identity;
 use renaming::{Kind as SelectorKind, Names, Renaming, rename};
 use tenant_step as step;
+pub(crate) use tenant_step::{PROVENANCE_VERSION, RecordedActor, position_stands, recordable};
 
 use rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, Result},

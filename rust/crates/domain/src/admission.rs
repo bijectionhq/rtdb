@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 
 use rtdb_value::{admission::ClientAdmissionTag, error::{Anomaly, IncorrectKind, Kind, Result}, hash::Digest as Coordinate};
 
-use crate::{names::CellName, tenant::{AccountIncarnation, TenantSelector}};
+use crate::{names::CellName, tenant::{self, AccountIncarnation, RecordedActor, TenantSelector}};
 
 /// A sampled point in the authority's authenticated stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub struct AuthorityPosition {
 impl AuthorityPosition {
     pub fn from_coordinates(epoch: u64, source: Coordinate, incarnation: [u8; 16], version: u64) -> Result<Self> {
         let epoch = NonZeroU64::new(epoch).ok_or_else(invalid_provenance)?;
-        if source == [0; 32] || incarnation == [0; 16] {
+        if !tenant::position_stands(&source, &incarnation) {
             return Err(invalid_provenance());
         }
         Ok(Self { epoch, source, incarnation, version })
@@ -47,7 +47,7 @@ pub struct PermitProvenance {
 }
 
 impl PermitProvenance {
-    pub const VERSION: u32 = 1;
+    pub const VERSION: u32 = tenant::PROVENANCE_VERSION;
 
     pub fn recorded(realm: &CellName, version: u32, position: AuthorityPosition, origin: PermitOrigin) -> Result<Self> {
         let opened = Self::from_recorded_structure(version, position, origin)?;
@@ -58,16 +58,16 @@ impl PermitProvenance {
     /// Validates the body of stored provenance before any use of its owning realm.
     /// These facts do not authorize a reaction or another protected effect.
     pub fn from_recorded_structure(version: u32, position: AuthorityPosition, origin: PermitOrigin) -> Result<Self> {
-        let valid = match &origin {
-            PermitOrigin::Configured { actor, grant } => {
-                *grant != [0; 32] && !matches!(actor, TenantSelector::CapabilityKey { .. }) && actor.valid()
-            }
-            PermitOrigin::Capability { actor, member } => *member != [0; 32] && actor.valid(),
-            PermitOrigin::Development { name, rule, .. } => {
-                *rule != [0; 32] && !name.trim().is_empty() && !name.contains('\0')
-            }
+        let (identifier, actor) = match &origin {
+            PermitOrigin::Configured { actor, grant } => (grant, RecordedActor::Configured {
+                key: matches!(actor, TenantSelector::CapabilityKey { .. }), valid: actor.valid(),
+            }),
+            PermitOrigin::Capability { actor, member } => (member, RecordedActor::Capability { valid: actor.valid() }),
+            PermitOrigin::Development { name, rule, .. } => (rule, RecordedActor::Development {
+                blank: name.trim().is_empty(), has_nul: name.contains('\0'),
+            }),
         };
-        if version != Self::VERSION || !valid {
+        if !tenant::recordable(version, identifier, actor) {
             return Err(invalid_provenance());
         }
         Ok(Self { position, origin })
@@ -94,4 +94,45 @@ pub struct WriteAdmission {
 
 fn invalid_provenance() -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The recorded write admission is invalid")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_position_needs_both_identifiers_and_an_epoch_but_allows_version_zero() {
+        let position = |epoch, source, incarnation| AuthorityPosition::from_coordinates(epoch, source, incarnation, 0);
+        let mut source = [0; 32];
+        let mut incarnation = [0; 16];
+        source[31] = 1;
+        incarnation[15] = 1;
+        assert!(position(0, source, incarnation).is_err());
+        assert!(position(1, [0; 32], incarnation).is_err());
+        assert!(position(1, source, [0; 16]).is_err());
+        let held = position(1, source, incarnation).unwrap();
+        assert_eq!((held.epoch(), held.source(), held.incarnation(), held.version()), (1, &source, &incarnation, 0));
+    }
+
+    #[test]
+    fn an_assigned_key_requires_capability_evidence_and_its_own_realm() {
+        let cell = CellName::try_from("here".to_owned()).unwrap();
+        let other = CellName::try_from("there".to_owned()).unwrap();
+        let actor = TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [9; 32] };
+        let position = AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 0).unwrap();
+        let open = |version, origin| PermitProvenance::from_recorded_structure(version, position, origin);
+        let capable = |member| PermitOrigin::Capability { actor: actor.clone(), member };
+        assert!(open(1, PermitOrigin::Configured { actor: actor.clone(), grant: [1; 32] }).is_err());
+        assert!(open(1, capable([0; 32])).is_err());
+        assert!(open(2, capable([1; 32])).is_err());
+        let opened = open(1, capable([1; 32])).unwrap();
+        assert!(opened.require_realm(&cell).is_ok());
+        assert!(opened.require_realm(&other).is_err());
+        let named = |name: &str| PermitOrigin::Development {
+            realm: cell.clone(), name: name.into(), incarnation: AccountIncarnation::ROOT, rule: [3; 32],
+        };
+        assert!(open(1, named("root")).is_ok());
+        assert!(open(1, named(" \t")).is_err());
+        assert!(open(1, named("a\0b")).is_err());
+    }
 }

@@ -13,6 +13,17 @@ pub enum Right {
     Export,
 }
 
+/// The facts carried by each origin of a recorded write permit.
+#[derive(Clone, Copy)]
+pub enum RecordedActor {
+    Configured { key: bool, valid: bool },
+    Capability { valid: bool },
+    Development { blank: bool, has_nul: bool },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub(crate) const PROVENANCE_VERSION: u32 = 1;
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -32,6 +43,14 @@ pub open spec fn count(rights: (bool, bool)) -> int {
 
 pub open spec fn within(asked: (bool, bool), kept: (bool, bool)) -> bool {
     (asked.0 ==> kept.0) && (asked.1 ==> kept.1)
+}
+
+pub open spec fn recordable_spec(version: u32, unidentified: bool, actor: RecordedActor) -> bool {
+    version == 1 && !unidentified && match actor {
+        RecordedActor::Configured { key, valid } => valid && !key,
+        RecordedActor::Capability { valid } => valid,
+        RecordedActor::Development { blank, has_nul } => !(blank || has_nul),
+    }
 }
 
 }
@@ -116,6 +135,29 @@ pub(super) fn spells_key(text: &[u8]) -> bool {
 ))]
 pub(super) fn subject_stands(blank: bool, has_nul: bool) -> bool {
     !blank && !has_nul
+}
+
+/// Source and incarnation are independent. Neither can supply the other's missing identifier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (exists|i: int| 0 <= i < source@.len() && #[trigger] source@[i] != 0)
+        && (exists|i: int| 0 <= i < incarnation@.len() && #[trigger] incarnation@[i] != 0),
+))]
+pub(crate) fn position_stands(source: &[u8; 32], incarnation: &[u8; 16]) -> bool {
+    !is_nil(source) && !is_nil(incarnation)
+}
+
+/// Structural evidence only. Opening it for use still requires the actor's realm.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == recordable_spec(version,
+        (forall|i: int| 0 <= i < identifier@.len() ==> #[trigger] identifier@[i] == 0), actor),
+))]
+pub(crate) fn recordable(version: u32, identifier: &[u8; 32], actor: RecordedActor) -> bool {
+    if version != PROVENANCE_VERSION || is_nil(identifier) { return false; }
+    match actor {
+        RecordedActor::Configured { key, valid } => !key && valid,
+        RecordedActor::Capability { valid } => valid,
+        RecordedActor::Development { blank, has_nul } => subject_stands(blank, has_nul),
+    }
 }
 
 /// Whether an issuer is a plain web origin or path. User information, a query and a fragment could name one issuer twice.

@@ -18193,6 +18193,8 @@
         "rtdb_domain::tenant::tenant_step::issuer_stands": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::nibble": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::no_right": "rust/crates/domain/src/tenant/tenant_step.rs",
+        "rtdb_domain::tenant::tenant_step::position_stands": "rust/crates/domain/src/tenant/tenant_step.rs",
+        "rtdb_domain::tenant::tenant_step::recordable": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::spells_key": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::subject_stands": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::take_right": "rust/crates/domain/src/tenant/tenant_step.rs"
@@ -18641,6 +18643,18 @@
           "file": "rust/crates/domain/src/names_step.rs",
           "find": "0 < number && number < dash && length - dash > 3\n",
           "replace": "0 < number && number <= dash && length - dash > 3\n"
+        },
+        "authority_position_with_no_source": {
+          "function": "rtdb_domain::tenant::tenant_step::position_stands",
+          "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+          "find": "!is_nil(source) && !is_nil(incarnation)",
+          "replace": "!is_nil(incarnation)"
+        },
+        "unknown_provenance_version": {
+          "function": "rtdb_domain::tenant::tenant_step::recordable",
+          "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+          "find": "version != PROVENANCE_VERSION || is_nil(identifier)",
+          "replace": "is_nil(identifier)"
         },
         "w15_c02_tenant_admits_here": {
           "function": "rtdb_domain::tenant::tenant_step::admits_here",

@@ -2,6 +2,7 @@
   "summary": "Pure decisions for tenant audiences, believed rows, history rebuilds, lifecycle orders, storage roles and restore evidence.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/restore.rs",
+    "rust/crates/domain/src/admission.rs",
     "rust/crates/domain/src/tenant.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
     "rust/crates/cell/src/lifecycle/desk.rs",
@@ -17,6 +18,8 @@
   ],
   "required_functions": {
     "proof::tenant_step::is_nil": "rust/crates/domain/src/tenant/tenant_step.rs",
+    "proof::tenant_step::position_stands": "rust/crates/domain/src/tenant/tenant_step.rs",
+    "proof::tenant_step::recordable": "rust/crates/domain/src/tenant/tenant_step.rs",
     "proof::tenant_step::nibble": "rust/crates/domain/src/tenant/tenant_step.rs",
     "proof::tenant_step::hex_byte": "rust/crates/domain/src/tenant/tenant_step.rs",
     "proof::tenant_step::spells_key": "rust/crates/domain/src/tenant/tenant_step.rs",
@@ -71,6 +74,42 @@
     "proof::evidence_step::cap_time": "rust/crates/writer/src/pipeline/restore/evidence_step.rs"
   },
   "controls": {
+    "authority_position_loses_incarnation": {
+      "defect": "A nonzero authority source substitutes for a missing incarnation.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+        "find": "!is_nil(source) && !is_nil(incarnation)",
+        "replace": "!is_nil(source)"
+      }],
+      "expect": [{"file": "rust/crates/domain/src/tenant/tenant_step.rs", "function": "position_stands", "category": "postcondition not satisfied"}]
+    },
+    "authority_position_loses_source": {
+      "defect": "An incarnation alone identifies an authority position.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+        "find": "!is_nil(source) && !is_nil(incarnation)",
+        "replace": "!is_nil(incarnation)"
+      }],
+      "expect": [{"file": "rust/crates/domain/src/tenant/tenant_step.rs", "function": "position_stands", "category": "postcondition not satisfied"}]
+    },
+    "configured_grant_takes_an_assigned_key": {
+      "defect": "A key-only actor can be recorded without capability evidence.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+        "find": "RecordedActor::Configured { key, valid } => !key && valid,",
+        "replace": "RecordedActor::Configured { key, valid } => valid,"
+      }],
+      "expect": [{"file": "rust/crates/domain/src/tenant/tenant_step.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
+    "authority_evidence_loses_identifier": {
+      "defect": "The caller records version one even when the grant, member or rule has no identifier.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+        "find": "version != PROVENANCE_VERSION || is_nil(identifier)",
+        "replace": "version != PROVENANCE_VERSION"
+      }],
+      "expect": [{"file": "rust/crates/domain/src/tenant/tenant_step.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
     "w15_c02_tenant_is_nil": {
       "defect": "Takes an assigned incarnation for the nil one.",
       "mutate": [
