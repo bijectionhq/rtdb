@@ -79,7 +79,8 @@ pub const TZDB_UNAVAILABLE: Code = Code::new("rtdb/tzdb-unavailable", Kind::Faul
 pub const UNKNOWN_ARROW_EXTENSION: Code = Code::new("rtdb/unknown-arrow-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const UNSIGNED_RANGE: Code = Code::new("rtdb/unsigned-range", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 pub const VALUE_SIZE_OVERFLOW: Code = Code::new("rtdb/value-size-overflow", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
-pub const ZONE_TIME_OVERFLOW: Code = Code::new("rtdb/time-overflow", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const ZONE_TIME_OVERFLOW: Code = Code { name: "rtdb/time-overflow", kind: Kind::Incorrect(IncorrectKind::NumericValueOutOfRange) };
 
 pub const WRONG_FAMILY: Code = Code::new(
     "rtdb.history/wrong-family",

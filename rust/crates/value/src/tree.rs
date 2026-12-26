@@ -30,7 +30,7 @@ pub ghost struct Tree<H> { pub head: H, pub members: Seq<Tree<H>> }
 
 pub proof fn member_decreases<H>(parent: Tree<H>, at: int)
     requires 0 <= at < parent.members.len(),
-    ensures decreases_to!(parent => parent.members[at]),
+    ensures is_smaller_than(parent.members[at], parent),
 {}
 
 pub trait Shape {

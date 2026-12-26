@@ -26,7 +26,7 @@ mod whole_float_step;
 use whole_float_step::{is_negative, place_of_field, signed_size, with_hidden_bit, without_sign};
 
 /// 2^127, the size of the least signed integer of 128 bits.
-const EDGE: u128 = 170_141_183_460_469_231_731_687_303_715_884_105_728;
+pub const EDGE: u128 = 170_141_183_460_469_231_731_687_303_715_884_105_728;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -130,9 +130,9 @@ fn split(bits: u64) -> Option<(u128, Order)> {
                 let factor = scale(shift as nat) as int;
                 scale_grows(76, shift as nat);
                 assert(scale(76) == 75557863725914323419136) by (compute_only);
-                assert(significand as int * factor >= 340282366920938463463374607431768211456) by (nonlinear_arith)
+                assert(significand as int * factor >= 2 * (EDGE as int)) by (nonlinear_arith)
                     requires significand >= 4503599627370496, factor >= 75557863725914323419136;
-                grows(340282366920938463463374607431768211456, significand as int * factor, one());
+                grows(2 * (EDGE as int), significand as int * factor, one());
             }
             return None;
         }
@@ -210,8 +210,8 @@ pub fn truncated(bits: u64) -> Option<i128> {
             #[cfg(verus_keep_ghost)]
             proof! {
                 scale_positive(1074);
-                grows(EDGE as int + 1, 340282366920938463463374607431768211456, one());
-                grows(EDGE as int, 340282366920938463463374607431768211456, one());
+                grows(EDGE as int + 1, 2 * (EDGE as int), one());
+                grows(EDGE as int, 2 * (EDGE as int), one());
             }
             return None;
         }
@@ -249,8 +249,8 @@ pub fn nearest(bits: u64) -> Option<i128> {
             #[cfg(verus_keep_ghost)]
             proof! {
                 scale_positive(1074);
-                grows(2 * EDGE - 1, 340282366920938463463374607431768211456, one());
-                assert(340282366920938463463374607431768211456 * one() >= 0) by (nonlinear_arith) requires one() >= 1;
+                grows(2 * EDGE - 1, 2 * (EDGE as int), one());
+                assert((2 * (EDGE as int)) * one() >= 0) by (nonlinear_arith) requires one() >= 1;
             }
             return None;
         }

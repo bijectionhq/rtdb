@@ -34,6 +34,7 @@ verus! {
 pub type Step = spec_fn(u32, u32) -> u32;
 
 /// How a hash is built: what each head says, and the steps that take in one more member.
+#[verifier::reject_recursive_types(H)]
 pub ghost struct Hashing<H> { pub says: spec_fn(H) -> Gather, pub fold: Step, pub add: Step }
 
 pub open spec fn gathered<H>(by: Hashing<H>, tree: Tree<H>) -> u32

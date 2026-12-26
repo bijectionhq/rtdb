@@ -10,11 +10,11 @@
 
 use crate::{extremum, truth::Order};
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
-use super::{key::OrderKey, matching::members_that_tie, node::{Rest, has_members, key_tree, place_rule}};
+use super::{key::OrderKey, matching::members_that_tie, node::{KeyHead, Rest, has_members, key_tree, place_rule}};
 #[cfg(verus_keep_ghost)]
 use crate::extremum::zeros_order;
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
-use crate::tree::order;
+use crate::tree::{Rule, order};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -34,8 +34,17 @@ pub(super) open spec fn width(zeros: Zeros) -> int {
 
 proof fn member_decreases(zeros: Zeros, members: Vec<Zeros>, at: int)
     requires zeros == Zeros::Members(members), 0 <= at < members@.len(),
-    ensures decreases_to!(zeros => members@[at]),
-{}
+    ensures is_smaller_than(members@[at], zeros),
+{
+    match zeros {
+        Zeros::Members(m) => {
+            assert(m == members);
+            vstd::std_specs::vec::axiom_vec_index_decreases(m, at);
+            assert(is_smaller_than(m[at], m));
+        }
+        Zeros::Scalar(_) => {}
+    }
+}
 
 /// The scalars below the members from `at` on.
 pub(super) open spec fn listed_from(zeros: Zeros, at: int) -> Seq<bool>
@@ -109,17 +118,104 @@ pub(super) open spec fn shaped(key: OrderKey<'_>, zeros: Zeros) -> bool
     }
 }
 
+spec fn members_of(zeros: Zeros) -> Seq<Zeros> {
+    match zeros {
+        Zeros::Members(members) => members@,
+        Zeros::Scalar(_) => Seq::empty(),
+    }
+}
+
 /// Members of one shape each make one shape.
 proof fn members_make_the_shape(a: Zeros, b: Zeros, at: int)
     requires
-        a is Members, b is Members, a->Members_0.len() == b->Members_0.len(), 0 <= at,
-        forall|i: int| 0 <= i < a->Members_0.len() ==> one_shape(#[trigger] a->Members_0[i], b->Members_0[i], 0),
+        a is Members, b is Members, members_of(a).len() == members_of(b).len(), 0 <= at,
+        forall|i: int| 0 <= i < members_of(a).len() ==> one_shape(#[trigger] members_of(a)[i], members_of(b)[i], 0),
     ensures one_shape(a, b, at),
     decreases width(a) - at,
 {
     if at < width(a) {
-        assert(one_shape(a->Members_0[at], b->Members_0[at], 0));
+        assert(one_shape(members_of(a)[at], members_of(b)[at], 0));
         members_make_the_shape(a, b, at + 1);
+    }
+}
+
+#[verifier::opaque]
+spec fn tied_rule<'a>(rest: Rest<'a>) -> Rule<KeyHead<'a>> { place_rule(rest) }
+
+proof fn tied_heads<'a>(rest: Rest<'a>, a: OrderKey<'a>, b: OrderKey<'a>)
+    requires order(tied_rule(rest), key_tree(a), key_tree(b)) == Order::Equal,
+    ensures
+        (tied_rule(rest)(key_tree(a).head, key_tree(b).head) is None) == has_members(a),
+        has_members(a) == has_members(b),
+        tied_rule(rest)(KeyHead::Pair, KeyHead::Pair) is None,
+        has_members(a) ==> (
+            (a is List && b is List) || (a is Set && b is Set) || (a is Map && b is Map) || (a is Struct && b is Struct)
+        ),
+{
+    reveal(tied_rule);
+}
+
+proof fn keys_that_tie_match_shape<'a>(rest: Rest<'a>, a: OrderKey<'a>, b: OrderKey<'a>, left: Zeros, right: Zeros)
+    requires order(tied_rule(rest), key_tree(a), key_tree(b)) == Order::Equal, shaped(a, left), shaped(b, right),
+    ensures one_shape(left, right, 0),
+    decreases a,
+{
+    let rule = tied_rule(rest);
+    let (one, other) = (key_tree(a), key_tree(b));
+    tied_heads(rest, a, b);
+    if has_members(a) {
+        members_that_tie(rule, one.members, other.members, 0);
+        let (x, y) = (members_of(left), members_of(right));
+        match (a, b) {
+            (OrderKey::List(p), OrderKey::List(q)) => {
+                assert forall|i: int| 0 <= i < x.len() implies one_shape(#[trigger] x[i], y[i], 0) by {
+                    assert(order(rule, one.members[i], other.members[i]) == Order::Equal);
+                    assert(shaped(p[i], x[i]) && shaped(q[i], y[i]));
+                    keys_that_tie_match_shape(rest, p[i], q[i], x[i], y[i]);
+                }
+            }
+            (OrderKey::Set(p), OrderKey::Set(q)) => {
+                assert forall|i: int| 0 <= i < x.len() implies one_shape(#[trigger] x[i], y[i], 0) by {
+                    assert(order(rule, one.members[i], other.members[i]) == Order::Equal);
+                    assert(shaped(p[i], x[i]) && shaped(q[i], y[i]));
+                    keys_that_tie_match_shape(rest, p[i], q[i], x[i], y[i]);
+                }
+            }
+            (OrderKey::Map(p), OrderKey::Map(q)) => {
+                assert forall|i: int| 0 <= i < x.len() implies one_shape(#[trigger] x[i], y[i], 0) by {
+                    assert(order(rule, one.members[i], other.members[i]) == Order::Equal);
+                    let (mine, theirs) = (one.members[i], other.members[i]);
+                    assert(width(x[i]) == 2 && width(y[i]) == 2);
+                    assert(x[i] is Members && y[i] is Members);
+                    let (mx, my) = (members_of(x[i]), members_of(y[i]));
+                    assert(shaped(p[i].0, mx[0]) && shaped(q[i].0, my[0]));
+                    assert(shaped(p[i].1, mx[1]) && shaped(q[i].1, my[1]));
+                    members_that_tie(rule, mine.members, theirs.members, 0);
+                    assert(order(rule, mine.members[0], theirs.members[0]) == Order::Equal);
+                    assert(order(rule, mine.members[1], theirs.members[1]) == Order::Equal);
+                    keys_that_tie_match_shape(rest, p[i].0, q[i].0, mx[0], my[0]);
+                    keys_that_tie_match_shape(rest, p[i].1, q[i].1, mx[1], my[1]);
+                    assert forall|j: int| 0 <= j < mx.len() implies one_shape(#[trigger] mx[j], my[j], 0) by {
+                        if j == 0 {} else { assert(j == 1); }
+                    }
+                    members_make_the_shape(x[i], y[i], 0);
+                }
+            }
+            (OrderKey::Struct(p), OrderKey::Struct(q)) => {
+                assert forall|i: int| 0 <= i < x.len() implies one_shape(#[trigger] x[i], y[i], 0) by {
+                    assert(order(rule, one.members[i], other.members[i]) == Order::Equal);
+                    let (mine, theirs) = (one.members[i], other.members[i]);
+                    assert(shaped(p[i].1, x[i]) && shaped(q[i].1, y[i]));
+                    members_that_tie(rule, mine.members, theirs.members, 0);
+                    assert(order(rule, mine.members[1], theirs.members[1]) == Order::Equal);
+                    keys_that_tie_match_shape(rest, p[i].1, q[i].1, x[i], y[i]);
+                }
+            }
+            _ => {
+                assert(false);
+            }
+        }
+        members_make_the_shape(left, right, 0);
     }
 }
 
@@ -127,48 +223,9 @@ proof fn members_make_the_shape(a: Zeros, b: Zeros, at: int)
 pub(super) proof fn keys_that_tie_have_one_shape<'a>(rest: Rest<'a>, a: OrderKey<'a>, b: OrderKey<'a>, left: Zeros, right: Zeros)
     requires order(place_rule(rest), key_tree(a), key_tree(b)) == Order::Equal, shaped(a, left), shaped(b, right),
     ensures one_shape(left, right, 0), listed_from(left, 0).len() == listed_from(right, 0).len(),
-    decreases a,
 {
-    let rule = place_rule(rest);
-    let (one, other) = (key_tree(a), key_tree(b));
-    assert((rule(one.head, other.head) is None) == has_members(a));
-    if has_members(a) {
-        members_that_tie(rule, one.members, other.members, 0);
-        assert(has_members(b));
-        let (x, y) = (left->Members_0, right->Members_0);
-        assert forall|i: int| 0 <= i < x.len() implies one_shape(#[trigger] x[i], y[i], 0) by {
-            assert(order(rule, one.members[i], other.members[i]) == Order::Equal);
-            match (a, b) {
-                (OrderKey::List(p), OrderKey::List(q)) => {
-                    assert(shaped(p[i], x[i]) && shaped(q[i], y[i]));
-                    keys_that_tie_have_one_shape(rest, p[i], q[i], x[i], y[i]);
-                }
-                (OrderKey::Set(p), OrderKey::Set(q)) => {
-                    assert(shaped(p[i], x[i]) && shaped(q[i], y[i]));
-                    keys_that_tie_have_one_shape(rest, p[i], q[i], x[i], y[i]);
-                }
-                (OrderKey::Map(p), OrderKey::Map(q)) => {
-                    let (mine, theirs) = (one.members[i], other.members[i]);
-                    assert(shaped(p[i].0, x[i]->Members_0[0]) && shaped(q[i].0, y[i]->Members_0[0]));
-                    members_that_tie(rule, mine.members, theirs.members, 0);
-                    assert(order(rule, mine.members[0], theirs.members[0]) == Order::Equal);
-                    assert(order(rule, mine.members[1], theirs.members[1]) == Order::Equal);
-                    keys_that_tie_have_one_shape(rest, p[i].0, q[i].0, x[i]->Members_0[0], y[i]->Members_0[0]);
-                    keys_that_tie_have_one_shape(rest, p[i].1, q[i].1, x[i]->Members_0[1], y[i]->Members_0[1]);
-                    members_make_the_shape(x[i], y[i], 0);
-                }
-                (OrderKey::Struct(p), OrderKey::Struct(q)) => {
-                    let (mine, theirs) = (one.members[i], other.members[i]);
-                    assert(shaped(p[i].1, x[i]) && shaped(q[i].1, y[i]));
-                    members_that_tie(rule, mine.members, theirs.members, 0);
-                    assert(order(rule, mine.members[1], theirs.members[1]) == Order::Equal);
-                    keys_that_tie_have_one_shape(rest, p[i].1, q[i].1, x[i], y[i]);
-                }
-                _ => {}
-            }
-        }
-        members_make_the_shape(left, right, 0);
-    }
+    reveal(tied_rule);
+    keys_that_tie_match_shape(rest, a, b, left, right);
     one_shape_has_one_length(left, right, 0);
 }
 
