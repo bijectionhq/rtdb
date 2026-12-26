@@ -46,6 +46,8 @@
     "proof::lease_step::counted_end": "rust/crates/blob/src/read_lease/lease_step.rs",
     "proof::lease_step::ends_sooner": "rust/crates/blob/src/read_lease/lease_step.rs",
     "proof::line_point::retained_upper": "rust/crates/database/src/feeds/line_point.rs",
+    "proof::batch_step::retain_id": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::laws::a_failed_decode_cannot_erase_the_last_named_put": "verification/verus/w20_c04_steps/laws.rs",
     "proof::batch_step::batch_clock": "rust/crates/database/src/retained_batches/batch_step.rs",
     "proof::batch_step::cut_pair": "rust/crates/database/src/retained_batches/batch_step.rs",
     "proof::laws::a_missing_current_cut_keeps_its_refusal": "verification/verus/w20_c04_steps/laws.rs",
@@ -281,6 +283,24 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "batch_read_id_displaced": {
+      "defect": "A delete or an invalid identifier displaces an earlier known name.",
+      "mutate": [{
+        "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+        "find": "Some(Err(_)) | None => known,",
+        "replace": "Some(Err(_)) | None => None,"
+      }],
+      "expect": [{"file": "rust/crates/database/src/retained_batches/batch_step.rs", "function": "retain_id", "category": "postcondition not satisfied"}]
+    },
+    "batch_read_id_ignored": {
+      "defect": "A later named put cannot replace the retained identity.",
+      "mutate": [{
+        "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+        "find": "Some(Ok(id)) => Some(id),",
+        "replace": "Some(Ok(_)) => known,"
+      }],
+      "expect": [{"file": "rust/crates/database/src/retained_batches/batch_step.rs", "function": "retain_id", "category": "postcondition not satisfied"}]
     },
     "batch_read_position_before": {
       "defect": "A before image reads the batch itself.",

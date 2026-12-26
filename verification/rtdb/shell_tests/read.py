@@ -339,6 +339,19 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 
+    def test_retained_batch_identity_mutants(self):
+        for law, original, mutant in (
+            ("a retained identity comes from a put of the same table and entity",
+             "batch_step::retain_id(name.take(), decoded_id(event))", "batch_step::retain_id(None, decoded_id(event))"),
+            ("only unnamed entities consult the newest decodable historical id",
+             "histories.point(table, *iid)?.iter()", "histories.point(table, *iid)?.iter().rev()"),
+            ("only the document id can name a retained write",
+             'document()?.get("_id")', 'document()?.get("id")'),
+            ("a retained write needs its resolved identity before grouping",
+             "ids.get(&(table.clone(), event.iid)).cloned()", "ids.get(&(table.clone(), Iid::default())).cloned()"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
     def test_retained_batch_cut_pair_mutants(self):
         for law, original, mutant in (
             ("the retained clocks come from the captured head and its clipped upper cut",

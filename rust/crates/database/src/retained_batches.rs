@@ -177,7 +177,7 @@ pub async fn read_applied_batches(
     let ids = identities(head.fold(), storage, &placed, &mut admission).await?;
     let mut by_batch = BTreeMap::<u64, Vec<BatchWrite>>::new();
     for (position, table, event) in placed {
-        let Some(id) = ids.get(&(table.clone(), event.iid)).cloned() else { continue };
+        let Some(Some(id)) = ids.get(&(table.clone(), event.iid)).cloned() else { continue };
         by_batch.entry(position).or_default().push(BatchWrite { table, id, event });
     }
     let cuts = batch_cuts(head.fold(), storage, by_batch.keys().copied(), &mut admission).await?;
@@ -211,35 +211,31 @@ async fn batch_cuts(
 }
 
 /// The `_id` of every entity in `written`: from the version itself, else from the entity's history at the head.
-/// An entity no version names, such as one erased whole, has none and is left out.
+/// An entity no version names, such as one erased whole, keeps an empty entry and contributes no write.
 async fn identities(
     head: &HeadState, storage: &DatabaseFiles, written: &[(u64, TableRef, StoredEvent)], admission: &mut ReadBudget,
-) -> Result<BTreeMap<(TableRef, Iid), EntityId>> {
-    let mut ids = BTreeMap::new();
-    let mut unnamed = BTreeSet::new();
+) -> Result<BTreeMap<(TableRef, Iid), Option<EntityId>>> {
+    let mut ids = BTreeMap::<_, Option<EntityId>>::new();
     for (_, table, event) in written {
-        match id_of(event) {
-            Some(id) => { ids.insert((table.clone(), event.iid), id); }
-            None => { unnamed.insert((table.clone(), event.iid)); }
-        }
+        let name = ids.entry((table.clone(), event.iid)).or_default();
+        *name = batch_step::retain_id(name.take(), decoded_id(event));
     }
-    unnamed.retain(|entity| !ids.contains_key(entity));
-    if unnamed.is_empty() {
-        return Ok(ids);
-    }
-    let keys = unnamed.iter().map(|(table, iid)| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
+    let keys = ids.iter().filter(|(_, name)| name.is_none())
+        .map(|((table, iid), _)| ReadKey::Point { table: table.clone(), iid: *iid })
+        .collect::<BTreeSet<_>>();
+    if keys.is_empty() { return Ok(ids); }
     let histories = storage.read_under(head, &keys, admission).await?;
-    for (table, iid) in unnamed {
-        if let Some(id) = histories.point(&table, iid)?.iter().find_map(id_of) {
-            ids.insert((table, iid), id);
+    for ((table, iid), name) in &mut ids {
+        if name.is_none() {
+            *name = histories.point(table, *iid)?.iter()
+                .find_map(|event| batch_step::retain_id(None, decoded_id(event)));
         }
     }
     Ok(ids)
 }
 
-fn id_of(event: &StoredEvent) -> Option<EntityId> {
-    let StoredOperation::Put(cells) = &event.operation else { return None };
-    cells.get("_id")?.owned_entity_id().ok()
+fn decoded_id(event: &StoredEvent) -> Option<Result<EntityId>> {
+    event.operation.document()?.get("_id").map(Value::owned_entity_id)
 }
 
 /// The batches a version may belong to, in positions and, for a version that records none, in system time.
@@ -264,6 +260,26 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
     };
     let key = event.entity_key.as_ref().map_or(0, |key| key.len());
     Ok(batch_step::event_charge(document, key))
+}
+
+#[test]
+fn a_binary_identity_survives_an_invalid_put_and_a_delete() {
+    use rtdb_value::ordered::StructFields;
+
+    let put = |value| StoredOperation::Put(StructFields::from([("_id".into(), value)]));
+    let mut event = StoredEvent {
+        admission: None, position: None, origin: None, entity_key: None,
+        iid: Iid::default(), system_from: Timestamp(20), commit_position: 0,
+        valid_time: rtdb_value::time::Interval::ALL, recency: None,
+        operation: put(Value::Binary(vec![1, 2])),
+    };
+    let named = batch_step::retain_id(None, decoded_id(&event));
+    event.operation = put(Value::Null);
+    assert!(matches!(decoded_id(&event), Some(Err(_))));
+    let named = batch_step::retain_id(named, decoded_id(&event));
+    event.operation = StoredOperation::DELETE;
+    assert!(decoded_id(&event).is_none());
+    assert_eq!(batch_step::retain_id(named, decoded_id(&event)), Some(EntityId::Binary(vec![1, 2])));
 }
 
 #[test]

@@ -5,6 +5,13 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_failed_decode_cannot_erase_the_last_named_put<T, E>(known: Option<T>, latest: T, error: E) {
+    let updated = batch_step::retain_id::<T, E>(known, Some(Ok(latest)));
+    let invalid = batch_step::retain_id(updated, Some(Err(error)));
+    let missing = batch_step::retain_id::<T, E>(invalid, None);
+    assert(missing == Some(latest));
+}
+
 fn a_missing_current_cut_keeps_its_refusal<C, E, F: FnOnce(u64) -> Result<C, E>>(
     position: u64, refusal: E, read: F,
 ) {

@@ -21,6 +21,29 @@ pub open spec fn position_before_spec(position: u64, earlier: u64) -> bool {
 pub(super) open spec fn prior(position: u64) -> u64 {
     if position == 0 { 0 } else { (position - 1) as u64 }
 }
+
+// lean-link: feed_told = RTDB.Read.FeedCopy.hasIdentity
+pub open spec fn retain_id_spec(known: bool, decoded: Option<bool>) -> bool {
+    known || decoded == Some(true)
+}
+}
+
+/// A later named put supplies its own identity. No other write displaces a known name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match decoded {
+        Some(Ok(name)) => Some(name),
+        _ => known,
+    },
+    out is Some <==> retain_id_spec(known is Some, match decoded {
+        Some(result) => Some(result is Ok),
+        None => None,
+    }),
+))]
+pub(super) fn retain_id<T, E>(known: Option<T>, decoded: Option<Result<T, E>>) -> Option<T> {
+    match decoded {
+        Some(Ok(id)) => Some(id),
+        Some(Err(_)) | None => known,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == starts_at_birth_spec(after)))]
@@ -104,6 +127,19 @@ pub(super) open spec fn charged(payload: int) -> int {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == charged(document + key)))]
 pub(super) fn event_charge(document: usize, key: usize) -> u64 {
     (document.saturating_add(key) as u64).saturating_add(128)
+}
+
+#[cfg(test)]
+#[test]
+fn identity_lookup_is_needed_only_until_a_named_put_survives() {
+    let update = retain_id::<u64, u8>;
+    assert_eq!(update(None, None), None);
+    assert_eq!(update(None, Some(Err(1))), None);
+    let known = update(None, Some(Ok(7)));
+    assert_eq!(known, Some(7));
+    assert_eq!(update(known, None), known);
+    assert_eq!(update(known, Some(Err(1))), known);
+    assert_eq!(update(known, Some(Ok(8))), Some(8));
 }
 
 #[cfg(test)]

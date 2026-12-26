@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_malformed_identifier_suppresses_the_history_read",
+    "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "find": "known || decoded == Some(true)",
+    "replace": "known || decoded == Some(false)",
+    "theorem": "link_retain_id_spec"
+  },
+  {
     "name": "a_first_commit_uses_the_birth_time",
     "file": "rust/crates/database/src/retained_batches/batch_step.rs",
     "find": "{ cursor == 0 }",

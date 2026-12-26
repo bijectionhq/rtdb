@@ -10,6 +10,14 @@ namespace RTDB.Link.feed_told
 
 open RTDB.Read
 
+theorem link_retain_id_spec (known : Bool) (decoded : Option Bool) :
+    retain_id_spec known decoded ↔ FeedCopy.hasIdentity known decoded = true := by
+  cases decoded with
+  | none => simp [retain_id_spec, FeedCopy.hasIdentity]
+  | some valid => cases valid <;> simp [retain_id_spec, FeedCopy.hasIdentity]
+
+#print axioms link_retain_id_spec
+
 theorem link_starts_at_birth_spec (cursor : Nat) :
     starts_at_birth_spec cursor ↔ FeedCopy.atBirth cursor := by
   simp [starts_at_birth_spec, FeedCopy.atBirth]

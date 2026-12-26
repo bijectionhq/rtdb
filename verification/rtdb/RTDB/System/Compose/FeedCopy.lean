@@ -695,6 +695,20 @@ def liesThrough (own : Option Nat) (ownTime : Int) (cut : Option Nat) (cutTime :
 def retainedUpper (cursor requested head : Nat) : Option Nat :=
   if cursor < min requested head then some (min requested head) else none
 
+def hasIdentity (known : Bool) : Option Bool → Bool
+  | some true => true
+  | some false | none => known
+
+/-- History is needed exactly when no retained write for the entity provided an identity. -/
+theorem missing_identity_iff_no_decodable_put (versions : List (Option Bool)) (known : Bool) :
+    versions.foldl hasIdentity known = false ↔ known = false ∧ some true ∉ versions := by
+  induction versions generalizing known with
+  | nil => simp
+  | cons result rest ih =>
+    cases result with
+    | none => simp [ih, hasIdentity]
+    | some decoded => cases decoded <;> simp [ih, hasIdentity]
+
 def atBirth (cursor : Nat) : Prop := cursor = 0
 
 def needsClock (upper head : Nat) : Prop := upper ≠ head

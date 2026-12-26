@@ -8866,7 +8866,9 @@ rust/crates/database/src/retained_batches.rs	batch_cuts	shell	Reads both positio
 rust/crates/database/src/retained_batches.rs	bound	shell	Asks the captured fold for the restore bound on the requested positions.
 rust/crates/database/src/retained_batches.rs	check_resume	shell	delegates resume validation to the folded metadata
 rust/crates/database/src/retained_batches.rs	coverage	shell	Translates the fold's restore coverage to the corresponding optional marker.
+rust/crates/database/src/retained_batches.rs	decoded_id	shell	Projects the document's _id through owned_entity_id with its decode result intact.
 rust/crates/database/src/retained_batches.rs	event_bytes	shell	Projects the retained document or delete payload and entity key lengths into event_charge.
+rust/crates/database/src/retained_batches.rs	identities	shell	Folds retain_id per table and entity, reads only unresolved keys and takes the first retained name in newest-first history.
 rust/crates/database/src/retained_batches.rs	interval	shell	Asks Interval for the readable interval and maps told_restore to the refusal on a rejected interval.
 rust/crates/database/src/retained_batches.rs	recorded_position	shell	Projects the written basis and transaction number into recorded_version.
 rust/crates/database/src/retained_batches.rs	restore	shell	Asks the same captured fold for the restore marker at the cursor.

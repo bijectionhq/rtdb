@@ -24637,6 +24637,7 @@
         "rtdb_database::retained_batches::batch_step::event_charge": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::retained_batches::batch_step::position_before": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::retained_batches::batch_step::reads_batch_time": "rust/crates/database/src/retained_batches/batch_step.rs",
+        "rtdb_database::retained_batches::batch_step::retain_id": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::retained_batches::batch_step::starts_at_birth": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::retained_batches::batch_step::told_restore": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::serving::access::AttachmentAccess::admits": "rust/crates/database/src/serving/access.rs",
@@ -24856,6 +24857,18 @@
           "file": "rust/crates/database/src/retained_batches/batch_step.rs",
           "find": "document.saturating_add(key)",
           "replace": "document.saturating_add(0)"
+        },
+        "batch_read_id_displaced": {
+          "function": "rtdb_database::retained_batches::batch_step::retain_id",
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "Some(Err(_)) | None => known,",
+          "replace": "Some(Err(_)) | None => None,"
+        },
+        "batch_read_id_ignored": {
+          "function": "rtdb_database::retained_batches::batch_step::retain_id",
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "Some(Ok(id)) => Some(id),",
+          "replace": "Some(Ok(_)) => known,"
         },
         "batch_read_position_before": {
           "function": "rtdb_database::retained_batches::batch_step::position_before",
