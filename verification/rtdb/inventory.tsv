@@ -5029,7 +5029,7 @@ rust/crates/plan/src/join_push.rs	test_places	verus	keep	r-w4-query	Each test th
 rust/crates/plan/src/key_sides.rs	key_sides	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/plan/src/names_once.rs	names_once	verus	keep	r-w4-query	The names of a write are looked up once for all its argument rows (names_once)	design	active
-rust/crates/plan/src/node_walk.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
+rust/crates/plan/src/node_walk.rs	node_walk	verus	keep	r-w4-query	Visit every occurrence in written order, retaining prior siblings below zero, one or two children on the stack (node_walk).	design	active
 rust/crates/plan/src/number_bound.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
 rust/crates/plan/src/number_bound.rs	w19_c16_steps	verus	keep	r-w4-query	Physical window partition limit and first rows (w19_c16_steps)	design	active
 rust/crates/plan/src/one_page.rs	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
@@ -5059,7 +5059,7 @@ rust/crates/plan/src/pushdown.rs	filter_carry	verus	keep	r-w4-query	RTDB.Query.S
 rust/crates/plan/src/pushdown.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, JoinKind selectionMoves/conditionMoves (Semantics selection_on_left, condition_on_left), pushes_into_left, select_pushes_into_carried (link join_push)	design	active
 rust/crates/plan/src/pushdown.rs	w20_c05_steps	verus	keep	r-w4-query	A sort with either an offset or a fetch stops filter pushdown through is_whole_sort (w20_c05_steps)	design	active
 rust/crates/plan/src/relation.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, JoinKind selectionMoves/conditionMoves (Semantics selection_on_left, condition_on_left), pushes_into_left, select_pushes_into_carried (link join_push)	design	active
-rust/crates/plan/src/relation.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
+rust/crates/plan/src/relation.rs	node_walk	verus	keep	r-w4-query	The concrete child_inputs projection must supply exactly the inputs required by the still-assumed Relation::push_inputs contract (node_walk).	design	active
 rust/crates/plan/src/relation.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1..8: pure verified decision steps and state machines for plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service) (w10_plsx_steps)	inferred	active
 rust/crates/plan/src/relation_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1..8: pure verified decision steps and state machines for plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service) (w10_plsx_steps)	design	active
 rust/crates/plan/src/rewrite.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	inferred	active

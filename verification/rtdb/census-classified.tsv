@@ -21758,7 +21758,7 @@ rust/crates/plan/src/relation.rs	expressions	shell	thin planner relation shell d
 rust/crates/plan/src/relation.rs	extend	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	filter	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	for_each_aggregate_expr	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
-rust/crates/plan/src/relation.rs	for_each_child	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
+rust/crates/plan/src/relation.rs	for_each_child	shell	Forwards the references in ChildInputs to the supplied visitor in order. The operator-to-child mapping in child_inputs remains open.
 rust/crates/plan/src/relation.rs	for_each_expression	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	for_each_limit_or_effect_expr	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	for_each_mark_expr	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step

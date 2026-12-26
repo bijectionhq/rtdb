@@ -57695,6 +57695,7 @@
         "rtdb_plan::names_once::reaches": "rust/crates/plan/src/names_once.rs",
         "rtdb_plan::names_once::stays_missing": "rust/crates/plan/src/names_once.rs",
         "rtdb_plan::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
+        "rtdb_plan::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
         "rtdb_plan::number_bound::first_rows": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::one_page::one_page": "rust/crates/plan/src/one_page.rs",
@@ -58392,6 +58393,18 @@
           "file": "rust/crates/plan/src/backfill_span.rs",
           "find": "if before == 0 || default_time",
           "replace": "if default_time"
+        },
+        "plan_repeat_right_input": {
+          "function": "rtdb_plan::node_walk::push_children",
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "find": "pending.push(first);",
+          "replace": "pending.push(second);"
+        },
+        "plan_visit_only_child_twice": {
+          "function": "rtdb_plan::node_walk::push_children",
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "find": "ChildInputs::One(child) => pending.push(child),",
+          "replace": "ChildInputs::One(child) => { pending.push(child); pending.push(child); },"
         },
         "plan_reads_null_uuid": {
           "function": "rtdb_plan::access_step::uuid_cell",

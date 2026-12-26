@@ -1,5 +1,5 @@
 {
-  "summary": "The one walk over the nodes of a plan lists every node once, each before its inputs and the inputs in their written order. A check over a whole plan reads this list.",
+  "summary": "The walk visits each occurrence before its inputs, in written order. Pushing zero, one or two children preserves the pending prefix and puts the first child on top. The walk still relies on Relation::push_inputs to project each RelationNode to exactly its modeled children.",
   "caller_sources": [
     "rust/crates/plan/src/rules/decorrelate.rs",
     "rust/crates/plan/src/relation.rs",
@@ -9,9 +9,36 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::node_walk::nodes": "rust/crates/plan/src/node_walk.rs"
+    "proof::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
+    "proof::node_walk::push_children": "rust/crates/plan/src/node_walk.rs"
   },
   "controls": {
+    "visit_right_input_first": {
+      "defect": "Pushing the left input first causes a depth-first walk to visit the right subtree first.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/node_walk.rs",
+        "find": "pending.push(second);\n            pending.push(first);",
+        "replace": "pending.push(first);\n            pending.push(second);"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/node_walk.rs",
+        "function": "push_children",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "drop_unary_branch": {
+      "defect": "An operator with one child hides the subtree below it.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/node_walk.rs",
+        "find": "ChildInputs::One(child) => pending.push(child),",
+        "replace": "ChildInputs::One(_) => {},"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/node_walk.rs",
+        "function": "push_children",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_node_is_left_out": {
       "defect": "A node is walked and not listed, so its inputs stand in its place.",
       "mutate": [

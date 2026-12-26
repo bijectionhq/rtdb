@@ -14,6 +14,14 @@ pub trait Rooted {}
 #[cfg(not(verus_keep_ghost))]
 impl<T> Rooted for T {}
 
+/// The immediate children of a relation node, in written order.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ChildInputs<T> {
+    Leaf,
+    One(T),
+    Pair(T, T),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -58,12 +66,24 @@ pub open spec fn waiting<T: Rooted>(pending: Seq<&T>) -> Seq<T>
     }
 }
 
-/// `after` is the stack `before` with the inputs of `node` on it, the first on top.
-pub open spec fn holds_inputs<T: Rooted>(before: Seq<&T>, after: Seq<&T>, node: T) -> bool {
-    &&& after.len() == before.len() + node.inputs().len()
+pub(crate) open spec fn written<T>(children: ChildInputs<&T>) -> Seq<T> {
+    match children {
+        ChildInputs::Leaf => Seq::empty(),
+        ChildInputs::One(child) => seq![*child],
+        ChildInputs::Pair(first, second) => seq![*first, *second],
+    }
+}
+
+pub open spec fn on_top<T>(before: Seq<&T>, after: Seq<&T>, inputs: Seq<T>) -> bool {
+    &&& after.len() == before.len() + inputs.len()
     &&& forall|at: int| 0 <= at < before.len() ==> #[trigger] after[at] == before[at]
     &&& forall|at: int| before.len() <= at < after.len() ==>
-        *(#[trigger] after[at]) == node.inputs()[after.len() - 1 - at]
+        *(#[trigger] after[at]) == inputs[after.len() - 1 - at]
+}
+
+/// `after` is the stack `before` with the inputs of `node` on it, the first on top.
+pub open spec fn holds_inputs<T: Rooted>(before: Seq<&T>, after: Seq<&T>, node: T) -> bool {
+    on_top(before, after, node.inputs())
 }
 
 /// The first `taken` inputs, and what the stack holds beneath them.
@@ -90,6 +110,21 @@ proof fn the_stack_holds_the_inputs<T: Rooted>(before: Seq<&T>, after: Seq<&T>, 
 }
 
 } // verus!
+
+/// The first child must be popped next, ahead of any pending sibling.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    on_top(old(pending)@, final(pending)@, written(children)),
+))]
+pub(crate) fn push_children<'a, T>(children: ChildInputs<&'a T>, pending: &mut Vec<&'a T>) {
+    match children {
+        ChildInputs::Leaf => {}
+        ChildInputs::One(child) => pending.push(child),
+        ChildInputs::Pair(first, second) => {
+            pending.push(second);
+            pending.push(first);
+        }
+    }
+}
 
 /// What the walk asks of a node.
 pub trait Inputs: Rooted {

@@ -1,3 +1,4 @@
+use crate::node_walk::{ChildInputs, push_children};
 use crate::relation_step::{self, ApplyKindTag, ApplySchemaMode};
 use crate::{ColumnId, Expr, Field, Schema, TableBinding};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, logical::{LogicalType, ScalarType}, value::Value};
@@ -457,9 +458,7 @@ impl crate::node_walk::Rooted for Relation {
 
 impl crate::node_walk::Inputs for Relation {
     fn push_inputs<'a>(&'a self, pending: &mut Vec<&'a Self>) {
-        let from = pending.len();
-        self.for_each_child(|input| pending.push(input));
-        if let Some(added) = pending.get_mut(from..) { added.reverse(); }
+        push_children(self.child_inputs(|child| child.as_ref()), pending);
     }
 }
 
@@ -524,16 +523,27 @@ impl Relation {
     }
 
     /// The one list of the inputs of each operator, in their written order.
-    pub fn for_each_child<'a>(&'a self, mut f: impl FnMut(&'a Arc<Self>)) {
+    fn child_inputs<'a, T>(&'a self, project: impl Fn(&'a Arc<Self>) -> T) -> ChildInputs<T> {
         match &self.node {
-            RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => {}
+            RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => ChildInputs::Leaf,
             RelationNode::Project { input, .. } | RelationNode::Extend { input, .. } | RelationNode::Rename { input, .. } | RelationNode::Filter { input, .. }
             | RelationNode::Aggregate { input, .. } | RelationNode::Window { input, .. } | RelationNode::Sort { input, .. } | RelationNode::SortLimit { input, .. }
             | RelationNode::Limit { input, .. } | RelationNode::Distinct { input }
-            | RelationNode::Unnest { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::PatchGaps { input, .. } | RelationNode::Effect { input, .. } => f(input),
-            RelationNode::Join { left, right, .. } | RelationNode::Set { left, right, .. } => { f(left); f(right); }
-            RelationNode::Apply { input, dependent, .. } | RelationNode::Mark { input, dependent, .. } => { f(input); f(dependent); }
-            RelationNode::Let { binding, body } => { f(&binding.relation); f(body); }
+            | RelationNode::Unnest { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::PatchGaps { input, .. } | RelationNode::Effect { input, .. } => ChildInputs::One(project(input)),
+            RelationNode::Join { left, right, .. } | RelationNode::Set { left, right, .. } =>
+                ChildInputs::Pair(project(left), project(right)),
+            RelationNode::Apply { input, dependent, .. } | RelationNode::Mark { input, dependent, .. } =>
+                ChildInputs::Pair(project(input), project(dependent)),
+            RelationNode::Let { binding, body } => ChildInputs::Pair(project(&binding.relation), project(body)),
+        }
+    }
+
+    /// Visit each immediate input in written order, including repeated uses of the same input.
+    pub fn for_each_child<'a>(&'a self, mut f: impl FnMut(&'a Arc<Self>)) {
+        match self.child_inputs(|child| child) {
+            ChildInputs::Leaf => {}
+            ChildInputs::One(child) => f(child),
+            ChildInputs::Pair(first, second) => { f(first); f(second); }
         }
     }
 
