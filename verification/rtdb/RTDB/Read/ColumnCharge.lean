@@ -13,6 +13,21 @@ def within (base size start width : Nat) : Prop :=
 def funded (bytes reserved : Nat) : Prop :=
   ∀ index < bytes, index < reserved
 
+/-- The first row exists independently of the number of columns. -/
+def firstArgument (rows : Nat) : Prop := 1 ≤ rows
+
+/-- Every argument in the first row needs a full output slot. -/
+def argumentSlots (count width : Nat) : Nat := width * count
+
+theorem first_row_slot_covered {rows count width i : Nat} (present : firstArgument rows) (inside : i < count) :
+    0 < rows ∧ within 0 (argumentSlots count width) (width * i) width := by
+  refine ⟨present, ?_⟩
+  intro offset bound
+  have fits := Nat.mul_le_mul_left width (Nat.succ_le_of_lt inside)
+  rw [Nat.mul_succ] at fits
+  unfold argumentSlots
+  omega
+
 /-- Each retained page owns a source slot and a copy of the logical type. -/
 def listSpans (pages slot logical spans : Nat) : Nat :=
   spans + (pages * slot + pages * logical + 1024)

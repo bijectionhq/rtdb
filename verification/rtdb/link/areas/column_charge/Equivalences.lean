@@ -5,6 +5,25 @@ namespace RTDB.Link.column_charge
 
 open RTDB.Read.ColumnCharge
 
+theorem link_has_first_row (rows : Nat) :
+    has_first_row rows ↔ firstArgument rows := by
+  unfold has_first_row firstArgument
+  omega
+
+theorem link_all_of_spec (count width : Nat) :
+    all_of_spec count width = argumentSlots count width := by
+  unfold all_of_spec argumentSlots
+  exact Nat.mul_comm count width
+
+theorem argument_in_first_row {rows count width i : Nat} (present : has_first_row rows) (inside : i < count) :
+    0 < rows ∧ within 0 (all_of_spec count width) (width * i) width := by
+  rw [link_all_of_spec]
+  exact first_row_slot_covered ((link_has_first_row rows).mp present) inside
+
+#print axioms link_has_first_row
+#print axioms link_all_of_spec
+#print axioms argument_in_first_row
+
 theorem link_list_span_bytes (pages slot logical spans : Nat) :
     list_span_bytes pages slot logical spans = listSpans pages slot logical spans := by
   simp [list_span_bytes, listSpans, Nat.mul_add]

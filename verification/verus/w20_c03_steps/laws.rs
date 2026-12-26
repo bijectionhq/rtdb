@@ -19,6 +19,15 @@ fn replays_keep_failures_out_of_the_answer_cache(result: Result<bool, u64>) {
     }
 }
 
+/// Reserving one row charges exactly its slots regardless of how many later rows the batch holds.
+fn first_row_charge_ignores_later_rows(rows: usize, count: usize, width: usize) {
+    let first = arguments_step::first_row_charge(rows, count, width);
+    let single = arguments_step::first_row_charge(1, count, width);
+    assert(rows > 0 ==> first == single);
+    assert(rows == 0 ==> first is Empty);
+    assert(single is Overflow <==> count * width > usize::MAX);
+}
+
 /// A retained type list charges the same slots as a row plus its fixed overhead.
 /// Either the product or the subsequent addition can overflow.
 fn both_counts_agree_on_what_has_an_address(count: usize, width: usize) {

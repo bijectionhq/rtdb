@@ -19395,6 +19395,7 @@
         "rtdb_columnar::apply::apply_step::vector_charge": "rust/crates/columnar/src/apply/apply_step.rs",
         "rtdb_columnar::arguments_step::all_of": "rust/crates/columnar/src/arguments_step.rs",
         "rtdb_columnar::arguments_step::batch_breach": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::first_row_charge": "rust/crates/columnar/src/arguments_step.rs",
         "rtdb_columnar::arguments_step::has_first_row": "rust/crates/columnar/src/arguments_step.rs",
         "rtdb_columnar::arguments_step::list_bytes": "rust/crates/columnar/src/arguments_step.rs",
         "rtdb_columnar::arguments_step::plus": "rust/crates/columnar/src/arguments_step.rs",
@@ -19997,6 +19998,18 @@
           "file": "rust/crates/columnar/src/column_presence.rs",
           "find": "if !masked && source_union { None } else { Some(masked) }",
           "replace": "Some(masked)"
+        },
+        "empty_argument_row_takes_slots": {
+          "function": "rtdb_columnar::arguments_step::first_row_charge",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
+          "find": "if !has_first_row(rows) { return RowCharge::Empty; }",
+          "replace": "if !has_first_row(rows) { return RowCharge::Slots(0); }"
+        },
+        "argument_rows_instead_of_columns": {
+          "function": "rtdb_columnar::arguments_step::first_row_charge",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
+          "find": "match all_of(count, width) {",
+          "replace": "match all_of(rows, width) {"
         },
         "argument_charge_ignores_increment": {
           "function": "rtdb_columnar::arguments_step::plus",

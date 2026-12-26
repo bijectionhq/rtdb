@@ -5,6 +5,7 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (rows > 0)))]
+// lean-link: column_charge = RTDB.Read.ColumnCharge.firstArgument
 pub(crate) fn has_first_row(rows: usize) -> bool { rows != 0 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (rows > limit)))]
@@ -22,11 +23,41 @@ pub(crate) const fn single_row_limits() -> (usize, usize) { (1, 65_535) }
 ))]
 pub(crate) fn plus(held: usize, extra: usize) -> Option<usize> { held.checked_add(extra) }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: column_charge = RTDB.Read.ColumnCharge.argumentSlots
+pub open spec fn all_of_spec(count: nat, width: nat) -> nat {
+    count * width
+}
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> count * width <= usize::MAX,
-    out matches Some(n) ==> n == count * width,
+    out is Some <==> all_of_spec(count as nat, width as nat) <= usize::MAX,
+    out matches Some(n) ==> n == all_of_spec(count as nat, width as nat),
 ))]
 pub(crate) fn all_of(count: usize, width: usize) -> Option<usize> { count.checked_mul(width) }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum RowCharge {
+    Empty,
+    Overflow,
+    Slots(usize),
+}
+
+/// A missing first row takes precedence over an unaddressable output vector.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Empty <==> rows == 0,
+    out is Overflow <==> rows > 0 && count * width > usize::MAX,
+    out is Slots <==> rows > 0 && count * width <= usize::MAX,
+    out matches RowCharge::Slots(bytes) ==> bytes == count * width,
+))]
+pub(crate) fn first_row_charge(rows: usize, count: usize, width: usize) -> RowCharge {
+    if !has_first_row(rows) { return RowCharge::Empty; }
+    match all_of(count, width) {
+        None => RowCharge::Overflow,
+        Some(bytes) => RowCharge::Slots(bytes),
+    }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> held + 8 * size + overhead <= usize::MAX,
@@ -74,6 +105,15 @@ pub(crate) fn list_bytes(spare: usize, width: usize) -> Option<usize> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_row_precedes_slot_overflow_and_zero_arguments_cost_no_slots() {
+        assert!(matches!(first_row_charge(0, usize::MAX, 2), RowCharge::Empty));
+        assert!(matches!(first_row_charge(1, usize::MAX, 2), RowCharge::Overflow));
+        assert!(matches!(first_row_charge(2, 1, usize::MAX), RowCharge::Slots(usize::MAX)));
+        assert!(matches!(first_row_charge(1, 0, usize::MAX), RowCharge::Slots(0)));
+        assert!(matches!(first_row_charge(4, 3, 8), RowCharge::Slots(24)));
+    }
 
     #[test]
     fn metadata_and_fields_pay_their_own_overhead() {

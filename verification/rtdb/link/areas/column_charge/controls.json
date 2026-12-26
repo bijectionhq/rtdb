@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_singleton_has_no_first_row",
+    "file": "rust/crates/columnar/src/arguments_step.rs",
+    "find": "out == (rows > 0)",
+    "replace": "out == (rows > 1)",
+    "theorem": "link_has_first_row"
+  },
+  {
+    "name": "one_argument_slot_covers_the_row",
+    "file": "rust/crates/columnar/src/arguments_step.rs",
+    "find": "    count * width\n}",
+    "replace": "    width\n}",
+    "theorem": "link_all_of_spec"
+  },
+  {
     "name": "gather_charges_a_single_position",
     "file": "rust/crates/columnar/src/batch_step.rs",
     "find": "rows * pick + width * position",

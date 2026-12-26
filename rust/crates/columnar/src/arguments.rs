@@ -13,7 +13,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{FundedBatch, arguments_step, batch_step::{ArgumentAdmission, admit_arguments}, from_field};
+use crate::{FundedBatch, arguments_step::{self, RowCharge}, batch_step::{ArgumentAdmission, admit_arguments}, from_field};
 
 const INVALID_ARGUMENTS: Code = Code::new(
     "rtdb.columnar/invalid-arguments",
@@ -203,14 +203,13 @@ pub fn reserve_first_query_row(
     width: usize,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Arc<MemoryReservation>> {
-    if !arguments_step::has_first_row(batch.num_rows()) {
-        return Err(Anomaly::from_code(
-            INVALID_ARGUMENTS,
-            "Query parameter batch has no rows",
-        ));
-    }
+    let slots = match arguments_step::first_row_charge(batch.num_rows(), width, std::mem::size_of::<Value>()) {
+        RowCharge::Empty => return Err(Anomaly::from_code(INVALID_ARGUMENTS, "Query parameter batch has no rows")),
+        RowCharge::Overflow => return Err(allocation_size_overflow()),
+        RowCharge::Slots(bytes) => bytes,
+    };
     let bound = batch.schema_ref().fields().iter().zip(batch.columns()).try_fold(
-        arguments_step::all_of(width, std::mem::size_of::<Value>()).ok_or_else(allocation_size_overflow)?,
+        slots,
         |bytes, (field, array)| {
             arguments_step::plus(bytes, crate::estimate_read_value_bytes(field, array.as_ref(), 0)?)
                 .ok_or_else(allocation_size_overflow)

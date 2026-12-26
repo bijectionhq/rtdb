@@ -63,6 +63,8 @@
     "proof::arguments_step::all_of": "rust/crates/columnar/src/arguments_step.rs",
     "proof::arguments_step::list_bytes": "rust/crates/columnar/src/arguments_step.rs",
     "proof::arguments_step::has_first_row": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::first_row_charge": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::laws::first_row_charge_ignores_later_rows": "verification/verus/w20_c03_steps/laws.rs",
     "proof::replay_step::generation_of": "rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs",
     "proof::laws::a_comparison_has_no_first_side": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::a_capped_sum_may_be_taken_in_parts": "verification/verus/w20_c03_steps/laws.rs",
@@ -96,6 +98,16 @@
       "defect": "A caller supplies a default verdict in place of the comparison result.",
       "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"comparison::finish::<u64, u64>(result)","replace":"comparison::finish::<u64, u64>(Ok(true))"}],
       "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"replays_keep_failures_out_of_the_answer_cache","category":"assertion failed"}]
+    },
+    "empty_argument_row_takes_slots": {
+      "defect": "The missing row is mistaken for a present row with no arguments.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "if !has_first_row(rows) { return RowCharge::Empty; }", "replace": "if !has_first_row(rows) { return RowCharge::Slots(0); }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "first_row_charge", "category": "postcondition not satisfied"}]
+    },
+    "argument_rows_instead_of_columns": {
+      "defect": "The reservation counts rows in place of argument slots.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "match all_of(count, width) {", "replace": "match all_of(rows, width) {"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "first_row_charge", "category": "postcondition not satisfied"}]
     },
     "list_framing_charged_twice": {
       "defect": "Retaining the unused slots adds two list headers.",
