@@ -56582,6 +56582,7 @@
         "rtdb_query_operators::sort::order_step::joins_types": "rust/crates/query-operators/src/sort/order_step.rs",
         "rtdb_query_operators::sort::order_step::no_legs": "rust/crates/query-operators/src/sort/order_step.rs",
         "rtdb_query_operators::sort::order_step::refuses": "rust/crates/query-operators/src/sort/order_step.rs",
+        "rtdb_query_operators::sort::order_step::scalar_class": "rust/crates/query-operators/src/sort/order_step.rs",
         "rtdb_query_operators::sort::order_step::stands_after": "rust/crates/query-operators/src/sort/order_step.rs",
         "rtdb_query_operators::sort::order_step::with_leg": "rust/crates/query-operators/src/sort/order_step.rs"
       },
@@ -59258,6 +59259,12 @@
           "file": "rust/crates/query-operators/src/sort/order_step.rs",
           "find": "matches!(class, LegClass::Refusing)",
           "replace": "matches!(class, LegClass::Plain)"
+        },
+        "w21_c07_order_scalar_class": {
+          "function": "rtdb_query_operators::sort::order_step::scalar_class",
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "S::U32 | S::U64 => LegClass::Exact,",
+          "replace": "S::U32 => LegClass::Exact,"
         },
         "w21_c07_order_stands_after": {
           "function": "rtdb_query_operators::sort::order_step::stands_after",

@@ -19226,6 +19226,9 @@ rust/crates/query-operators/src/sort/flat_order.rs	w21_c19_steps	verus	keep	r-w1
 rust/crates/query-operators/src/sort/flat_order_step.rs	w21_c19_steps	verus	keep	r-w1-core	W21-C19: Pure steps for database end statements, member reads, flat sort words, scan fragments, census timelines and row address histories. (w21_c19_steps)	design	active
 rust/crates/query-operators/src/sort/mod.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	inferred	active
 rust/crates/query-operators/src/sort/order_step.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/query-operators/src/sort/sort_step.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Partial sort eligibility after adding a fallible leg.	design	active
+rust/crates/value/src/logical/scalar_type.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Scalar keys used in partial sorting.	design	active
+rust/crates/value/src/logical/time_unit.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Units carried by temporal sort keys.	design	active
 rust/crates/query-operators/src/sort/top_k.rs	w21_c12_steps	verus	keep	r-w1-core	W21-C12: Top-K selection, recovery buckets, keyring fields, retained histories, restore orders and union counts. (w21_c12_steps)	inferred	active
 rust/crates/query-operators/src/sort/top_k/top_k_step.rs	w21_c12_steps	verus	keep	r-w4-query	Top-K selection growth, worker sort words, occurrence order, source custody and run settlement (w21_c12_steps)	design	active
 rust/crates/query-scan/src/fragment.rs	w21_c19_steps	verus	keep	r-w1-core	W21-C19: Pure steps for database end statements, member reads, flat sort words, scan fragments, census timelines and row address histories. (w21_c19_steps)	inferred	active

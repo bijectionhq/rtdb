@@ -1,7 +1,7 @@
 //! Laws over the steps of a sort, a nested column, a set of anchors, a counter address and a key cell.
 
-use crate::{address::{self, Address}, flat_keys_step, order_step, trust_step};
 use crate::{address::Tenure, counter_identity::{Problem, read_identity, write_identity}, fence::{FenceActor, actors_are_ordered}};
+use crate::{address::{self, Address}, flat_keys_step, logical::ScalarType, order_step, sort_step, trust_step};
 use std::cmp::Ordering;
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_division_less_than_divisor}, prelude::*, std_specs::cmp::OrdSpec};
 
@@ -24,6 +24,14 @@ fn counter_identity_round_trip(
         }
     }
     out
+}
+
+/// Even one fallible scalar rules out discarding the tail of a partially sorted block.
+fn fallible_keys_keep_the_whole_input(legs: order_step::Legs, ty: &ScalarType) -> (partial: bool)
+    ensures ((*ty) is Uri || (*ty) is Interval || (*ty) is IntervalMonthDayMicro) ==> !partial,
+{
+    let next = order_step::with_leg(legs, order_step::scalar_class(ty));
+    sort_step::consistent(next.may_refuse, next.exact, next.inexact)
 }
 
 /// The classes of a type do not depend on the order in which its legs are read.

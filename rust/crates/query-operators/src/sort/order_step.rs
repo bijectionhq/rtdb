@@ -5,12 +5,14 @@
 #![allow(unexpected_cfgs)]
 
 use std::cmp::Ordering;
+use rtdb_value::logical::ScalarType;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// What a comparison does with the values of one leg of a key type.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum LegClass {
     /// It can refuse two of them.
     Refusing,
@@ -23,6 +25,7 @@ pub(crate) enum LegClass {
 
 /// The classes that the legs of a key type have between them.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Legs {
     pub(crate) may_refuse: bool,
     pub(crate) exact: bool,
@@ -40,6 +43,23 @@ pub(crate) open spec fn joined(legs: Legs, class: LegClass) -> Legs {
     }
 }
 
+}
+
+/// Partial sorting excludes fallible comparisons and keys that mix integer and other numeric legs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Refusing <==> ((*ty) is Interval || (*ty) is IntervalMonthDayMicro || (*ty) is Uri),
+    out is Exact <==> ((*ty) is I8 || (*ty) is I16 || (*ty) is I32 || (*ty) is I64
+        || (*ty) is U8 || (*ty) is U16 || (*ty) is U32 || (*ty) is U64),
+    out is Inexact <==> ((*ty) is F16 || (*ty) is F32 || (*ty) is F64 || (*ty) is Decimal),
+))]
+pub(crate) fn scalar_class(ty: &ScalarType) -> LegClass {
+    use rtdb_value::logical::ScalarType as S;
+    match ty {
+        S::Interval(_) | S::IntervalMonthDayMicro | S::Uri => LegClass::Refusing,
+        S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 => LegClass::Exact,
+        S::F16 | S::F32 | S::F64 | S::Decimal { .. } => LegClass::Inexact,
+        _ => LegClass::Plain,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> class is Refusing))]

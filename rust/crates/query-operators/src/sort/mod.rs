@@ -116,7 +116,7 @@ impl KeyTypes {
 }
 /// Whether comparing keys of these types is a total preorder that never fails.
 /// Only then does the stable sort of a block's first rows and the remaining input place first what a stable sort of everything does.
-/// Interval comparisons can refuse months, so they are left out.
+/// URI and interval comparisons can refuse, so they are left out.
 /// Numbers of every type compare by their exact values, so a key that mixes integers with other numbers is a total preorder too. It is left out here, and such a sort reads all its input.
 fn orders_consistently(types: &[LogicalType]) -> bool {
     types.iter().all(|ty| {
@@ -125,12 +125,9 @@ fn orders_consistently(types: &[LogicalType]) -> bool {
     })
 }
 fn leg_class(leg: &LogicalType) -> order_step::LegClass {
-    use {order_step::LegClass, rtdb_value::logical::ScalarType as S};
     match leg {
-        LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro | S::Uri) => LegClass::Refusing,
-        LogicalType::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64) => LegClass::Exact,
-        LogicalType::Scalar(S::F16 | S::F32 | S::F64 | S::Decimal { .. }) => LegClass::Inexact,
-        _ => LegClass::Plain,
+        LogicalType::Scalar(ty) => order_step::scalar_class(ty),
+        _ => order_step::LegClass::Plain,
     }
 }
 fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {
@@ -145,6 +142,18 @@ pub fn sort_size_error() -> rtdb_value::error::Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mixed_numeric_key_blocks_partial_sort_in_either_leg_order() {
+        let integer = LogicalType::Scalar(ScalarType::U64);
+        let float = LogicalType::Scalar(ScalarType::F32);
+        assert!(!orders_consistently(&[integer.join(&float)]));
+        assert!(!orders_consistently(&[float.join(&integer)]));
+        assert!(orders_consistently(&[integer, float]));
+        assert!(orders_consistently(&[LogicalType::Scalar(ScalarType::I16).maybe()]));
+        assert!(!orders_consistently(&[LogicalType::Scalar(ScalarType::Uri).maybe()]));
+        assert!(!orders_consistently(&[LogicalType::Scalar(ScalarType::IntervalMonthDayMicro)]));
+    }
 
     #[test]
     fn ordinal_merge_compares_the_right_half_first_and_keeps_stable_ties() {

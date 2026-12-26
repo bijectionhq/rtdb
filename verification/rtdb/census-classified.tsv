@@ -21647,12 +21647,13 @@ rust/crates/query-operators/src/sort/mod.rs	declared	shell	asks the plan for key
 rust/crates/query-operators/src/sort/mod.rs	logical_type	shell	projects the observed logical type or asks the decoded value
 rust/crates/query-operators/src/sort/mod.rs	new	shell	reserves the bounded type cache and constructs its empty state
 rust/crates/query-operators/src/sort/mod.rs	observe	shell	joins unseen type tuples under checked reservations and applies cache eviction
-rust/crates/query-operators/src/sort/mod.rs	orders_consistently	shell	projects the three scalar type classes for the ordering decision
+rust/crates/query-operators/src/sort/mod.rs	leg_class	shell	Projects a scalar type for scalar_class and maps non-scalar legs to Plain.
+rust/crates/query-operators/src/sort/mod.rs	orders_consistently	shell	Folds each key separately with with_leg and passes its flags to consistent.
 rust/crates/query-operators/src/sort/mod.rs	retained_bytes	shell	dispatches to measured value storage or checked payload sizing
 rust/crates/query-operators/src/sort/mod.rs	sort_ordinals	shell	reserves the checked ordinal budget and checks cancellation on comparisons
 rust/crates/query-operators/src/sort/mod.rs	sort_scratch_bytes	shell	passes the native ordinal width to the checked array calculation
 rust/crates/query-operators/src/sort/mod.rs	sort_size_error	shell	constructs the typed error for an unaddressable sort
-rust/crates/query-operators/src/sort/mod.rs	stands_after	shell	maps the fallible comparison to the strict ordering predicate
+rust/crates/query-operators/src/sort/mod.rs	stands_after	shell	passes the successful comparison to order_step::stands_after
 rust/crates/query-operators/src/sort/mod.rs	type_bytes	shell	folds retained sizes into the checked array charge
 rust/crates/query-operators/src/sort/mod.rs	validate	shell	passes each type to sort key validation
 rust/crates/query-operators/src/sort/top_k.rs	absent_source	shell	Constructs the typed missing source page anomaly
@@ -34802,9 +34803,6 @@ rust/crates/query-operators/src/sort/flat_order.rs	key_word	shell	dispatches the
 rust/crates/query-operators/src/sort/flat_order.rs	of	shell	maps logical scalar types to their flat column representations
 rust/crates/query-operators/src/sort/flat_order.rs	word	shell	reads the present Arrow cell and applies its scalar order encoding
 rust/crates/query-operators/src/sort/flat_order.rs	words	shell	passes the word comparator to the directed order
-rust/crates/query-operators/src/sort/mod.rs	leg_class	shell	names the class of one scalar type
-rust/crates/query-operators/src/sort/mod.rs	orders_consistently	shell	folds the leg classes with with_leg for the ordering decision
-rust/crates/query-operators/src/sort/mod.rs	stands_after	shell	maps the fallible comparison to the strict ordering step
 rust/crates/query-scan/src/fragment.rs	decode_wire	shell	checks the format tag and portability around typed CBOR decoding
 rust/crates/query-scan/src/fragment.rs	encode_wire	shell	checks predicate portability and writes tagged CBOR into charged storage
 rust/crates/query-scan/src/fragment.rs	evaluate_fragment_batches	shell	checks the snapshot and transaction before opening and encoding batches

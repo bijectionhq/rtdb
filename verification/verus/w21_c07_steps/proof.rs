@@ -3,6 +3,14 @@
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed;
 
+#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+pub mod time_unit;
+#[path = "../../../rust/crates/value/src/logical/scalar_type.rs"]
+pub mod scalar_type;
+pub mod logical {
+    pub use crate::{scalar_type::{IntervalUnit, ScalarType}, time_unit::TimeUnit};
+}
+
 #[path = "../../../rust/crates/value/src/lex.rs"]
 pub mod lex;
 #[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
@@ -42,6 +50,8 @@ mod nested_step;
 mod flat_keys_step;
 #[path = "../../../rust/crates/query-operators/src/sort/order_step.rs"]
 mod order_step;
+#[path = "../../../rust/crates/query-operators/src/sort/sort_step.rs"]
+mod sort_step;
 #[path = "../../../rust/crates/identity/src/trust/trust_step.rs"]
 mod trust_step;
 

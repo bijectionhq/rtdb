@@ -20,6 +20,7 @@
     "proof::counter_identity::write_identity": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs",
     "proof::counter_identity::read_identity": "rust/crates/adapter-api/src/typed/owner_counter/identity.rs",
     "proof::laws::counter_identity_round_trip": "verification/verus/w21_c07_steps/laws.rs",
+    "proof::order_step::scalar_class": "rust/crates/query-operators/src/sort/order_step.rs",
     "proof::order_step::refuses": "rust/crates/query-operators/src/sort/order_step.rs",
     "proof::order_step::is_exact": "rust/crates/query-operators/src/sort/order_step.rs",
     "proof::order_step::is_inexact": "rust/crates/query-operators/src/sort/order_step.rs",
@@ -63,6 +64,7 @@
     "proof::address::Tenure::eq": "rust/crates/typed/src/owner_counter/address.rs",
     "proof::address::Tenure::partial_cmp": "rust/crates/typed/src/owner_counter/address.rs",
     "proof::address::Tenure::cmp": "rust/crates/typed/src/owner_counter/address.rs",
+    "proof::laws::fallible_keys_keep_the_whole_input": "verification/verus/w21_c07_steps/laws.rs",
     "proof::laws::the_order_of_legs_does_not_count": "verification/verus/w21_c07_steps/laws.rs",
     "proof::laws::a_ruled_out_type_stays_out": "verification/verus/w21_c07_steps/laws.rs",
     "proof::laws::fixed_cells_never_share_a_hash": "verification/verus/w21_c07_steps/laws.rs",
@@ -207,6 +209,45 @@
         "function": "reads_nulls",
         "category": "postcondition not satisfied"
       }]
+    },
+    "w21_c07_order_scalar_class": {
+      "defect": "Forgets the unsigned 64-bit leg of a mixed numeric key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "S::U32 | S::U64 => LegClass::Exact,",
+          "replace": "S::U32 => LegClass::Exact,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "function": "scalar_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c07_order_uri_partial_sort": {
+      "defect": "Both the classifier and the contract allow partial sorting of URI keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "S::IntervalMonthDayMicro | S::Uri => LegClass::Refusing,",
+          "replace": "S::IntervalMonthDayMicro => LegClass::Refusing,"
+        },
+        {
+          "file": "rust/crates/query-operators/src/sort/order_step.rs",
+          "find": "(*ty) is IntervalMonthDayMicro || (*ty) is Uri",
+          "replace": "(*ty) is IntervalMonthDayMicro"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c07_steps/laws.rs",
+          "function": "fallible_keys_keep_the_whole_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_c07_order_refuses": {
       "defect": "Takes legs that can refuse for harmless ones.",
