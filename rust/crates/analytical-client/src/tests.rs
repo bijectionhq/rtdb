@@ -112,6 +112,43 @@ fn a_present_footprint_must_repeat_the_exact_observation_even_for_absence() {
 }
 
 #[test]
+fn a_foreign_reply_cannot_report_a_refusal_or_a_missing_outcome() {
+    let read = request();
+    let deliver = |id: u8, outcome| {
+        let reply = wire::ReadReply { database_id: vec![id; 16].into(), outcome };
+        read.admit_reply(reply.encode_to_vec().into())
+    };
+    let refusal = Some(Outcome::Refusal(wire::Refusal {
+        reason: Some(Reason::ReadOvertaken(wire::Empty {})),
+        effect: wire::refusal::Effect::NotApplied as i32,
+        ..Default::default()
+    }));
+    assert_eq!(deliver(8, refusal.clone()), Err(ReadError::SelectionUnavailable));
+    assert_eq!(deliver(8, None), Err(ReadError::SelectionUnavailable));
+    assert_eq!(deliver(7, refusal), Err(ReadError::ErasedSinceBasis));
+    assert_eq!(deliver(7, None), Err(ReadError::Protocol("ReadReply has no outcome")));
+}
+
+#[test]
+fn witness_and_shape_checks_precede_exposing_the_rows_payload() {
+    let mut invalid = page(Base(3));
+    rows(&mut invalid).arrow_ipc = Bytes::new();
+    assert_eq!(admit(invalid), Err(ReadError::Protocol("invalid PrimaryRows answer")));
+    let mut count = page(Base(3));
+    count.answers[0].answer = Some(Answer::Count(7));
+    assert_eq!(admit(count.clone()), Err(ReadError::Protocol("expected a Rows answer")));
+    count.answers[0].summary_footprint.as_mut().unwrap().dependency =
+        Some(wire::read_footprint::Dependency::Unwitnessed(wire::Empty {}));
+    assert_eq!(admit(count), Err(ReadError::Protocol("PrimaryRows returned an unwitnessed footprint")));
+    let mut valid = page(Base(3));
+    let after = TypedKeyset { values: vec![TypedValue::Binary(vec![1, 0])] };
+    rows(&mut valid).resume = Some((&after).into());
+    let payload = admit(valid).unwrap().answer;
+    assert_eq!(payload.arrow_ipc, Bytes::from_static(b"ipc"));
+    assert_eq!(payload.resume, Some(after));
+}
+
+#[test]
 fn another_cut_unread_fields_and_incomplete_or_ranked_answers_are_refused() {
     for database_id in [vec![7; 15], vec![7; 17], vec![8; 16]] {
         let reply = wire::ReadReply { database_id: database_id.into(), outcome: None };

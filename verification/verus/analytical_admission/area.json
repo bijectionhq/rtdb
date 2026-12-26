@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::reply_step::answer": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::envelope": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::refusal_step::status": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::reply_step::within_budget": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::one_page": "rust/crates/analytical-client/src/admission/reply_step.rs",
@@ -26,6 +28,91 @@
     "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs"
   },
   "controls": {
+    "unwitnessed_rows_escape": {
+      "defect": "A Rows payload bypasses the witness agreement required of every answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "if !witnessed {",
+          "replace": "if !witnessed && rows.is_none() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ranked_resume_is_not_projected": {
+      "defect": "Ignoring the ranked continuation exposes otherwise usable bytes as PrimaryRows.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "primary_rows(rows.bytes, rows.ranked_resume, rows.ranked_meta)",
+          "replace": "primary_rows(rows.bytes, false, rows.ranked_meta)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_outcome_is_exposed": {
+      "defect": "A foreign page or refusal is treated as an answer to this read.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "if !same_database(received, requested) {",
+          "replace": "if !same_database(received, requested) && outcome.is_none() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_outcome_masks_mismatch": {
+      "defect": "An absent outcome reports a protocol error before checking the addressed database.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "if !same_database(received, requested) {",
+          "replace": "if !same_database(received, requested) && outcome.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_uses_request_twice": {
+      "defect": "An addressed reply can splice in a cut from another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "let database_matches = same_database(database, request);",
+          "replace": "let database_matches = same_database(request, request);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "select_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "missing_object_is_not_a_lost_cut": {
       "defect": "A missing object is reported as an unavailable selection.",
       "mutate": [

@@ -11,7 +11,7 @@ use crate::{
 };
 
 mod reply_step;
-use reply_step::Selection;
+use reply_step::{Answer, Envelope, Selection};
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 
@@ -43,20 +43,17 @@ impl TypedReadRequest {
             return Err(Protocol("ReadReply exceeds the analytical decoder's bounds"));
         }
         let reply = wire::ReadReply::decode(bytes).map_err(|_| Protocol("invalid ReadReply"))?;
-        if !reply_step::same_database(reply.database_id.as_ref(), &self.database_id) {
-            return Err(ReadError::SelectionUnavailable);
-        }
-        let page = match reply.outcome {
-            Some(Outcome::Page(page)) => page,
-            Some(Outcome::Refusal(refusal)) => return Err(ReadError::from(refusal)),
-            None => return Err(Protocol("ReadReply has no outcome")),
+        let page = match reply_step::envelope(reply.database_id.as_ref(), &self.database_id, reply.outcome) {
+            Envelope::Foreign => return Err(ReadError::SelectionUnavailable),
+            Envelope::Missing => return Err(Protocol("ReadReply has no outcome")),
+            Envelope::Addressed(Outcome::Page(page)) => page,
+            Envelope::Addressed(Outcome::Refusal(refusal)) => return Err(ReadError::from(refusal)),
         };
         if !reply_step::one_page(page.complete, page.speculative.is_some(), page.audit.is_some(), page.answers.len()) {
             return Err(Protocol("expected one complete, committed PrimaryRows answer"));
         }
         let cut = page.cut.as_ref().ok_or(Protocol("missing cut"))?.told().map_err(|_| Protocol("invalid cut"))?;
-        let same_database = reply_step::same_database(&cut.database, &self.database_id);
-        match reply_step::select_cut(same_database, cut.position, self.at, cut.time_micros.is_some()) {
+        match reply_step::select_cut(&cut.database, &self.database_id, cut.position, self.at, cut.time_micros.is_some()) {
             Selection::Unavailable => return Err(ReadError::SelectionUnavailable),
             Selection::TimedGenesis => return Err(Protocol("genesis cannot have a commit time")),
             Selection::Exact => {}
@@ -70,22 +67,29 @@ impl TypedReadRequest {
             .map_err(|_| Protocol("missing or insufficient custody observation"))?;
         check_footprints(&page).map_err(Protocol)?;
         let answer = page.answers.into_iter().next().ok_or(Protocol("missing PrimaryRows answer"))?;
-        if !answer.agrees_on_witness(false) {
-            return Err(Protocol("PrimaryRows returned an unwitnessed footprint"));
-        }
-        let Some(wire::answer::Answer::Rows(rows)) = answer.answer else {
-            return Err(Protocol("expected a Rows answer"));
+        let witnessed = answer.agrees_on_witness(false);
+        let rows = match answer.answer {
+            Some(wire::answer::Answer::Rows(rows)) => Some(reply_step::Rows {
+                bytes: rows.arrow_ipc.len(),
+                ranked_resume: rows.ranked_resume.is_some(),
+                ranked_meta: rows.ranked_meta.is_some(),
+                payload: (rows.arrow_ipc, rows.resume),
+            }),
+            _ => None,
         };
-        if !reply_step::primary_rows(rows.arrow_ipc.len(), rows.ranked_resume.is_some(), rows.ranked_meta.is_some()) {
-            return Err(Protocol("invalid PrimaryRows answer"));
-        }
-        let resume = rows.resume.map(resume).transpose()?;
+        let (arrow_ipc, cursor) = match reply_step::answer(witnessed, rows) {
+            Answer::Unwitnessed => return Err(Protocol("PrimaryRows returned an unwitnessed footprint")),
+            Answer::WrongShape => return Err(Protocol("expected a Rows answer")),
+            Answer::Invalid => return Err(Protocol("invalid PrimaryRows answer")),
+            Answer::Usable(payload) => payload,
+        };
+        let resume = cursor.map(resume).transpose()?;
         if let Some(next) = &resume {
             primary_keyset_strictly_advances(self.primary_rows.after.as_ref(), next)?;
         }
         Ok(TypedReadPage {
             cut, edep_evidence, complete: page.complete,
-            answer: TypedRowsAnswer { arrow_ipc: rows.arrow_ipc, resume },
+            answer: TypedRowsAnswer { arrow_ipc, resume },
         })
     }
 }
@@ -155,9 +159,11 @@ mod tests {
 
     #[test]
     fn selection_mismatch_precedes_genesis_validation() {
-        assert!(matches!(select_cut(false, 0, 0, true), Selection::Unavailable));
-        assert!(matches!(select_cut(true, 0, 1, true), Selection::Unavailable));
-        assert!(matches!(select_cut(true, 0, 0, true), Selection::TimedGenesis));
-        assert!(matches!(select_cut(true, 0, 0, false), Selection::Exact));
+        let selected = &[7; 16];
+        assert!(matches!(select_cut(&[8; 16], selected, 0, 0, true), Selection::Unavailable));
+        assert!(matches!(select_cut(&[], &[], 0, 0, false), Selection::Unavailable));
+        assert!(matches!(select_cut(selected, selected, 0, 1, true), Selection::Unavailable));
+        assert!(matches!(select_cut(selected, selected, 0, 0, true), Selection::TimedGenesis));
+        assert!(matches!(select_cut(selected, selected, 0, 0, false), Selection::Exact));
     }
 }

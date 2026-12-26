@@ -1,16 +1,20 @@
-use crate::{lex, reply_step::{Selection, advances, same_database, select_cut}};
+use crate::{lex, reply_step::{Envelope, Selection, advances, envelope, select_cut}};
 use vstd::prelude::*;
 
 verus! {
 
 /// An exact selection cannot splice a cut from another database into an admitted envelope.
-fn exact_identity(request: &[u8], envelope: &[u8], cut: &[u8], position: u64, requested: u64, timed: bool) {
-    let addressed = same_database(envelope, request);
-    let matches_cut = same_database(cut, request);
-    let selection = select_cut(matches_cut, position, requested, timed);
-    if addressed && matches!(selection, Selection::Exact) {
-        assert(envelope@ == cut@ && cut@ == request@ && request@.len() == 16);
-        assert(position == requested && (position > 0 || !timed));
+fn exact_identity<T>(
+    request: &[u8], received: &[u8], outcome: Option<T>, cut: &[u8], position: u64, requested: u64, timed: bool,
+) {
+    let reply = envelope(received, request, outcome);
+    let selection = select_cut(cut, request, position, requested, timed);
+    if let Envelope::Addressed(value) = reply {
+        assert(outcome == Some(value));
+        if matches!(selection, Selection::Exact) {
+            assert(received@ == cut@ && cut@ == request@ && request@.len() == 16);
+            assert(position == requested && (position > 0 || !timed));
+        }
     }
 }
 

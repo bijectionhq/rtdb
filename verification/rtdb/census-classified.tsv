@@ -2016,6 +2016,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	sealed_read_page	shell	exact_c
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_registry_changed	shell	checks the prefix, passes follows and is_new_pin to replacement_fits, then dispatches the cut proof
 rust/crates/adapter-server/src/verbs/directory.rs	taken_census	shell	head_stands, contents_stand and the checks of the cut decide
 rust/crates/adapter-server/src/verbs/directory.rs	totals_stand	shell	projects each of the four wire values and its moment into measurement
+rust/crates/analytical-client/src/admission.rs	admit_reply	shell	walks and decodes ReadReply, projects envelope, cut, witness, rows and cursor into the admission steps and maps their verdicts to a typed page or refusal
 rust/crates/analytical-client/src/admission.rs	position	shell	projects binary and timestamp values and arity into cursor_position
 rust/crates/analytical-client/src/admission.rs	primary_keyset_strictly_advances	shell	passes decoded cursor positions to advances and maps refusal to a protocol error
 rust/crates/analytical-client/src/admission.rs	resume	shell	translates binary and timestamp protobuf arms to typed values and reports unsupported arms

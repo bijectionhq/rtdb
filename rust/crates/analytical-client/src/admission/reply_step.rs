@@ -25,8 +25,32 @@ pub(super) fn one_page(complete: bool, speculative: bool, audit: bool, answers: 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> requested@.len() == 16 && received@ == requested@,
 ))]
-pub(super) fn same_database(received: &[u8], requested: &[u8]) -> bool {
+fn same_database(received: &[u8], requested: &[u8]) -> bool {
     received.len() == 16 && matches!(lex::compare(received, requested), Ordering::Equal)
+}
+
+pub(super) enum Envelope<T> {
+    Foreign,
+    Missing,
+    Addressed(T),
+}
+
+/// A foreign envelope cannot supply a refusal or even report a missing outcome for this request.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Foreign <==> requested@.len() != 16 || received@ != requested@,
+        out is Missing <==> requested@.len() == 16 && received@ == requested@ && outcome is None,
+        out is Addressed <==> requested@.len() == 16 && received@ == requested@ && outcome is Some,
+        out matches Envelope::Addressed(value) ==> outcome == Some(value),
+))]
+pub(super) fn envelope<T>(received: &[u8], requested: &[u8], outcome: Option<T>) -> Envelope<T> {
+    if !same_database(received, requested) {
+        return Envelope::Foreign;
+    }
+    match outcome {
+        Some(value) => Envelope::Addressed(value),
+        None => Envelope::Missing,
+    }
 }
 
 /// A certificate is optional. When supplied, it must open a single log.
@@ -49,11 +73,14 @@ pub(super) enum Selection {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Unavailable <==> !database_matches || position != requested,
-        out is TimedGenesis <==> database_matches && position == requested && position == 0 && timed,
-        out is Exact <==> database_matches && position == requested && (position > 0 || !timed),
+        out is Unavailable <==> request@.len() != 16 || database@ != request@ || position != requested,
+        out is TimedGenesis <==> request@.len() == 16 && database@ == request@
+            && position == requested && position == 0 && timed,
+        out is Exact <==> request@.len() == 16 && database@ == request@
+            && position == requested && (position > 0 || !timed),
 ))]
-pub(super) fn select_cut(database_matches: bool, position: u64, requested: u64, timed: bool) -> Selection {
+pub(super) fn select_cut(database: &[u8], request: &[u8], position: u64, requested: u64, timed: bool) -> Selection {
+    let database_matches = same_database(database, request);
     if !database_matches || position != requested {
         Selection::Unavailable
     } else if position == 0 && timed {
@@ -66,8 +93,46 @@ pub(super) fn select_cut(database_matches: bool, position: u64, requested: u64, 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> bytes > 0 && !(ranked_resume || ranked_meta),
 ))]
-pub(super) fn primary_rows(bytes: usize, ranked_resume: bool, ranked_meta: bool) -> bool {
+fn primary_rows(bytes: usize, ranked_resume: bool, ranked_meta: bool) -> bool {
     bytes != 0 && !ranked_resume && !ranked_meta
+}
+
+pub(super) struct Rows<T> {
+    pub(super) bytes: usize,
+    pub(super) ranked_resume: bool,
+    pub(super) ranked_meta: bool,
+    pub(super) payload: T,
+}
+
+pub(super) enum Answer<T> {
+    Unwitnessed,
+    WrongShape,
+    Invalid,
+    Usable(T),
+}
+
+/// Witness agreement precedes shape checks. Only the original Arrow bytes and resume can pass.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Unwitnessed <==> !witnessed,
+        out is WrongShape <==> witnessed && rows is None,
+        out is Invalid <==> witnessed && (rows matches Some(r) && (r.bytes == 0 || r.ranked_resume || r.ranked_meta)),
+        out is Usable <==> witnessed && (rows matches Some(r) && r.bytes > 0 && !r.ranked_resume && !r.ranked_meta),
+        out matches Answer::Usable(value) ==> (rows matches Some(r) && value == r.payload),
+))]
+pub(super) fn answer<T>(witnessed: bool, rows: Option<Rows<T>>) -> Answer<T> {
+    if !witnessed {
+        return Answer::Unwitnessed;
+    }
+    let rows = match rows {
+        Some(rows) => rows,
+        None => return Answer::WrongShape,
+    };
+    if primary_rows(rows.bytes, rows.ranked_resume, rows.ranked_meta) {
+        Answer::Usable(rows.payload)
+    } else {
+        Answer::Invalid
+    }
 }
 
 /// The byte order comes from the storage keys. Only equal keys compare their valid times.
