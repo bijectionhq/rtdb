@@ -29,6 +29,41 @@ theorem maximal_settled_prefix {owed : List Nat} {asked first settled : Nat}
 
 #print axioms maximal_settled_prefix
 
+/-- A durable marker, positive work or an intent without a result requires a log lookup. -/
+def punctureTrace (marked : Bool) (swept : Nat) (unfinished : Bool) : Bool :=
+  marked || decide (0 < swept) || unfinished
+
+inductive PunctureDebt where
+  | clear
+  | record
+  | markerAndRecord
+
+/-- A carried record settles the obligation even if its marker has since disappeared. -/
+def punctureDebt (marked : Bool) (swept : Nat) (unfinished carried : Bool) : PunctureDebt :=
+  if carried then .clear
+  else if marked then .record
+  else if punctureTrace marked swept unfinished then .markerAndRecord
+  else .clear
+
+theorem no_trace_needs_no_lookup {marked unfinished : Bool} {swept : Nat}
+    (absent : punctureTrace marked swept unfinished = false) (carried : Bool) :
+    punctureDebt marked swept unfinished carried = .clear := by
+  cases marked with
+  | false => cases carried <;> simp [punctureDebt, absent]
+  | true => simp [punctureTrace] at absent
+
+/-- Repairing the base marker makes the debt discoverable to the writer.
+Only the separate record for the member's log discharges it. -/
+theorem repair_lost_puncture_marker {swept : Nat} {unfinished : Bool}
+    (work : 0 < swept ∨ unfinished = true) :
+    punctureDebt false swept unfinished false = .markerAndRecord ∧
+    punctureDebt true swept unfinished false = .record ∧
+    ∀ marked : Bool, punctureDebt marked swept unfinished true = .clear := by
+  cases swept <;> cases unfinished <;> simp [punctureDebt, punctureTrace] at work ⊢
+
+#print axioms no_trace_needs_no_lookup
+#print axioms repair_lost_puncture_marker
+
 variable {Unit : Type}
 
 def rewrite (tainted : Unit → Bool) (live : List Unit) : List Unit := live.filter tainted

@@ -21786,11 +21786,23 @@
           "find": "        Some(NamedDeadlines::Held) => false,",
           "replace": "        Some(NamedDeadlines::Held) => true,"
         },
+        "finished_forgets_the_unfinished_pass": {
+          "function": "rtdb_erase_ledger::finished::may_have_punctured",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    marked || swept > 0 || unfinished\n}",
+          "replace": "    marked || swept > 0\n}"
+        },
         "finished_needs_no_claims": {
           "function": "rtdb_erase_ledger::finished::needs_claims",
           "file": "rust/crates/erase-ledger/src/finished.rs",
           "find": "    units > 0 && resolves == 0\n}",
           "replace": "    units > 0 && resolves > 0\n}"
+        },
+        "finished_reopens_a_carried_record": {
+          "function": "rtdb_erase_ledger::finished::puncture_left",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "if carried || !may_have_punctured(marked, swept, unfinished) {",
+          "replace": "if !may_have_punctured(marked, swept, unfinished) {"
         },
         "finished_stalls_below_the_first_debt": {
           "function": "rtdb_erase_ledger::finished::settled_prefix",

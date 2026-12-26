@@ -213,6 +213,7 @@ pub fn is_discharged(claims: bool, members: &[Member]) -> bool {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: finished_erase
 pub enum PunctureLeft {
     Nothing,
     /// The record in the log. The writer finds it by the marker.
@@ -221,20 +222,42 @@ pub enum PunctureLeft {
     MarkerAndRecord,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: finished_erase = RTDB.Erase.Ledger.punctureTrace
+pub open spec fn may_have_punctured_spec(marked: bool, swept: nat, unfinished: bool) -> bool {
+    marked || unfinished || swept > 0
+}
+
+// lean-link: finished_erase = RTDB.Erase.Ledger.punctureDebt
+pub open spec fn puncture_left_spec(marked: bool, swept: nat, unfinished: bool, carried: bool) -> PunctureLeft {
+    if !carried && may_have_punctured_spec(marked, swept, unfinished) {
+        if marked { PunctureLeft::Record } else { PunctureLeft::MarkerAndRecord }
+    } else {
+        PunctureLeft::Nothing
+    }
+}
+}
+
 /// Whether some pass of an erase may have punctured. Each trace is enough: the marker, the work that a pass recorded, or the
 /// intent of an `unfinished` pass, which stopped before it recorded either.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (marked || swept > 0 || unfinished)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == may_have_punctured_spec(marked, swept as nat, unfinished),
+    out == (marked || swept > 0 || unfinished),
+))]
 pub fn may_have_punctured(marked: bool, swept: u64, unfinished: bool) -> bool {
     marked || swept > 0 || unfinished
 }
 
 /// What is left for the log of one database that carries the record, or does not.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        PunctureLeft::Nothing => carried || !(marked || swept > 0 || unfinished),
-        PunctureLeft::Record => marked && !carried,
-        PunctureLeft::MarkerAndRecord => !marked && !carried && (swept > 0 || unfinished),
-    },
+    ensures
+        out == puncture_left_spec(marked, swept as nat, unfinished, carried),
+        match out {
+            PunctureLeft::Nothing => carried || !(marked || swept > 0 || unfinished),
+            PunctureLeft::Record => marked && !carried,
+            PunctureLeft::MarkerAndRecord => !marked && !carried && (swept > 0 || unfinished),
+        },
 ))]
 pub fn puncture_left(marked: bool, swept: u64, unfinished: bool, carried: bool) -> PunctureLeft {
     if carried || !may_have_punctured(marked, swept, unfinished) {
@@ -346,6 +369,17 @@ mod tests {
         for (swept, unfinished) in [(1, false), (0, true)] {
             assert_eq!(puncture_left(false, swept, unfinished, false), PunctureLeft::MarkerAndRecord);
             assert_eq!(puncture_left(true, swept, unfinished, true), PunctureLeft::Nothing);
+        }
+    }
+
+    #[test]
+    fn repairing_a_missing_marker_keeps_the_log_debt_until_the_record_is_carried() {
+        for (swept, unfinished) in [(0, true), (u64::MAX, false), (u64::MAX, true)] {
+            assert_eq!(puncture_left(false, swept, unfinished, false), PunctureLeft::MarkerAndRecord);
+            assert_eq!(puncture_left(true, swept, unfinished, false), PunctureLeft::Record);
+            for marked in [false, true] {
+                assert_eq!(puncture_left(marked, swept, unfinished, true), PunctureLeft::Nothing);
+            }
         }
     }
 }

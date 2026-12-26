@@ -12,5 +12,19 @@
     "find": "settled < first && (settled == asked || settled + 1 == first)",
     "replace": "settled <= first && (settled == asked || settled == first)",
     "theorem": "link_settled_prefix_spec"
+  },
+  {
+    "name": "a_stopped_pass_never_needs_a_lookup",
+    "file": "rust/crates/erase-ledger/src/finished.rs",
+    "find": "    marked || unfinished || swept > 0\n",
+    "replace": "    marked || swept > 0\n",
+    "theorem": "link_may_have_punctured_spec"
+  },
+  {
+    "name": "the_writer_finds_a_record_without_its_marker",
+    "file": "rust/crates/erase-ledger/src/finished.rs",
+    "find": "if marked { PunctureLeft::Record } else { PunctureLeft::MarkerAndRecord }",
+    "replace": "PunctureLeft::Record",
+    "theorem": "link_puncture_left_spec"
   }
 ]

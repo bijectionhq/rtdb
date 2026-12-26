@@ -298,6 +298,23 @@
         }
       ]
     },
+    "a_carried_record_is_owed_again": {
+      "defect": "The writer keeps repairing a puncture that its log already carries.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "if carried || !may_have_punctured(marked, swept, unfinished) {",
+          "replace": "if !may_have_punctured(marked, swept, unfinished) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "puncture_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unsettled_receipt_passes_check": {
       "defect": "A receipt without durable settlement passes validation.",
       "mutate": [
