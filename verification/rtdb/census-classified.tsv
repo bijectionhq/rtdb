@@ -31013,7 +31013,6 @@ rust/crates/typed-memory/src/durable/local.rs	witness_time	shell	folds the witne
 rust/crates/typed-memory/src/durable/maintenance.rs	expiry_page	shell	Reads expired keys and projects the two clocks into expiry_plan, drawing the maintenance key only for its commit case.
 rust/crates/typed-memory/src/durable/writer.rs	answers	shell	publishes the journal record of the newly recorded answers, if the engine gives one
 rust/crates/typed-memory/src/durable/writer.rs	collect	shell	publishes the collection that the engine planned and hands back the raised floor; a refusal of the engine is the answer
-rust/crates/typed-memory/src/durable/writer.rs	decode	shell	Reads the exact field tuple and maps checked_kind to a borrowed effect or its diagnostic.
 rust/crates/typed-memory/src/durable/writer.rs	encode	shell	Writes the derived decision tag and the five borrowed fields in journal order.
 rust/crates/typed-memory/src/durable/writer.rs	end_group	shell	Maps the two finish_turn refusal kinds to the existing journal diagnostics.
 rust/crates/typed-memory/src/durable/writer.rs	fire	shell	publishes the due firing, if the engine gives one; a refusal of the engine is the answer
@@ -31685,7 +31684,7 @@ rust/crates/typed-memory/src/memory/snapshot.rs	other_format	shell	words the ref
 rust/crates/typed-memory/src/memory/snapshot.rs	raise_addresses	shell	puts the read floors, deadlines and expiries into the state
 rust/crates/typed-memory/src/memory/snapshot.rs	reclaimed	shell	removes the cuts below the floor and tells the ledger
 rust/crates/typed-memory/src/memory/snapshot.rs	require_format	shell	reads the magic and format, and asks format_read
-rust/crates/typed-memory/src/memory/snapshot.rs	restore_keys	shell	Reads terminal and target evidence under the family lock and applies only the key action returned by admitted_keys.
+rust/crates/typed-memory/src/memory/snapshot.rs	validate_keys	shell	Projects terminal and target history under the family lock and maps a rejection from admitted_keys to an invalid image.
 rust/crates/typed-memory/src/memory/snapshot.rs	to_bytes	shell	encodes, digests and seals a frozen cut
 rust/crates/typed-memory/src/memory/source.rs	admit	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	admit_empty_range_history	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
@@ -38547,18 +38546,27 @@ rust/crates/typed-memory/src/durable/local/family.rs	create	shell	Locks a new di
 rust/crates/typed-memory/src/durable/local/family.rs	create_root	shell	Creates a database, registers it as a root and keeps it under its id.
 rust/crates/typed-memory/src/durable/local/family.rs	detached	shell	Copies the state once each member is identified.
 rust/crates/typed-memory/src/durable/local/family.rs	encoded	shell	Encodes a roster that roster_is_whole takes, in the form of roster_form.
+rust/crates/typed-memory/src/durable/local/family.rs	erase_status	shell	Forwards the member's durable_erase_status under may_go_on or require_certain for directory reads and maps lookup and availability errors.
 rust/crates/typed-memory/src/durable/local/family.rs	fork	shell	Forks the named parent through the membership and keeps the copy under its id.
 rust/crates/typed-memory/src/durable/local/family.rs	identified	shell	Hands the two ids to is_identified.
+rust/crates/typed-memory/src/durable/local/family.rs	member	shell	Borrows the member under the supplied database identifier.
+rust/crates/typed-memory/src/durable/local/family.rs	observe	shell	Lends a detached snapshot to the read callback.
 rust/crates/typed-memory/src/durable/local/family.rs	open	shell	Reads one sealed image and publishes it again, or publishes what a recovery changed.
 rust/crates/typed-memory/src/durable/local/family.rs	pending_root	shell	Reads the lineage of a database that has pending work, and refuses one that is not registered.
-rust/crates/typed-memory/src/durable/local/family.rs	publish	shell	Runs begin_family before encoding and clears its stop only after directory replacement succeeds.
+rust/crates/typed-memory/src/durable/local/family.rs	progress	shell	Lends the live members to Families::progress and maps its error.
+rust/crates/typed-memory/src/durable/local/family.rs	publish	shell	Runs begin_family and clears its stop only after replace and date_removals succeed. The timing decision in date_removals remains open.
+rust/crates/typed-memory/src/durable/local/family.rs	reclaim	shell	Trims the family at the member's retained floor after the member completes reclamation.
 rust/crates/typed-memory/src/durable/local/family.rs	recover_pending	shell	Progresses one member for each lineage of pending_root and answers owes_turn.
+rust/crates/typed-memory/src/durable/local/family.rs	replace	shell	Seals the encoded image under the directory scope and writes the domain and ciphertext through the directory's replacement operation.
 rust/crates/typed-memory/src/durable/local/family.rs	require_certain	shell	Turns the answer of may_go_on into the typed refusal.
+rust/crates/typed-memory/src/durable/local/family.rs	restore	shell	Lends the selected member to Families::restore and installs any returned copy under its database identifier.
 rust/crates/typed-memory/src/durable/local/family.rs	restored	shell	Reads the form that roster_form gives, and refuses a membership without its keys by needs_no_key.
 rust/crates/typed-memory/src/durable/local/family.rs	retire	shell	Drops the named member from the membership and then from the map.
+rust/crates/typed-memory/src/durable/local/family.rs	root	shell	Projects the root reported by Families::root for the supplied identifier.
 rust/crates/typed-memory/src/durable/local/family.rs	snapshot	shell	Copies the state of an owner that require_certain takes.
 rust/crates/typed-memory/src/durable/local/family.rs	standalone_key	shell	Derives the key of a standalone directory and maps the error of the derivation.
 rust/crates/typed-memory/src/durable/local/family.rs	stop	shell	Stores the answer of stops_at.
+rust/crates/typed-memory/src/durable/local/family.rs	submit	shell	Forwards the request, visibility and clock to Families::submit with the live members and maps its error.
 rust/crates/typed-memory/src/durable/local/family.rs	transaction	shell	Applies the caller to a copy, publishes the copy and keeps it.
 rust/crates/typed-memory/src/durable/local/family.rs	uncertain	shell	Words the error of an owner that has to be opened again.
 rust/crates/typed-memory/src/memory/family/image.rs	ancestor_set	shell	Traverses the stored parent links and refuses cycles or missing ancestors.
@@ -38573,19 +38581,15 @@ rust/crates/typed-memory/src/memory/family/image.rs	read_lineage	shell	Opens the
 rust/crates/typed-memory/src/memory/family/image.rs	validate_family	shell	Checks ledger membership and parent shape before comparing the reconstructed directory.
 rust/crates/typed-memory/src/memory/family/image.rs	validate_members	shell	Compares reopened ancestry, membership, birth and retained heads with the recorded family.
 rust/crates/typed-memory/src/memory/family/image.rs	write_families	shell	Locks each ledger, validates the lineage and encodes its members under the shared row identity.
-rust/crates/typed-memory/src/memory/family/transaction.rs	answer	shell	refuses a request under another key, and passes the rest to replay_ordered
+rust/crates/typed-memory/src/memory/family/transaction.rs	answer	shell	Prepares the bound request for replay and passes replay_ordered and its original ordinals to the caller's projection.
 rust/crates/typed-memory/src/memory/family/transaction.rs	collect_history	shell	transaction_step::is_purge_history decides; reclaims one history, trims the directory and reads the ledger
-rust/crates/typed-memory/src/memory/family/transaction.rs	decided	shell	folds the time that the clock witnesses, stamps and submits
+rust/crates/typed-memory/src/memory/family/transaction.rs	execute	shell	Consumes the admitted order by passing it to the bound issuer with the supplied context.
 rust/crates/typed-memory/src/memory/family/transaction.rs	finish	shell	settles through one turn; at exhaustion lists each pending descendant as deferred
 rust/crates/typed-memory/src/memory/family/transaction.rs	has_pending_progress	shell	reads the ledger under its lock; transaction_step::owes_progress decides
 rust/crates/typed-memory/src/memory/family/transaction.rs	opens	shell	maps the arms of a history window to its lower bound
 rust/crates/typed-memory/src/memory/family/transaction.rs	participant	shell	looks the member up; transaction_step::names_member and check_member decide
 rust/crates/typed-memory/src/memory/family/transaction.rs	progress	shell	transaction_step::settled_any and advanced decide; settles, then collects each history that the ledger names
-rust/crates/typed-memory/src/memory/family/transaction.rs	replayed	shell	maps the retained answer through the ordinals of its request; without them the evidence is unavailable
 rust/crates/typed-memory/src/memory/family/transaction.rs	resolve	shell	has_pending_settlement decides whether finish runs
-rust/crates/typed-memory/src/memory/family/transaction.rs	stamp	shell	passes the held times to fresh_stamp; open callees: fresh_stamp (typed-memory/src/memory/retention.rs)
-rust/crates/typed-memory/src/memory/family/transaction.rs	submit	shell	gives each admission to its own answer
-rust/crates/typed-memory/src/memory/family/transaction.rs	transact	shell	Dispatches prepare to check capacity or fold the incoming witness and lends the member as retry_route permits.
 rust/crates/typed-memory/src/memory/pending.rs	binding	shell	hashes the selection, reader and erase mask that a watermark is sealed for
 rust/crates/typed-memory/src/memory/pending.rs	check_range	shell	names the refusal of a range; pending_step::range_admitted decides
 rust/crates/typed-memory/src/memory/pending.rs	due_visible	shell	asks for the authority of a reaction slot or of its row
@@ -38601,7 +38605,6 @@ rust/crates/typed-memory/src/memory/pending.rs	page_size	shell	names the refusal
 rust/crates/typed-memory/src/memory/pending.rs	pending_deadlines	shell	prepares and reads one page
 rust/crates/typed-memory/src/memory/pending.rs	pending_rows	shell	walks the rows of a range; pending_step::row_step, room and is_full decide
 rust/crates/typed-memory/src/memory/pending.rs	prepare_pending	shell	checks the request and captures the head and mask under the ledger lock
-rust/crates/typed-memory/src/memory/pending.rs	read	shell	gathers one page under the ledger lock; pending_step::disclosed and probe_rows decide what is told and asked for
 rust/crates/typed-memory/src/memory/pending.rs	resumed	shell	opens a sealed watermark; pending_step::resume_stands decides
 rust/crates/typed-memory/src/memory/pending.rs	row_dues	shell	gathers and sorts the dues of one row; pending_step::deferred_due and follows decide
 rust/crates/typed-memory/src/memory/pending.rs	row_visible	shell	finds the table and coordinate of a row; pending_step::coordinate decides
