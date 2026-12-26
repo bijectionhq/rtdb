@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_relative_is_treated_as_the_database_itself",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "    left != right",
+    "replace": "    left == right",
+    "theorem": "link_relative_spec"
+  },
+  {
+    "name": "a_different_founder_proves_kinship",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "    left == right",
+    "replace": "    left != right",
+    "theorem": "link_same_founder_spec"
+  },
+  {
+    "name": "a_pending_attachment_is_ignored",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "    pending || complete",
+    "replace": "    complete",
+    "theorem": "link_attachment_spec"
+  },
+  {
+    "name": "a_fork_must_also_have_moved",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "    route || fork",
+    "replace": "    route && fork",
+    "theorem": "link_departure_spec"
+  },
+  {
     "name": "a_pool_can_ask_itself",
     "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
     "find": "    !own_pool && 0 < works && works <= limit",

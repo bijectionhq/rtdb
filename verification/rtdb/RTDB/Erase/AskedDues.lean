@@ -200,6 +200,26 @@ def entitled (r : Records) (pool asker database : Nat) : Bool :=
   if asker = database then r.departed pool database || r.endedHere database
   else r.holds pool asker && (r.family asker == r.family database)
 
+def otherDatabase (asker database : Nat) : Prop := asker ≠ database
+
+def sharedFounder (first second : Nat) : Prop := first = second
+
+def forkHandoff (attaching attached : Bool) : Bool := attaching || attached
+
+def leftPool (moved handoff : Bool) : Bool := moved || handoff
+
+theorem a_different_asker_needs_the_same_founder (r : Records) (pool asker database : Nat)
+    (other : otherDatabase asker database) :
+    entitled r pool asker database = true ↔
+      r.holds pool asker = true ∧ sharedFounder (r.family asker) (r.family database) := by
+  unfold otherDatabase at other
+  simp [entitled, other, sharedFounder]
+
+theorem a_move_short_circuits_fork_inspection (moved attaching attached : Bool) :
+    leftPool moved (!moved && forkHandoff attaching attached) = true ↔
+      moved = true ∨ attaching = true ∨ attached = true := by
+  cases moved <;> cases attaching <;> cases attached <;> decide
+
 /-- The head is read for an end only in the absence of a route. -/
 def selfEnd (unroutedEnd : Option Bool) : Bool := unroutedEnd == some true
 

@@ -5,6 +5,27 @@ namespace RTDB.Link.asked_dues
 
 open RTDB.Erase
 
+theorem link_relative_spec (asker database : Nat) :
+    relative_spec asker database ↔ AskedDues.otherDatabase asker database := by
+  simp [relative_spec, AskedDues.otherDatabase]
+
+theorem link_same_founder_spec (first second : Nat) :
+    same_founder_spec first second ↔ AskedDues.sharedFounder first second := by
+  simp [same_founder_spec, AskedDues.sharedFounder]
+
+theorem link_attachment_spec (attaching attached : Bool) :
+    attachment_spec attaching attached ↔ AskedDues.forkHandoff attaching attached = true := by
+  simp [attachment_spec, AskedDues.forkHandoff]
+
+theorem link_departure_spec (moved handoff : Bool) :
+    departure_spec moved handoff ↔ AskedDues.leftPool moved handoff = true := by
+  simp [departure_spec, AskedDues.leftPool]
+
+#print axioms link_relative_spec
+#print axioms link_same_founder_spec
+#print axioms link_attachment_spec
+#print axioms link_departure_spec
+
 theorem link_remote_request_spec (ownPool : Bool) (works limit : Nat) :
     remote_request_spec ownPool works limit ↔ AskedDues.remoteRequest ownPool works limit = true := by
   cases ownPool <;> simp [remote_request_spec, AskedDues.remoteRequest, and_assoc]

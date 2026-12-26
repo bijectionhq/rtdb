@@ -26,6 +26,26 @@ pub(crate) enum Review {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: asked_dues = RTDB.Erase.AskedDues.otherDatabase
+pub(crate) open spec fn relative_spec(left: nat, right: nat) -> bool {
+    left != right
+}
+
+// lean-link: asked_dues = RTDB.Erase.AskedDues.sharedFounder
+pub(crate) open spec fn same_founder_spec(left: nat, right: nat) -> bool {
+    left == right
+}
+
+// lean-link: asked_dues = RTDB.Erase.AskedDues.forkHandoff
+pub(crate) open spec fn attachment_spec(pending: bool, complete: bool) -> bool {
+    pending || complete
+}
+
+// lean-link: asked_dues = RTDB.Erase.AskedDues.leftPool
+pub(crate) open spec fn departure_spec(route: bool, fork: bool) -> bool {
+    route || fork
+}
+
 // lean-link: asked_dues = RTDB.Erase.AskedDues.remoteRequest
 pub(crate) open spec fn remote_request_spec(own_pool: bool, works: usize, limit: usize) -> bool {
     !own_pool && 0 < works && works <= limit
@@ -81,7 +101,7 @@ pub(crate) fn remote_request(own_pool: bool, works: usize, limit: usize) -> bool
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> asker != database,
+    ensures out <==> relative_spec(asker as nat, database as nat),
 ))]
 pub(crate) fn relative(asker: u128, database: u128) -> bool {
     asker != database
@@ -114,7 +134,7 @@ pub(crate) fn relative_permitted(kinship: Kinship) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (moved || attached),
+    ensures out <==> departure_spec(moved, attached),
 ))]
 pub(crate) fn departure(moved: bool, attached: bool) -> bool {
     moved || attached
@@ -135,7 +155,7 @@ pub(crate) fn disposed(birth_after_local_end: Option<bool>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> first == second,
+    ensures out <==> same_founder_spec(first as nat, second as nat),
 ))]
 pub(crate) fn same_founder(first: u128, second: u128) -> bool {
     first == second
@@ -153,7 +173,7 @@ pub(crate) fn reviewable(evidence: Review) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (attaching || attached),
+    ensures out <==> attachment_spec(attaching, attached),
 ))]
 pub(crate) fn attachment(attaching: bool, attached: bool) -> bool {
     attaching || attached

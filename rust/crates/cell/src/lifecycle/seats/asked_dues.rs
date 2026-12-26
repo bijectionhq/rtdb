@@ -41,6 +41,10 @@ impl Seats {
             }
         };
         if self.disposed(asked.database).await? { return Ok(()); }
+        self.arm_owed(asked, asker).await
+    }
+
+    async fn arm_owed(&self, asked: &AskedDues, asker: Asker) -> Result<()> {
         let mut dues = Vec::new();
         for &work in &asked.works { dues.extend(self.owed(asked.database, asker, work).await?); }
         if dues.is_empty() { return Ok(()); }
@@ -160,14 +164,10 @@ impl Seats {
             LedgerSays::Unshown => return Err(unknown()),
             LedgerSays::Retired => return Ok(None),
         };
-        if let AskedFollowUp::DestroyFrames { member } = purpose && member != database.0 {
-            let evidence = EraseProgressRecords::new(opener.store().as_ref(), opener.domain_name()).evidence(issuer.0, position).await?;
-            let review = if evidence.covered.contains_key(&member) {
-                asked_dues_step::Review::Covered
-            } else {
-                self.review_evidence(Db(member), database).await?
-            };
-            if !asked_dues_step::reviewable(review) { return Err(unknown()); }
+        if let AskedFollowUp::DestroyFrames { member } = purpose
+            && !self.may_review_frames(database, issuer, position, Db(member)).await?
+        {
+            return Err(unknown());
         }
         let due = match purpose {
             AskedFollowUp::ReviewArchive | AskedFollowUp::RouterRetirement => Timestamp(0),
@@ -176,11 +176,37 @@ impl Seats {
         };
         DatabaseDue::follow_up(&self.pool, &purpose.owed(database, &self.cell, position, due), self.node.as_str()).map(Some)
     }
+
+    async fn may_review_frames(&self, database: Db, issuer: Db, position: u64, member: Db) -> Result<bool> {
+        if !asked_dues_step::relative(member.0.as_u128(), database.0.as_u128()) { return Ok(true); }
+        let opener = self.databases.opener();
+        let evidence = EraseProgressRecords::new(opener.store().as_ref(), opener.domain_name()).evidence(issuer.0, position).await?;
+        let review = if evidence.covered.contains_key(&member.0) {
+            asked_dues_step::Review::Covered
+        } else {
+            self.review_evidence(member, database).await?
+        };
+        Ok(asked_dues_step::reviewable(review))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{WORKS_PER_REQUEST, asked_dues_step::{Kinship, Review, relative_permitted, remote_request, reviewable, self_end}};
+
+    #[test]
+    fn another_member_needs_a_review_even_when_the_low_half_of_its_id_matches() {
+        use super::asked_dues_step::{attachment, departure, relative, same_founder};
+
+        assert!(relative(1, (1 << 64) | 1));
+        assert!(!relative(1, 1));
+        assert!(!same_founder(1, (1 << 64) | 1));
+        assert!(same_founder(1, 1));
+        assert!(!departure(false, attachment(false, false)));
+        assert!(departure(false, attachment(true, false)));
+        assert!(departure(false, attachment(false, true)));
+        assert!(departure(true, false));
+    }
 
     #[test]
     fn only_a_local_end_without_a_route_skips_the_departure_check() {

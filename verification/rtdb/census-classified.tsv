@@ -6447,13 +6447,17 @@ rust/crates/cell/src/lifecycle/seats.rs	standing_now	shell	reads the live standi
 rust/crates/cell/src/lifecycle/seats.rs	writer_for	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	writer_gone	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 5 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	writer_wrote_nothing	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 1 <= 8)
+rust/crates/cell/src/lifecycle/seats/asked_dues.rs	arm_asked_dues	shell	Checks remote_request and may_ask before the disposal read and arm_owed
+rust/crates/cell/src/lifecycle/seats/asked_dues.rs	arm_owed	shell	Collects every owed result before submitting the nonempty batch to the local pool
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	asker	shell	reads the asking head or route and collects the observations selected by family_check and self_end for may_ask
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	attached_from	shell	projects the fork disposition into attachment
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	departed	shell	consults fork records only when no move was found and passes both observations to departure
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	disposed	shell	reads the birth after a local end and passes the optional result to disposed
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	ended_here	shell	projects the observed pool and head variant into local_end
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	has_birth	shell	translates only unresolved lineage into an absent birth
+rust/crates/cell/src/lifecycle/seats/asked_dues.rs	may_review_frames	shell	Checks relative before reading coverage and passes the exact member evidence to reviewable
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	owed	shell	maps work variants to due constructors and delegates hold and follow-up checks
+rust/crates/cell/src/lifecycle/seats/asked_dues.rs	owed_follow_up	shell	Propagates ledger status, requires frame review and dispatches to the ledger-based due constructors
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	relative_family	shell	reads the disposal or founder evidence and passes it to relative_permitted
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	review_evidence	shell	reads the family for a born member and the head for a missing birth before asked_dues_step::reviewable
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	same_family	shell	reads both lineage records in order and compares them with same_founder
