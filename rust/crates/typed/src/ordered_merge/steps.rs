@@ -7,7 +7,7 @@
 use rtdb_index::section::{ScanDirection, front::Reading};
 use rtdb_value::{error::Result, index_key::KeyRange};
 
-use super::{disordered, observed::OrderedRun, step_parts::{grown, initial_keys, nearest, paired, parts, share}, suffix_of};
+use super::{disordered, observed::OrderedRun, offered_suffix, step_parts::{grown, initial_keys, nearest, paired, parts, share}};
 
 /// The ranges that a page still has to read.
 pub struct Steps<'a> {
@@ -41,7 +41,7 @@ impl<'a> Steps<'a> {
     pub fn answered(&mut self, stops: &[Option<&[u8]>]) -> Result<Vec<(usize, OrderedRun<'a>)>> {
         if !paired(stops.len(), self.rest.len()) { return Err(disordered()); }
         let positions = self.rest.iter().zip(stops)
-            .map(|(run, stop)| stop.map(|stop| Ok((suffix_of(stop, run.suffix_start)?, run.place))).transpose())
+            .map(|(run, &stop)| Ok(offered_suffix(stop, run.suffix_start)?.map(|suffix| (suffix, run.place))))
             .collect::<Result<Vec<_>>>()?;
         let last = nearest(&positions, self.reverse);
         let runs = std::mem::take(&mut self.rest);
