@@ -11,6 +11,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::page_step::restore_source": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::page_step::head_restore": "rust/crates/cell-records/src/seal_history/page_step.rs",
     "proof::page_step::advance": "rust/crates/cell-records/src/seal_history/page_step.rs",
     "proof::page_step::probe_genesis": "rust/crates/cell-records/src/seal_history/page_step.rs",
     "proof::page_step::retained_batch": "rust/crates/cell-records/src/seal_history/page_step.rs",
@@ -34,6 +36,40 @@
     "proof::page_step::same_history": "rust/crates/cell-records/src/seal_history/page_step.rs"
   },
   "controls": {
+    "history_serves_a_foreign_head": {
+      "defect": "A pool accepts the other pool's live head without consulting departure evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "if !same_pool { return RestoreSource::Departure; }",
+          "replace": "if !same_pool && ended.is_some() { return RestoreSource::Departure; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "restore_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_reuses_a_later_marker": {
+      "defect": "The head answers an earlier restore marker with its newest opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "Some((at, entry)) if at == marker => Some(entry),",
+          "replace": "Some((at, entry)) if at >= marker => Some(entry),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "head_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "history_discards_the_archive_conflict": {
       "defect": "An invalid archived opening can fall through to a different live segment.",
       "mutate": [

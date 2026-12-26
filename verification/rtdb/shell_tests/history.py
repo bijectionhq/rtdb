@@ -4882,8 +4882,18 @@ class HistoryShellTests(ShellCase):
             ("Upkeep::Expiry if self.database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await.is_ok() => match ",))
 
     def test_restore_chain_and_floor_require_the_observed_boundary(self):
+        head = "restore pages authenticate this pool's live head or obtain departure evidence"
+        for original, mutant in (
+            ("page_step::restore_source(observed.head.pool == log.db.pool, ended)", "page_step::restore_source(true, ended)"),
+            ("Head::End { end, .. } => Some(end.0),", "Head::End { .. } => None,"),
+            ("route_generation: route.generation", "route_generation: RouteGeneration::FIRST"),
+        ):
+            self.check_rejected_replacements("restore-chain", head, original, (mutant,))
         walk = "restore pages read and stop as the verified walk decides under the observed floor"
         for original, mutant in (
+            ("self.walk_restores(log, &observed, last.as_ref(), walk)", "self.walk_restores(log, &observed, None, walk)"),
+            ("page_step::head_restore(marker.0, held)", "page_step::head_restore(0, held)"),
+            ("entry.marker_version().0, entry", "marker.0, entry"),
             ("RestoreWalk::from(start, floor.position, max)", "RestoreWalk::from(start, 0, max)"),
             ("begin(from_marker, floor.position, ", "begin(from_marker, u64::MAX, "),
             ("Next::More(marker) => break ChainEnd::More(marker),", "Next::More(_) => break ChainEnd::Birth,"),

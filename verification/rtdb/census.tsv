@@ -656,8 +656,8 @@ rust/crates/cell-records/src/records/witness_step.rs	rust/crates/cell-records	ke
 rust/crates/cell-records/src/registers.rs	rust/crates/cell-records	kernel	7	0	0	2	0	1	0	4	0	0	0	0	-
 rust/crates/cell-records/src/registers_step.rs	rust/crates/cell-records	kernel	3	1	0	0	0	0	0	0	0	2	1	0	registers_step
 rust/crates/cell-records/src/restore_points.rs	rust/crates/cell-records	test	1	0	0	0	0	0	0	0	1	0	0	0	-
-rust/crates/cell-records/src/seal_history.rs	rust/crates/cell-records	kernel	22	0	0	3	0	2	0	13	0	4	0	0	-
-rust/crates/cell-records/src/seal_history/page_step.rs	rust/crates/cell-records	kernel+test	31	22	0	0	0	0	0	0	5	4	22	0	history_page;w19_c19_steps
+rust/crates/cell-records/src/seal_history.rs	rust/crates/cell-records	kernel	24	0	0	3	0	1	0	16	0	4	0	0	-
+rust/crates/cell-records/src/seal_history/page_step.rs	rust/crates/cell-records	kernel+test	35	22	2	0	0	0	0	0	6	5	24	0	history_page;w19_c19_steps
 rust/crates/cell-records/src/seal_history/restore_walk.rs	rust/crates/cell-records	kernel	4	3	0	0	0	0	0	0	0	1	3	0	restore_pages
 rust/crates/cell-records/src/settlement.rs	rust/crates/cell-records	kernel	4	0	2	0	0	0	0	0	0	2	2	0	-
 rust/crates/cell-records/src/standing/carried_step.rs	rust/crates/cell-records	kernel	1	1	0	0	0	0	0	0	0	0	1	0	standing_carried

@@ -14,7 +14,7 @@ mod page_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore_walk;
 
-use page_step::{Begin, LiveBatch, Probe, Source, advance, begin, ends, probe, probe_genesis, probe_page, retained_batch};
+use page_step::{Begin, LiveBatch, Probe, RestoreSource, Source, advance, begin, ends, probe, probe_genesis, probe_page, retained_batch};
 use restore_walk::{Next, RestoreWalk};
 
 pub struct SealHistory {
@@ -101,27 +101,37 @@ impl SealHistory {
         page
     }
 
+    async fn restore_head(
+        log: &DatabaseLog, registers: &crate::registers::Registers,
+        here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
+    ) -> Result<rtdb_log::scoped_head::HeadObservation, HistoryError> {
+        use logkeeper_contract::Head;
+        let observed = log.observe_head().await.map_err(log_error)?;
+        log.check_head(&observed.head.value).map_err(log_error)?;
+        let ended = match &observed.head.value {
+            Head::End { end, .. } => Some(end.0),
+            Head::Hot { .. } | Head::Cold(_) => None,
+        };
+        match page_step::restore_source(observed.head.pool == log.db.pool, ended) {
+            RestoreSource::Local => return Ok(observed),
+            RestoreSource::Retired(end) => return Err(HistoryError::Retired(end)),
+            RestoreSource::Departure => {}
+        }
+        let (cell, pool) = here;
+        let db = rtdb_store::register::Db(rtdb_log::log_address::database(&log.db));
+        Err(match registers.control_records().departure(cell, pool, db, &observed.head).await.map_err(HistoryError::Read)? {
+            crate::records::Departure::Moved(route) => {
+                HistoryError::Moved { pool: route.pool, route_generation: route.generation }
+            }
+            crate::records::Departure::Gone => HistoryError::Retired(observed.head.value.recorded().0),
+        })
+    }
+
     pub async fn restore_chain(
         &self, log: &DatabaseLog, registers: &crate::registers::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
         from_marker: Option<u64>, max: usize,
     ) -> Result<RestoreChainPage, HistoryError> {
-        let observed = log.observe_head().await.map_err(log_error)?;
-        log.check_head(&observed.head.value).map_err(log_error)?;
-        if observed.head.pool != log.db.pool {
-            let end = observed.head.value.recorded();
-                let (cell, pool) = here;
-                let db = rtdb_store::register::Db(rtdb_log::log_address::database(&log.db));
-                return Err(match registers.control_records().departure(cell, pool, db, &observed.head).await.map_err(HistoryError::Read)? {
-                    crate::records::Departure::Moved(route) => {
-                        HistoryError::Moved { pool: route.pool, route_generation: route.generation }
-                    }
-                    crate::records::Departure::Gone => HistoryError::Retired(end.0),
-                });
-        }
-        match &observed.head.value {
-            logkeeper_contract::Head::End { end, .. } => return Err(HistoryError::Retired(end.0)),
-            _ => {}
-        }
+        let observed = Self::restore_head(log, registers, here).await?;
         let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
         let last = observed.last_restore(&log.db)?;
         let start = match begin(from_marker, floor.position, last.as_ref().map(|last| last.marker_version().0)) {
@@ -130,7 +140,14 @@ impl SealHistory {
             Begin::NoMarker => return Err(HistoryError::Discontinuous),
             Begin::Unknown => return Err(HistoryError::Unsealable),
         };
-        let mut walk = RestoreWalk::from(start, floor.position, max);
+        let walk = RestoreWalk::from(start, floor.position, max);
+        self.walk_restores(log, &observed, last.as_ref(), walk).await
+    }
+
+    async fn walk_restores(
+        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
+        last: Option<&SealedRestore>, mut walk: RestoreWalk,
+    ) -> Result<RestoreChainPage, HistoryError> {
         let mut entries = Vec::new();
         let end = loop {
             let marker = match walk.next() {
@@ -138,13 +155,13 @@ impl SealHistory {
                 Next::More(marker) => break ChainEnd::More(marker),
                 Next::Birth => break ChainEnd::Birth,
                 Next::Floor => {
-                    break ChainEnd::Floor(crate::floor_evidence::restorable_floor(log, &observed, Some(self)).await?);
+                    break ChainEnd::Floor(crate::floor_evidence::restorable_floor(log, observed, Some(self)).await?);
                 }
             };
-            let entry = if let Some(head_last) = last.as_ref().filter(|entry| entry.marker_version() == marker) {
-                head_last.clone()
-            } else {
-                self.predecessor(log, marker).await?
+            let held = last.map(|entry| (entry.marker_version().0, entry));
+            let entry = match page_step::head_restore(marker.0, held) {
+                Some(entry) => entry.clone(),
+                None => self.predecessor(log, marker).await?,
             };
             walk = walk.take(&entry.opening.fields).ok_or(HistoryError::Discontinuous)?;
             entries.push(entry);

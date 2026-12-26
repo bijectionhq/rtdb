@@ -4854,6 +4854,9 @@ rust/crates/cell-records/src/seal_history.rs	page	shell	projects the start posit
 rust/crates/cell-records/src/seal_history.rs	page_seals	shell	dispatches probe_page at fixed physical bounds and maps an exhausted search to Unsealable
 rust/crates/cell-records/src/seal_history.rs	predecessor	shell	asks restore_marker for the exact version and maps a missing opening to Unsealable
 rust/crates/cell-records/src/seal_history.rs	read_page	shell	dispatches the checked anchor and page reads at remaining bounds then follows advance on each linked batch
+rust/crates/cell-records/src/seal_history.rs	restore_chain	shell	opens the admitted head and dispatches begin and RestoreWalk under the same floor
+rust/crates/cell-records/src/seal_history.rs	restore_head	shell	checks the observed head and follows restore_source to resolve a departure or local end
+rust/crates/cell-records/src/seal_history.rs	walk_restores	shell	follows RestoreWalk and serves only head_restore hits directly before passing each signed opening to take
 rust/crates/cell-records/src/standing/mod.rs	act	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 4 <= 8)
 rust/crates/cell-records/src/standing/mod.rs	act_quarantine	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 4 <= 8)
 rust/crates/cell-records/src/standing/mod.rs	act_service	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 8 <= 8)

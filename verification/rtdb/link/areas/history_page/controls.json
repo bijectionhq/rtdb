@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_live_head_in_any_pool_can_serve",
+    "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "find": "    same_pool && ended == None\n",
+    "replace": "    ended == None\n",
+    "theorem": "link_local_history"
+  },
+  {
+    "name": "an_absent_head_answers_the_marker",
+    "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "find": "    held == Some(marker)\n",
+    "replace": "    held == None || held == Some(marker)\n",
+    "theorem": "link_head_matches"
+  }
+]

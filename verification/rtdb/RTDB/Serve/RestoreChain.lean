@@ -63,6 +63,29 @@ def accepts : Expected → Link → Bool
   | .marker position, entry => decide (entry.marker = position)
   | .birth, _ => false
 
+/-- The server consults departure evidence for every other pool, including an ended head. -/
+def localHistory (samePool : Bool) (ended : Option Nat) : Prop :=
+  samePool = true ∧ ended = none
+
+/-- Only the head's own authenticated marker may satisfy the next read without an index lookup. -/
+def headMatches (marker : Nat) (held : Option Link) : Prop :=
+  ∃ link, held = some link ∧ accepts (.marker marker) link = true
+
+theorem a_foreign_head_cannot_serve (ended : Option Nat) : ¬ localHistory false ended := by
+  simp [localHistory]
+
+theorem a_cached_link_answers_one_marker {first second : Nat} {held : Option Link}
+    (left : headMatches first held) (right : headMatches second held) : first = second := by
+  obtain ⟨link, rfl, one⟩ := left
+  obtain ⟨other, same, two⟩ := right
+  have equal := Option.some.inj same
+  subst other
+  simp [accepts] at one two
+  exact one.symm.trans two
+
+#print axioms a_foreign_head_cannot_serve
+#print axioms a_cached_link_answers_one_marker
+
 /-- The link an entry expects next. -/
 def follow (entry : Link) : Expected :=
   match entry.previous with

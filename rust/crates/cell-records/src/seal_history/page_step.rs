@@ -68,6 +68,52 @@ pub(super) fn probe_genesis<T>(source: Source, held: Option<(T, bool)>) -> Probe
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RestoreSource {
+    Local,
+    Retired(u64),
+    Departure,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: history_page = RTDB.Serve.RestoreChain.localHistory
+pub(super) open spec fn local_history(same_pool: bool, ended: Option<u64>) -> bool {
+    same_pool && ended == None
+}
+
+// lean-link: history_page = RTDB.Serve.RestoreChain.headMatches
+pub(super) open spec fn head_matches(marker: u64, held: Option<u64>) -> bool {
+    held == Some(marker)
+}
+}
+
+/// Another pool's head requires departure evidence even if it ended there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Local <==> local_history(same_pool, ended),
+    out is Departure <==> !same_pool,
+    out matches RestoreSource::Retired(end) ==> same_pool && ended == Some(end),
+))]
+pub(super) fn restore_source(same_pool: bool, ended: Option<u64>) -> RestoreSource {
+    if !same_pool { return RestoreSource::Departure; }
+    match ended {
+        Some(end) => RestoreSource::Retired(end),
+        None => RestoreSource::Local,
+    }
+}
+
+/// A different marker must be fetched through the retained index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> head_matches(marker, match held { Some((at, _)) => Some(at), None => None }),
+    out matches Some(entry) ==> held == Some((marker, entry)),
+))]
+pub(super) fn head_restore<T>(marker: u64, held: Option<(u64, T)>) -> Option<T> {
+    match held {
+        Some((at, entry)) if at == marker => Some(entry),
+        Some(_) | None => None,
+    }
+}
+
 /// Where a page of restores begins, which is read from the newest restore back.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -278,6 +324,17 @@ pub(super) fn genesis_limit(position: u64) -> Option<(u64, usize)> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_live_local_head_supplies_its_own_restore() {
+        assert!(matches!(restore_source(true, None), RestoreSource::Local));
+        assert!(matches!(restore_source(true, Some(11)), RestoreSource::Retired(11)));
+        assert!(matches!(restore_source(false, None), RestoreSource::Departure));
+        assert!(matches!(restore_source(false, Some(11)), RestoreSource::Departure));
+        assert_eq!(head_restore(7, Some((7, 42))), Some(42));
+        assert_eq!(head_restore(6, Some((7, 42))), None);
+        assert_eq!(head_restore::<u8>(7, None), None);
+    }
 
     #[test]
     fn only_a_conflicting_live_genesis_rechecks_the_archive() {
