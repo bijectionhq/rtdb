@@ -42,10 +42,28 @@ pub fn a_live_key_of_the_pool_is_found(chain: &Vec<(bool, bool)>) -> (found: boo
 fn a_split_never_had_no_segment(rests: Rests, end: u64) -> (never: bool)
     ensures !never,
 {
-    match newest(Ended::Split, rests, end) {
+    match newest(Ended::Split, rests, end, end) {
         Newest::Never => true,
         _ => false,
     }
+}
+
+/// No terminal cause or checkpoint can repair a mismatch in the recorded end.
+fn another_end_never_opens(ended: Ended, rests: Rests, end: u64, observed: u64)
+    requires end != observed,
+{
+    let start = newest(ended, rests, end, observed);
+    assert(start is Unconfirmed);
+}
+
+/// Following an opened predecessor preserves its identity and cannot move the cut forward.
+fn descent<T>(named: u128, base: u64, found: u128, start: u64, members: bool, segment: T,
+    local: bool, previous: u64, through: u64)
+{
+    let here = local_extent(local, previous, through);
+    let prior = predecessor(named, base, found, start, members, segment);
+    assert(here && prior is Some ==> local && previous <= through && found == named
+        && start == base && members && prior == Some(segment));
 }
 
 }

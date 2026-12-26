@@ -48549,8 +48549,10 @@
         "rtdb_log::database_scope::release_step::answered": "rust/crates/log/src/database_scope/release_step.rs",
         "rtdb_log::database_scope::release_step::ends_after_base": "rust/crates/log/src/database_scope/release_step.rs",
         "rtdb_log::database_scope::release_step::inspection": "rust/crates/log/src/database_scope/release_step.rs",
+        "rtdb_log::database_scope::release_step::local_extent": "rust/crates/log/src/database_scope/release_step.rs",
         "rtdb_log::database_scope::release_step::may_ask": "rust/crates/log/src/database_scope/release_step.rs",
         "rtdb_log::database_scope::release_step::newest": "rust/crates/log/src/database_scope/release_step.rs",
+        "rtdb_log::database_scope::release_step::predecessor": "rust/crates/log/src/database_scope/release_step.rs",
         "rtdb_log::database_scope::release_step::same_duty": "rust/crates/log/src/database_scope/release_step.rs",
         "rtdb_log::database_scope::release_step::seen": "rust/crates/log/src/database_scope/release_step.rs",
         "rtdb_log::database_scope::walk_step::look": "rust/crates/log/src/database_scope/walk_step.rs",
@@ -49310,6 +49312,24 @@
           "file": "rust/crates/log/src/held_votes/ledger.rs",
           "find": "if quorum_step::reaches_past(Some(held.last.0), next.last.0) { next } else { held }",
           "replace": "held"
+        },
+        "keeper_release_accepts_another_end": {
+          "function": "rtdb_log::database_scope::release_step::newest",
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "if observed != end { return Newest::Unconfirmed; }",
+          "replace": "if observed > end { return Newest::Unconfirmed; }"
+        },
+        "keeper_release_crosses_databases": {
+          "function": "rtdb_log::database_scope::release_step::local_extent",
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "same_database && through >= predecessor_end",
+          "replace": "through >= predecessor_end"
+        },
+        "keeper_release_follows_another_base": {
+          "function": "rtdb_log::database_scope::release_step::predecessor",
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "if found == named && start == base && same_members",
+          "replace": "if found == named && same_members"
         },
         "keeper_release_accepts_another_segment": {
           "function": "rtdb_log::database_scope::keeper_release_step::in_scope",

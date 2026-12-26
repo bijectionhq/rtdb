@@ -12,6 +12,10 @@
     "rust/crates/log/src/database_scope/terminal_segments.rs"
   ],
   "required_functions": {
+    "proof::release_step::predecessor": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::release_step::local_extent": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::laws::another_end_never_opens": "verification/verus/release_walk/laws.rs",
+    "proof::laws::descent": "verification/verus/release_walk/laws.rs",
     "proof::release_step::inspection": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::laws::release_authority": "verification/verus/release_walk/laws.rs",
     "proof::release_step::seen": "rust/crates/log/src/database_scope/release_step.rs",
@@ -24,6 +28,21 @@
     "proof::laws::a_split_never_had_no_segment": "verification/verus/release_walk/laws.rs"
   },
   "controls": {
+    "release_an_earlier_end": {
+      "defect": "A later observed end authorizes release at the earlier recorded position.",
+      "mutate": [{"file": "rust/crates/log/src/database_scope/release_step.rs", "find": "if observed != end { return Newest::Unconfirmed; }", "replace": "if observed < end { return Newest::Unconfirmed; }"}],
+      "expect": [{"file": "rust/crates/log/src/database_scope/release_step.rs", "function": "newest", "category": "postcondition not satisfied"}]
+    },
+    "walk_forward": {
+      "defect": "A predecessor can advance the terminal walk past its cut.",
+      "mutate": [{"file": "rust/crates/log/src/database_scope/release_step.rs", "find": "same_database && through >= predecessor_end", "replace": "same_database && through <= predecessor_end"}],
+      "expect": [{"file": "rust/crates/log/src/database_scope/release_step.rs", "function": "local_extent", "category": "postcondition not satisfied"}]
+    },
+    "accept_another_member_set": {
+      "defect": "An opened predecessor carries members the named successor did not record.",
+      "mutate": [{"file": "rust/crates/log/src/database_scope/release_step.rs", "find": "if found == named && start == base && same_members", "replace": "if found == named && start == base"}],
+      "expect": [{"file": "rust/crates/log/src/database_scope/release_step.rs", "function": "predecessor", "category": "postcondition not satisfied"}]
+    },
     "inspect_foreign_pool": {
       "defect": "Allow a matching database in another pool to release the segment.",
       "mutate": [
@@ -199,8 +218,8 @@
       "mutate": [
         {
           "file": "verification/verus/release_walk/laws.rs",
-          "find": "newest(Ended::Split, rests, end)",
-          "replace": "newest(Ended::Parked, rests, end)"
+          "find": "newest(Ended::Split, rests, end, end)",
+          "replace": "newest(Ended::Parked, rests, end, end)"
         }
       ],
       "expect": [

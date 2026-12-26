@@ -114,15 +114,19 @@ pub(super) enum Newest {
     Unconfirmed,
 }
 
-/// The newest segment of a history that ended at `end`.
+/// The checked head must end exactly where the history was given up.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Last <==> ended is Opened,
-        out is OfLoss <==> ended is Lost && rests is Lost,
-        out is OfCheckpoint <==> (ended is Parked || ended is Split) && rests == (Rests::Checkpoint { own: true, through: end }),
-        out is Never <==> ended is Parked && ((rests is Nothing && end == 0) || rests == (Rests::Fork { cap: end })),
+        observed != end ==> out is Unconfirmed,
+        out is Last <==> observed == end && ended is Opened,
+        out is OfLoss <==> observed == end && ended is Lost && rests is Lost,
+        out is OfCheckpoint <==> observed == end && (ended is Parked || ended is Split)
+            && rests == (Rests::Checkpoint { own: true, through: end }),
+        out is Never <==> observed == end && ended is Parked
+            && ((rests is Nothing && end == 0) || rests == (Rests::Fork { cap: end })),
 ))]
-pub(super) fn newest(ended: Ended, rests: Rests, end: u64) -> Newest {
+pub(super) fn newest(ended: Ended, rests: Rests, end: u64, observed: u64) -> Newest {
+    if observed != end { return Newest::Unconfirmed; }
     match (ended, rests) {
         (Ended::Opened, _) => Newest::Last,
         (Ended::Lost, Rests::Lost) => Newest::OfLoss,
@@ -134,10 +138,48 @@ pub(super) fn newest(ended: Ended, rests: Rests, end: u64) -> Newest {
     }
 }
 
+/// An opened segment has to cover the end of its predecessor in this database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_database && predecessor_end <= through,
+))]
+pub(super) fn local_extent(same_database: bool, predecessor_end: u64, through: u64) -> bool {
+    same_database && through >= predecessor_end
+}
+
+/// A keeper's successful read must match every coordinate the successor named.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if named == found && base == start && same_members { Some(segment) } else { None },
+))]
+pub(super) fn predecessor<T>(
+    named: u128, base: u64, found: u128, start: u64, same_members: bool, segment: T,
+) -> Option<T> {
+    if found == named && start == base && same_members { Some(segment) } else { None }
+}
+
 /// Only the owning pool can inspect or release this database's segment.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if same_database && same_pool { port } else { None },
 ))]
 pub(super) fn inspection<T>(port: Option<T>, same_database: bool, same_pool: bool) -> Option<T> {
     if same_database && same_pool { port } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_release_requires_the_observed_end_and_the_named_predecessor() {
+        let basis = Rests::Checkpoint { own: true, through: 7 };
+        assert!(matches!(newest(Ended::Split, basis, 7, 7), Newest::OfCheckpoint));
+        assert!(matches!(newest(Ended::Split, basis, 7, 8), Newest::Unconfirmed));
+        assert!(matches!(newest(Ended::Opened, basis, 7, 6), Newest::Unconfirmed));
+        assert!(local_extent(true, u64::MAX, u64::MAX));
+        assert!(!local_extent(false, 0, u64::MAX));
+        assert!(!local_extent(true, 8, 7));
+        assert_eq!(predecessor(9, 3, 9, 3, true, 42), Some(42));
+        assert_eq!(predecessor(9, 3, 8, 3, true, 42), None);
+        assert_eq!(predecessor(9, 3, 9, 4, true, 42), None);
+        assert_eq!(predecessor(9, 3, 9, 3, false, 42), None);
+    }
 }

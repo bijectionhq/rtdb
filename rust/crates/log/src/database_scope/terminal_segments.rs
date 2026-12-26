@@ -100,9 +100,6 @@ impl DatabaseLog {
         let Head::End { end: current, basis, cause, .. } = &head.value else {
             return Ok(TerminalSegments::Unconfirmed);
         };
-        if *current != end {
-            return Ok(TerminalSegments::Unconfirmed);
-        }
         let ended = match cause {
             EndCause::Terminal { last: Some(_), .. } => release_step::Ended::Opened,
             EndCause::Terminal { last: None, .. } => release_step::Ended::Parked,
@@ -116,7 +113,7 @@ impl DatabaseLog {
                 release_step::Rests::Checkpoint { own: checkpoint.db.same_database(&self.db), through: checkpoint.through.0 },
             RootBasis::Lost { .. } => release_step::Rests::Lost,
         };
-        let mut segment = match (release_step::newest(ended, rests, end.0), cause, basis) {
+        let mut segment = match (release_step::newest(ended, rests, end.0, current.0), cause, basis) {
             (release_step::Newest::Last, EndCause::Terminal { last: Some(last), .. }, _) =>
                 Some(LocalLink::Opened(SegmentRef::new((**last).clone()))),
             // The chain has no segment of its own, but the database can still have keys: a restore of the parked birth that was
@@ -146,21 +143,24 @@ impl DatabaseLog {
                 }
             };
             if !current.consistent() || !current.genesis.well_formed_with_replication(self.verifier.now().replication())
-                || !current.db().same_database(&self.db)
-                || through < current.genesis.predecessor_end()
+                || !release_step::local_extent(current.db().same_database(&self.db), current.genesis.predecessor_end().0, through.0)
             {
                 return Err(Refusal::Corrupted);
             }
             let previous = match &current.genesis.predecessor {
                 Predecessor::Segment { id, members, base, end, header, .. } => {
                     let older = match self.segments.genesis(current.db(), *id, members).await {
-                        Ok(older) if older.id == *id && older.genesis.base == *base && older.members() == members.as_slice() => LocalLink::Opened(older),
-                        Ok(_) => return Err(Refusal::Corrupted),
-                        Err(refusal) if undescribed(&refusal) => LocalLink::Named {
-                            db: current.db().clone(), id: *id, members: members.clone(), base: *base,
-                            issued_by_ms: header.issued_ms(),
-                        },
-                        Err(error) => return Err(error),
+                        Ok(older) => LocalLink::Opened(release_step::predecessor(
+                            id.0, base.0, older.id.0, older.genesis.base.0, older.members() == members.as_slice(), older,
+                        ).ok_or(Refusal::Corrupted)?),
+                        Err(error) => {
+                            let missing = undescribed(&error);
+                            terminal_segments_step::fallback(error, missing)?;
+                            LocalLink::Named {
+                                db: current.db().clone(), id: *id, members: members.clone(), base: *base,
+                                issued_by_ms: header.issued_ms(),
+                            }
+                        }
                     };
                     (Some(older), *end)
                 }
