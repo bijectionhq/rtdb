@@ -6,6 +6,14 @@ namespace RTDB.Read.SeriesInstant
 
 open RTDB.Transaction.SeriesInstant
 
+/-- Edits can age out even before the next ordered raise of the history floor. -/
+def editFloor (history edits : Nat) : Nat := max history edits
+
+theorem signed_edit_retained (history edits atVersion : Nat) (signed : Option Nat) :
+    (editFloor history edits ≤ atVersion ∧ ∃ first, signed = some first ∧ first ≤ atVersion) ↔
+      history ≤ atVersion ∧ edits ≤ atVersion ∧ ∃ first, signed = some first ∧ first ≤ atVersion := by
+  simp [editFloor, Nat.max_le, and_assoc]
+
 def consultIds (place hasPrefix : Bool) : Prop :=
   place = true ∧ hasPrefix = false
 

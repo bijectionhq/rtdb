@@ -530,6 +530,14 @@ pub proof fn a_restore_keeps_it(written: Versions, signed: Versions, from: Optio
 {
 }
 
+/// The first eligible edit must still be signed, even after both retention checks pass.
+pub fn a_series_requires_both_floors_and_a_signature(history: u64, edits: u64, signed: Option<u64>, at: u64) {
+    let floor = trimmed(history, edits);
+    let announced = covers(signed, at);
+    assert((floor <= at && announced) <==>
+        (history <= at && edits <= at && signed is Some && signed->Some_0 <= at));
+}
+
 /// A raised floor drops the addresses below it and leaves the commits.
 pub fn a_raised_floor_keeps_it(from: u64, floor: u64, Ghost(written): Ghost<Versions>, Ghost(signed): Ghost<Versions>)
     requires whole(written, signed, Some(from)),

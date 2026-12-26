@@ -13,7 +13,7 @@ mod unwoken_step;
 use rtdb_typed::changes::{LeftOut, LossReason, LostHistory, WriterChangeCursor, lanes::{Lane, LaneWork}};
 use rtdb_value::{coord::Version, id::TableRef};
 
-use super::DbHead;
+use super::{DbHead, signed_line};
 use crate::meta::BranchTable;
 use judged_step::Judged;
 use named_step::{Line, Unnamed};
@@ -42,7 +42,9 @@ impl DbHead {
     /// The line of an instant series. Its changes are named by the edits that the head retains, and the read floor takes
     /// those without an ordered raise.
     pub fn series_line(&self) -> NamedLine {
-        NamedLine { floor: self.floor_version().max(self.instant_series().retained_floor()), ..self.named_line() }
+        let line = self.named_line();
+        let floor = signed_line::trimmed(line.floor.0, self.instant_series().retained_floor().0);
+        NamedLine { floor: Version(floor), ..line }
     }
 }
 
@@ -148,6 +150,19 @@ mod tests {
     use super::*;
 
     fn at(version: u64) -> WriterChangeCursor { WriterChangeCursor::commit(Version(version)) }
+
+    #[test]
+    fn a_series_names_signed_edits_only_from_both_floors_on() {
+        for (history, edits, signed, first) in [(7, 4, 3, 7), (3, 7, 4, 7), (3, 4, 7, 7), (7, 7, 7, 7)] {
+            let line = NamedLine {
+                floor: Version(signed_line::trimmed(history, edits)),
+                inherited: Version(0),
+                signed_from: Some(Version(signed)),
+            };
+            assert_eq!(line.lost(at(0), Version(10)).unwrap().through, Version(first - 1));
+            assert_eq!(line.lost(at(first - 1), Version(10)), None);
+        }
+    }
 
     #[test]
     fn a_woken_lane_owes_the_loss_that_its_wake_has_seen_until_it_passes_it() {

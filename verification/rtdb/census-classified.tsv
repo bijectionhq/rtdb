@@ -12968,8 +12968,10 @@ rust/crates/fold-persisted/src/history/named_line.rs	idle_lane_goes_on_from	shel
 rust/crates/fold-persisted/src/history/named_line.rs	judged	shell	one answer for each answer of `judged` of the line
 rust/crates/fold-persisted/src/history/named_line.rs	left_out	shell	names a loss without a signed line as unrecorded
 rust/crates/fold-persisted/src/history/named_line.rs	lost	shell	Line::lost decides; renames its reason
+rust/crates/fold-persisted/src/history/named_line.rs	lost_work	shell	Wraps the loss through the observed version from the lane’s retained cursor as pending work.
 rust/crates/fold-persisted/src/history/named_line.rs	named_line	shell	gives back what `floor_version`, `inherited_through`, `index`, `addresses_signed_from` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/named_line.rs	read	shell	gives each public reason its name here; an erase is none of them
+rust/crates/fold-persisted/src/history/named_line.rs	series_line	shell	Uses signed_line::trimmed for the edit and history floors and copies the inherited cut and signature.
 rust/crates/fold-persisted/src/history/named_line.rs	told	shell	gives each reason its public name
 rust/crates/fold-persisted/src/history/owner_counters.rs	admit	shell	names the three families; `including` adds the ones that lack
 rust/crates/fold-persisted/src/history/owner_counters.rs	check_owner_counter_edit	shell	gives back what `plan` answers for its own arguments and fields

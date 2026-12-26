@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/history/named_line.rs"
+      ],
+      "require": {
+        "a series retains the ordinary signature and joins the edit floor to the history floor": "fn series_line\\(&self\\) -> NamedLine \\{\\s*let line = self\\.named_line\\(\\);\\s*let floor = signed_line::trimmed\\(line\\.floor\\.0, self\\.instant_series\\(\\)\\.retained_floor\\(\\)\\.0\\);\\s*NamedLine \\{ floor: Version\\(floor\\), \\.\\.line \\}\\s*\\}",
+        "a wake owes the exact loss seen from the retained frontier": "fn lost_work\\(self, lane: &Lane<WriterChangeCursor>, observed: Version\\) -> Option<LaneWork<WriterChangeCursor>> \\{\\s*self\\.lost\\(lane\\.retained_after\\(\\), observed\\)\\.map\\(\\|lost\\| LaneWork::Lost\\(lost\\.through\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/submit/reaction/layout.rs"
       ],
       "require": {

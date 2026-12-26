@@ -18,6 +18,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: series_walk
 pub open spec fn latest(left: u64, right: u64) -> u64 { if left < right { right } else { left } }
 
 }
@@ -37,8 +38,9 @@ pub(super) fn begun(head: u64, birth: u64) -> Option<u64> {
     if last == u64::MAX { None } else { Some(last + 1) }
 }
 
-/// The start once the addresses below `floor` are gone.
+/// The first eligible version once a floor has removed older addresses or series edits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == latest(from, floor)))]
+// lean-link: series_walk = RTDB.Read.SeriesInstant.editFloor
 pub(super) fn trimmed(from: u64, floor: u64) -> u64 { later(from, floor) }
 
 /// Whether every commit at or after `first` signed its addresses. A line that never signed covers nothing.

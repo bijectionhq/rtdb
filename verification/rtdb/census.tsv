@@ -1769,7 +1769,7 @@ rust/crates/fold-persisted/src/history/lineage_mask_step.rs	rust/crates/fold-per
 rust/crates/fold-persisted/src/history/lineage_step.rs	rust/crates/fold-persisted	kernel+test	9	8	0	0	0	0	0	0	1	0	8	0	w23_c13_steps
 rust/crates/fold-persisted/src/history/missing_key.rs	rust/crates/fold-persisted	kernel+test	5	0	0	0	0	0	0	2	2	1	0	0	-
 rust/crates/fold-persisted/src/history/named_cut.rs	rust/crates/fold-persisted	kernel+test	10	4	0	0	0	0	0	0	5	1	4	0	named_cut
-rust/crates/fold-persisted/src/history/named_line.rs	rust/crates/fold-persisted	kernel+test	18	0	0	1	0	2	0	7	7	1	0	0	-
+rust/crates/fold-persisted/src/history/named_line.rs	rust/crates/fold-persisted	kernel+test	19	0	0	1	0	0	0	9	8	1	0	0	-
 rust/crates/fold-persisted/src/history/named_line/judged_step.rs	rust/crates/fold-persisted	kernel	3	2	0	0	0	0	0	0	0	1	2	0	stated_loss
 rust/crates/fold-persisted/src/history/named_line/named_step.rs	rust/crates/fold-persisted	kernel	2	1	0	0	0	0	0	0	0	1	1	0	lane_birth;named_step;stated_loss
 rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	named_step
@@ -1808,7 +1808,7 @@ rust/crates/fold-persisted/src/history/scoped_hold.rs	rust/crates/fold-persisted
 rust/crates/fold-persisted/src/history/scoped_hold_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c13_steps
 rust/crates/fold-persisted/src/history/settlement.rs	rust/crates/fold-persisted	kernel	7	0	0	1	0	0	0	6	0	0	0	0	-
 rust/crates/fold-persisted/src/history/settlement/decision.rs	rust/crates/fold-persisted	kernel+test	15	5	4	0	0	0	0	0	5	1	9	0	cap_settlement;w25_c03_steps
-rust/crates/fold-persisted/src/history/signed_line.rs	rust/crates/fold-persisted	kernel	8	7	0	0	0	0	0	0	0	1	7	0	feed_delivery
+rust/crates/fold-persisted/src/history/signed_line.rs	rust/crates/fold-persisted	kernel	8	6	1	0	0	0	0	0	0	1	7	0	feed_delivery
 rust/crates/fold-persisted/src/history/signers.rs	rust/crates/fold-persisted	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	feed_delivery
 rust/crates/fold-persisted/src/history/snapshots.rs	rust/crates/fold-persisted	kernel+test	114	0	0	6	0	0	0	96	12	0	0	0	-
 rust/crates/fold-persisted/src/history/snapshots_step.rs	rust/crates/fold-persisted	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w12_fcfvi_steps

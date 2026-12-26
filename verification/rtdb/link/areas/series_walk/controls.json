@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_series_claims_edits_below_the_retained_floor",
+    "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+    "find": "out == latest(from, floor)",
+    "replace": "out == from",
+    "theorem": "link_trimmed"
+  },
+  {
     "name": "a_prefix_also_asks_the_list",
     "file": "rust/crates/typed/src/read/series_step.rs",
     "find": "out == (place && !has_prefix)",

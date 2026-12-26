@@ -9,6 +9,15 @@ namespace RTDB.Link.series_walk
 
 open RTDB.Read.SeriesInstant (nearestIn)
 
+theorem link_trimmed (history edits : Nat) :
+    trimmed history edits = RTDB.Read.SeriesInstant.editFloor history edits := by
+  by_cases earlier : history < edits
+  · simp [trimmed, latest, RTDB.Read.SeriesInstant.editFloor, earlier, Nat.max_eq_right (Nat.le_of_lt earlier)]
+  · simp [trimmed, latest, RTDB.Read.SeriesInstant.editFloor, earlier, Nat.max_eq_left (Nat.le_of_not_gt earlier)]
+
+#print axioms link_trimmed
+#print axioms RTDB.Read.SeriesInstant.signed_edit_retained
+
 theorem link_asks_ids (place hasPrefix : Bool) :
     asks_ids place hasPrefix ↔ RTDB.Read.SeriesInstant.consultIds place hasPrefix := by
   cases hasPrefix <;> simp [asks_ids, RTDB.Read.SeriesInstant.consultIds]

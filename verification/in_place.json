@@ -38948,6 +38948,12 @@
           "find": "if until.0 < standing.0 { standing } else { until }",
           "replace": "{ let _ = standing; until }"
         },
+        "a_series_ignores_the_ordered_history_floor": {
+          "function": "rtdb_fold_persisted::history::signed_line::trimmed",
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "find": "{ later(from, floor) }",
+          "replace": "{ floor }"
+        },
         "a_section_gains_a_measure": {
           "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::consistent_width",
           "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
