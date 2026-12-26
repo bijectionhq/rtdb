@@ -5,6 +5,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// No retirement mode can consume an epoch, even when the epoch is zero.
+fn retirement_is_independent_of_writers(mode: i32, epoch: u64) {
+    let refused = operator_step::retirement(Some(epoch), mode, 1i32, 2i32);
+    let accepted = operator_step::retirement(None, mode, 1i32, 2i32);
+    assert(refused is None);
+    assert(accepted is Some <==> mode == 1 || mode == 2);
+    assert(accepted is Some ==> accepted == Some(mode));
+}
+
 /// An existing wire image needs its own owner in addition to the native diagnostic's.
 fn retained_wire_has_its_own_charge(parsed: usize, wire: usize) {
     if let Some(total) = crate::charges::retained(parsed, Some(wire)) {

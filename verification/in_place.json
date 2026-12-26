@@ -2967,6 +2967,7 @@
         "rtdb_adapter_server::admin::operator::operator_step::node": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::refusal": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::reply_revision": "rust/crates/adapter-server/src/admin/operator_step.rs",
+        "rtdb_adapter_server::admin::operator::operator_step::retirement": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::page_end": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::passed_over": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::takes_more": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
@@ -5630,6 +5631,12 @@
           "file": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
           "find": "    Some(limit as u64)\n",
           "replace": "    None\n"
+        },
+        "retire_a_draining_pool": {
+          "function": "rtdb_adapter_server::admin::operator::operator_step::retirement",
+          "file": "rust/crates/adapter-server/src/admin/operator_step.rs",
+          "find": "Some(true) => Some(drain_pool),",
+          "replace": "Some(true) => Some(retire_empty),"
         },
         "w21_c16_operator_begin_drain": {
           "function": "rtdb_adapter_server::admin::operator::operator_step::begin_drain",

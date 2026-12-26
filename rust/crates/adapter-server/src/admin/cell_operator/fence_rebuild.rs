@@ -193,6 +193,13 @@ mod tests {
         assert!(census_drop(0, None).unwrap().is_none(), "the call without a decision freezes");
         assert!(census_drop(4, None).is_err());
         assert!(census_drop(0, Some(Default::default())).is_err(), "a decision names the freeze it was taken over");
+        assert!(!step::valid_drop(step::member_epoch(Some(0)), true));
+        for epoch in [None, Some(1), Some(u64::MAX)] {
+            let wire = step::member_epoch(epoch);
+            assert_eq!(step::valid_drop(wire, true), epoch.is_some());
+            assert_eq!(step::valid_drop(wire, false), epoch.is_none());
+            assert_eq!(std::num::NonZeroU64::new(wire).map(std::num::NonZeroU64::get), epoch);
+        }
     }
 
     #[test]

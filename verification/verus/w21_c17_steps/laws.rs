@@ -19,6 +19,15 @@ proof fn only_applied_short_pages_finish(rows: usize, limit: usize, applied: boo
 {
 }
 
+/// M59. A positive epoch sent to the operator can be submitted unchanged with a hold decision.
+fn census_epoch_round_trip(epoch: Option<u64>, decision: bool) {
+    let wire = fence_rebuild_step::member_epoch(epoch);
+    let admitted = fence_rebuild_step::valid_drop(wire, decision);
+    assert(admitted <==> (decision == (epoch is Some && epoch->0 > 0)));
+    assert(admitted && decision ==> epoch == Some(wire));
+    assert(admitted && !decision ==> wire == 0);
+}
+
 proof fn frozen_epoch_pairs_with_one_decision(epoch: u64, decision: bool)
     requires epoch > 0,
     ensures

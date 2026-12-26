@@ -70,6 +70,7 @@
     "proof::laws::full_pages_advance_without_finishing": "verification/verus/w21_c17_steps/laws.rs",
     "proof::laws::only_applied_short_pages_finish": "verification/verus/w21_c17_steps/laws.rs",
     "proof::laws::frozen_epoch_pairs_with_one_decision": "verification/verus/w21_c17_steps/laws.rs",
+    "proof::laws::census_epoch_round_trip": "verification/verus/w21_c17_steps/laws.rs",
     "proof::laws::a_workspace_that_fits_also_funds_its_fields": "verification/verus/w21_c17_steps/laws.rs",
     "proof::laws::a_larger_schema_cannot_restore_an_overflow": "verification/verus/w21_c17_steps/laws.rs",
     "proof::laws::an_exclusive_end_and_an_asof_tie": "verification/verus/w21_c17_steps/laws.rs",
@@ -181,6 +182,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "census_decision_loses_its_epoch": {
+      "defect": "The operator submits the absent epoch sentinel even for a member with a reported epoch.",
+      "mutate": [{"file":"verification/verus/w21_c17_steps/laws.rs","find":"let wire = fence_rebuild_step::member_epoch(epoch);","replace":"let wire = fence_rebuild_step::member_epoch(None);"}],
+      "expect": [{"file":"verification/verus/w21_c17_steps/laws.rs","function":"census_epoch_round_trip","category":"assertion failed"}]
     },
     "w21_c17_fence_rebuild_member_epoch": {
       "defect": "Invents an epoch for an unborn member.",

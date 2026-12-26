@@ -34247,9 +34247,8 @@ rust/crates/adapter-server/src/admin/operator.rs	digest	shell	hashes the message
 rust/crates/adapter-server/src/admin/operator.rs	limits	shell	converts nonzero charging limits and projects the recorded edit
 rust/crates/adapter-server/src/admin/operator.rs	node	shell	parses a UUID and checks its canonical representation before binding the node
 rust/crates/adapter-server/src/admin/operator.rs	operator	shell	reads the authenticated operator extension or reports missing identity
-rust/crates/adapter-server/src/admin/operator.rs	retire	shell	submits the validated retirement and projects its lifecycle outcome
 rust/crates/adapter-server/src/admin/operator.rs	retirement_chain	shell	reads the capability header and decodes typed refusals
-rust/crates/adapter-server/src/admin/operator.rs	retirement_mode	shell	maps the checked wire mode to a retirement command or a typed refusal
+rust/crates/adapter-server/src/admin/operator.rs	retirement_mode	shell	passes the optional epoch, wire tag and both desk commands to retirement and maps rejection to InvalidRequest
 rust/crates/adapter-server/src/admin/operator.rs	store_admission	shell	projects optional store admission into the wire reply
 rust/crates/adapter-server/src/admin/operator.rs	swap	shell	converts the request and forwards the proposal to the control plane
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	attached	shell	names the one access that no Attach recorded

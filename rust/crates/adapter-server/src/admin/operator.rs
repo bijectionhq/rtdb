@@ -58,17 +58,16 @@ fn store_admission(cell: &str, record: Option<StoreAdmissionRecord>) -> proto::S
     }
 }
 
+const _: () = assert!(
+    proto::PoolRetirementMode::BeginDrain as i32 == step::BEGIN_DRAIN
+        && proto::PoolRetirementMode::RetireIfEmpty as i32 == step::RETIRE_IF_EMPTY
+);
+
 fn retirement_mode(body: &proto::RetirePoolRequest) -> Result<rtdb_cell::lifecycle::desk::PoolRetirement, crate::protocol::status::Refused> {
-    use proto::PoolRetirementMode as Mode;
     use rtdb_cell::lifecycle::desk::PoolRetirement;
     use rtdb_adapter_api::data::v1::refusal::Reason;
-    let invalid = || crate::protocol::status::Refused::before_order(Reason::InvalidRequest(Default::default()));
-    if !step::current_request(body.writer_epoch.is_some()) { return Err(invalid()); }
-    match step::begin_drain(body.mode, Mode::RetireIfEmpty as i32, Mode::BeginDrain as i32) {
-        Some(false) => Ok(PoolRetirement::RetireIfEmpty),
-        Some(true) => Ok(PoolRetirement::BeginDrain),
-        None => Err(invalid()),
-    }
+    step::retirement(body.writer_epoch, body.mode, PoolRetirement::BeginDrain, PoolRetirement::RetireIfEmpty)
+        .ok_or_else(|| crate::protocol::status::Refused::before_order(Reason::InvalidRequest(Default::default())))
 }
 
 fn retirement_chain(headers: &http::HeaderMap) -> Result<Vec<u8>, crate::protocol::status::Refused> {
@@ -296,5 +295,27 @@ impl OperatorService {
         }.await;
         let outcome = result.unwrap_or_else(|refused| Outcome::Refusal(Refusal::for_order(Verb::RetirePool, refused)));
         Ok(proto::RetirePoolReply { outcome: Some(outcome) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_cell::lifecycle::desk::PoolRetirement;
+
+    #[test]
+    fn a_retirement_names_one_mode_and_no_writer() {
+        let decode = |mode, writer_epoch| retirement_mode(&proto::RetirePoolRequest {
+            mode, writer_epoch, ..Default::default()
+        }).ok();
+        assert_eq!(decode(1, None), Some(PoolRetirement::BeginDrain));
+        assert_eq!(decode(2, None), Some(PoolRetirement::RetireIfEmpty));
+        for mode in [i32::MIN, 0, 3, i32::MAX] {
+            assert_eq!(decode(mode, None), None);
+        }
+        for mode in [1, 2] {
+            assert_eq!(decode(mode, Some(0)), None);
+            assert_eq!(decode(mode, Some(u64::MAX)), None);
+        }
     }
 }

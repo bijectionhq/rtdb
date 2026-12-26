@@ -78,6 +78,29 @@ pub(crate) fn begin_drain(mode: i32, empty: i32, begin: i32) -> Option<bool> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const BEGIN_DRAIN: i32 = 1;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const RETIRE_IF_EMPTY: i32 = 2;
+
+/// An explicit zero epoch still names a writer. Neither retirement operation is writer-scoped.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> epoch is Some || (mode != 1 && mode != 2),
+        epoch is None && mode == 1 ==> out == Some(drain_pool),
+        epoch is None && mode == 2 ==> out == Some(retire_empty),
+))]
+pub(super) fn retirement<T>(epoch: Option<u64>, mode: i32, drain_pool: T, retire_empty: T) -> Option<T> {
+    if !current_request(epoch.is_some()) {
+        return None;
+    }
+    match begin_drain(mode, RETIRE_IF_EMPTY, BEGIN_DRAIN) {
+        Some(true) => Some(drain_pool),
+        Some(false) => Some(retire_empty),
+        None => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!has_authorization),
 ))]

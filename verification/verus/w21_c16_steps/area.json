@@ -31,6 +31,8 @@
     "proof::operator_step::reply_revision": "rust/crates/adapter-server/src/admin/operator_step.rs",
     "proof::operator_step::current_request": "rust/crates/adapter-server/src/admin/operator_step.rs",
     "proof::operator_step::begin_drain": "rust/crates/adapter-server/src/admin/operator_step.rs",
+    "proof::operator_step::retirement": "rust/crates/adapter-server/src/admin/operator_step.rs",
+    "proof::laws::retirement_is_independent_of_writers": "verification/verus/w21_c16_steps/laws.rs",
     "proof::operator_step::chain_only": "rust/crates/adapter-server/src/admin/operator_step.rs",
     "proof::operator_step::refusal": "rust/crates/adapter-server/src/admin/operator_step.rs",
     "proof::terminal_register_step::separator_at": "rust/crates/log/src/terminal_register_step.rs",
@@ -243,6 +245,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "retire_a_draining_pool": {
+      "defect": "The caller asks to close incoming admission and the operator attempts permanent retirement.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/admin/operator_step.rs","find":"Some(true) => Some(drain_pool),","replace":"Some(true) => Some(retire_empty),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/admin/operator_step.rs","function":"retirement","category":"postcondition not satisfied"}]
+    },
+    "retire_under_epoch_zero": {
+      "defect": "An explicit zero writer epoch passes as an omitted epoch.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/admin/operator_step.rs","find":"!current_request(epoch.is_some())","replace":"!current_request(epoch.is_some()) && !matches!(epoch, Some(0))"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/admin/operator_step.rs","function":"retirement","category":"postcondition not satisfied"}]
     },
     "w21_c16_operator_database": {
       "defect": "Refuses database one.",
