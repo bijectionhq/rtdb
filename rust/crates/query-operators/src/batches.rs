@@ -1,5 +1,11 @@
+#[path = "batches_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batches_step;
+
 use crate::{BatchInput, BatchShape, join_sides, row_slice::RowSlice};
+use std::ops::ControlFlow;
 use std::sync::Arc;
+use rtdb_budget::memory::MemoryBudget;
 
 use async_trait::async_trait;
 use rtdb_plan::{Expr, Schema, SetOperator};
@@ -43,18 +49,22 @@ impl BatchCursor for BatchLimit {
             self.context.check_cancelled()?;
             if self.slice.is_done() { self.input = None; }
             let Some(input) = &mut self.input else { return Ok(None); };
-            if self.slice.offset() > 0 {
-                let skipped = input.skip_complete_pages(self.slice.offset())?;
-                if !self.slice.pass(skipped) { return Err(crate::broken("An input skipped rows past the offset")); }
-                if self.slice.is_done() { self.input = None; return Ok(None); }
-            }
+            if !skip_offset(&mut self.slice, input.as_mut())? { self.input = None; return Ok(None); }
             let Some(batch) = poll_nested_batch(input.as_mut()).await? else { self.input = None; return Ok(None); };
             let (start, count) = self.slice.take(batch.len);
-            if count == 0 { continue; }
+            if !batches_step::nonempty(count) { continue; }
             if self.slice.is_done() { self.input = None; }
             return batch.slice(start, count, self.context.memory()).map(Some);
         }
     }
+}
+
+fn skip_offset(slice: &mut RowSlice, input: &mut dyn BatchCursor) -> Result<bool> {
+    if batches_step::skip_pages(slice.offset()) {
+        let skipped = input.skip_complete_pages(slice.offset())?;
+        if !slice.pass(skipped) { return Err(crate::broken("An input skipped rows past the offset")); }
+    }
+    Ok(!slice.is_done())
 }
 
 #[async_trait]
@@ -62,12 +72,12 @@ impl BatchCursor for BatchUnion {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         if let Some(left) = &mut self.left {
             while let Some(batch) = left.next_batch().await? {
-                if batch.len != 0 { return Ok(Some(batch)); }
+                if batches_step::nonempty(batch.len) { return Ok(Some(batch)); }
             }
         }
         self.left = None;
         while let Some(batch) = self.right.next_batch().await? {
-            if batch.len != 0 { return Ok(Some(batch)); }
+            if batches_step::nonempty(batch.len) { return Ok(Some(batch)); }
         }
         Ok(None)
     }
@@ -122,59 +132,78 @@ impl BatchDistinct {
     }
 }
 
+type DistinctTurn = ControlFlow<Option<ColumnBatch>, DistinctState>;
+
+impl BatchDistinct {
+    fn try_stream(&self, seen: &mut BatchKeyIndex, batch: &ColumnBatch) -> Result<Option<PredicateSelection>> {
+        if batches_step::estimate_needed(seen.len(), batch.len) {
+            let cost = self.layout.cost(batch, self.context.memory())?;
+            if batches_step::spill_required(cost, batches_step::seen_bytes(seen.len()), self.memory_limit) {
+                return Ok(None);
+            }
+        }
+        match self.select(seen, batch) {
+            Ok(selection) => Ok(Some(selection)),
+            Err(error) if error.is_memory_exhausted() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn selected(&mut self, state: DistinctState, batch: ColumnBatch, selection: PredicateSelection) -> Result<DistinctTurn> {
+        if selection.is_empty() { return Ok(ControlFlow::Continue(state)); }
+        self.state = state;
+        Ok(ControlFlow::Break(Some(batch.select_predicate(&selection, self.context.memory())?)))
+    }
+
+    async fn stream(&mut self, mut input: BoxBatchCursor, mut seen: BatchKeyIndex) -> Result<DistinctTurn> {
+        let Some(batch) = poll_nested_batch(input.as_mut()).await? else { return Ok(ControlFlow::Break(None)); };
+        if !batches_step::nonempty(batch.len) {
+            return Ok(ControlFlow::Continue(DistinctState::Streaming { input, seen }));
+        }
+        let Some(selection) = self.try_stream(&mut seen, &batch)? else {
+            return self.partition(seen, batch, input).await.map(ControlFlow::Continue);
+        };
+        self.selected(DistinctState::Streaming { input, seen }, batch, selection)
+    }
+
+    async fn read_partition(
+        &mut self, mut partitions: HashPartitions<2>, current: Option<(BoxBatchCursor, BatchKeyIndex)>,
+    ) -> Result<DistinctTurn> {
+        let (mut input, mut seen) = match current {
+            Some(current) => current,
+            None => {
+                let Some([mut seeds, unseen]) = partitions.next(self.context.as_ref()).await? else {
+                    return Ok(ControlFlow::Break(None));
+                };
+                let mut seen = BatchKeyIndex::new(self.context.as_ref())?;
+                while let Some(seed) = seeds.next_batch().await? {
+                    seen.build(seed, self.shape, self.context.as_ref())?;
+                }
+                (unseen, seen)
+            }
+        };
+        let Some(batch) = input.next_batch().await? else {
+            return Ok(ControlFlow::Continue(DistinctState::Partitioned { partitions, current: None }));
+        };
+        let selection = self.select(&mut seen, &batch)?;
+        self.selected(DistinctState::Partitioned { partitions, current: Some((input, seen)) }, batch, selection)
+    }
+}
+
 #[async_trait]
 impl BatchCursor for BatchDistinct {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let mut state = std::mem::replace(&mut self.state, DistinctState::Done);
         loop {
             self.context.check_cancelled()?;
-            match state {
-                DistinctState::Streaming { mut input, mut seen } => {
-                    let Some(batch) = poll_nested_batch(input.as_mut()).await? else { return Ok(None); };
-                    if batch.len == 0 { state = DistinctState::Streaming { input, seen }; continue; }
-                    let forced = (seen.len() > 0 || batch.len >= 128)
-                        && self.layout.cost(&batch, self.context.memory())?.saturating_add(seen.len().saturating_mul(192)) > self.memory_limit;
-                    let selection = if forced { None } else {
-                        match self.select(&mut seen, &batch) {
-                            Ok(selection) => Some(selection),
-                            Err(error) if error.is_memory_exhausted() => None,
-                            Err(error) => return Err(error),
-                        }
-                    };
-                    if let Some(selection) = selection {
-                        state = DistinctState::Streaming { input, seen };
-                        if !selection.is_empty() {
-                            self.state = state;
-                            return batch.select_predicate(&selection, self.context.memory()).map(Some);
-                        }
-                    } else {
-                        state = self.partition(seen, batch, input).await?;
-                    }
-                }
-                DistinctState::Partitioned { mut partitions, current } => {
-                    let (mut input, mut seen) = match current {
-                        Some(current) => current,
-                        None => {
-                            let Some([mut seeds, unseen]) = partitions.next(self.context.as_ref()).await? else { return Ok(None); };
-                            let mut seen = BatchKeyIndex::new(self.context.as_ref())?;
-                            while let Some(seed) = seeds.next_batch().await? {
-                                seen.build(seed, self.shape, self.context.as_ref())?;
-                            }
-                            (unseen, seen)
-                        }
-                    };
-                    let Some(batch) = input.next_batch().await? else {
-                        state = DistinctState::Partitioned { partitions, current: None };
-                        continue;
-                    };
-                    let selection = self.select(&mut seen, &batch)?;
-                    state = DistinctState::Partitioned { partitions, current: Some((input, seen)) };
-                    if !selection.is_empty() {
-                        self.state = state;
-                        return batch.select_predicate(&selection, self.context.memory()).map(Some);
-                    }
-                }
+            let turn = match state {
+                DistinctState::Streaming { input, seen } => self.stream(input, seen).await?,
+                DistinctState::Partitioned { partitions, current } => self.read_partition(partitions, current).await?,
                 DistinctState::Done => return Ok(None),
+            };
+            match turn {
+                ControlFlow::Continue(next) => state = next,
+                ControlFlow::Break(batch) => return Ok(batch),
             }
         }
     }
@@ -239,8 +268,8 @@ impl BatchSet {
         let left_layout = HashLayout::set(Arc::new(self.runtime.child(0)?.schema().clone()), self.shape[0]);
         let right_layout = HashLayout::set(Arc::new(self.runtime.child(1)?.schema().clone()), self.shape[1]);
         let limit = hash_memory(work.memory());
-        let right = hash_spill::buffer(right, &right_layout, limit / 2, work, &self.spill).await?;
-        let left = hash_spill::buffer(left, &left_layout, limit / 2, work, &self.spill).await?;
+        let right = hash_spill::buffer(right, &right_layout, batches_step::side_budget(limit), work, &self.spill).await?;
+        let left = hash_spill::buffer(left, &left_layout, batches_step::side_budget(limit), work, &self.spill).await?;
         let (left, right) = match (left, right) {
             (BufferedInput::Memory(left), BufferedInput::Memory(right)) => {
                 return self.build([left.open(), right.open()]).await.map(SetState::Memory);
@@ -264,29 +293,40 @@ impl BatchSet {
         Ok(SetState::Disk { partitions, current: None })
     }
 
+    async fn disk_run(&mut self, current: Option<SetRun>, partitions: &mut HashPartitions<2>) -> Result<Option<SetRun>> {
+        if let Some(run) = current { return Ok(Some(run)); }
+        let Some(inputs) = partitions.next(self.context.as_ref()).await? else { return Ok(None); };
+        self.build(inputs).await.map(Some)
+    }
+
     async fn next(&mut self, run: &mut SetRun) -> Result<Option<ColumnBatch>> {
         let context = self.context.as_ref();
         let memory = context.memory();
         while let Some(batch) = poll_nested_batch(run.left.as_mut()).await? {
-            if batch.len == 0 { continue; }
+            if !batches_step::nonempty(batch.len) { continue; }
             validate_set_types(&self.runtime)?;
-            let selection = PredicateSelection::build(batch.len, memory, |bits| {
-                let intersect = self.operator == SetOperator::Intersect;
-                if self.all {
-                    for row in 0..batch.len {
-                        context.check_cancelled_at(row)?;
-                        bits.append(join_sides::keeps_member(intersect, run.built.matches(&batch, row, self.shape[0], true, context)?));
-                    }
-                    Ok(())
-                } else {
-                    run.seen.distinct(&batch, self.shape[0], bits, context, self.runtime.child(0)?.schema(), |hash, key| {
-                        Ok(join_sides::keeps_member(intersect, run.built.matches_key(hash, key, false, context)?))
-                    })
-                }
-            })?;
+            let selection = self.set_selection(run, &batch)?;
             if !selection.is_empty() { return batch.select_predicate(&selection, memory).map(Some); }
         }
         Ok(None)
+    }
+
+    fn set_selection(&self, run: &mut SetRun, batch: &ColumnBatch) -> Result<PredicateSelection> {
+        let context = self.context.as_ref();
+        PredicateSelection::build(batch.len, context.memory(), |bits| {
+            let intersect = self.operator == SetOperator::Intersect;
+            if self.all {
+                for row in 0..batch.len {
+                    context.check_cancelled_at(row)?;
+                    bits.append(join_sides::keeps_member(intersect, run.built.matches(batch, row, self.shape[0], true, context)?));
+                }
+                Ok(())
+            } else {
+                run.seen.distinct(batch, self.shape[0], bits, context, self.runtime.child(0)?.schema(), |hash, key| {
+                    Ok(join_sides::keeps_member(intersect, run.built.matches_key(hash, key, false, context)?))
+                })
+            }
+        })
     }
 }
 
@@ -303,13 +343,7 @@ impl BatchCursor for BatchSet {
                     return Ok(batch);
                 }
                 SetState::Disk { mut partitions, current } => {
-                    let mut run = match current {
-                        Some(run) => run,
-                        None => {
-                            let Some(inputs) = partitions.next(self.context.as_ref()).await? else { return Ok(None); };
-                            self.build(inputs).await?
-                        }
-                    };
+                    let Some(mut run) = self.disk_run(current, &mut partitions).await? else { return Ok(None); };
                     if let Some(batch) = self.next(&mut run).await? {
                         self.state = SetState::Disk { partitions, current: Some(run) };
                         return Ok(Some(batch));
@@ -345,22 +379,8 @@ impl BatchUnnest {
 #[async_trait]
 impl BatchCursor for BatchUnnest {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        let context = Arc::clone(&self.execution.context);
         while let Some(batch) = poll_nested_batch(self.input.as_mut()).await? {
-            let ordinality = self.ordinality.as_deref();
-            let output = if let Some(position) = self.position {
-                crate::unnest::expand_list(&batch, position, ordinality, self.outer, context.as_ref())?
-            } else if matches!(self.expr, Expr::List(_)) {
-                let (column, owner) = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution).await? {
-                    Some(column) => column,
-                    None => self.execution.eval_expr_column(&self.expr, &self.schema, &batch)?,
-                };
-                let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
-                Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::LIST_RESULT, "An Arrow list constructor produced an unreadable list"))?)
-            } else {
-                None
-            };
-            if let Some(output) = output {
+            if let Some(output) = self.expand_column(&batch).await? {
                 if output.len != 0 { return Ok(Some(output)); }
                 continue;
             }
@@ -374,13 +394,27 @@ impl BatchCursor for BatchUnnest {
 
 
 impl BatchUnnest {
-    async fn expand_expression(&mut self, batch: &ColumnBatch) -> Result<Option<ColumnBatch>> {
-        use {
-            crate::{expressions::BatchRow, list::batch_from_packed_list},
-            rtdb_columnar::{UnnestRows, pack_evaluated_column, size_error},
-            rtdb_eval::parameters::OverlayValue,
-            rtdb_value::{error::Anomaly, value::Value},
+    async fn expand_column(&mut self, batch: &ColumnBatch) -> Result<Option<ColumnBatch>> {
+        let context = Arc::clone(&self.execution.context);
+        let ordinality = self.ordinality.as_deref();
+        let output = if let Some(position) = self.position {
+            crate::unnest::expand_list(batch, position, ordinality, self.outer, context.as_ref())?
+        } else if matches!(self.expr, Expr::List(_)) {
+            let (column, owner) = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, batch, &self.execution).await? {
+                Some(column) => column,
+                None => self.execution.eval_expr_column(&self.expr, &self.schema, batch)?,
+            };
+            let expanded = crate::unnest::expand_list_column(batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
+            Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::LIST_RESULT, "An Arrow list constructor produced an unreadable list"))?)
+        } else {
+            None
         };
+        Ok(output)
+    }
+
+    async fn expand_expression(&mut self, batch: &ColumnBatch) -> Result<Option<ColumnBatch>> {
+        use crate::expressions::BatchRow;
+        use rtdb_columnar::UnnestRows;
 
         let context = self.execution.context.as_ref();
         let memory = context.memory();
@@ -394,47 +428,19 @@ impl BatchUnnest {
             context.check_cancelled_at(row)?;
             let evaluation = self.execution.scope()?;
             let input = BatchRow { batch, row, admit_dates: self.shape.admits_dates() };
-            let child = match self.execution.evaluate_list_capture(
+            let value = self.execution.evaluate_list_capture(
                 &evaluation, &invocation, rtdb_eval::ExpressionRow::Borrowed(&input),
-            )? {
-                OverlayValue::Arrow(binding) => {
-                    let span = binding.list_cell().and_then(|(cell, backing)| {
-                        cell.sequence_range().map(|(field, array, rows)| (field, array, rows, backing))
-                    });
-                    if let Some((field, array, rows, backing)) = span.filter(|(_, _, rows, _)| !rows.is_empty()) {
-                        let bytes = field.size().checked_add(512).ok_or_else(size_error)?;
-                        let reservation = memory.reserve(bytes)?;
-                        Some(batch_from_packed_list(array.slice(rows.start, rows.len()), Arc::new(field.clone()), reservation, Some(Arc::clone(backing)))?)
-                    } else {
-                        None
-                    }
-                }
-                OverlayValue::Scalar(value) => {
-                    let elements = match value {
-                        Value::Null | Value::Undefined => Vec::new(),
-                        Value::List(items) | Value::FixedSizeList(items) => items.into_values(),
-                        Value::Set(items) => items,
-                        _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "UNNEST requires a list or set value")),
-                    };
-                    if elements.is_empty() {
-                        None
-                    } else {
-                        let (column, custody) = pack_evaluated_column(&elements, memory)?;
-                        let mut child = ColumnBatch::settled(Vec::new(), elements.len(), memory.reserve(256)?)?;
-                        child.append_column(column, custody, memory)?;
-                        Some(child)
-                    }
-                }
-            };
+            )?;
+            let child = list_child(value, memory)?;
             let Some(child) = child else {
                 if self.outer { runs.push(row, None, self.ordinality.is_some(), memory)?; }
                 continue;
             };
-            runs.push(row, Some((children.len() + 1, 0..child.len)), self.ordinality.is_some(), memory)?;
-            if children.len() == children.capacity() {
-                let capacity = children.capacity().checked_mul(2).ok_or_else(too_large)?.max(1);
+            runs.push(row, Some((batches_step::child_number(children.len()), 0..child.len)), self.ordinality.is_some(), memory)?;
+            if batches_step::full(children.len(), children.capacity()) {
+                let capacity = batches_step::next_capacity(children.capacity()).ok_or_else(too_large)?;
                 let bytes = capacity.checked_mul(std::mem::size_of::<ColumnBatch>())
-                    .and_then(|bytes| bytes.checked_add(256)).ok_or_else(too_large)?;
+                    .and_then(batches_step::inventory_charge).ok_or_else(too_large)?;
                 let charge = memory.reserve(bytes)?;
                 children.reserve_exact(capacity - children.len());
                 inventory = charge;
@@ -445,4 +451,46 @@ impl BatchUnnest {
         drop((children, inventory));
         output
     }
+}
+
+fn list_child(value: rtdb_eval::parameters::OverlayValue, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
+    use crate::list::batch_from_packed_list;
+    use rtdb_columnar::size_error;
+    use rtdb_eval::parameters::OverlayValue;
+
+    Ok(match value {
+        OverlayValue::Arrow(binding) => {
+            let span = binding.list_cell().and_then(|(cell, backing)| {
+                cell.sequence_range().map(|(field, array, rows)| (field, array, rows, backing))
+            });
+            if let Some((field, array, rows, backing)) = span.filter(|(_, _, rows, _)| !rows.is_empty()) {
+                let bytes = batches_step::field_charge(field.size()).ok_or_else(size_error)?;
+                let reservation = memory.reserve(bytes)?;
+                Some(batch_from_packed_list(array.slice(rows.start, rows.len()), Arc::new(field.clone()), reservation, Some(Arc::clone(backing)))?)
+            } else {
+                None
+            }
+        }
+        OverlayValue::Scalar(value) => return scalar_child(value, memory),
+    })
+}
+
+fn scalar_child(value: rtdb_value::value::Value, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
+    use rtdb_columnar::pack_evaluated_column;
+    use rtdb_value::{error::Anomaly, value::Value};
+
+    let elements = match value {
+        Value::Null | Value::Undefined => Vec::new(),
+        Value::List(items) | Value::FixedSizeList(items) => items.into_values(),
+        Value::Set(items) => items,
+        _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "UNNEST requires a list or set value")),
+    };
+    Ok(if elements.is_empty() {
+        None
+    } else {
+        let (column, custody) = pack_evaluated_column(&elements, memory)?;
+        let mut child = ColumnBatch::settled(Vec::new(), elements.len(), memory.reserve(256)?)?;
+        child.append_column(column, custody, memory)?;
+        Some(child)
+    })
 }

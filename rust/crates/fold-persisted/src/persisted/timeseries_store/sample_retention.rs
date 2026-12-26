@@ -1,6 +1,9 @@
 //! Transaction blocks live inside the sealed head. Rebuild a replacement off to the
 //! side so a failed decode or encode never installs a prefix of a rewrite.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sample_retention_step;
+
 use super::{AdmittedCut, InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
 use rtdb_typed::{changes::{EditSeen, EraseMarks}, instant::{Edit, Op, Sample}};
@@ -33,7 +36,7 @@ impl<'a> Cursor<'a> {
 
 impl rtdb_typed::read::series::Seek for Cursor<'_> {
     fn index(&self) -> Option<&rtdb_typed::read::series::range::Index> {
-        self.store.evidence.as_ref().filter(|view| self.cut.version() >= view.since).map(|view| &view.index)
+        self.store.evidence.as_ref().filter(|view| sample_retention_step::index_available(self.cut.version().0, view.since.0)).map(|view| &view.index)
     }
 
     fn seek<'a>(&'a mut self, overlay: &'a rtdb_typed::instant::Reduction, lo: i64, hi: i64, reverse: bool,
@@ -127,6 +130,12 @@ pub struct LostSamples {
     pub labels: BTreeSet<Vec<u8>>,
 }
 
+type Held = (Version, InstantSeriesKey, u64, Sample);
+
+fn held_address(row: &Held) -> (&InstantSeriesKey, Version, i64) {
+    (&row.1, row.0, row.3.at_micros)
+}
+
 /// The samples that stand and that a commit ended, by that commit and the instant: when each began, and its label.
 type EndedSamples = BTreeMap<(Version, i64), (Version, Vec<u8>)>;
 
@@ -165,24 +174,10 @@ impl InstantSeriesManifest {
         &self, units: &BTreeSet<Vec<u8>>, closed: impl Fn(&UnitDigest) -> bool, admission: &mut rtdb_catalog::Admission,
     ) -> Result<Vec<(Version, InstantSeriesKey, u64, Sample)>> {
         let selected = |sample: &Sample| !sample.units.is_disjoint(units) && !sample.is_erased(&closed);
-        let mut found = Vec::new();
-        for (key, store) in &self.series {
-            for (index, block) in store.blocks().iter().enumerate() {
-                let extent = store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
-                let samples = block.versioned_samples(|need| admission.charge(extent.max(need as u64)))?;
-                for (origin, sample) in samples.into_iter().filter(|(_, row)| selected(row)) {
-                    admission.charge(2 * (128 + key.place.len() + key.series_id.len()) as u64)?;
-                    found.push((origin, key.clone(), 0, sample));
-                }
-            }
-        }
+        let mut found = self.held_blocks(&selected, admission)?;
         // The judge emits held copies in capture order. A run sorts by
         // valid time across commits, so recover occurrence order first.
-        type Held = (Version, InstantSeriesKey, u64, Sample);
-        fn address(row: &Held) -> (&InstantSeriesKey, Version, i64) {
-            (&row.1, row.0, row.3.at_micros)
-        }
-        let compare = |a: &Held, b: &Held| address(a).cmp(&address(b));
+        let compare = |a: &Held, b: &Held| held_address(a).cmp(&held_address(b));
         found.sort_unstable_by(compare);
         if !found.is_sorted_by(|left, right| !compare(left, right).is_eq()) {
             return Err(invalid("Duplicate retained series start at one version"));
@@ -195,26 +190,51 @@ impl InstantSeriesManifest {
             for (ordinal, edit) in edits.iter().rev() {
                 let Op::Put(sample) = &edit.op else { continue };
                 if !selected(sample) { continue; }
-                let bytes = sample.units.iter().fold(256 + edit.place.len() + edit.series_id.len()
-                    + sample.value.len() + sample.label.len(), |sum, unit| sum.saturating_add(64 + unit.len()));
-                admission.charge(bytes as u64)?;
-                let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
-                let target = (&key, version, sample.at_micros);
-                if let Ok(index) = found.split_at(block_count).0.binary_search_by(|row| address(row).cmp(&target))
-                    && let Some(matched) = matched.get_mut(index)
-                    && !*matched
-                {
-                    *matched = true;
-                    if found.get(index).is_none_or(|(.., held)| held != sample) {
-                        return Err(invalid("Retained series event disagrees with its block"));
-                    }
-                    continue;
-                }
-                let ordinal = ordinal.checked_add(1).ok_or_else(|| invalid("Series hold ordinal overflow"))?;
-                found.push((version, key, ordinal, sample.clone()));
+                Self::hold_event(&mut found, &mut matched, version, *ordinal, edit, sample, admission)?;
             }
         }
         Ok(found)
+    }
+
+    fn held_blocks(
+        &self, selected: &impl Fn(&Sample) -> bool, admission: &mut rtdb_catalog::Admission,
+    ) -> Result<Vec<Held>> {
+        let mut found = Vec::new();
+        for (key, store) in &self.series {
+            for (index, block) in store.blocks().iter().enumerate() {
+                let extent = store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
+                let samples = block.versioned_samples(|need| admission.charge(sample_retention_step::decode_charge(extent, need as u64)))?;
+                for (origin, sample) in samples.into_iter().filter(|(_, row)| selected(row)) {
+                    admission.charge(2 * (128 + key.place.len() + key.series_id.len()) as u64)?;
+                    found.push((origin, key.clone(), 0, sample));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    fn hold_event(
+        found: &mut Vec<Held>, matched: &mut [bool], version: Version, ordinal: u64,
+        edit: &Edit, sample: &Sample, admission: &mut rtdb_catalog::Admission,
+    ) -> Result<()> {
+        let bytes = sample.units.iter().fold(256 + edit.place.len() + edit.series_id.len()
+            + sample.value.len() + sample.label.len(), |sum, unit| sample_retention_step::unit_charge(sum, 64 + unit.len()));
+        admission.charge(bytes as u64)?;
+        let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+        let target = (&key, version, sample.at_micros);
+        if let Ok(index) = found.split_at(matched.len()).0.binary_search_by(|row| held_address(row).cmp(&target))
+            && let Some(matched) = matched.get_mut(index)
+            && !*matched
+        {
+            *matched = true;
+            if found.get(index).is_none_or(|(.., held)| held != sample) {
+                return Err(invalid("Retained series event disagrees with its block"));
+            }
+            return Ok(());
+        }
+        let ordinal = sample_retention_step::event_ordinal(ordinal).ok_or_else(|| invalid("Series hold ordinal overflow"))?;
+        found.push((version, key, ordinal, sample.clone()));
+        Ok(())
     }
 
     /// Apply exact marker and family closures after the transaction's series edits. Each table that loses a sample here is
@@ -254,7 +274,7 @@ impl InstantSeriesManifest {
             } else if let Some(at) = end.told(floor) {
                 // An edit ends the newest sample of an instant, and those before it ended earlier.
                 let newest = ended.entry(key.clone()).or_default().entry((at, sample.at_micros)).or_default();
-                if origin >= newest.0 { *newest = (origin, sample.label.clone()); }
+                if sample_retention_step::newest(origin.0, newest.0.0) { *newest = (origin, sample.label.clone()); }
             }
             !erased
         })?;
@@ -283,24 +303,32 @@ impl InstantSeriesManifest {
         }
         if gone.is_empty() { return; }
         for (&version, edits) in &mut self.events {
-            let mut put = BTreeMap::<InstantSeriesKey, BTreeMap<i64, Vec<u8>>>::new();
-            for (_, edit) in edits {
-                if let Op::Put(sample) = &edit.op && !is_closed(sample) {
-                    put.entry(address(edit)).or_default().insert(sample.at_micros, sample.label.clone());
-                    continue;
-                }
-                let Some((first, last)) = edit.op.extent() else { continue };
-                let key = address(edit);
-                let Some(instants) = gone.get(&key) else { continue };
-                let standing = ended.get(&key).into_iter()
-                    .flat_map(|ends| ends.range((version, first)..=(version, last))).map(|((_, at), (_, label))| (*at, label.as_slice()))
-                    .chain(put.get(&key).into_iter().flat_map(|puts| puts.range(first..=last)).map(|(at, label)| (*at, label.as_slice())))
-                    .collect::<BTreeMap<_, _>>();
-                if !standing.is_empty() && instants.range(first..=last).next().is_none() { continue; }
-                lost(&key, &edit.label);
-                // The blocks and the retained puts hold every sample that an edit of this history removed.
-                edit.forget(EditSeen { reached: true, unseen: false, stands: !standing.is_empty() }, &standing);
+            Self::forget_commit(version, edits, &gone, ended, &is_closed, &mut lost);
+        }
+    }
+
+    fn forget_commit(
+        version: Version, edits: &mut [(u64, Edit)], gone: &BTreeMap<InstantSeriesKey, BTreeSet<i64>>,
+        ended: &BTreeMap<InstantSeriesKey, EndedSamples>, is_closed: &impl Fn(&Sample) -> bool,
+        lost: &mut impl FnMut(&InstantSeriesKey, &[u8]),
+    ) {
+        let mut put = BTreeMap::<InstantSeriesKey, BTreeMap<i64, Vec<u8>>>::new();
+        for (_, edit) in edits {
+            if let Op::Put(sample) = &edit.op && !is_closed(sample) {
+                put.entry(address(edit)).or_default().insert(sample.at_micros, sample.label.clone());
+                continue;
             }
+            let Some((first, last)) = edit.op.extent() else { continue };
+            let key = address(edit);
+            let Some(instants) = gone.get(&key) else { continue };
+            let standing = ended.get(&key).into_iter()
+                .flat_map(|ends| ends.range((version, first)..=(version, last))).map(|((_, at), (_, label))| (*at, label.as_slice()))
+                .chain(put.get(&key).into_iter().flat_map(|puts| puts.range(first..=last)).map(|(at, label)| (*at, label.as_slice())))
+                .collect::<BTreeMap<_, _>>();
+            if sample_retention_step::preserve_edit(!standing.is_empty(), instants.range(first..=last).next().is_some()) { continue; }
+            lost(&key, &edit.label);
+            // The blocks and the retained puts hold every sample that an edit of this history removed.
+            edit.forget(EditSeen { reached: true, unseen: false, stands: !standing.is_empty() }, &standing);
         }
     }
 
@@ -310,36 +338,48 @@ impl InstantSeriesManifest {
         let floor = Version(self.retained_floor);
         let mut ended = BTreeMap::<InstantSeriesKey, BTreeSet<(Version, i64)>>::new();
         let mut next = self.retain_samples(|key, _, sample, end| {
-            if sample.at_micros > limit { return false; }
+            if !sample_retention_step::within_cap(sample.at_micros, limit) { return false; }
             if let Some(at) = end.told(floor) { ended.entry(key.clone()).or_default().insert((at, sample.at_micros)); }
             true
         })?;
         next.events.retain(|&version, edits| {
             let mut put = BTreeMap::<InstantSeriesKey, BTreeSet<i64>>::new();
             edits.retain_mut(|(_, edit)| {
-                if edit.names_no_series() { return true; }
-                let key = address(edit);
-                let clipped = match &mut edit.op {
-                    Op::Put(sample) => {
-                        let kept = sample.at_micros <= limit;
-                        if kept { put.entry(key).or_default().insert(sample.at_micros); }
-                        return kept;
-                    }
-                    Op::Point(at) => displaced::capped_point(*at, limit),
-                    Op::Span { from, to } => {
-                        *to = displaced::capped_end(*to, limit);
-                        (*from, displaced::last_instant(*to))
-                    }
-                };
-                let (first, last) = clipped;
-                first <= last && (
-                    ended.get(&key).is_some_and(|ends| ends.range((version, first)..=(version, last)).next().is_some())
-                        || put.get(&key).is_some_and(|puts| puts.range(first..=last).next().is_some())
-                )
+                Self::keep_capped_edit(edit, version, limit, &mut put, &ended)
             });
             !edits.is_empty()
         });
         Ok(next)
+    }
+
+    fn keep_capped_edit(
+        edit: &mut Edit, version: Version, limit: i64, put: &mut BTreeMap<InstantSeriesKey, BTreeSet<i64>>,
+        ended: &BTreeMap<InstantSeriesKey, BTreeSet<(Version, i64)>>,
+    ) -> bool {
+        if edit.names_no_series() { return true; }
+        let key = address(edit);
+        let clipped = match &mut edit.op {
+            Op::Put(sample) => {
+                let kept = sample_retention_step::within_cap(sample.at_micros, limit);
+                if kept { put.entry(key).or_default().insert(sample.at_micros); }
+                return kept;
+            }
+            Op::Point(at) => displaced::capped_point(*at, limit),
+            Op::Span { from, to } => {
+                *to = displaced::capped_end(*to, limit);
+                (*from, displaced::last_instant(*to))
+            }
+        };
+        let (first, last) = clipped;
+        Self::removes_kept_start(ended.get(&key), put.get(&key), version, first, last)
+    }
+
+    fn removes_kept_start(
+        ended: Option<&BTreeSet<(Version, i64)>>, put: Option<&BTreeSet<i64>>, version: Version, first: i64, last: i64,
+    ) -> bool {
+        if !sample_retention_step::nonempty(first, last) { return false; }
+        ended.is_some_and(|ends| ends.range((version, first)..=(version, last)).next().is_some())
+            || put.is_some_and(|puts| puts.range(first..=last).next().is_some())
     }
 
     fn retain_samples(&self, mut keep: impl FnMut(&InstantSeriesKey, Version, &Sample, SlotEnd) -> bool) -> Result<Self> {
@@ -350,7 +390,7 @@ impl InstantSeriesManifest {
                 let mut slots = block.transaction_slots()?;
                 slots.retain(|(origin, row, end)| keep(key, *origin, row, *end));
                 if slots.is_empty() { continue; }
-                retained.push(if slots.len() == block.row_count {
+                retained.push(if sample_retention_step::unchanged(slots.len(), block.row_count) {
                     block
                 } else {
                     PersistedTimeSeriesBlock::from_slots(block.created_at, Version(store.retained_floor), slots)?
@@ -1460,31 +1500,39 @@ impl super::PersistedTimeSeriesStore {
     pub fn merge_settled(&self, floor: Version) -> Result<Self> {
         super::admit_cut(self.retained_floor, floor)?;
         // The read floor rises with each root. A series that it reaches nothing new of keeps its blocks, and none is decoded.
-        let reached = |block: &PersistedTimeSeriesBlock| (block.created_at.0 > self.retained_floor && block.created_at <= floor)
-            || block.retractions.deltas().first().is_some_and(|(at, _)| *at <= floor);
+        let reached = |block: &PersistedTimeSeriesBlock| sample_retention_step::reached(
+            block.created_at.0, self.retained_floor, floor.0, block.retractions.deltas().first().map(|(at, _)| at.0),
+        );
         if !self.blocks.iter().any(reached) {
             let mut store = self.clone();
             store.compact_through(floor);
             return Ok(store);
         }
+        self.pack_settled(floor)
+    }
+
+    fn pack_settled(&self, floor: Version) -> Result<Self> {
         let mut output = Self { retained_floor: floor.0, ..Default::default() };
         let mut run = Run::new();
         let mut upper = floor;
         for (index, block) in self.blocks.iter().enumerate() {
-            if block.created_at > floor {
+            if !sample_retention_step::is_settled(block.created_at.0, floor.0) {
                 output.append_run(upper, run.take())?;
                 output.append_entry(block.clone())?;
                 continue;
             }
             let bytes = self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
             let load = Load { rows: block.row_count, bytes };
-            let place = run.load().place(load);
-            if !matches!(place, Place::Joins) { output.append_run(upper, run.take())?; }
-            if matches!(place, Place::Alone) {
-                let mut retained = block.clone();
-                retained.compact_through(floor);
-                output.append_entry(retained)?;
-                continue;
+            match run.load().place(load) {
+                Place::Joins => {}
+                Place::Opens => output.append_run(upper, run.take())?,
+                Place::Alone => {
+                    output.append_run(upper, run.take())?;
+                    let mut retained = block.clone();
+                    retained.compact_through(floor);
+                    output.append_entry(retained)?;
+                    continue;
+                }
             }
             let slots = block.transaction_slots()?.into_iter().map(|slot| (slot.1.at_micros, slot)).collect();
             if let Err(slots) = run.join(load, slots) {

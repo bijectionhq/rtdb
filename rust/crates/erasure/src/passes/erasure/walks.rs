@@ -25,12 +25,28 @@ use uuid::Uuid;
 use super::{audit::AuditedRoots, images, joins::{ListedRoot, OpenedRoot, OwedRoot, collect, starts_clean, tells_later}, plan::{ErasePlan, Erased, Member}};
 use crate::{ErasureStorage, passes::{collection::current_roots_unbounded, collector::Collector}, progress::{EraseEvidence, EraseProgress, EraseProgressRecords, Walk}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod walk_step;
+
 type Roots = BTreeSet<(u64, [u8; 32])>;
 
 /// The rows that `child` was born with, as its register says once the birth is admitted. The register takes one birth and never
 /// another, and it outlives the birth object and the parent.
 async fn source(store: &UnitStore, child: Uuid) -> Result<Inherits> {
     Ok(lineage::lineage(store, child).await?.born_of.map_or(Inherits::Unstated, |parent| parent.born_on.source))
+}
+
+/// The settled roots that `database` stores, by position and digest. A root whose object does not open is not settled, so it
+/// proves nothing for the erase.
+async fn settled_roots(store: &UnitStore, database: Uuid) -> Result<Roots> {
+    let stored = durable_roots::root_objects(store, database).await?;
+    Ok(stored.into_iter().filter_map(|(_, root)| settled_root(root.ok()?)).collect())
+}
+
+/// The position and digest of `root` if it is a settled one.
+fn settled_root(root: ColdRoot) -> Option<(u64, [u8; 32])> {
+    let ColdRoot::Root(root) = root else { return None };
+    walk_step::is_settled(root.owed.len()).then_some((root.root_publish.through.0, root.root_publish.root))
 }
 
 /// Whether a database born with these rows holds and will publish none that the erase covers.
@@ -136,7 +152,7 @@ impl ErasureStorage {
     pub async fn owe_root(&self, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>) -> Result<()> {
         let mut facts = Vec::new();
         for position in erase_ledger::listed(self.store().as_ref(), self.domain_name(), issuer).await? {
-            if masked.is_some_and(|through| position <= through) { continue; }
+            if walk_step::is_masked(masked, position) { continue; }
             if let Some(archive) = self.purge_archive() && archive.read(issuer, position).await?.is_some() { continue; }
             facts.push((position, EraseProgress::RootOwed { db: *database.as_bytes(), at: root.0, root: root.1 }));
         }
@@ -167,6 +183,15 @@ impl Collector {
         Ok(())
     }
 
+    /// What the audit of `pass` answers. Another pass that wrote or failed since this one began is not among it.
+    async fn answered(&self, erased: &Erased<'_>, pass: [u8; 16], evidence: &EraseEvidence) -> Result<BTreeSet<[u8; 16]>> {
+        let mut answers = evidence.to_answer();
+        let now = EraseProgressRecords::new(self.storage.store().as_ref(), self.storage.domain_name())
+            .evidence(erased.issuer, erased.position).await?;
+        if now.wrote(pass) { answers.insert(pass); }
+        Ok(answers)
+    }
+
     /// Proves and records the roots of each database in `reached` that `walks` does not hold yet, or that owes a root no
     /// walk of it knew. Call it once the walk's audit passed: a root listed now was retained through the walk or is newer
     /// than the one the walk opened. `evidence` was read before the walk. The walk knew an owed root only if its audit judged it.
@@ -178,11 +203,7 @@ impl Collector {
         &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, pass: [u8; 16], members: &[Member], audited: &AuditedRoots,
         reached: &BTreeSet<Uuid>, evidence: &EraseEvidence, walks: &mut BTreeMap<Uuid, BTreeSet<Walk>>,
     ) -> Result<()> {
-        let mut answers = evidence.to_answer();
-        // Another pass that wrote or failed since this one began is not among them.
-        let now = EraseProgressRecords::new(self.storage.store().as_ref(), self.storage.domain_name())
-            .evidence(erased.issuer, erased.position).await?;
-        if now.wrote(pass) { answers.insert(pass); }
+        let answers = self.answered(erased, pass, evidence).await?;
         for member in members.iter().filter(|member| reached.contains(&member.database)) {
             let knew = audited.judged(member.database, &evidence.owed_of(member.database));
             if walks.get(&member.database).is_some_and(|walks| walks.iter().any(|walk| knew.is_subset(&walk.knew) && answers.is_subset(&walk.answers))) { continue; }
@@ -191,8 +212,18 @@ impl Collector {
             self.record_walk(progress, erased, member.database, &walk).await?;
             walks.entry(member.database).or_default().insert(walk);
         }
-        for (&database, walks) in walks.iter_mut().filter(|(database, _)| !reached.contains(*database)) {
-            let earlier: Vec<Walk> = walks.iter().filter(|walk| !answers.is_subset(&walk.answers)).cloned().collect();
+        self.repeat_walks(progress, erased, reached, &answers, walks).await
+    }
+
+    /// Records the walks of the databases that the pass did not reach again, under what its audit answers.
+    async fn repeat_walks(
+        &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, reached: &BTreeSet<Uuid>, answers: &BTreeSet<[u8; 16]>,
+        walks: &mut BTreeMap<Uuid, BTreeSet<Walk>>,
+    ) -> Result<()> {
+        for (&database, walks) in walks.iter_mut() {
+            let reached = reached.contains(&database);
+            let earlier: Vec<Walk> = walks.iter()
+                .filter(|walk| walk_step::stands_again(reached, answers.is_subset(&walk.answers))).cloned().collect();
             for walk in earlier {
                 let walk = Walk { answers: answers.clone(), ..walk };
                 self.record_walk(progress, erased, database, &walk).await?;
@@ -235,18 +266,14 @@ impl Collector {
 
         let store = self.storage.store();
         let database = member.database;
-        // A root whose object does not open is not settled, so it proves nothing for the erase.
-        let settled: BTreeSet<_> = durable_roots::root_objects(store, database).await?.into_iter().filter_map(|(_, root)| match root.ok()? {
-            ColdRoot::Root(root) if root.owed.is_empty() => Some((root.root_publish.through.0, root.root_publish.root)),
-            _ => None,
-        }).collect();
+        let settled = settled_roots(store, database).await?;
         let retained = current_roots_unbounded(store, database, self.storage.disposed(database).await?).await?;
         let names = self.storage.object_names(database).await?;
         let cache = crate::storage::page_cache(self.storage.options());
         let mut listed = Vec::new();
         for (owner, at, digest) in retained.cut.live {
             let mut root = ListedRoot { at, digest, own: owner == database, settled: settled.contains(&(at, digest)), resolved: false };
-            if (at, digest) != (opened.at, opened.digest) && root.is_readable(opened.at) {
+            if walk_step::opens_listed(at, opened.at, digest == opened.digest, root.is_readable(opened.at)) {
                 let catalog = BoundedCatalog::install(
                     root_ref(owner, Lsn(at), digest), store.clone(), names.clone(), std::sync::Arc::clone(&cache), self.storage.head_codec(),
                 ).await?;

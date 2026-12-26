@@ -1,3 +1,8 @@
+#[path = "write_retry_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod write_retry_step;
+use write_retry_step as step;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -85,34 +90,39 @@ async fn taken_key(
     cancellation: &CancellationToken,
 ) -> AfterApply<TransactionResult> {
     let original = writer.tx_status_at(key, *namespace, anchor, cancellation).await?;
-    if original.key != *key { return Err(wrong_receipt().into()); }
+    let original = step::original(original.key == *key, original).ok_or_else(wrong_receipt)?;
     let error = Anomaly::from_code(crate::errors::IDEMPOTENCY_CONFLICT,
         "The idempotency key was used for a different transaction, which may have been applied; this one was not");
     let tx_key = tx_key(&original)?;
-    Ok(TransactionResult::Aborted { tx_key, error: Some(RetainedAnomaly::new(error, memory)?) })
+    Ok(TransactionResult::Aborted { tx_key, error: step::aborted(RetainedAnomaly::new(error, memory)?) })
 }
 
 /// Whether the error tells that a family legal hold stands or is being placed.
 fn tells_a_hold(error: &Anomaly) -> bool {
-    matches!(error.kind, Kind::Conflict(ConflictKind::HoldGated) | Kind::Busy(BusyKind::ErasureFenced))
+    step::reveals_hold(matches!(error.kind, Kind::Conflict(ConflictKind::HoldGated)),
+        matches!(error.kind, Kind::Busy(BusyKind::ErasureFenced)))
 }
 
 /// What the commit acts on in the error of a send that decided nothing.
 fn cause(error: &Anomaly) -> Cause {
-    match error.kind {
-        Kind::Conflict(ConflictKind::KeyConflict) => Cause::KeyTaken,
-        Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld) => Cause::EraseHeld,
-        _ => Cause::Other,
-    }
+    let held = step::erase_held(matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind)),
+        matches!(error.kind, Kind::Busy(BusyKind::EraseStagingHeld)));
+    step::send_cause(matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)), held,
+        Cause::KeyTaken, Cause::EraseHeld, Cause::Other)
 }
 
 /// The error a client reads in place of one it may not. It is built from the fate alone.
 fn withheld(fate: Fate) -> Anomaly {
-    match fate {
-        Fate::Refused => Anomaly::from_code(crate::txn::COMMIT_REFUSED, "The write was refused; not applied"),
-        Fate::Unknown { .. } => Anomaly::from_code(crate::txn::COMMIT_COMPLETION_UNKNOWN, "The write outcome is unknown"),
-        Fate::Transient => Anomaly::from_code(crate::txn::COMMIT_DEADLINE_EXCEEDED, "The write was not decided in time; not applied"),
-    }
+    let disclosure = match fate {
+        Fate::Refused => step::Disclosure::Refusal,
+        Fate::Unknown { .. } => step::Disclosure::Unknown,
+        Fate::Transient => step::Disclosure::Deadline,
+    };
+    let (code, message) = step::public_reason(disclosure,
+        (crate::txn::COMMIT_REFUSED, "The write was refused; not applied"),
+        (crate::txn::COMMIT_COMPLETION_UNKNOWN, "The write outcome is unknown"),
+        (crate::txn::COMMIT_DEADLINE_EXCEEDED, "The write was not decided in time; not applied"));
+    Anomaly::from_code(code, message)
 }
 
 /// The error of an undecided call as its client reads it. The log keeps the code of a withheld one for the operator.
@@ -136,7 +146,7 @@ pub(crate) fn receipt_result(receipt: Receipt, memory: &Arc<MemoryBudget>) -> Af
         Outcome::Then => Ok(TransactionResult::Committed { tx_key: tx_key(&receipt)? }),
         Outcome::Refused { ref error } => {
             let error = RetainedAnomaly::new(error.clone(), memory)?;
-            Ok(TransactionResult::Aborted { tx_key: tx_key(&receipt)?, error: Some(error) })
+            Ok(TransactionResult::Aborted { tx_key: tx_key(&receipt)?, error: step::aborted(error) })
         }
         ref outcome => Err(Anomaly::from_code(crate::errors::SESSION_OUTCOME, format!("A session write settled {outcome:?}")).into()),
     }
@@ -236,11 +246,12 @@ fn wrong_receipt() -> Anomaly {
 pub(super) async fn failed_unsent(
     writer: &dyn Writer, key: &crate::txn::SubmissionKey, namespace: &[u8; 32], error: Anomaly, cancellation: &CancellationToken,
 ) -> WriteEnd {
-    if !key.resumable() { return WriteEnd::before(error, Key::Absent); }
-    match rtdb_tx::transact::optional_receipt(writer.tx_status_at(&key.ledger_key(), *namespace, Place::Home, cancellation).await) {
-        Ok(None) => WriteEnd::before(error, Key::Compared),
-        Ok(Some(_)) | Err(_) => WriteEnd::before(error, Key::Uncompared),
+    if let Some(absent) = step::prior_key(key.resumable(), Key::Absent) {
+        return WriteEnd::before(error, absent);
     }
+    let reply = writer.tx_status_at(&key.ledger_key(), *namespace, Place::Home, cancellation).await;
+    let status = step::lookup_status(rtdb_tx::transact::optional_receipt(reply));
+    WriteEnd::before(error, step::comparison(status, Key::Compared, Key::Uncompared))
 }
 
 /// Sends `request` under its single key until the writer decides it, resubmitting after in-doubt sends and retryable

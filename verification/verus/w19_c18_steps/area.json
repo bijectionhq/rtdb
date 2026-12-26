@@ -1,0 +1,986 @@
+{
+  "summary": "Pure decisions for lease renewal, maintenance dispatch, row addresses, second bucket observations, due ages and recovery buckets.",
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings/leases.rs",
+    "rust/crates/maintenance/src/jobs/dispatch.rs",
+    "rust/crates/fold-persisted/src/sections/addresses.rs",
+    "rust/crates/host/src/second_key_bucket.rs",
+    "rust/crates/cell-due/src/due_runner/late.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/buckets.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::leases_step::evict_due": "rust/crates/keys/src/keyrings/leases_step.rs",
+    "proof::leases_step::after_eviction": "rust/crates/keys/src/keyrings/leases_step.rs",
+    "proof::leases_step::needs_attempt": "rust/crates/keys/src/keyrings/leases_step.rs",
+    "proof::leases_step::can_reuse": "rust/crates/keys/src/keyrings/leases_step.rs",
+    "proof::leases_step::unanswered": "rust/crates/keys/src/keyrings/leases_step.rs",
+    "proof::leases_step::fallback": "rust/crates/keys/src/keyrings/leases_step.rs",
+    "proof::leases_step::filled": "rust/crates/keys/src/keyrings/leases_step.rs",
+    "proof::leases_step::cleared_deadline": "rust/crates/keys/src/keyrings/leases_step.rs",
+    "proof::leases_step::release_slot": "rust/crates/keys/src/keyrings/leases_step.rs",
+    "proof::leases_step::take_state": "rust/crates/keys/src/keyrings/leases_step.rs",
+    "proof::dispatch_step::local_build": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::may_yield": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::retirement_due": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::plan_sections": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::revisit": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::finish": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::first_error": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::room": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::check_stop": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::retry_worker": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::replan_after": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::addresses_step::is_ledger": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+    "proof::addresses_step::seek_start": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+    "proof::addresses_step::accept_route": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+    "proof::addresses_step::fresh_route": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+    "proof::addresses_step::local_layout": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+    "proof::addresses_step::accept_column": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+    "proof::addresses_step::table_parts": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+    "proof::addresses_step::row_flags": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+    "proof::addresses_step::read_cell": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+    "proof::addresses_step::point_keys": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+    "proof::second_key_bucket_step::opened": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::refusal": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::answers": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::failure_count": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::observation": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::timeout_observation": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::probe_limit_seconds": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::probe_interval_seconds": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::seconds_part": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::nanos_part": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::watch_step::row_due": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::ask_again": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::advances": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::still_standing": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::waiting": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::age_at": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::heard_until": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::last_log": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::rediscovered": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::oldest": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::record": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::watch_step::minutes": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+    "proof::buckets_step::whole_micros": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+    "proof::buckets_step::lifecycle_tick": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+    "proof::buckets_step::periods_set": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+    "proof::buckets_step::covered": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+    "proof::buckets_step::next_epoch": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+    "proof::buckets_step::usable": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+    "proof::buckets_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+    "proof::buckets_step::first_failure": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+    "proof::buckets_step::earliest": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs",
+    "proof::buckets_step::count_late": "rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs"
+  },
+  "controls": {
+    "w19_c18_leases_evict_due": {
+      "defect": "Evicts from an empty deadline set.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "    match first_running { None => false, Some(live) => !live }\n}",
+          "replace": "    match first_running { None => true, Some(live) => !live }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "evict_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_leases_after_eviction": {
+      "defect": "Removes a gate that still has a user.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "    (None, users == 0)\n}",
+          "replace": "    (None, users <= 1)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "after_eviction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_leases_needs_attempt": {
+      "defect": "Renews a lease for immediate use.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "    match opening { None => false, Some(enough) => !enough }\n}",
+          "replace": "    match opening { None => true, Some(enough) => !enough }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "needs_attempt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_leases_can_reuse": {
+      "defect": "Forces a second renewal after a shared attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "    !short_term || attempted\n}",
+          "replace": "    !short_term\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "can_reuse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_leases_unanswered": {
+      "defect": "Clears the lease when the home did not answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "    failed || late\n}",
+          "replace": "    failed && late\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "unanswered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_leases_fallback": {
+      "defect": "Refuses a still live fallback.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "    match live { Some(value) => Ok(value), None => Err(refusal) }\n}",
+          "replace": "    match live { Some(_) | None => Err(refusal) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "fallback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_leases_filled": {
+      "defect": "Drops a successfully opened key.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "    match key { Some(value) => Some((value, until)), None => None }\n}",
+          "replace": "    match key { Some(_) | None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "filled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_leases_cleared_deadline": {
+      "defect": "Leaves a cleared key in the deadline set.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "    match lease { Some((_, until)) => Some(until), None => None }\n}",
+          "replace": "    match lease { Some(_) | None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "cleared_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_leases_release_slot": {
+      "defect": "Discards an entry still held by another slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "    if kept { Some(remaining) } else { None }\n}",
+          "replace": "    if kept { None } else { Some(remaining) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "release_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_leases_take_state": {
+      "defect": "Reports an absent key as destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "    match present {\n        None => absent,\n        Some(false) => destroyed,\n        Some(true) => live,\n    }\n}",
+          "replace": "    match present {\n        None => destroyed,\n        Some(false) => destroyed,\n        Some(true) => live,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "take_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_local_build": {
+      "defect": "Bypasses a sole remote worker.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    workers == 0\n}",
+          "replace": "    workers <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "local_build",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_may_yield": {
+      "defect": "Prevents a stop after the first owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    visited != 0\n}",
+          "replace": "    visited > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "may_yield",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_retirement_due": {
+      "defect": "Forgets a failed owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    owed || match retry { None => true, Some(again) => again }\n}",
+          "replace": "    owed || match retry { None => false, Some(again) => again }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "retirement_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_plan_sections": {
+      "defect": "Plans against a stale root after a failed compaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    moved || changed || match applied { None => false, Some(done) => !done }\n}",
+          "replace": "    moved || changed || match applied { None => true, Some(done) => !done }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "plan_sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_revisit": {
+      "defect": "Drops an unreadable table.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    owed || requests != 0 || unreadable != 0\n}",
+          "replace": "    owed || requests != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "revisit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_finish": {
+      "defect": "Suppresses the failure of a pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    match error { None => Ok(value), Some(failure) => Err(failure) }\n}",
+          "replace": "    match error { None | Some(_) => Ok(value) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_first_error": {
+      "defect": "Ignores a first error.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    match held { Some(first) => Some(first), None => found }\n}",
+          "replace": "    match held { Some(first) => Some(first), None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "first_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_room": {
+      "defect": "Overfills the table slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    !cancelled && active < limit\n}",
+          "replace": "    !cancelled && active <= limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_check_stop": {
+      "defect": "Yields before the first completion.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    worked && queued != 0\n}",
+          "replace": "    queued != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "check_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_retry_worker": {
+      "defect": "Gives up after a malformed reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    if away { Retry::Away } else if unusable { Retry::Invalid } else { Retry::Stop }\n}",
+          "replace": "    if away { Retry::Away } else if unusable { Retry::Stop } else { Retry::Stop }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "retry_worker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_dispatch_replan_after": {
+      "defect": "Requires both refusals and pending work.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "    owed || refused\n}",
+          "replace": "    owed && refused\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "replan_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_addresses_is_ledger": {
+      "defect": "Treats a writer receipt as a ledger event.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    tag == 0\n}",
+          "replace": "    tag != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "function": "is_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_addresses_seek_start": {
+      "defect": "Skips the first row without a seek key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    match lower { None => 0, Some(index) => index }\n}",
+          "replace": "    match lower { None => 1, Some(index) => index }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "function": "seek_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_addresses_accept_route": {
+      "defect": "Accepts an unsigned route.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    signed && !invalid_column\n}",
+          "replace": "    signed || !invalid_column\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "function": "accept_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_addresses_fresh_route": {
+      "defect": "Overwrites duplicate point routes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    match previous { Some(_) => false, None => true }\n}",
+          "replace": "    match previous { Some(_) => true, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "function": "fresh_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_addresses_local_layout": {
+      "defect": "Accepts a mixed local and routed section.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    if slots == 0 { Some(false) }\n    else if rows == 0 && receipts == 0 { Some(true) }\n    else { None }\n}",
+          "replace": "    if slots == 0 { Some(false) }\n    else if rows == 0 || receipts == 0 { Some(true) }\n    else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "function": "local_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_addresses_accept_column": {
+      "defect": "Accepts repeated column names.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    declared && !out_of_order\n}",
+          "replace": "    declared || !out_of_order\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "function": "accept_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_addresses_table_parts": {
+      "defect": "Reverses the table schema and name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    match (schema, name) {\n        (Some(x), Some(y)) => Some((x, y)),\n        (None, _) | (Some(_), None) => None,\n    }\n}",
+          "replace": "    match (schema, name) {\n        (Some(x), Some(y)) => Some((y, x)),\n        (None, _) | (Some(_), None) => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "function": "table_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_addresses_row_flags": {
+      "defect": "Inverts label governance.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    match (owner, governed) {\n        (Some(x), Some(y)) => Some((x, y)),\n        (None, _) | (Some(_), None) => None,\n    }\n}",
+          "replace": "    match (owner, governed) {\n        (Some(x), Some(y)) => Some((x, !y)),\n        (None, _) | (Some(_), None) => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "function": "row_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_addresses_read_cell": {
+      "defect": "Sends every routed cell home.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    match wire { None => home, Some(cell) => cell }\n}",
+          "replace": "    match wire { None | Some(_) => home }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "function": "read_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_addresses_point_keys": {
+      "defect": "Swaps the row identity and place digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "find": "    match (iid, digest) {\n        (Some(x), Some(y)) => Some((x, y)),\n        (None, _) | (Some(_), None) => None,\n    }\n}",
+          "replace": "    match (iid, digest) {\n        (Some(x), Some(y)) => Some((y, x)),\n        (None, _) | (Some(_), None) => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
+          "function": "point_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_second_key_bucket_opened": {
+      "defect": "Counts a failure before any call.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "find": "    (0, now)\n}",
+          "replace": "    (1, now)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_second_key_bucket_refusal": {
+      "defect": "Discards every refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "find": "    match reply { Ok(_) => None, Err(error) => Some(error) }\n}",
+          "replace": "    match reply { Ok(_) | Err(_) => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_second_key_bucket_answers": {
+      "defect": "Counts a successful request as silent.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "find": "    match lost { None => true, Some(compared) => compared }\n}",
+          "replace": "    match lost { None => false, Some(compared) => compared }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_second_key_bucket_failure_count": {
+      "defect": "Charges answers instead of failures.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "find": "    if answer { 0 } else { 1 }\n}",
+          "replace": "    if answer { 1 } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "function": "failure_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_second_key_bucket_observation": {
+      "defect": "Refreshes the answer time after a failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "find": "    let count = failure_count(answer);\n    if count == 0 { Observation::Answered } else { Observation::Failed(count) }\n}",
+          "replace": "    let count = failure_count(answer);\n    if count != 0 { Observation::Answered } else { Observation::Failed(count) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "function": "observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_second_key_bucket_timeout_observation": {
+      "defect": "Counts a timed out probe as an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "find": "    observation(false)\n}",
+          "replace": "    observation(true)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "function": "timeout_observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_second_key_bucket_probe_limit_seconds": {
+      "defect": "Waits a full quiet interval for a probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "find": "    10\n}",
+          "replace": "    15\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "function": "probe_limit_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_second_key_bucket_probe_interval_seconds": {
+      "defect": "Starts another probe after only the timeout interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "find": "    15\n}",
+          "replace": "    10\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "function": "probe_interval_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_second_key_bucket_seconds_part": {
+      "defect": "Drops whole seconds of silence.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "find": "    (nanos / 1_000_000_000) as u64\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "function": "seconds_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_second_key_bucket_nanos_part": {
+      "defect": "Rounds silence down to a whole second.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "find": "    (nanos % 1_000_000_000) as u32\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "function": "nanos_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_row_due": {
+      "defect": "Accepts a zero deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    row && at > 0\n}",
+          "replace": "    row && at >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "row_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_ask_again": {
+      "defect": "Skips the first clock request.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    match elapsed { None => true, Some(time) => time >= period }\n}",
+          "replace": "    match elapsed { None => false, Some(time) => time >= period }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "ask_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_advances": {
+      "defect": "Resets elapsed time at an unchanged bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    match known { None => true, Some(time) => time < at }\n}",
+          "replace": "    match known { None => true, Some(time) => time <= at }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_still_standing": {
+      "defect": "Keeps an expired observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    now < until\n}",
+          "replace": "    now <= until\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "still_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_waiting": {
+      "defect": "Forgets a previous wait while a fire is running.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    match report { Some(waits) => waits, None => previous }\n}",
+          "replace": "    match report { Some(waits) => waits, None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "waiting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_age_at": {
+      "defect": "Loses the lower saturation bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    let age = confirmed as i128 - deadline as i128;\n    if age > i64::MAX as i128 { i64::MAX }\n    else if age < i64::MIN as i128 { i64::MIN }\n    else { age as i64 }\n}",
+          "replace": "    let age = confirmed as i128 - deadline as i128;\n    if age > i64::MAX as i128 { i64::MAX }\n    else if age < i64::MIN as i128 { 0 }\n    else { age as i64 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "age_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_heard_until": {
+      "defect": "Ends the hearing window early at overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    if again > i64::MAX - window { i64::MAX } else { again + window }\n}",
+          "replace": "    if again > i64::MAX - window { again } else { again + window }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "heard_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_last_log": {
+      "defect": "Forgets an earlier log on a quiet fire.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    if logs { Some(age) } else { previous }\n}",
+          "replace": "    if logs { Some(age) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "last_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_rediscovered": {
+      "defect": "Treats an unchanged deadline as retimed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    row && deadline < at\n}",
+          "replace": "    row && deadline <= at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "rediscovered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_oldest": {
+      "defect": "Reports the youngest observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    if age > held { age } else { held }\n}",
+          "replace": "    if age < held { age } else { held }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "oldest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_record": {
+      "defect": "Attributes a waiting due to ordinary work.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    if waits { (old.0, oldest(old.1, age)) } else { (oldest(old.0, age), old.1) }\n}",
+          "replace": "    if !waits { (old.0, oldest(old.1, age)) } else { (oldest(old.0, age), old.1) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_watch_minutes": {
+      "defect": "Reports seconds as minutes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "find": "    age / 60_000\n}",
+          "replace": "    age / 1_000\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
+          "function": "minutes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

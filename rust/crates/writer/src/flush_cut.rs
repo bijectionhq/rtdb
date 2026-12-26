@@ -14,7 +14,7 @@ use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
-use rtdb_fold_persisted::live::coverage::{Extent, decide, unfiled};
+use rtdb_fold_persisted::live::coverage::{Extent, Group, decide, unfiled};
 use rtdb_index::section::SectionKey;
 use rtdb_index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
@@ -30,6 +30,11 @@ use tokio_util::sync::CancellationToken;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cut_step;
+
+/// The most table files that a cut prepares at a time.
+const PREPARED_AT_ONCE: usize = 2;
 
 /// When the live index is cut: at `bytes` of live rows, or once its oldest batch is `max_age` old.
 /// Park and fork cut regardless of either.
@@ -43,14 +48,13 @@ impl FlushPolicy {
     /// Half the unpublished budget, so that admission keeps accepting while one cut is in flight.
     pub fn for_budget(unpublished_bytes: u64, max_age: Duration) -> Self {
         Self {
-            bytes: (unpublished_bytes / 2).max(1),
+            bytes: cut_step::cut_bytes(unpublished_bytes),
             max_age,
         }
     }
 
     pub fn due(&self, live_bytes: u64, oldest: Option<Duration>) -> bool {
-        live_bytes >= self.bytes
-            || oldest.is_some_and(|age| age >= self.max_age)
+        cut_step::is_due(live_bytes, self.bytes, oldest.is_some_and(|age| age >= self.max_age))
             || (live_bytes > 0 && rtdb_effects::buggify!("writer.flush.tiny_threshold", 80_000))
     }
 }
@@ -89,13 +93,60 @@ pub async fn flush_cut(
     memory: &Arc<MemoryBudget>,
     seed: StatsSeed,
 ) -> Result<Vec<(PublishRecord, InStore)>> {
-    let hi = frozen.hi();
-    if hi.version() != Some(through) {
+    require_position(frozen, through)?;
+    let batch_table = batches_table();
+    let tables = frozen_tables(frozen)?;
+    let (group, times_flushed) = owed_group(database, frozen, through, catalog, &batch_table, &tables)?;
+    let batch_rows = group.times.then(|| batch_time_rows(frozen, times_flushed, memory)).transpose()?;
+    let grouped = group.tables.iter().map(|&index| tables.get(index).copied()).collect::<Option<Vec<_>>>()
+        .ok_or_else(|| invalid("The flush group names a table outside the frozen data"))?;
+    let tables = batch_rows
+        .iter()
+        .map(|rows| (&batch_table, rows))
+        .chain(grouped);
+    let flush = Flush { database, frozen, through, memory, seed };
+    // Keep at most two files in preparation. Ordered collection preserves the batch-time
+    // prefix and catalog order even when a later object store finishes first.
+    let mut producers = BTreeSet::new();
+    let mut pending = FuturesOrdered::new();
+    let mut publications = Vec::new();
+    for (table, live) in tables {
+        let place = Place::of(table, catalog, stores, &mut producers)?;
+        // Reserve the next file before polling the first, even on the serial fault path.
+        if !pending.is_empty() && rtdb_effects::buggify!("writer.flush.serial_table_upload", 250_000) {
+            settle_first(&mut pending, &mut publications).await?;
+        }
+        pending.push_back(flush.file(table, live, place));
+        if cut_step::is_full(pending.len(), PREPARED_AT_ONCE) {
+            settle_first(&mut pending, &mut publications).await?;
+        }
+    }
+    while let Some(record) = pending.next().await {
+        publications.push(record?);
+    }
+    Ok(publications)
+}
+
+/// Waits for the first file in preparation, where there is one, and takes its record.
+async fn settle_first<T, F: Future<Output = Result<T>>>(pending: &mut FuturesOrdered<F>, publications: &mut Vec<T>) -> Result<()> {
+    if let Some(record) = pending.next().await {
+        publications.push(record?);
+    }
+    Ok(())
+}
+
+/// Refuses a frozen transaction that `through` is not the log position of.
+fn require_position(frozen: &FrozenLive, through: Version) -> Result<()> {
+    if frozen.hi().version() != Some(through) {
         return Err(invalid(
             "The frozen transaction is at a different log position",
         ));
     }
-    let batch_table = batches_table();
+    Ok(())
+}
+
+/// The frozen tables that hold a row, in the order of their names.
+fn frozen_tables(frozen: &FrozenLive) -> Result<Vec<(&TableRef, &LiveTable)>> {
     let tables = frozen
         .tables()
         .filter(|(_, table)| table.row_count() != 0)
@@ -109,35 +160,44 @@ pub async fn flush_cut(
             "The frozen data contains the reserved batch-time table",
         ));
     }
+    Ok(tables)
+}
+
+/// The files that the cut owes, and the position that the files of the batch times reach.
+fn owed_group(
+    database: DatabaseId, frozen: &FrozenLive, through: Version, catalog: &BoundedCatalog,
+    batch_table: &TableRef, tables: &[(&TableRef, &LiveTable)],
+) -> Result<(Group, Option<u64>)> {
     let extent = |table: &TableRef, oldest: Option<u64>| Extent {
         oldest,
         flushed: catalog.flushed(table).map(|flushed| flushed.0),
     };
-    let times = extent(&batch_table, frozen.batches().keys().next().copied());
+    let times = extent(batch_table, frozen.batches().keys().next().copied());
     let frozen_from = Some(frozen.oldest().unwrap_or_default().0);
     let extents = tables.iter().map(|&(table, _)| extent(table, frozen_from)).collect::<Vec<_>>();
-    if extents.iter().chain([&times]).any(|extent| {
-        extent.oldest.is_some() && extent.flushed.is_some_and(|flushed| flushed > through.0)
-    }) {
+    if extents.iter().chain([&times]).any(|extent| cut_step::precedes(extent.oldest.is_some(), extent.flushed, through.0)) {
         return Err(invalid(
             "The frozen cut precedes a table's flushed position",
         ));
     }
     let owed = frozen.batches().keys().copied().find(|&at| unfiled(at, times.flushed));
-    let group = decide(database, extent(&batch_table, owed), &extents, through.0).group;
-    let batch_rows = group.times.then(|| batch_time_rows(frozen, times.flushed, memory)).transpose()?;
-    let grouped = group.tables.iter().map(|&index| tables.get(index).copied()).collect::<Option<Vec<_>>>()
-        .ok_or_else(|| invalid("The flush group names a table outside the frozen data"))?;
-    let tables = batch_rows
-        .iter()
-        .map(|rows| (&batch_table, rows))
-        .chain(grouped);
-    // Keep at most two files in preparation. Ordered collection preserves the batch-time
-    // prefix and catalog order even when a later object store finishes first.
-    let mut producers = BTreeSet::new();
-    let mut pending = FuturesOrdered::new();
-    let mut publications = Vec::new();
-    for (table, live) in tables {
+    Ok((decide(database, extent(batch_table, owed), &extents, through.0).group, times.flushed))
+}
+
+/// Where a cut writes the file of one table, and what its publication names the table by.
+struct Place {
+    flushed: Version,
+    table_oid: u32,
+    store: Arc<UnitStore>,
+    names: ObjectAllocator,
+    reserved: FileNames,
+}
+
+impl Place {
+    /// Reserves the names of the table's file under a producer that no other output of the cut has.
+    fn of(
+        table: &TableRef, catalog: &BoundedCatalog, stores: &dyn PublicationStores, producers: &mut BTreeSet<uuid::Uuid>,
+    ) -> Result<Self> {
         let flushed = catalog.flushed(table).unwrap_or_default();
         let table_oid = catalog.table_catalog().require_entry(table)?.oid;
         let store = stores.publication(table);
@@ -146,36 +206,39 @@ pub async fn flush_cut(
             return Err(invalid("Two flush outputs received the same producer namespace"));
         }
         let reserved = names.reserve_file()?;
-        // Reserve the next file before polling the first, even on the serial fault path.
-        if !pending.is_empty() && rtdb_effects::buggify!("writer.flush.serial_table_upload", 250_000)
-            && let Some(record) = pending.next().await
-        {
-            publications.push(record?);
-        }
-        pending.push_back(async move {
-            let mut objects = InStore::default();
-            let (mut file, written) = write_l0(live, Vec::new(), through, &store, memory, seed, reserved, &mut objects).await?;
-            // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
-            let sections: Vec<_> = frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
-            file.sections = write_sections(sections, &store, &names, &mut objects).await?;
-            let (rows, recorded) = (u64::from(live.row_count()), recorded_rows(std::slice::from_ref(&file)));
-            let kept = Written::of_flush(database, (flushed, through), rows, written)
-                .and_then(|kept| kept.recorded(recorded, store.claims_for().map(Into::into)))
-                .ok_or_else(|| invalid(format!(
-                    "A flush of {rows} rows for {database:?} writes {written}, and its file records {recorded:?} for {:?}", store.claims_for(),
-                )))?;
-            // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
-            let record = PublishRecord::flush(kept, table_oid, rtdb_value::coord::Lsn(through.0), file)?;
-            Ok::<_, Anomaly>((record, objects))
-        });
-        if pending.len() == 2 && let Some(record) = pending.next().await {
-            publications.push(record?);
-        }
+        Ok(Self { flushed, table_oid, store, names, reserved })
     }
-    while let Some(record) = pending.next().await {
-        publications.push(record?);
+}
+
+/// What every file of one cut is written from.
+struct Flush<'a> {
+    database: DatabaseId,
+    frozen: &'a FrozenLive,
+    through: Version,
+    memory: &'a Arc<MemoryBudget>,
+    seed: StatsSeed,
+}
+
+impl Flush<'_> {
+    /// Writes the file of one table with its index sections, and plans the record that publishes it.
+    async fn file(&self, table: &TableRef, live: &LiveTable, place: Place) -> Result<(PublishRecord, InStore)> {
+        let Self { database, through, .. } = *self;
+        let Place { flushed, table_oid, store, names, reserved } = place;
+        let mut objects = InStore::default();
+        let (mut file, written) = write_l0(live, Vec::new(), through, &store, self.memory, self.seed, reserved, &mut objects).await?;
+        // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
+        let sections: Vec<_> = self.frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
+        file.sections = write_sections(sections, &store, &names, &mut objects).await?;
+        let (rows, recorded) = (u64::from(live.row_count()), recorded_rows(std::slice::from_ref(&file)));
+        let kept = Written::of_flush(database, (flushed, through), rows, written)
+            .and_then(|kept| kept.recorded(recorded, store.claims_for().map(Into::into)))
+            .ok_or_else(|| invalid(format!(
+                "A flush of {rows} rows for {database:?} writes {written}, and its file records {recorded:?} for {:?}", store.claims_for(),
+            )))?;
+        // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
+        let record = PublishRecord::flush(kept, table_oid, rtdb_value::coord::Lsn(through.0), file)?;
+        Ok((record, objects))
     }
-    Ok(publications)
 }
 
 /// The stream-local `rtdb$batches` rows of this stream's own frozen batches that no file of that table holds, keyed by each
@@ -185,11 +248,7 @@ fn batch_time_rows(frozen: &FrozenLive, flushed: Option<u64>, memory: &Arc<Memor
     let schema = batches_columns();
     let mut live = LiveTable::new(table, TrieConfig::default());
     for (&at, batch) in frozen.batches().iter().filter(|&(&at, _)| unfiled(at, flushed)) {
-        let label_bytes = batch.labels.iter().try_fold(1024_usize, |total, label| {
-            total
-                .checked_add(label.len())?
-                .checked_add(std::mem::size_of::<Value>())
-        });
+        let label_bytes = batch.labels.iter().try_fold(1024_usize, |total, label| cut_step::with_label(total, label.len(), std::mem::size_of::<Value>()));
         let _labels = memory.reserve(
             label_bytes.ok_or_else(|| invalid("Batch labels exceed addressable memory"))?,
         )?;
@@ -231,7 +290,7 @@ pub(crate) async fn write_l0(
         if is_receipts {
             observe_receipt_horizons(page, &mut earliest_retry_horizon)?;
         }
-        for row in damaged { unread.push((pages_written, rtdb_format::batch::EventBatch::new(page.clone())?.iid(row)?)); }
+        note_unread(&mut unread, pages_written, page, damaged)?;
         pages_written += 1;
         write_file_page(&mut writer, &scratch, memory, page)?;
         written += page.num_rows() as u64;
@@ -255,12 +314,7 @@ pub(crate) async fn write_l0(
         .map_err(io_error)?;
     let directory = PageDirectory::capture(&mut file.open().map_err(io_error)?, memory)?;
     let data = objects.put(store, reserved.data, Output::Arrow(&file)).await?;
-    if let Some((page, iid)) = unread.first() {
-        // The row is stored as it is. A flush that refused it would stop every table of the database, and each erase with it.
-        tracing::error!(target: "rtdb::incident", table = %live.table(), file = %rtdb_value::object::published_object_key(reserved.data.history_name())?,
-            columns = ?rtdb_typed::erase::unit_columns(live.table()), page, %iid, rows = unread.len(), code = rtdb_catalog::errors::INVALID_ROW.name,
-            "A flushed file holds rows whose units cannot be read, this one first. Erase each by its id. Until then an erase by unit that searches the file stays open");
-    }
+    tell_unread(live.table(), reserved.data, &unread)?;
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     metadata.require_placed(trie.part())?;
@@ -269,13 +323,8 @@ pub(crate) async fn write_l0(
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new(), memory)?;
     let metadata = objects.put(store, reserved.metadata, Output::Fixed(Bytes::from(bytes))).await?;
 
-    let extremes = |(first, last): (rtdb_value::timestamp::Timestamp, rtdb_value::timestamp::Timestamp)| Extremes { least: Some(first.0), most: Some(last.0) };
     summary.record_format(rtdb_format::DataFormat::ArrowIpc);
-    summary.temporal_metadata = Some(rtdb_format::catalog_time::coarsened(RowTimes {
-        valid_from: extremes(covered.valid_from_range()),
-        valid_to: extremes(covered.valid_to_range()),
-        system_from: extremes(covered.system_from_range()),
-    }, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
+    summary.temporal_metadata = Some(rtdb_format::catalog_time::coarsened(row_times(&covered), rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
     let evidence = units.finish()?;
     let unit_set = objects.put_unit_set(store, reserved.unit_set, &evidence.set).await?;
     Ok((publication::File {
@@ -288,12 +337,7 @@ pub(crate) async fn write_l0(
             publication::Summary {
                 metadata: Some(summary),
                 may_hold_erase: Some(covered.may_hold_erase()),
-                positions: covered.position_range().map(|(first, last)| {
-                    publication::PositionRange {
-                        first: Some(first.0),
-                        last: Some(last.0),
-                    }
-                }),
+                positions: positions(&covered),
                 earliest_retry_horizon: earliest_retry_horizon.map(|time| time.0),
                 ..Default::default()
             }
@@ -303,6 +347,38 @@ pub(crate) async fn write_l0(
         unit_filter: Some(evidence.filter),
         ..Default::default()
     }, written))
+}
+
+/// Notes the id of each damaged row of the page at `at`.
+fn note_unread(unread: &mut Vec<(usize, rtdb_value::id::Iid)>, at: usize, page: &arrow_array::RecordBatch, damaged: Vec<usize>) -> Result<()> {
+    for row in damaged { unread.push((at, rtdb_format::batch::EventBatch::new(page.clone())?.iid(row)?)); }
+    Ok(())
+}
+
+/// Tells an operator of the rows of a flushed file whose units cannot be read. Each is given with its page.
+fn tell_unread(table: &TableRef, data: rtdb_value::object::PhysicalObjectName, unread: &[(usize, rtdb_value::id::Iid)]) -> Result<()> {
+    if let Some((page, iid)) = unread.first() {
+        // The row is stored as it is. A flush that refused it would stop every table of the database, and each erase with it.
+        tracing::error!(target: "rtdb::incident", %table, file = %rtdb_value::object::published_object_key(data.history_name())?,
+            columns = ?rtdb_typed::erase::unit_columns(table), page, %iid, rows = unread.len(), code = rtdb_catalog::errors::INVALID_ROW.name,
+            "A flushed file holds rows whose units cannot be read, this one first. Erase each by its id. Until then an erase by unit that searches the file stays open");
+    }
+    Ok(())
+}
+
+/// The first and the last of each time of the rows that `covered` sums up.
+fn row_times(covered: &Summary) -> RowTimes {
+    let extremes = |(first, last): (rtdb_value::timestamp::Timestamp, rtdb_value::timestamp::Timestamp)| Extremes { least: Some(first.0), most: Some(last.0) };
+    RowTimes {
+        valid_from: extremes(covered.valid_from_range()),
+        valid_to: extremes(covered.valid_to_range()),
+        system_from: extremes(covered.system_from_range()),
+    }
+}
+
+/// The first and the last position of the rows that `covered` sums up, where they have one.
+fn positions(covered: &Summary) -> Option<publication::PositionRange> {
+    covered.position_range().map(|(first, last)| publication::PositionRange { first: Some(first.0), last: Some(last.0) })
 }
 
 fn observe_receipt_horizons(
@@ -364,7 +440,7 @@ async fn write_leaf(
     let rows = leaf.sorted_rows(pages.live_table())?;
     let limit = PageLimit::of_rows(pages.live_table().trie().config().page_limit());
     let cuts = if rows.is_empty() { vec![Cut::Page(0, 0)] } else {
-        let _scratch = memory.reserve(rows.len().saturating_mul(64).saturating_add(1024))?;
+        let _scratch = memory.reserve(cut_step::weighing_bytes(rows.len()))?;
         let (ids, bytes) = pages.weighed(&rows)?;
         cut_pages(&ids, &bytes, limit, leaf.path().len()).ok_or_else(|| invalid("A leaf's rows are not in the order of their ids"))?
     };
@@ -431,9 +507,7 @@ pub(crate) fn metadata_serialization_bound(
     metadata: &MetadataBuilder,
     directory: &PageDirectory,
 ) -> Result<usize> {
-    metadata
-        .serialization_bound()?
-        .checked_add(directory.serialization_bound()?)
+    cut_step::both_bytes(metadata.serialization_bound()?, directory.serialization_bound()?)
         .ok_or_else(|| invalid("Primary metadata allocation exceeds addressable memory"))
 }
 

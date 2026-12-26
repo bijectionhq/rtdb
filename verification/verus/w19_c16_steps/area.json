@@ -1,0 +1,1004 @@
+{
+  "summary": "Buffer sampling, physical planning, lost erases, index routing, runtime selection and move settlement.",
+  "caller_sources": [
+    "rust/crates/geometry/src/offset.rs",
+    "rust/crates/plan/src/physical.rs",
+    "rust/crates/erasure/src/passes/owed_erase.rs",
+    "rust/crates/index/src/derive.rs",
+    "rust/crates/writer/src/runtime.rs",
+    "rust/crates/cell/src/lifecycle/seats/movement.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::offset_step::valid_distance": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::unchanged": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::turn_size": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::cap_steps": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::station_count": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::refine": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::edge_work": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::edge_bytes": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::station_end": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::singleton": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::rounding_refused": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::ground_map": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::next_depth": "rust/crates/geometry/src/offset_step.rs",
+    "proof::offset_step::middle_sample": "rust/crates/geometry/src/offset_step.rs",
+    "proof::physical_step::key_count": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::row_number_key": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::limit_count": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::scan_candidate": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::scan_replay": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::scan_path": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::same_column": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
+    "proof::owed_erase_step::unpublished": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::owed_erase_step::lost_start": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::owed_erase_step::flagged_family": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::owed_erase_step::first_lost": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::owed_erase_step::ledger_floor": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::owed_erase_step::named_loss": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::owed_erase_step::holds_pending": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::owed_erase_step::hold_action": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::owed_erase_step::slot_wait": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::owed_erase_step::already_recorded": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::derive_step::complete_row": "rust/crates/index/src/derive_step.rs",
+    "proof::derive_step::key_end": "rust/crates/index/src/derive_step.rs",
+    "proof::derive_step::distinct": "rust/crates/index/src/derive_step.rs",
+    "proof::derive_step::router_scope": "rust/crates/index/src/derive_step.rs",
+    "proof::derive_step::vector_width": "rust/crates/index/src/derive_step.rs",
+    "proof::derive_step::applies_to_place": "rust/crates/index/src/derive_step.rs",
+    "proof::derive_step::emit_unsliced": "rust/crates/index/src/derive_step.rs",
+    "proof::derive_step::slice_policy": "rust/crates/index/src/derive_step.rs",
+    "proof::derive_step::uses_slices": "rust/crates/index/src/derive_step.rs",
+    "proof::derive_step::ordered_slices": "rust/crates/index/src/derive_step.rs",
+    "proof::runtime_step::may_capture": "rust/crates/writer/src/runtime_step.rs",
+    "proof::runtime_step::same_database": "rust/crates/writer/src/runtime_step.rs",
+    "proof::runtime_step::bind_reader": "rust/crates/writer/src/runtime_step.rs",
+    "proof::runtime_step::select_reader": "rust/crates/writer/src/runtime_step.rs",
+    "proof::runtime_step::retained_window": "rust/crates/writer/src/runtime_step.rs",
+    "proof::runtime_step::cold_staging": "rust/crates/writer/src/runtime_step.rs",
+    "proof::runtime_step::birth_route": "rust/crates/writer/src/runtime_step.rs",
+    "proof::runtime_step::cold_plan": "rust/crates/writer/src/runtime_step.rs",
+    "proof::runtime_step::witnessed_origin": "rust/crates/writer/src/runtime_step.rs",
+    "proof::runtime_step::followed_services": "rust/crates/writer/src/runtime_step.rs",
+    "proof::movement_step::sealed_cut": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::settlement": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::candidate": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::matching_control": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::same_digest": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::selected": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::successor": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::exact_version": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::seal_evidence": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::deadline_roots": "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
+  },
+  "controls": {
+    "w19_c16_offset_valid_distance": {
+      "defect": "Allows a positive infinite offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn valid_distance(finite: bool, nonnegative: bool) -> bool {\n    finite && nonnegative\n}",
+          "replace": "pub(crate) fn valid_distance(finite: bool, nonnegative: bool) -> bool {\n    nonnegative\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "valid_distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_unchanged": {
+      "defect": "Buffers the empty geometry.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn unchanged(zero: bool, empty: bool) -> bool {\n    zero || empty\n}",
+          "replace": "pub(crate) fn unchanged(zero: bool, empty: bool) -> bool {\n    zero\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_turn_size": {
+      "defect": "Removes the octagonal minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn turn_size(needed: usize) -> usize {\n    if needed < 8 { 8 } else { needed }\n}",
+          "replace": "pub(crate) fn turn_size(needed: usize) -> usize {\n    needed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "turn_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_cap_steps": {
+      "defect": "Truncates odd half turns.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn cap_steps(turn: usize) -> usize {\n    (turn + 1) / 2\n}",
+          "replace": "pub(crate) fn cap_steps(turn: usize) -> usize {\n    turn / 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "cap_steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_station_count": {
+      "defect": "Starts a zero-length edge without a station.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn station_count(needed: usize) -> usize {\n    if needed == 0 { 1 } else if needed > 65536 { 65536 } else { needed }\n}",
+          "replace": "pub(crate) fn station_count(needed: usize) -> usize {\n    if needed > 65536 { 65536 } else { needed }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "station_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_refine": {
+      "defect": "Skips the final capped refinement.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn refine(stations: usize) -> Option<usize> {\n    if stations >= 65536 { None }\n    else if stations >= 16384 { Some(65536) }\n    else { Some(stations * 4) }\n}",
+          "replace": "pub(crate) fn refine(stations: usize) -> Option<usize> {\n    if stations >= 65536 { None }\n    else if stations >= 16384 { None }\n    else { Some(stations * 4) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "refine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_edge_work": {
+      "defect": "Omits the turn from the work charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn edge_work(stations: usize, turn: usize) -> usize {\n    stations * 4 + turn\n}",
+          "replace": "pub(crate) fn edge_work(stations: usize, turn: usize) -> usize {\n    stations * 4\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "edge_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_edge_bytes": {
+      "defect": "Omits the cap allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn edge_bytes(stations: usize, half: usize) -> usize {\n    (stations + half) * 48\n}",
+          "replace": "pub(crate) fn edge_bytes(stations: usize, half: usize) -> usize {\n    stations * 48\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "edge_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_station_end": {
+      "defect": "Interpolates the final station.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn station_end(index: usize, last: usize) -> Option<bool> {\n    if index == 0 { Some(false) } else if index == last { Some(true) } else { None }\n}",
+          "replace": "pub(crate) fn station_end(index: usize, last: usize) -> Option<bool> {\n    if index == 0 { Some(false) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "station_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_singleton": {
+      "defect": "Omits a single-position line.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn singleton(points: usize) -> bool {\n    points == 1\n}",
+          "replace": "pub(crate) fn singleton(points: usize) -> bool {\n    points == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "singleton",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_rounding_refused": {
+      "defect": "Applies one-sided rounding to nearest buffers.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn rounding_refused(nearest: bool, beyond: bool) -> bool {\n    !nearest && beyond\n}",
+          "replace": "pub(crate) fn rounding_refused(nearest: bool, beyond: bool) -> bool {\n    beyond\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "rounding_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_ground_map": {
+      "defect": "Permits a non-ground target.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn ground_map(source: bool, target: bool) -> bool {\n    source && target\n}",
+          "replace": "pub(crate) fn ground_map(source: bool, target: bool) -> bool {\n    source\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "ground_map",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_next_depth": {
+      "defect": "Stops subdivision one level early.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn next_depth(over_budget: bool, depth: u32) -> Option<u32> {\n    if over_budget && depth < 30 { Some(depth + 1) } else { None }\n}",
+          "replace": "pub(crate) fn next_depth(over_budget: bool, depth: u32) -> Option<u32> {\n    if over_budget && depth < 29 { Some(depth + 1) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "next_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_offset_middle_sample": {
+      "defect": "Splits an edge at its last quarter sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "find": "pub(crate) fn middle_sample(index: usize) -> bool {\n    index == 1\n}",
+          "replace": "pub(crate) fn middle_sample(index: usize) -> bool {\n    index == 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_step.rs",
+          "function": "middle_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_owed_erase_unpublished": {
+      "defect": "Names the last covered erase again.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "find": "pub(crate) fn unpublished(position: u64, published: u64) -> bool {\n    position > published\n}",
+          "replace": "pub(crate) fn unpublished(position: u64, published: u64) -> bool {\n    position >= published\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "function": "unpublished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_owed_erase_lost_start": {
+      "defect": "Ignores an unreadable fence certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "find": "pub(crate) fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused || certificate\n}",
+          "replace": "pub(crate) fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "function": "lost_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_owed_erase_flagged_family": {
+      "defect": "Counts a missing incident as coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "find": "pub(crate) fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => false }\n}",
+          "replace": "pub(crate) fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "function": "flagged_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_owed_erase_first_lost": {
+      "defect": "Includes the last durable entry in the loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "find": "pub(crate) fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => if last == u64::MAX { last } else { last + 1 },\n    }\n}",
+          "replace": "pub(crate) fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => last,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "function": "first_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_owed_erase_ledger_floor": {
+      "defect": "Excuses the first erase without a mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "find": "pub(crate) fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 0 }\n}",
+          "replace": "pub(crate) fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "function": "ledger_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_owed_erase_named_loss": {
+      "defect": "Suppresses the alert for a single named loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "find": "pub(crate) fn named_loss(entries: usize) -> bool {\n    entries > 0\n}",
+          "replace": "pub(crate) fn named_loss(entries: usize) -> bool {\n    entries > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "function": "named_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_owed_erase_holds_pending": {
+      "defect": "Suppresses the last outstanding hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "find": "pub(crate) fn holds_pending(holds: usize) -> bool {\n    holds != 0\n}",
+          "replace": "pub(crate) fn holds_pending(holds: usize) -> bool {\n    holds > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "function": "holds_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_owed_erase_hold_action": {
+      "defect": "Checks the slot instead of waiting for a kept hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "find": "pub(crate) fn hold_action(kept: Option<bool>) -> HoldAction {\n    match kept {\n        Some(true) => HoldAction::Wait,\n        Some(false) => HoldAction::CheckSlot,\n        None => HoldAction::CheckBirth,\n    }\n}",
+          "replace": "pub(crate) fn hold_action(kept: Option<bool>) -> HoldAction {\n    match kept {\n        Some(true) => HoldAction::CheckSlot,\n        Some(false) => HoldAction::CheckSlot,\n        None => HoldAction::CheckBirth,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "function": "hold_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_owed_erase_slot_wait": {
+      "defect": "Waits on a cleared slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "find": "pub(crate) fn slot_wait(born: bool, standing: bool) -> bool {\n    born && standing\n}",
+          "replace": "pub(crate) fn slot_wait(born: bool, standing: bool) -> bool {\n    born\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "function": "slot_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_owed_erase_already_recorded": {
+      "defect": "Skips recording a new incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "find": "pub(crate) fn already_recorded(same: Option<bool>) -> bool {\n    matches!(same, Some(true))\n}",
+          "replace": "pub(crate) fn already_recorded(same: Option<bool>) -> bool {\n    !matches!(same, Some(false))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "function": "already_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_derive_complete_row": {
+      "defect": "Accepts an empty row identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "find": "pub(crate) fn complete_row(trailing: usize, id: usize) -> bool {\n    trailing == 0 && id > 0\n}",
+          "replace": "pub(crate) fn complete_row(trailing: usize, id: usize) -> bool {\n    trailing == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "function": "complete_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_derive_key_end": {
+      "defect": "Rejects an empty key prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "find": "pub(crate) fn key_end(len: usize, suffix: usize) -> Option<usize> {\n    if len < suffix { None } else { Some(len - suffix) }\n}",
+          "replace": "pub(crate) fn key_end(len: usize, suffix: usize) -> Option<usize> {\n    if len <= suffix { None } else { Some(len - suffix) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "function": "key_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_derive_distinct": {
+      "defect": "Drops the first logical key.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "find": "pub(crate) fn distinct(previous_matches: Option<bool>) -> bool {\n    !matches!(previous_matches, Some(true))\n}",
+          "replace": "pub(crate) fn distinct(previous_matches: Option<bool>) -> bool {\n    matches!(previous_matches, Some(false))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "function": "distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_derive_router_scope": {
+      "defect": "Admits another table generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "find": "pub(crate) fn router_scope(table: bool, projection: bool, actual: u64, expected: u64) -> bool {\n    table && projection && actual == expected\n}",
+          "replace": "pub(crate) fn router_scope(table: bool, projection: bool, actual: u64, expected: u64) -> bool {\n    table && projection\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "function": "router_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_derive_vector_width": {
+      "defect": "Routes a non-vector projection.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "find": "pub(crate) fn vector_width(declared: Option<usize>, learned: usize) -> bool {\n    match declared { Some(width) => width == learned, None => false }\n}",
+          "replace": "pub(crate) fn vector_width(declared: Option<usize>, learned: usize) -> bool {\n    match declared { Some(width) => width == learned, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "function": "vector_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_derive_applies_to_place": {
+      "defect": "Skips validation for an unrouted projection.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "find": "pub(crate) fn applies_to_place(local: Option<bool>) -> bool {\n    match local { Some(same) => same, None => true }\n}",
+          "replace": "pub(crate) fn applies_to_place(local: Option<bool>) -> bool {\n    match local { Some(same) => same, None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "function": "applies_to_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_derive_emit_unsliced": {
+      "defect": "Suppresses a present-only change for a partial slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "find": "pub(crate) fn emit_unsliced(present: bool, whole: bool) -> bool {\n    present || whole\n}",
+          "replace": "pub(crate) fn emit_unsliced(present: bool, whole: bool) -> bool {\n    whole\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "function": "emit_unsliced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_derive_slice_policy": {
+      "defect": "Emits individual slices for a folded expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "find": "pub(crate) fn slice_policy(folded: bool, temporal: bool) -> Policy {\n    if folded { Policy::Present } else if temporal { Policy::Slices } else { Policy::Whole }\n}",
+          "replace": "pub(crate) fn slice_policy(folded: bool, temporal: bool) -> Policy {\n    if folded { Policy::Slices } else if temporal { Policy::Slices } else { Policy::Whole }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "function": "slice_policy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_derive_uses_slices": {
+      "defect": "Drops ordered total slices.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "find": "pub(crate) fn uses_slices(specialized: bool, ordered: bool) -> bool {\n    specialized || ordered\n}",
+          "replace": "pub(crate) fn uses_slices(specialized: bool, ordered: bool) -> bool {\n    specialized\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "function": "uses_slices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_derive_ordered_slices": {
+      "defect": "Omits sliced row orders.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "find": "pub(crate) fn ordered_slices(total: bool, rows: bool) -> bool {\n    total || rows\n}",
+          "replace": "pub(crate) fn ordered_slices(total: bool, rows: bool) -> bool {\n    total\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive_step.rs",
+          "function": "ordered_slices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_runtime_may_capture": {
+      "defect": "Captures a regressed replica.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "pub(crate) fn may_capture(regressed: bool) -> bool {\n    !regressed\n}",
+          "replace": "pub(crate) fn may_capture(regressed: bool) -> bool {\n    regressed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "function": "may_capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_runtime_same_database": {
+      "defect": "Rejects identical database identifiers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "        i += 1;\n    }\n    true\n}",
+          "replace": "        i += 1;\n    }\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "function": "same_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_runtime_bind_reader": {
+      "defect": "Binds a reader from another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "pub(crate) fn bind_reader<T>(same: bool, reader: T) -> Option<T> {\n    if same { Some(reader) } else { None }\n}",
+          "replace": "pub(crate) fn bind_reader<T>(same: bool, reader: T) -> Option<T> {\n    Some(reader)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "function": "bind_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_runtime_select_reader": {
+      "defect": "Replaces a followed reader with the local pipeline.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "pub(crate) fn select_reader<T>(followed: Option<T>, base: T) -> T {\n    match followed { Some(reader) => reader, None => base }\n}",
+          "replace": "pub(crate) fn select_reader<T>(followed: Option<T>, base: T) -> T {\n    base\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "function": "select_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_runtime_retained_window": {
+      "defect": "Drops a requested retention window.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "pub(crate) fn retained_window<T>(requested: Option<T>, parent: T) -> T {\n    match requested { Some(window) => window, None => parent }\n}",
+          "replace": "pub(crate) fn retained_window<T>(requested: Option<T>, parent: T) -> T {\n    parent\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "function": "retained_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_runtime_cold_staging": {
+      "defect": "Omits staging from a cold birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "pub(crate) fn cold_staging<T>(staging: T) -> Option<T> {\n    Some(staging)\n}",
+          "replace": "pub(crate) fn cold_staging<T>(staging: T) -> Option<T> {\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "function": "cold_staging",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_runtime_birth_route": {
+      "defect": "Shares the whole parent in a filtered fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "pub(crate) fn birth_route<F, C>(selection: Option<(F, C)>) -> Birth<F, C> {\n    match selection {\n        Some((filter, cut)) => Birth::Filtered(filter, cut),\n        None => Birth::Shared,\n    }\n}",
+          "replace": "pub(crate) fn birth_route<F, C>(selection: Option<(F, C)>) -> Birth<F, C> {\n    Birth::Shared\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "function": "birth_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_runtime_cold_plan": {
+      "defect": "Replaces the child window with the parent window.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "pub(crate) fn cold_plan<W, S>(window: Option<W>, parent: W, staging: S) -> (W, Option<S>) {\n    (retained_window(window, parent), cold_staging(staging))\n}",
+          "replace": "pub(crate) fn cold_plan<W, S>(window: Option<W>, parent: W, staging: S) -> (W, Option<S>) {\n    (parent, cold_staging(staging))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "function": "cold_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_runtime_witnessed_origin": {
+      "defect": "Ignores a witnessed retention floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "pub(crate) fn witnessed_origin<O, F>(origin: O, floor: Option<F>) -> Witness<O, F> {\n    match floor {\n        Some(at) => Witness::Bound(origin, at),\n        None => Witness::Inherited(origin),\n    }\n}",
+          "replace": "pub(crate) fn witnessed_origin<O, F>(origin: O, floor: Option<F>) -> Witness<O, F> {\n    Witness::Inherited(origin)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "function": "witnessed_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_runtime_followed_services": {
+      "defect": "Refuses a reader authenticated for this stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "find": "pub(crate) fn followed_services<O, S, R>(opening: O, stream: S, reader: R, same: bool) -> Option<(O, S, R)> {\n    match bind_reader(same, reader) {\n        Some(read) => Some((opening, stream, read)),\n        None => None,\n    }\n}",
+          "replace": "pub(crate) fn followed_services<O, S, R>(opening: O, stream: S, reader: R, same: bool) -> Option<(O, S, R)> {\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/runtime_step.rs",
+          "function": "followed_services",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_movement_sealed_cut": {
+      "defect": "Swaps the fenced writer epoch and the recorded position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "pub(crate) fn sealed_cut(version: u64, recorded: u64, epoch: u64) -> (u64, u64, u64) {\n    (version, recorded, epoch)\n}",
+          "replace": "pub(crate) fn sealed_cut(version: u64, recorded: u64, epoch: u64) -> (u64, u64, u64) {\n    (version, epoch, recorded)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "sealed_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_movement_settlement": {
+      "defect": "Loses the evidence of a reprepare.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "pub(crate) fn settlement(read: Settlement) -> Review {\n    match read {\n        Settlement::Landed => Review::Control,\n        Settlement::Moved | Settlement::Reprepare => Review::Another,\n        Settlement::Resend | Settlement::Stale | Settlement::Superseded => Review::Unclear,\n    }\n}",
+          "replace": "pub(crate) fn settlement(read: Settlement) -> Review {\n    match read {\n        Settlement::Landed => Review::Control,\n        Settlement::Moved => Review::Another,\n        Settlement::Reprepare | Settlement::Resend | Settlement::Stale | Settlement::Superseded => Review::Unclear,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "settlement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_movement_candidate": {
+      "defect": "Takes a fenced control for an adopted one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "pub(crate) fn candidate<T>(opened: Option<(T, bool)>) -> Option<T> {\n    match opened {\n        Some((control, true)) => Some(control),\n        Some((_, false)) | None => None,\n    }\n}",
+          "replace": "pub(crate) fn candidate<T>(opened: Option<(T, bool)>) -> Option<T> {\n    match opened {\n        Some((control, _)) => Some(control),\n        None => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_movement_matching_control": {
+      "defect": "Checks the digest of a different selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "pub(crate) fn matching_control<T>(control: T, same: bool) -> Option<T> {\n    if same { Some(control) } else { None }\n}",
+          "replace": "pub(crate) fn matching_control<T>(control: T, same: bool) -> Option<T> {\n    if same { None } else { Some(control) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "matching_control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_movement_same_digest": {
+      "defect": "Rejects identical control digests.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "        i += 1;\n    }\n    true\n}",
+          "replace": "        i += 1;\n    }\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "same_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_movement_selected": {
+      "defect": "Treats missing digest evidence as selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "pub(crate) fn selected(digest: Option<bool>) -> bool {\n    match digest { Some(equal) => equal, None => false }\n}",
+          "replace": "pub(crate) fn selected(digest: Option<bool>) -> bool {\n    match digest { Some(equal) => equal, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_movement_successor": {
+      "defect": "Reuses the predecessor version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "pub(crate) fn successor(cut: u64) -> Option<u64> {\n    if cut == u64::MAX { None } else { Some(cut + 1) }\n}",
+          "replace": "pub(crate) fn successor(cut: u64) -> Option<u64> {\n    if cut == u64::MAX { None } else { Some(cut) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_movement_exact_version": {
+      "defect": "Accepts a later annex write as the original seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "pub(crate) fn exact_version(next: Option<u64>, observed: u64) -> bool {\n    match next { Some(version) => version == observed, None => false }\n}",
+          "replace": "pub(crate) fn exact_version(next: Option<u64>, observed: u64) -> bool {\n    match next { Some(version) => version <= observed, None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "exact_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_movement_seal_evidence": {
+      "defect": "Discards exact successor evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "pub(crate) fn seal_evidence(cut: u64, observed: u64, digest: Option<bool>) -> (bool, bool) {\n    (selected(digest), exact_version(successor(cut), observed))\n}",
+          "replace": "pub(crate) fn seal_evidence(cut: u64, observed: u64, digest: Option<bool>) -> (bool, bool) {\n    (selected(digest), false)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "seal_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c16_movement_deadline_roots": {
+      "defect": "Refuses open deadline roots.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "pub(crate) fn deadline_roots<T>(open: Option<T>) -> Result<T, ()> {\n    match open { Some(roots) => Ok(roots), None => Err(()) }\n}",
+          "replace": "pub(crate) fn deadline_roots<T>(open: Option<T>) -> Result<T, ()> {\n    Err(())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "deadline_roots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

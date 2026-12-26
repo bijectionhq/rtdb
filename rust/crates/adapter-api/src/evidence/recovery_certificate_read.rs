@@ -18,6 +18,9 @@ use sha2::{Digest, Sha256};
 
 use crate::data::v1 as proto;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod certificate_step;
+
 /// Trusted route and request coordinates for the outstanding read.
 #[derive(Clone, Copy)]
 pub struct ReadContext<'a> {
@@ -112,11 +115,11 @@ impl Statement {
     fn from_read(read: &proto::RecoveryCertificateRead, context: ReadContext<'_>, activation: u64) -> Option<Self> {
         let certified = Certified::from_head(read.certified_head.as_ref()?)?;
         let checked = from_family(read.checked_family_head.as_ref()?)?;
-        if activation == 0 || read.sealed_certificate.is_empty() || read.route_generation != context.route_generation.get()
+        if !certificate_step::has_evidence(activation, read.sealed_certificate.len())
+            || read.route_generation != context.route_generation.get()
             || certified.database != context.database.0 || certified.writer_epoch != context.writer_epoch.get()
-            || checked.revision < certified.family.revision
-            || (checked.revision == certified.family.revision && checked != certified.family)
-            || !(certified.bucket_time..certified.expires_at).contains(&read.witnessed_now_micros)
+            || certificate_step::regresses(checked.revision, certified.family.revision, checked == certified.family)
+            || !certificate_step::is_witnessed(read.witnessed_now_micros, certified.bucket_time, certified.expires_at)
         {
             return None;
         }
@@ -151,7 +154,7 @@ impl Signable for Statement {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut wire = Reader::new(bytes);
-        if wire.array()? != 9 { return None; }
+        expect_items(&mut wire, 9)?;
         let statement = Self {
             activation: wire.u64()?,
             cell: wire.str()?.into(),
@@ -200,13 +203,8 @@ impl Certified {
         let founder = DatabaseId::from_slice(&head.founder_id)?;
         let cut_time = cut.time_micros?;
         let [first, second] = head.regional_keys.as_slice() else { return None; };
-        if database == DatabaseId::default() || founder == DatabaseId::default() || head.format_epoch == 0
-            || head.storage_domain.is_empty() || head.retention_class.is_empty()
-            || first.region.is_empty() || first.region >= second.region
-            || first.generation == 0 || second.generation == 0 || head.escrow_generation == 0
-            || cut_time > head.bucket_time_micros
-            || !(head.bucket_start_micros..head.bucket_end_micros).contains(&head.bucket_time_micros)
-            || head.bucket_end_micros > head.bucket_expires_at_micros
+        if !certificate_step::names_parties(database == DatabaseId::default(), founder == DatabaseId::default())
+            || !is_sound(head, first, second, cut_time)
         {
             return None;
         }
@@ -243,7 +241,8 @@ impl Certified {
     }
 
     fn decode(wire: &mut Reader<'_>) -> Option<Self> {
-        if wire.array()? != 14 || wire.array()? != 3 { return None; }
+        expect_items(wire, 14)?;
+        expect_items(wire, 3)?;
         Some(Self {
             database: wire.bytes()?.try_into().ok()?,
             version: wire.u64()?,
@@ -257,7 +256,7 @@ impl Certified {
             end: wire.i64()?,
             expires_at: wire.i64()?,
             regional_keys: {
-                if wire.array()? != 2 { return None; }
+                expect_items(wire, 2)?;
                 [RegionalKey::decode(wire)?, RegionalKey::decode(wire)?]
             },
             escrow: wire.u64()?,
@@ -270,13 +269,31 @@ impl Certified {
 
 impl RegionalKey {
     fn decode(wire: &mut Reader<'_>) -> Option<Self> {
-        if wire.array()? != 2 { return None; }
+        expect_items(wire, 2)?;
         Some(Self { region: wire.str()?.into(), generation: wire.u64()? })
     }
 }
 
+/// Whether the names, the numbers and the times of a head fit each other.
+fn is_sound(
+    head: &proto::RecoveryCertifiedHead, first: &proto::RecoveryCertificateRegionalKey, second: &proto::RecoveryCertificateRegionalKey,
+    cut_time: i64,
+) -> bool {
+    certificate_step::names_bucket(head.storage_domain.len(), head.retention_class.len())
+        && certificate_step::regions_ascend(first.region.len(), first.region < second.region)
+        && certificate_step::are_numbered(head.format_epoch, first.generation, second.generation, head.escrow_generation)
+        && certificate_step::bucket_holds(
+            cut_time, head.bucket_start_micros, head.bucket_time_micros, head.bucket_end_micros, head.bucket_expires_at_micros,
+        )
+}
+
+/// Reads the head of a list of `wanted` items.
+fn expect_items(wire: &mut Reader<'_>, wanted: u64) -> Option<()> {
+    certificate_step::has_items(wire.array(), wanted).then_some(())
+}
+
 fn from_family(head: &proto::RecoveryFamilyHead) -> Option<HeadIdentity> {
-    Some(HeadIdentity { revision: NonZeroU64::new(head.revision)?.get(), digest: head.digest.as_ref().try_into().ok()? })
+    Some(HeadIdentity { revision: certificate_step::stated_revision(head.revision)?, digest: head.digest.as_ref().try_into().ok()? })
 }
 
 pub fn encode_family_head(head: HeadIdentity) -> proto::RecoveryFamilyHead {
@@ -288,7 +305,7 @@ fn put_family(wire: &mut Writer, head: HeadIdentity) {
 }
 
 fn read_family(wire: &mut Reader<'_>) -> Option<HeadIdentity> {
-    if wire.array()? != 2 { return None; }
+    expect_items(wire, 2)?;
     Some(HeadIdentity { revision: wire.u64()?, digest: wire.bytes()?.try_into().ok()? })
 }
 

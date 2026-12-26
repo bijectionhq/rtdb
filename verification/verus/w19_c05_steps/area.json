@@ -1,0 +1,462 @@
+{
+  "summary": "Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes.",
+  "caller_sources": [
+    "rust/crates/plan/src/backfill.rs",
+    "rust/crates/columnar/src/arguments.rs",
+    "rust/crates/host/src/handle.rs",
+    "rust/crates/typed/src/place_census.rs",
+    "rust/crates/adapter-api/src/status/anomaly.rs",
+    "rust/crates/erasure/src/passes/collector.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::backfill_step::missing_cell_tells": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::version_literal": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::span_form": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::holds_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::goes_beneath": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::never_fails": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::reachable_drop": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::may_lack_cell": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::reads_alike": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::plus": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::with_retyped": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::with_column": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::arguments_step::row_breach": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::batch_breach": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::single_row_limits": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::plus": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::all_of": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::with_eightfold": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::with_entry": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::with_field": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::spare_places": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::list_bytes": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::has_first_row": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::handle_step::role_of": "rust/crates/host/src/handle/handle_step.rs",
+    "proof::handle_step::attach_ruling": "rust/crates/host/src/handle/handle_step.rs",
+    "proof::handle_step::keeps_waiting": "rust/crates/host/src/handle/handle_step.rs",
+    "proof::handle_step::finds_other": "rust/crates/host/src/handle/handle_step.rs",
+    "proof::handle_step::is_id_length": "rust/crates/host/src/handle/handle_step.rs",
+    "proof::handle_step::created_id": "rust/crates/host/src/handle/handle_step.rs",
+    "proof::handle_step::statement": "rust/crates/host/src/handle/handle_step.rs",
+    "proof::place_census_step::page_fits": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "proof::place_census_step::header_width": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "proof::place_census_step::most_cursor_bytes": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "proof::place_census_step::names_place": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "proof::place_census_step::cursor_bytes": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "proof::place_census_step::name_length": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "proof::place_census_step::enrollment": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "proof::place_census_step::is_kept": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "proof::place_census_step::live_hold": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "proof::place_census_step::new_places": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "proof::anomaly_step::early": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::may_repeat": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::same_text": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::names_cause": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::names_pins": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::restore_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::limit_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::root_versions": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::collector_step::same_database": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+    "proof::collector_step::is_admitted_incident": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+    "proof::collector_step::wait_told": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+    "proof::collector_step::needs_custodian": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+    "proof::collector_step::is_outstanding": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+    "proof::laws::charges_add_in_any_order": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::a_charge_never_falls": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::an_entry_is_charged_by_its_text": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::a_single_row_limit_admits_one_row": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::a_statement_names_one_installation": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::a_cursor_gives_its_place_back": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::every_cursor_that_is_written_can_be_read": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::a_hold_was_kept_at_earlier_floors": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::cuts_are_told_apart": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::a_verdict_to_go_on_tells_of_no_staging": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c05_handle_role_of": {
+      "defect": "Takes an analytical reader for a writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "find": "Some(false) => Role::Reader",
+          "replace": "Some(false) => Role::Writer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "function": "role_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_handle_attach_ruling": {
+      "defect": "Attaches a database to a reader without tenure.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "find": "Role::Reader => AttachRuling::NoTenure",
+          "replace": "Role::Reader => AttachRuling::Attaches"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "function": "attach_ruling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_handle_keeps_waiting": {
+      "defect": "Waits on although there is capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "find": "    !available && watched\n",
+          "replace": "    watched\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "function": "keeps_waiting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_handle_finds_other": {
+      "defect": "Looks for another database after a create that was answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "function": "finds_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_handle_is_id_length": {
+      "defect": "Takes a longer answer for an id.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "find": "    length == 16\n",
+          "replace": "    length >= 16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "function": "is_id_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_handle_created_id": {
+      "defect": "Knows no answer as an id.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "find": "    Some(id)\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "function": "created_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_handle_statement": {
+      "defect": "States nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "find": "    stated\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "function": "statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_early": {
+      "defect": "Lets a gone route go before a moved one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "    if signs.moved {\n",
+          "replace": "    if signs.moved && !signs.gone {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "early",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_may_repeat": {
+      "defect": "Repeats a request that needs a remedy.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "    passes || head_moved && !structural && !remedied\n",
+          "replace": "    passes || head_moved && !structural\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "may_repeat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_same_text": {
+      "defect": "Takes texts of two lengths for the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "    if left.len() != right.len() {\n        return false;",
+          "replace": "    if left.len() != right.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "same_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_names_cause": {
+      "defect": "Finds a cause where none is named.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "names_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_names_pins": {
+      "defect": "Passes over a full account.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "    class || account\n",
+          "replace": "    class\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "names_pins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_class_number": {
+      "defect": "Names a class where none is full.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "        None => 0,",
+          "replace": "        None => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "class_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_cut_told": {
+      "defect": "Leaves the position of a cut out.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "    (Some(position), time)\n",
+          "replace": "    (None, time)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "cut_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_restore_told": {
+      "defect": "Tells the cap in the place of the marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "    (cut_told(marker, cap_time), cut_told(cap, cap_time))\n",
+          "replace": "    (cut_told(cap, cap_time), cut_told(cap, cap_time))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "restore_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_limit_told": {
+      "defect": "Cuts a large limit short.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "    limit as u64\n",
+          "replace": "    limit as u32 as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "limit_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_root_versions": {
+      "defect": "Leaves the version in force out.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "=> (Some(version), current),",
+          "replace": "=> (Some(version), None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "root_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_collector_same_database": {
+      "defect": "Takes the admission of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "find": "    admitted == database\n",
+          "replace": "    admitted != database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "function": "same_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_collector_is_admitted_incident": {
+      "defect": "Takes the incident of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "find": "Found::Incident => same_database(admitted, database),",
+          "replace": "Found::Incident => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "function": "is_admitted_incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_collector_wait_told": {
+      "defect": "Tells of a staging that no verdict waits for.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "find": "{ WaitTold::ForkStaging } else { WaitTold::Unknown }",
+          "replace": "{ WaitTold::ForkStaging } else { WaitTold::ForkStaging }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "function": "wait_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_collector_needs_custodian": {
+      "defect": "Waits for a decision that was made.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "find": "    !decided && waits\n",
+          "replace": "    waits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "function": "needs_custodian",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_collector_is_outstanding": {
+      "defect": "Tells of lost regions where there is none.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "find": "    regions != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "function": "is_outstanding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

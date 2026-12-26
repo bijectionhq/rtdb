@@ -2,6 +2,10 @@
 //! pool and masking frontier. Only Logkeeper can complete the request
 //! against the independently decoded object returned here.
 
+#[path = "fetch_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fetch_step;
+
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{
     sync::{Arc, Mutex, OnceLock},
@@ -129,13 +133,7 @@ impl ParentRoots {
                 Ok(Ok(None)) => return RootLookup::Absent,
                 Ok(Err(error)) => {
                     tracing::warn!(code = %error.code.name, "Checkpoint read failed");
-                    if !reads_again(made, error.retry() == Retry::Later) {
-                        return RootLookup::Unavailable;
-                    }
-                    let delay = error.retry_after().unwrap_or_default().max(RETRY_DELAY);
-                    if delay > READ_BOUND {
-                        return RootLookup::Unavailable;
-                    }
+                    let Some(delay) = read_delay(made, &error) else { return RootLookup::Unavailable };
                     tokio::time::sleep(delay).await;
                 }
                 Err(_) if reads_again(made, true) => tokio::time::sleep(RETRY_DELAY).await,
@@ -152,8 +150,18 @@ impl ParentRoots {
         let Some(key) = root.reference() else { return };
         let mut basis = Vec::new();
         root.basis.put(&mut basis);
-        let weight = root.bytes.len().saturating_add(basis.len()).saturating_add(1024);
+        let weight = fetch_step::cache_weight(root.bytes.len(), basis.len());
         self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key, root, weight);
+    }
+}
+
+fn read_delay(made: u32, error: &Anomaly) -> Option<Duration> {
+    let again = reads_again(made, error.retry() == Retry::Later);
+    let requested = error.retry_after().unwrap_or_default();
+    match fetch_step::retry_pause(again, requested.as_nanos(), RETRY_DELAY.as_nanos(), READ_BOUND.as_nanos()) {
+        fetch_step::Pause::Stop => None,
+        fetch_step::Pause::Minimum => Some(RETRY_DELAY),
+        fetch_step::Pause::Requested => Some(requested),
     }
 }
 
@@ -169,10 +177,11 @@ pub struct StoredRoots<'a>(pub &'a UnitStore);
 impl RootFetch for StoredRoots<'_> {
     fn fetch_root<'a>(&'a self, key: &'a RootReference) -> logkeeper_contract::BoxFuture<'a, RootLookup> {
         Box::pin(async move {
-            match timeout(READ_BOUND, stored(self.0, key)).await {
-                Ok(Ok(Some(root))) => RootLookup::Found(root),
-                Ok(Ok(None)) => RootLookup::Absent,
-                Ok(Err(_)) | Err(_) => RootLookup::Unavailable,
+            let read = timeout(READ_BOUND, stored(self.0, key)).await;
+            match fetch_step::stored_answer(read) {
+                fetch_step::Answer::Found(root) => RootLookup::Found(root),
+                fetch_step::Answer::Absent => RootLookup::Absent,
+                fetch_step::Answer::Unavailable => RootLookup::Unavailable,
             }
         })
     }
@@ -188,7 +197,7 @@ async fn stored(store: &UnitStore, key: &RootReference) -> Result<Option<Fetched
 
 fn checkpoint_root(owner: &DbRef, image: &ColdImage) -> Option<FetchedRoot> {
     let checkpoint = image.basis.checkpoint()?;
-    if !checkpoint.db.same_database(owner) || checkpoint.last_masking != image.last_masking {
+    if !fetch_step::checkpoint_matches(checkpoint.db.same_database(owner), checkpoint.last_masking == image.last_masking) {
         return None;
     }
     image.decode().ok()?;

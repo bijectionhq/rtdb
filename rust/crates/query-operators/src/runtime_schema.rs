@@ -7,6 +7,10 @@ use rtdb_value::{logical::{LogicalType as L, ScalarType}, error::Result};
 
 use crate::invalid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod schema_step;
+use schema_step::{BinaryRule, NodeShape, OperandCheck, SourceRule, UnaryRule};
+
 #[cfg(test)]
 fn parameter_types(relation: &Relation, values: &[rtdb_value::value::Value], mode: EmissionMode) -> Vec<L> {
     declared_value_types(&declared_parameter_types(relation, values.len(), mode), values)
@@ -15,7 +19,7 @@ fn parameter_types(relation: &Relation, values: &[rtdb_value::value::Value], mod
 /// Each value's type: the plan's `declared` parameter type, unless the value is a null that type cannot hold.
 pub fn declared_value_types(declared: &[Option<L>], values: &[rtdb_value::value::Value]) -> Vec<L> {
     declared.iter().zip(values).map(|(declared, value)| {
-        declared.as_ref().filter(|ty| !matches!(value, rtdb_value::value::Value::Null) || ty.nullable()).cloned().unwrap_or_else(|| value.logical_type())
+        declared.as_ref().filter(|ty| schema_step::keeps_declared(matches!(value, rtdb_value::value::Value::Null), ty.nullable())).cloned().unwrap_or_else(|| value.logical_type())
     }).collect()
 }
 
@@ -30,12 +34,10 @@ pub(super) fn declared_parameter_types(relation: &Relation, width: usize, mode: 
     fn collect(relation: &Relation, declarations: &mut [Option<L>], local: &mut Vec<usize>, mode: EmissionMode) {
         for expression in relation.expressions() {
             expression.visit(&mut |expression| {
-                if let Expr::Parameter { index, data_type } = expression {
-                    if local.contains(index) || matches!(data_type, L::Nothing | L::Null) { return; }
-                    if let Some(declared) = declarations.get_mut(*index) {
-                        let ty = mode.field_type(data_type);
-                        *declared = Some(match declared.take() { Some(previous) => L::join_all(&[previous, ty]), None => ty });
-                    }
+                if let Expr::Parameter { index, data_type } = expression
+                    && schema_step::declares(local.contains(index), matches!(data_type, L::Nothing | L::Null))
+                {
+                    declare(declarations, *index, mode.field_type(data_type));
                 }
             });
         }
@@ -52,6 +54,13 @@ pub(super) fn declared_parameter_types(relation: &Relation, width: usize, mode: 
     let mut declarations = vec![None; width];
     collect(relation, &mut declarations, &mut Vec::new(), mode);
     declarations
+}
+
+/// Adds one more use of the parameter at `index`, whose declared type then holds the values of every use.
+fn declare(declarations: &mut [Option<L>], index: usize, ty: L) {
+    if let Some(declared) = declarations.get_mut(index) {
+        *declared = Some(match declared.take() { Some(previous) => L::join_all(&[previous, ty]), None => ty });
+    }
 }
 
 /// Result fields emitted from the plan and retained with their memory reservation.
@@ -105,9 +114,7 @@ impl EmittedRelation {
 
     pub fn emit(physical: Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
         let bound = parameters.iter().try_fold(rtdb_plan::relation_allocation_bound(physical.logical())?, |bytes, ty| {
-            ty.retained_bytes()?.checked_mul(4)
-                .and_then(|size| size.checked_add(512))
-                .and_then(|size| bytes.checked_add(size))
+            schema_step::with_parameter(bytes, ty.retained_bytes()?)
                 .ok_or_else(|| invalid(crate::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory"))
         })?;
         let reservation = memory.reserve(bound)?;
@@ -125,7 +132,7 @@ impl RuntimeSchema {
 }
 
 fn runtime_scan_type(table: &rtdb_plan::TableBinding, field: &Field) -> L {
-    if table.source().is_system() && !table.columns.contains_key(&field.name) {
+    if schema_step::scans_null(table.source().is_system(), table.columns.contains_key(&field.name)) {
         L::Null
     } else {
         rtdb_columnar::execution_type(&field.data_type)
@@ -151,36 +158,11 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
     };
     let second = || physical.children().get(1)
         .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"));
-    let literal_schema = |pages: &[Vec<Vec<Expr>>]| {
-        Schema::new(physical.schema().fields().iter().enumerate().map(|(index, field)| {
-            let cells = pages.iter().flatten().map(|row| row.get(index)
-                .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "A literal row is shorter than its schema"))).collect::<Result<Vec<_>>>()?;
-            let types = cells.iter().map(|cell| type_of(cell, &Schema::default())).collect::<Result<Vec<_>>>()?;
-            Ok(if cells.iter().map(|cell| cell.data_type()).eq(types.iter().cloned()) { field.clone() } else { field_type(field, L::join_all(&types)) })
-        }).collect::<Result<_>>()?)
-    };
     let schema = match physical.operator() {
         Op::ArrowLiteralPages { .. } => physical.schema().clone(),
-        Op::Values { rows } => literal_schema(std::slice::from_ref(rows))?,
-        Op::LiteralPages { pages } => literal_schema(pages)?,
-        Op::Scan { scan, .. } => {
-            let schema = Schema::new(scan.columns.iter().map(|field| match emitter.mode {
-                EmissionMode::ArrowFields => field.clone(),
-                EmissionMode::Execution => field_type(field, runtime_scan_type(&scan.table, field)),
-            }).collect())?;
-            for filter in [&scan.valid_time, &scan.system_time] {
-                match filter {
-                    rtdb_plan::TemporalFilter::At(at) => { type_of(at, &Schema::default())?; }
-                    rtdb_plan::TemporalFilter::FromTo { from, to } | rtdb_plan::TemporalFilter::Between { from, to } => {
-                        type_of(from, &Schema::default())?;
-                        type_of(to, &Schema::default())?;
-                    }
-                    rtdb_plan::TemporalFilter::Default | rtdb_plan::TemporalFilter::All => {}
-                }
-            }
-            for predicate in &scan.predicates { type_of(predicate, &schema)?; }
-            schema
-        }
+        Op::Values { rows } => literal_schema(physical.schema(), std::slice::from_ref(rows), emitter)?,
+        Op::LiteralPages { pages } => literal_schema(physical.schema(), pages, emitter)?,
+        Op::Scan { scan, .. } => scan_schema(scan, emitter)?,
         Op::Project { expressions } | Op::Extend { expressions } | Op::Rename { expressions, .. } => {
             let input = child()?;
             let fields = expressions.iter().map(|expr| {
@@ -223,10 +205,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             let input = child()?;
             let mut fields = groups.iter().map(|group| Ok(field_type(&group.field, type_of(&group.expr, &input)?))).collect::<Result<Vec<_>>>()?;
             for expression in expressions {
-                let input_type = expression.argument.as_ref().map(|argument| type_of(argument, &input)).transpose()?.unwrap_or(L::Nothing);
-                if let Some(filter) = &expression.filter { type_of(filter, &input)?; }
-                for order in &expression.order_by { type_of(&order.expr, &input)?; }
-                let types = crate::reduction::aggregate_types(expression, input_type, groups.is_empty(), emitter.mode)?;
+                let types = aggregate_types(expression, &input, groups.is_empty(), emitter)?;
                 fields.push(field_type(&expression.field, types.output_type().clone()));
                 aggregates.push(types);
             }
@@ -285,16 +264,62 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             kind.result_schema(&input,&dependent,output.as_ref())?
         }
     };
-    let node = match children.as_slice() {
-        [] => EmittedNode::Leaf,
-        [input] if matches!(physical.operator(), Op::Aggregate { .. }) =>
-            EmittedNode::Aggregate { input: Arc::clone(input), types: aggregates },
-        [input] => EmittedNode::Unary(Arc::clone(input)),
-        [left, right] => EmittedNode::Binary(Arc::clone(left), Arc::clone(right)),
-        _ => return Err(invalid(crate::errors::RUNTIME_PLAN, "A physical node has more than two inputs")),
-    };
+    let node = emitted_node(&children, matches!(physical.operator(), Op::Aggregate { .. }).then_some(aggregates))?;
     Ok(Arc::new(EmittedRelation { physical: Arc::clone(physical), output: Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) }), node,
         operators: Default::default() }))
+}
+
+/// The fields of rows that stand in the plan. A field keeps its declared type where every cell has the type it was planned with.
+fn literal_schema(declared: &Schema, pages: &[Vec<Vec<Expr>>], emitter: &Emitter<'_>) -> Result<Schema> {
+    Schema::new(declared.fields().iter().enumerate().map(|(index, field)| {
+        let cells = pages.iter().flatten().map(|row| row.get(index)
+            .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "A literal row is shorter than its schema"))).collect::<Result<Vec<_>>>()?;
+        let types = cells.iter().map(|cell| expression_type(cell, &Schema::default(), emitter)).collect::<Result<Vec<_>>>()?;
+        Ok(if cells.iter().map(|cell| cell.data_type()).eq(types.iter().cloned()) { field.clone() } else { field_type(field, L::join_all(&types)) })
+    }).collect::<Result<_>>()?)
+}
+
+fn scan_schema(scan: &rtdb_plan::Scan, emitter: &Emitter<'_>) -> Result<Schema> {
+    let schema = Schema::new(scan.columns.iter().map(|field| match emitter.mode {
+        EmissionMode::ArrowFields => field.clone(),
+        EmissionMode::Execution => field_type(field, runtime_scan_type(&scan.table, field)),
+    }).collect())?;
+    for filter in [&scan.valid_time, &scan.system_time] { check_temporal(filter, emitter)?; }
+    for predicate in &scan.predicates { expression_type(predicate, &schema, emitter)?; }
+    Ok(schema)
+}
+
+/// Refuses a bound of a temporal filter that has no type. A bound reads no column.
+fn check_temporal(filter: &rtdb_plan::TemporalFilter, emitter: &Emitter<'_>) -> Result<()> {
+    match filter {
+        rtdb_plan::TemporalFilter::At(at) => { expression_type(at, &Schema::default(), emitter)?; }
+        rtdb_plan::TemporalFilter::FromTo { from, to } | rtdb_plan::TemporalFilter::Between { from, to } => {
+            expression_type(from, &Schema::default(), emitter)?;
+            expression_type(to, &Schema::default(), emitter)?;
+        }
+        rtdb_plan::TemporalFilter::Default | rtdb_plan::TemporalFilter::All => {}
+    }
+    Ok(())
+}
+
+fn aggregate_types(expression: &rtdb_plan::AggregateExpr, input: &Schema, global: bool, emitter: &Emitter<'_>) -> Result<crate::AggregateTypes> {
+    let input_type = expression.argument.as_ref().map(|argument| expression_type(argument, input, emitter)).transpose()?.unwrap_or(L::Nothing);
+    if let Some(filter) = &expression.filter { expression_type(filter, input, emitter)?; }
+    for order in &expression.order_by { expression_type(&order.expr, input, emitter)?; }
+    crate::reduction::aggregate_types(expression, input_type, global, emitter.mode)
+}
+
+/// The node over its emitted `children`. `aggregates` are the types of an aggregation, and `None` for every other operator.
+fn emitted_node(children: &[Arc<EmittedRelation>], aggregates: Option<Vec<crate::AggregateTypes>>) -> Result<EmittedNode> {
+    match (schema_step::node_shape(children.len(), aggregates.is_some()), children) {
+        (Some(NodeShape::Leaf), _) => Ok(EmittedNode::Leaf),
+        (Some(NodeShape::Aggregate), [input, ..]) =>
+            Ok(EmittedNode::Aggregate { input: Arc::clone(input), types: aggregates.unwrap_or_default() }),
+        (Some(NodeShape::Unary), [input, ..]) => Ok(EmittedNode::Unary(Arc::clone(input))),
+        (Some(NodeShape::Binary), [left, right, ..]) => Ok(EmittedNode::Binary(Arc::clone(left), Arc::clone(right))),
+        (None | Some(NodeShape::Aggregate | NodeShape::Unary | NodeShape::Binary), _) =>
+            Err(invalid(crate::errors::RUNTIME_PLAN, "A physical node has more than two inputs")),
+    }
 }
 
 fn coalesce_type(args: &[Expr], input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
@@ -320,55 +345,14 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         }
         Expr::Unary { op, expr } => {
             let ty = child(expr)?;
-            if *op == UnaryOp::BitNot { return scalar_result_type(rtdb_plan::ScalarId::BitNot, &[rtdb_columnar::execution_type(&ty)]); }
-            if ty == expr.data_type() { return Ok(Expr::unary(*op, typed(ty)).data_type()); }
-            if ty == L::Null && matches!(op, UnaryOp::Negate | UnaryOp::BitNot | UnaryOp::Not) { L::Null }
-            else { Expr::unary(*op, typed(ty)).data_type() }
+            unary_type(*op, ty == expr.data_type(), ty)?
         }
         Expr::Binary { op, left, right } => {
             let (left_type, right_type) = (child(left)?, child(right)?);
-            if matches!(op,BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) { rtdb_plan::validate_predicate_comparison_types(&left_type,&right_type)?; }
-            if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom) { rtdb_plan::validate_equality_types(&left_type, &right_type)?; }
-            if matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight) {
-                let left = Expr::Parameter { index: 0, data_type: rtdb_columnar::execution_type(&left_type) };
-                let right = Expr::Parameter { index: 1, data_type: rtdb_columnar::execution_type(&right_type) };
-                let expression = Expr::binary(*op, left, right);
-                expression.validate_columns(&Default::default())?;
-                return Ok(expression.data_type());
-            }
-            if left_type == left.data_type() && right_type == right.data_type() { return Ok(expr.data_type()); }
-            if (left_type == L::Null || right_type == L::Null) && !matches!(op, BinaryOp::And | BinaryOp::Or | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom) { L::Null }
-            else {
-                // The type of a parameter can be known here first, so an operator that nothing computes is refused here too.
-                Expr::operator(*op, typed(left_type), typed(right_type))?.data_type()
-            }
+            let planned = left_type == left.data_type() && right_type == right.data_type();
+            binary_type(*op, planned.then_some(expr), left_type, right_type)?
         }
-        Expr::Call { dispatch, args, return_type } => {
-            use rtdb_plan::ScalarId::*;
-            let id = dispatch.scalar_id();
-            if id == Coalesce { return coalesce_type(args, input, emitter); }
-            if id == RegexpReplace && let [source, Expr::Literal(rtdb_value::value::Value::Utf8(pattern)),
-                Expr::Literal(rtdb_value::value::Value::Utf8(replacement)), tail @ ..] = args.as_slice()
-            {
-                let source = child(source)?;
-                if source == L::Null { return Ok(L::Null); }
-                if !rtdb_lang::TypePattern::Text.matches(&source) {
-                    return Err(invalid(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "REGEXP_REPLACE requires text input"));
-                }
-                if let Some(tail) = tail.iter().map(|arg| match arg { Expr::Literal(value) => Some(value), _ => None }).collect::<Option<Vec<_>>>() {
-                    let allocation = rtdb_budget::allocation::AllocationScope::new(emitter.memory)?;
-                    rtdb_lang::regex::CompiledReplacement::for_call(pattern, replacement, &tail, &allocation)?;
-                }
-                return Ok(return_type.clone());
-            }
-            let types = args.iter().map(child).collect::<Result<Vec<_>>>()?;
-            if matches!(id, NullEq | DistinctFrom | Nullif) && let [left, right] = types.as_slice() {
-                rtdb_plan::validate_equality_types(left, right)?;
-            }
-            if args.iter().map(Expr::data_type).eq(types.iter().cloned()) { return Ok(return_type.clone()); }
-            // What a function gives beside NULL is in its own result rule, which every overload must have.
-            scalar_result_type(id, &types)?
-        }
+        Expr::Call { dispatch, args, return_type } => call_type(dispatch.scalar_id(), args, return_type, input, emitter)?,
         Expr::Between { operand,low,high,symmetric,order } => {
             let (operand,low,high) = (child(operand)?,child(low)?,child(high)?);
             rtdb_plan::validate_predicate_comparison_types(&operand,&low)?;
@@ -408,6 +392,83 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             scalar_result_type(if *case_insensitive { rtdb_plan::ScalarId::Ilike } else { rtdb_plan::ScalarId::Like }, &[value_type, pattern_type])?
         }
     })
+}
+
+/// The type of `op` over an operand of type `ty`, which is `planned` where the plan gave the operand the same one.
+fn unary_type(op: UnaryOp, planned: bool, ty: L) -> Result<L> {
+    let reads_null = !matches!(op, UnaryOp::Negate | UnaryOp::BitNot | UnaryOp::Not);
+    match schema_step::unary_rule(op == UnaryOp::BitNot, planned, ty == L::Null, reads_null) {
+        UnaryRule::Function => scalar_result_type(rtdb_plan::ScalarId::BitNot, &[rtdb_columnar::execution_type(&ty)]),
+        UnaryRule::Null => Ok(L::Null),
+        UnaryRule::Operator => Ok(Expr::unary(op, typed(ty)).data_type()),
+    }
+}
+
+/// The type of `op` over operands of these types. `planned` is the expression itself, where the plan gave both the same ones.
+fn binary_type(op: BinaryOp, planned: Option<&Expr>, left: L, right: L) -> Result<L> {
+    check_operands(op, &left, &right)?;
+    let bitwise = matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight);
+    let reads_null = matches!(op, BinaryOp::And | BinaryOp::Or | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom);
+    match (schema_step::binary_rule(bitwise, planned.is_some(), left == L::Null || right == L::Null, reads_null), planned) {
+        (BinaryRule::Bitwise, _) => bitwise_type(op, &left, &right),
+        (BinaryRule::Planned, Some(planned)) => Ok(planned.data_type()),
+        (BinaryRule::Null, _) => Ok(L::Null),
+        // The type of a parameter can be known here first, so an operator that nothing computes is refused here too.
+        (BinaryRule::Operator | BinaryRule::Planned, _) => Ok(Expr::operator(op, typed(left), typed(right))?.data_type()),
+    }
+}
+
+fn check_operands(op: BinaryOp, left: &L, right: &L) -> Result<()> {
+    let orders = matches!(op, BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq);
+    let equates = matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom);
+    match schema_step::operand_check(orders, equates) {
+        OperandCheck::Ordered => { rtdb_plan::validate_predicate_comparison_types(left, right)?; }
+        OperandCheck::Equated => { rtdb_plan::validate_equality_types(left, right)?; }
+        OperandCheck::Free => {}
+    }
+    Ok(())
+}
+
+fn bitwise_type(op: BinaryOp, left: &L, right: &L) -> Result<L> {
+    let left = Expr::Parameter { index: 0, data_type: rtdb_columnar::execution_type(left) };
+    let right = Expr::Parameter { index: 1, data_type: rtdb_columnar::execution_type(right) };
+    let expression = Expr::binary(op, left, right);
+    expression.validate_columns(&Default::default())?;
+    Ok(expression.data_type())
+}
+
+fn call_type(id: rtdb_plan::ScalarId, args: &[Expr], return_type: &L, input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
+    use rtdb_plan::ScalarId::*;
+    if id == Coalesce { return coalesce_type(args, input, emitter); }
+    if id == RegexpReplace && let [source, Expr::Literal(rtdb_value::value::Value::Utf8(pattern)),
+        Expr::Literal(rtdb_value::value::Value::Utf8(replacement)), tail @ ..] = args
+    {
+        return replacement_type(expression_type(source, input, emitter)?, (pattern, replacement, tail), return_type, emitter);
+    }
+    let types = args.iter().map(|arg| expression_type(arg, input, emitter)).collect::<Result<Vec<_>>>()?;
+    if matches!(id, NullEq | DistinctFrom | Nullif) && let [left, right] = types.as_slice() {
+        rtdb_plan::validate_equality_types(left, right)?;
+    }
+    if args.iter().map(Expr::data_type).eq(types.iter().cloned()) { return Ok(return_type.clone()); }
+    // What a function gives beside NULL is in its own result rule, which every overload must have.
+    scalar_result_type(id, &types)
+}
+
+/// The type of a `REGEXP_REPLACE` whose pattern and replacement stand in the plan. They are compiled here once, so that a wrong
+/// one is refused before a row is read.
+fn replacement_type(
+    source: L, (pattern, replacement, tail): (&str, &str, &[Expr]), return_type: &L, emitter: &Emitter<'_>,
+) -> Result<L> {
+    match schema_step::source_rule(source == L::Null, rtdb_lang::TypePattern::Text.matches(&source)) {
+        SourceRule::Null => return Ok(L::Null),
+        SourceRule::Refused => return Err(invalid(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "REGEXP_REPLACE requires text input")),
+        SourceRule::Text => {}
+    }
+    if let Some(tail) = tail.iter().map(|arg| match arg { Expr::Literal(value) => Some(value), _ => None }).collect::<Option<Vec<_>>>() {
+        let allocation = rtdb_budget::allocation::AllocationScope::new(emitter.memory)?;
+        rtdb_lang::regex::CompiledReplacement::for_call(pattern, replacement, &tail, &allocation)?;
+    }
+    Ok(return_type.clone())
 }
 
 fn scalar_result_type(id: rtdb_plan::ScalarId, types: &[L]) -> Result<L> {

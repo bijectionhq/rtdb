@@ -1,3 +1,7 @@
+#[path = "arrow_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod arrow_step;
+
 use std::sync::Arc;
 #[cfg(test)]
 use arrow_array::ArrayRef;
@@ -30,8 +34,11 @@ pub mod frames;
 struct RetainedBytes { bytes: Bytes, _reservation: Arc<MemoryReservation> }
 impl AsRef<[u8]> for RetainedBytes { fn as_ref(&self) -> &[u8] { &self.bytes } }
 pub fn retain(bytes: impl Into<Bytes>, reservation: Arc<MemoryReservation>) -> Bytes { Bytes::from_owner(RetainedBytes { bytes: bytes.into(), _reservation: reservation }) }
-pub fn add(left: usize, right: usize) -> Result<usize, Status> { left.checked_add(right).ok_or_else(|| invalid("Flight allocation size overflow")) }
-pub fn mul(value: usize, factor: usize) -> Result<usize, Status> { value.checked_mul(factor).ok_or_else(|| invalid("Flight allocation size overflow")) }
+pub fn add(left: usize, right: usize) -> Result<usize, Status> { allocation(arrow_step::sum(left, right)) }
+pub fn mul(value: usize, factor: usize) -> Result<usize, Status> { allocation(arrow_step::product(value, factor)) }
+fn allocation(bytes: Option<usize>) -> Result<usize, Status> {
+    bytes.ok_or_else(|| invalid("Flight allocation size overflow"))
+}
 pub fn schema_bound(schema: &Schema) -> Result<usize, Status> {
     rtdb_columnar::arguments::schema_bound(schema).map_err(|error| invalid(error.to_string()))
 }
@@ -42,14 +49,14 @@ impl OwnedSchema {
         let reservation = memory.reserve(bound).map_err(status)?;
         Ok(Self { schema: build()?, reservation })
     }
-    pub fn empty(memory: &Arc<MemoryBudget>) -> Result<Self, Status> { Self::build(8192, memory, || Ok(Schema::empty())) }
+    pub fn empty(memory: &Arc<MemoryBudget>) -> Result<Self, Status> { Self::build(arrow_step::schema_base(), memory, || Ok(Schema::empty())) }
     pub fn of_fields<'a>(
         fields: impl Iterator<Item = (&'a str, &'a LogicalType)> + Clone,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self, Status> {
-        let bound = fields.clone().try_fold(8192, |bytes, (name, data_type)| {
-            let field = add(name.len(), data_type.retained_bytes().map_err(status)?)?;
-            add(bytes, add(mul(field, 64)?, 4096)?)
+        let bound = fields.clone().try_fold(arrow_step::schema_base(), |bytes, (name, data_type)| {
+            let field = allocation(arrow_step::field_size(name.len(), data_type.retained_bytes().map_err(status)?))?;
+            allocation(arrow_step::schema_with_field(bytes, field))
         })?;
         Self::build(bound, memory, || {
             let fields = fields.map(|(name, data_type)| {
@@ -110,8 +117,10 @@ impl Decoder {
 }
 
 pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Bytes>, Status> {
-    if batch.num_columns() == 0 { return Ok(None); }
-    let charge = memory.reserve(add(mul(batch.get_array_memory_size(), 4)?, schema_bound(batch.schema().as_ref())?)?).map_err(status)?;
+    if !arrow_step::writes_parameters(batch.num_columns()) { return Ok(None); }
+    let expanded = allocation(arrow_step::array_space(batch.get_array_memory_size()))?;
+    let bound = allocation(arrow_step::stream_space(expanded, schema_bound(batch.schema().as_ref())?))?;
+    let charge = memory.reserve(bound).map_err(status)?;
     let output = rtdb_format::ipc::write_arrow_stream(batch.schema().as_ref(), std::slice::from_ref(batch), IpcWriteOptions::default(), memory).map_err(status)?;
     Ok(Some(retain(output, charge)))
 }
@@ -136,7 +145,9 @@ pub struct BoundParameters {
 impl BoundParameters {
     pub fn new(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>, Status> {
         let schema = memory.reserve(schema_bound(batch.as_record_batch().schema_ref())?).map_err(status)?;
-        let (batch, schema) = match rtdb_format::ipc::adapt_stream_batch(batch.as_record_batch()).map_err(status)? {
+        let adapted = rtdb_format::ipc::adapt_stream_batch(batch.as_record_batch()).map_err(status)?;
+        let separate = arrow_step::needs_schema_owner(adapted.is_some(), batch.owns_schema());
+        let (batch, schema) = match adapted {
             Some(adapted) => {
                 // The adapted arrays reinterpret the decoded buffers, so each keeps its source column's owners.
                 let columns = batch.columns().iter().zip(adapted.columns())
@@ -146,8 +157,7 @@ impl BoundParameters {
                     .with_schema_reservation(schema);
                 (funded, None)
             }
-            None if batch.owns_schema() => (batch, None),
-            None => (batch, Some(schema)),
+            None => (batch, separate.then_some(schema)),
         };
         Ok(Arc::new(Self { batch, _schema: schema, query_types: OnceCell::new() }))
     }

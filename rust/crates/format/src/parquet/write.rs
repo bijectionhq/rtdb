@@ -5,6 +5,10 @@
 //! for timestamps and integer governance columns, `DELTA_LENGTH_BYTE_ARRAY` for variable-length binary
 //! governance columns) and full `rtdb.logical_schema` metadata.
 
+#[path = "write_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod write_step;
+
 use std::io::{BufWriter, Write};
 #[cfg(test)]
 use std::io::{Seek, SeekFrom};
@@ -17,7 +21,7 @@ use parquet::{
     basic::{Compression, Encoding, ZstdLevel},
     file::{
         metadata::KeyValue,
-        properties::{EnabledStatistics, WriterProperties},
+        properties::{EnabledStatistics, WriterProperties, WriterPropertiesBuilder},
     },
     schema::types::ColumnPath,
 };
@@ -63,7 +67,7 @@ fn build_writer_properties(
     plan: &EventParquetSchema,
     options: ParquetWriteOptions,
 ) -> Result<WriterProperties> {
-    if options.max_row_group_rows == 0 {
+    if !write_step::valid_group_size(options.max_row_group_rows) {
         return Err(invalid("Parquet max_row_group_rows must be positive"));
     }
     let builder = WriterProperties::builder()
@@ -92,48 +96,32 @@ fn build_writer_properties(
     };
 
     let level = ZstdLevel::try_new(level).map_err(invalid)?;
-    let mut builder = builder
+    let builder = builder
         .set_compression(Compression::ZSTD(level))
         .set_statistics_enabled(EnabledStatistics::Chunk)
         .set_column_dictionary_enabled(ColumnPath::from("_iid"), true)
         .set_column_dictionary_enabled(ColumnPath::from(PHYSICAL_OP_FIELD), true);
 
-    let phys = &plan.physical_schema;
-    for delta_col in [
-        "_system_from",
-        "_valid_from",
-        "_valid_to",
-        "_recency",
-        COMMIT_POSITION_FIELD,
-        RETRY_HORIZON_FIELD,
+    Ok(column_encodings(builder, plan))
+}
+
+fn column_encodings(mut builder: WriterPropertiesBuilder, plan: &EventParquetSchema) -> WriterProperties {
+    for (columns, encoding) in [
+        (&["_system_from", "_valid_from", "_valid_to", "_recency",
+            COMMIT_POSITION_FIELD, RETRY_HORIZON_FIELD][..], Encoding::DELTA_BINARY_PACKED),
+        (&[ENTITY_KEY_FIELD, WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD][..], Encoding::DELTA_LENGTH_BYTE_ARRAY),
+        (&[EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD][..], Encoding::PLAIN),
     ] {
-        if phys.index_of(delta_col).is_ok() {
-            builder = builder
-                .set_column_dictionary_enabled(ColumnPath::from(delta_col), false)
-                .set_column_encoding(ColumnPath::from(delta_col), Encoding::DELTA_BINARY_PACKED);
+        for &column in columns {
+            if plan.physical_schema.index_of(column).is_ok() {
+                builder = builder
+                    .set_column_dictionary_enabled(ColumnPath::from(column), false)
+                    .set_column_encoding(ColumnPath::from(column), encoding);
+            }
         }
     }
 
-    for var_bin_col in [ENTITY_KEY_FIELD, WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD] {
-        if phys.index_of(var_bin_col).is_ok() {
-            builder = builder
-                .set_column_dictionary_enabled(ColumnPath::from(var_bin_col), false)
-                .set_column_encoding(
-                    ColumnPath::from(var_bin_col),
-                    Encoding::DELTA_LENGTH_BYTE_ARRAY,
-                );
-        }
-    }
-
-    for fixed_bin_col in [EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD] {
-        if phys.index_of(fixed_bin_col).is_ok() {
-            builder = builder
-                .set_column_dictionary_enabled(ColumnPath::from(fixed_bin_col), false)
-                .set_column_encoding(ColumnPath::from(fixed_bin_col), Encoding::PLAIN);
-        }
-    }
-
-    Ok(builder.build())
+    builder.build()
 }
 
 struct LimitedSink<W: Write> {
@@ -146,11 +134,7 @@ struct LimitedSink<W: Write> {
 
 impl<W: Write> Write for LimitedSink<W> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        if self
-            .position
-            .checked_add(bytes.len() as u64)
-            .is_none_or(|position| position > self.limit)
-        {
+        if !write_step::fits_sink(self.position, bytes.len() as u64, self.limit) {
             return Err(std::io::Error::other("Parquet output byte limit exceeded"));
         }
         let count = self.file.write(bytes)?;
@@ -244,7 +228,7 @@ impl<W: Write + Send> ParquetEventWriter<W> {
         };
         let writer = ArrowWriter::try_new(sink, Arc::clone(&plan.physical_schema), Some(props))
             .map_err(invalid)?;
-        let row_group_meta_bound = allocation_mul(plan.physical_schema.fields().len().max(1), 512)?;
+        let row_group_meta_bound = allocation_mul(write_step::metadata_columns(plan.physical_schema.fields().len()), 512)?;
         Ok(Self {
             writer,
             plan,
@@ -275,7 +259,7 @@ impl<W: Write + Send> ParquetEventWriter<W> {
     /// Writes `batch` in streaming mode, flushing a new Row Group whenever buffered rows reach
     /// `options.max_row_group_rows`.
     pub fn write(&mut self, batch: &RecordBatch) -> Result<()> {
-        if batch.num_rows() == 0 {
+        if !write_step::has_rows(batch.num_rows()) {
             return Ok(());
         }
         let (physical, _charges) = self.plan.encode_batch(batch, &self.memory)?;
@@ -283,16 +267,16 @@ impl<W: Write + Send> ParquetEventWriter<W> {
         let mut offset = 0usize;
         while offset < physical.num_rows() {
             let buffered = self.writer.in_progress_rows();
-            let take = (max_rows.saturating_sub(buffered))
-                .max(1)
-                .min(physical.num_rows() - offset);
-            if take == physical.num_rows() {
+            let room = write_step::group_room(max_rows, buffered);
+            let remaining = write_step::remaining_rows(physical.num_rows(), offset);
+            let take = write_step::chunk_rows(room, remaining);
+            if write_step::write_whole(take, physical.num_rows()) {
                 self.writer.write(&physical).map_err(invalid)?;
             } else {
                 self.writer.write(&physical.slice(offset, take)).map_err(invalid)?;
             }
-            offset += take;
-            if self.writer.in_progress_rows() >= max_rows {
+            offset = write_step::next_offset(offset, take, physical.num_rows());
+            if write_step::flush_due(self.writer.in_progress_rows(), max_rows) {
                 self.flush_row_group()?;
             }
         }
@@ -326,7 +310,7 @@ impl<W: Write + Send> ParquetEventWriter<W> {
     }
 
     fn flush_row_group(&mut self) -> Result<()> {
-        if self.writer.in_progress_rows() == 0 {
+        if !write_step::has_rows(self.writer.in_progress_rows()) {
             return Ok(());
         }
         let charge = self.memory.reserve(self.row_group_meta_bound)?;

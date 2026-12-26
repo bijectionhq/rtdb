@@ -1,5 +1,10 @@
 //! Per-database pipelines and the base capabilities they compose.
 
+#[allow(clippy::indexing_slicing, reason = "The byte comparison checks the fixed array bounds.")]
+#[path = "runtime_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod runtime_step;
+
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -43,7 +48,7 @@ impl AuthenticatedOpening {
 
     /// Captures the same authenticated prefix the replica publishes to its readers.
     pub fn followed(follower: &rtdb_tx::follower::Follower) -> Option<Self> {
-        if follower.regressed().is_some() {
+        if !runtime_step::may_capture(follower.regressed().is_some()) {
             return None;
         }
         let head = follower.head()?;
@@ -119,9 +124,10 @@ impl BaseCapabilities {
     pub fn followed(
         opening: AuthenticatedOpening, stream: Arc<WriterHandle>, reader: Arc<dyn ReadPipeline>,
     ) -> Result<Self> {
-        if opening.database() != stream.database_id() {
+        let same = runtime_step::same_database(&opening.database(), &stream.database_id());
+        let Some((opening, stream, reader)) = runtime_step::followed_services(opening, stream, reader, same) else {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The followed runtime belongs to another database"));
-        }
+        };
         Ok(Self { opening, stream, reader: Some(reader) })
     }
 
@@ -134,7 +140,7 @@ impl BaseCapabilities {
         let pipeline = Arc::new(BasePipeline(self.stream));
         RuntimeBundle {
             lifecycle: pipeline.clone(),
-            read: self.reader.unwrap_or(pipeline),
+            read: runtime_step::select_reader(self.reader, pipeline),
             generation: InstallationGeneration::default(),
         }
     }
@@ -233,14 +239,16 @@ impl LifecyclePipeline for BasePipeline {
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage> {
         match request {
             ForkImageRequest::Cold { child, from, window, selection, staging, birth_time, witnessed_floor, terms } => {
-                let mut origin = self.0.cold_fork_point(child, from).await?.with_birth_time(birth_time);
-                if let Some(floor) = witnessed_floor {
-                    origin = origin.with_witnessed_floor(floor);
-                }
-                let window = window.unwrap_or(origin.point.window);
-                match selection {
-                    Some((filter, cut)) => self.0.filtered_birth(child, &origin, window, &filter, cut, Some(staging), terms).await,
-                    None => self.0.shared_birth(child, &origin, window, Some(staging), terms).await,
+                use runtime_step::{Birth, Witness};
+                let point = self.0.cold_fork_point(child, from).await?.with_birth_time(birth_time);
+                let origin = match runtime_step::witnessed_origin(point, witnessed_floor) {
+                    Witness::Bound(origin, floor) => origin.with_witnessed_floor(floor),
+                    Witness::Inherited(origin) => origin,
+                };
+                let (window, staging) = runtime_step::cold_plan(window, origin.point.window, staging);
+                match runtime_step::birth_route(selection) {
+                    Birth::Filtered(filter, cut) => self.0.filtered_birth(child, &origin, window, &filter, cut, staging, terms).await,
+                    Birth::Shared => self.0.shared_birth(child, &origin, window, staging, terms).await,
                 }
             }
             ForkImageRequest::Ordinary { child, from, window, selection, staging, terms } => {

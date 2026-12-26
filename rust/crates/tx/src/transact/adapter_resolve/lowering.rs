@@ -1,6 +1,12 @@
 //! Lower a typed batch to the ordered writer operations that carry its effects.
 
+#[path = "lowering_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lowering_step;
+use lowering_step as step;
+
 use super::*;
+use rtdb_typed::bound;
 use super::licence::{By, Change, Licence, licensed};
 
 /// What a typed batch does to one row.
@@ -330,72 +336,104 @@ fn settles_a_refusal(write: &adapter::Write) -> bool {
 
 /// Lower the escrow maintenance of a refused arm, whose complete effect set is bound by the frame.
 pub(super) fn reclaim_effects(writes: &[adapter::Write], cut: Cut) -> Result<Vec<Effect>> {
-    if writes.is_empty() {
+    if !step::has_effects(writes.len()) {
         return Ok(Vec::new());
     }
     if !writes.iter().all(settles_a_refusal) { return Err(invalid_record()); }
-    use rtdb_typed::bound::ledger::Mode;
-    use rtdb_typed::bound;
     let parents = bound::bounds_table().table;
-    let blocks = bound::bound_blocks_table().table;
     let valid = rtdb_value::time::Interval::new(cut.system_time, Timestamp::MAX)?;
+    let accounts = refusal_accounts(writes, &parents)?;
+    let blocks = bound::bound_blocks_table().table;
     let mut keys = BTreeSet::new();
+    writes.iter().map(|write| {
+        match write {
+            adapter::Write::Put { table, row } => {
+                let id = refusal_put_key(table, row, &parents, &blocks, &accounts, &mut keys)?;
+                refusal_put(table, row, &id, &cut, valid)
+            }
+            adapter::Write::Delete { table, key, valid: ends, units } => {
+                refusal_delete(table, key, ends, step::delete_block(*table == blocks, units.len()), &accounts, &mut keys, valid)
+            }
+            _ => Err(invalid_record()),
+        }
+    }).collect()
+}
+
+type Accounts = BTreeMap<bound::BoundId, bound::ledger::BoundRow>;
+
+fn refusal_accounts(writes: &[adapter::Write], parents: &TableName) -> Result<Accounts> {
     let mut accounts = BTreeMap::new();
     for write in writes {
-        if let adapter::Write::Put { table, row } = write && *table == parents {
+        if let adapter::Write::Put { table, row } = write && table == parents {
             let key = bound::read_parent_key(row).ok_or_else(invalid_record)?;
             let parent = bound::read_parent(row).ok_or_else(invalid_record)?;
-            if row.key() != key.parent_key() || bound::block_bound(row) != Some(key.id())
-                || parent.mode != Mode::Exact || !parent.accounts().is_some_and(|accounts| accounts.conserved())
+            if !step::parent_key(row.key() == key.parent_key(), bound::block_bound(row) == Some(key.id()))
+                || !step::balanced(parent.mode == bound::ledger::Mode::Exact, parent.accounts().map(|a| a.conserved()))
                 || accounts.insert(key.id(), parent).is_some()
             {
                 return Err(invalid_record());
             }
         }
     }
-    let account = |key: &[u8]| {
-        let (place, id) = rtdb_value::place::split_key(key)?;
-        let owner = u64::from_be_bytes(place.try_into().ok()?);
-        u32::try_from(owner).ok()?;
-        let id = bound::BoundId::try_from(id).ok()?;
-        Some((id, owner, accounts.get(&id)?.granted(owner)))
+    Ok(accounts)
+}
+
+fn account(key: &[u8], accounts: &Accounts) -> Option<(bound::BoundId, u64, u64)> {
+    let (place, id) = rtdb_value::place::split_key(key)?;
+    let owner = u64::from_be_bytes(place.try_into().ok()?);
+    if !step::legal_owner(owner) { return None; }
+    let id = bound::BoundId::try_from(id).ok()?;
+    Some((id, owner, accounts.get(&id)?.granted(owner)))
+}
+
+fn check_block(row: &typed::Row, id: &[u8], block_table: bool, accounts: &Accounts) -> Result<()> {
+    let (bound_id, owner, granted) = account(id, accounts).ok_or_else(invalid_record)?;
+    let block = bound::read_block(row).ok_or_else(invalid_record)?;
+    if !step::block_key(block_table, bound::block_bound(row) == Some(bound_id), bound::block_owner(row), owner)
+        || !step::closed(block.headroom, block.lease_until)
+        || !step::fully_spent(block.spent, granted)
+    {
+        return Err(invalid_record());
+    }
+    Ok(())
+}
+
+fn refusal_put_key(
+    table: &TableName, row: &typed::Row, parents: &TableName, blocks: &TableName,
+    accounts: &Accounts, keys: &mut BTreeSet<(TableName, Vec<u8>)>,
+) -> Result<Vec<u8>> {
+    let id = row.key();
+    if table != parents { check_block(row, &id, table == blocks, accounts)?; }
+    if !step::permanent(row.valid == typed::ValidTime::ALWAYS, row.expires.is_some(), row.units.len())
+        || !keys.insert((table.clone(), id.clone()))
+    {
+        return Err(invalid_record());
+    }
+    Ok(id)
+}
+
+fn refusal_put(table: &TableName, row: &typed::Row, id: &[u8], cut: &Cut, valid: rtdb_value::time::Interval) -> Result<Effect> {
+    let mut cells = cells::cells(row)?;
+    cells.insert("_id".to_owned(), entity_id(id).as_value());
+    cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+    Ok(Effect::Put { table: table.table_ref(), valid, cells })
+}
+
+fn refusal_delete(
+    table: &TableName, key: &[u8], ends: &adapter::DeleteValidTime, bare_block: bool,
+    accounts: &Accounts, keys: &mut BTreeSet<(TableName, Vec<u8>)>, valid: rtdb_value::time::Interval,
+) -> Result<Effect> {
+    if !bare_block || !step::zero_grant(account(key, accounts).map(|(_, _, granted)| granted))
+        || !keys.insert((table.clone(), key.to_vec()))
+    {
+        return Err(invalid_record());
+    }
+    let valid = match ends {
+        adapter::DeleteValidTime::All => rtdb_value::time::Interval::ALL,
+        adapter::DeleteValidTime::FromCommit => valid,
+        adapter::DeleteValidTime::Interval(_) => return Err(invalid_record()),
     };
-    writes.iter().map(|write| match write {
-        adapter::Write::Put { table, row } => {
-            let id = row.key();
-            if *table != parents {
-                let (bound_id, owner, granted) = account(&id).ok_or_else(invalid_record)?;
-                let block = bound::read_block(row).ok_or_else(invalid_record)?;
-                if *table != blocks || bound::block_bound(row) != Some(bound_id) || bound::block_owner(row) != Some(owner)
-                    || block.headroom != 0 || block.lease_until != i64::MIN || block.spent != granted || granted == 0
-                {
-                    return Err(invalid_record());
-                }
-            }
-            if row.valid != typed::ValidTime::ALWAYS || row.expires.is_some() || !row.units.is_empty()
-                || !keys.insert((table.clone(), id.clone()))
-            {
-                return Err(invalid_record());
-            }
-            let mut cells = cells::cells(row)?;
-            cells.insert("_id".to_owned(), entity_id(&id).as_value());
-            cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
-            Ok(Effect::Put { table: table.table_ref(), valid, cells })
-        }
-        adapter::Write::Delete { table, key, valid: ends, units } if *table == blocks && units.is_empty()
-            && account(key).is_some_and(|(_, _, granted)| granted == 0)
-            && keys.insert((table.clone(), key.clone())) =>
-        {
-            // An older build ended the block from its commit on.
-            let valid = match ends {
-                adapter::DeleteValidTime::All => rtdb_value::time::Interval::ALL,
-                adapter::DeleteValidTime::FromCommit => valid,
-                adapter::DeleteValidTime::Interval(_) => return Err(invalid_record()),
-            };
-            Ok(Effect::Delete { table: table.table_ref(), id: entity_id(key), valid, units: BTreeSet::new() })
-        }
-        _ => Err(invalid_record()),
-    }).collect()
+    Ok(Effect::Delete { table: table.table_ref(), id: entity_id(key), valid, units: BTreeSet::new() })
 }
 
 /// The system columns every typed table declares, which redeclare a dropped table.

@@ -1,0 +1,1228 @@
+{
+  "summary": "Pure decisions for sample retention, digest buffering, log-space recovery, reaction debt, router commits and structural epochs.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs",
+    "rust/crates/typed/src/lib.rs",
+    "rust/crates/writer/src/pipeline/writer/recovery/space.rs",
+    "rust/crates/row-deadlines/src/reaction_debt.rs",
+    "rust/crates/tx/src/transact/decide/router.rs",
+    "rust/crates/fold-persisted/src/history/structural_epochs.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::sample_retention_step::index_available": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::decode_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::unit_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::event_ordinal": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::newest": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::preserve_edit": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::within_cap": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::nonempty": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::unchanged": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::reached": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::is_settled": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::digest_step::free_space": "rust/crates/typed/src/digest_step.rs",
+    "proof::digest_step::must_drain": "rust/crates/typed/src/digest_step.rs",
+    "proof::digest_step::bypass_buffer": "rust/crates/typed/src/digest_step.rs",
+    "proof::digest_step::copy_start": "rust/crates/typed/src/digest_step.rs",
+    "proof::digest_step::copy_end": "rust/crates/typed/src/digest_step.rs",
+    "proof::digest_step::buffer_range": "rust/crates/typed/src/digest_step.rs",
+    "proof::digest_step::drain_prefix": "rust/crates/typed/src/digest_step.rs",
+    "proof::digest_step::write_plan": "rust/crates/typed/src/digest_step.rs",
+    "proof::digest_step::remaining": "rust/crates/typed/src/digest_step.rs",
+    "proof::digest_step::accepted": "rust/crates/typed/src/digest_step.rs",
+    "proof::space_step::visible": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::keep_mark": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::after_stop": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::first_due": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::add_due": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::next_due": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::running_epoch": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::timer_attempt": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::whole_units": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::seconds": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::reaction_debt_step::marker_present": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+    "proof::reaction_debt_step::needs_backfill": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+    "proof::reaction_debt_step::skip_edits": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+    "proof::reaction_debt_step::seed_counts": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+    "proof::reaction_debt_step::read_saved": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+    "proof::reaction_debt_step::store_count": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+    "proof::reaction_debt_step::family_tag": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+    "proof::reaction_debt_step::counts_suffix": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+    "proof::reaction_debt_step::due_suffix": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+    "proof::reaction_debt_step::count_index": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+    "proof::router_step::admitted": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::calibration_order": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::stage_pair": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::lifecycle_row": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::taint_time": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::erase_shape": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::older": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::plan_current": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::backfilled": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::measurement_retained": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::already_local": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::erase_deadline": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::unknown_place": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::standing_table": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::includes_place": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::skip_taint": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::structural_epochs_step::truncated": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+    "proof::structural_epochs_step::genesis": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+    "proof::structural_epochs_step::fits_domains": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+    "proof::structural_epochs_step::fits_history": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+    "proof::structural_epochs_step::whole_epoch": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+    "proof::structural_epochs_step::bucket_epochs": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+    "proof::structural_epochs_step::change_allowed": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+    "proof::structural_epochs_step::shape_allowed": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+    "proof::structural_epochs_step::wire_partition": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+    "proof::structural_epochs_step::mask_present": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs"
+  },
+  "controls": {
+    "w19_c11_sample_retention_step_index_available": {
+      "defect": "Hides the first indexed cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    cut >= since\n}",
+          "replace": "    cut > since\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "index_available",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_decode_charge": {
+      "defect": "Ignores a larger inline extent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    if extent < need { need } else { extent }\n}",
+          "replace": "    need\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "decode_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_unit_charge": {
+      "defect": "Loses the charge at saturation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    if bytes > usize::MAX - total { usize::MAX } else { total + bytes }\n}",
+          "replace": "    if bytes > usize::MAX - total { total } else { total + bytes }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "unit_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_event_ordinal": {
+      "defect": "Aliases the first event with the retained block.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    if ordinal == u64::MAX { None } else { Some(ordinal + 1) }\n}",
+          "replace": "    if ordinal == u64::MAX { None } else { Some(ordinal) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "event_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_newest": {
+      "defect": "Drops the equal-origin label.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    origin >= held\n}",
+          "replace": "    origin > held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_preserve_edit": {
+      "defect": "Preserves an address that includes erased samples.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    standing && !erased\n}",
+          "replace": "    standing\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "preserve_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_within_cap": {
+      "defect": "Removes a start on the cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "pub(crate) fn within_cap(at: i64, limit: i64) -> bool {\n    at <= limit\n}",
+          "replace": "pub(crate) fn within_cap(at: i64, limit: i64) -> bool {\n    at < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "within_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_nonempty": {
+      "defect": "Drops single-instant deletions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    first <= last\n}",
+          "replace": "    first < last\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_unchanged": {
+      "defect": "Reuses a block after removing slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    kept == original\n}",
+          "replace": "    kept <= original\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_reached": {
+      "defect": "Ignores newly settled masks on old blocks.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    let masked = match delta { Some(at) => at <= floor, None => false };\n    (created > old_floor && is_settled(created, floor)) || masked\n}",
+          "replace": "    created > old_floor && is_settled(created, floor)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_is_settled": {
+      "defect": "Excludes a block created at the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "pub(crate) fn is_settled(created: u64, floor: u64) -> bool {\n    created <= floor\n}",
+          "replace": "pub(crate) fn is_settled(created: u64, floor: u64) -> bool {\n    created < floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "is_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_digest_step_free_space": {
+      "defect": "Counts occupied bytes as free.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "find": "    capacity - used\n}",
+          "replace": "    capacity\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "function": "free_space",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_digest_step_must_drain": {
+      "defect": "Flushes an exact fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "find": "    incoming > free_space(used, capacity)\n}",
+          "replace": "    incoming >= free_space(used, capacity)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "function": "must_drain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_digest_step_bypass_buffer": {
+      "defect": "Bypasses a full buffer write.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "find": "    capacity < incoming\n}",
+          "replace": "    capacity <= incoming\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "function": "bypass_buffer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_digest_step_copy_start": {
+      "defect": "Keeps an already drained prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "find": "    if drain { 0 } else { used }\n}",
+          "replace": "    used\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "function": "copy_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_digest_step_copy_end": {
+      "defect": "Drops the incoming bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "find": "    start + incoming\n}",
+          "replace": "    start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "function": "copy_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_digest_step_buffer_range": {
+      "defect": "Routes even small writes directly to the digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "find": "    if bypass_buffer(incoming, capacity) { return None; }\n    let start = copy_start(used, must_drain(used, incoming, capacity));\n    Some((start, copy_end(start, incoming)))\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "function": "buffer_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_digest_step_drain_prefix": {
+      "defect": "Skips the pending prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "find": "    if used > 0 { Some(used) } else { None }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "function": "drain_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_digest_step_write_plan": {
+      "defect": "Copies over a prefix without draining it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "find": "    let drain = must_drain(used, incoming, capacity);\n    (drain, buffer_range(used, incoming, capacity))\n}",
+          "replace": "    (false, buffer_range(used, incoming, capacity))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "function": "write_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_digest_step_remaining": {
+      "defect": "Retains bytes already hashed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "find": "    used - consumed\n}",
+          "replace": "    used\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_digest_step_accepted": {
+      "defect": "Reports the previous prefix as new input.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "find": "    end - start\n}",
+          "replace": "    end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/digest_step.rs",
+          "function": "accepted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_step_visible": {
+      "defect": "Hides an incident after the operator was told.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "    match told { Some(_) => true, None => false }\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_step_keep_mark": {
+      "defect": "Forgets a stopped refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "    refused || runs\n}",
+          "replace": "    runs\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "keep_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_step_after_stop": {
+      "defect": "Leaves a stopped act running.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "    if keep_mark(false, refused) { Some(false) } else { None }\n}",
+          "replace": "    if keep_mark(false, refused) { Some(true) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "after_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_step_first_due": {
+      "defect": "Chooses the later judgment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "    if b < a { b } else { a }\n}",
+          "replace": "    if b > a { b } else { a }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "first_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_step_add_due": {
+      "defect": "Replaces an earlier deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "    match held { Some(at) => first_due(at, due), None => due }\n}",
+          "replace": "    due\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "add_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_step_next_due": {
+      "defect": "A stopped act cancels another timer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "    if runs { Some(add_due(held, due)) } else { held }\n}",
+          "replace": "    if runs { Some(add_due(held, due)) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "next_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_step_running_epoch": {
+      "defect": "Rejudges stopped epochs.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "    if runs { Some(epoch) } else { None }\n}",
+          "replace": "    Some(epoch)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "running_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_step_timer_attempt": {
+      "defect": "Treats an unfinished attempt as a permanent refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "    match running_epoch(runs, epoch) {\n        Some(active) => Some((active, true)),\n        None => None,\n    }\n}",
+          "replace": "    match running_epoch(runs, epoch) {\n        Some(active) => Some((active, false)),\n        None => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "timer_attempt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_step_whole_units": {
+      "defect": "Reports the fractional remainder.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "    elapsed / unit\n}",
+          "replace": "    elapsed % unit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "whole_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_step_seconds": {
+      "defect": "Reports milliseconds as seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "    whole_units(lasted_ns, 1_000_000_000)\n}",
+          "replace": "    whole_units(lasted_ns, 1_000_000)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_reaction_debt_step_marker_present": {
+      "defect": "Misses a single coverage marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "find": "    entries != 0\n}",
+          "replace": "    entries > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "function": "marker_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_reaction_debt_step_needs_backfill": {
+      "defect": "Backfills an empty enrollment list.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "find": "    !covered && enrollments != 0\n}",
+          "replace": "    !covered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "function": "needs_backfill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_reaction_debt_step_skip_edits": {
+      "defect": "Drops an upgrade without changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "find": "    changes == 0 && !upgrade\n}",
+          "replace": "    changes == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "function": "skip_edits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_reaction_debt_step_seed_counts": {
+      "defect": "Marks an uncovered base without visiting slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "find": "pub(crate) fn seed_counts<T>(base: Option<T>, covered: bool) -> Option<Option<T>> {\n    if covered { None } else { Some(base) }\n}",
+          "replace": "pub(crate) fn seed_counts<T>(base: Option<T>, covered: bool) -> Option<Option<T>> {\n    if covered { None } else { Some(None) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "function": "seed_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_reaction_debt_step_read_saved": {
+      "defect": "Reads an uncovered counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "find": "    base && covered\n}",
+          "replace": "    base\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "function": "read_saved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_reaction_debt_step_store_count": {
+      "defect": "Writes an empty count and removes live counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "find": "    !empty\n}",
+          "replace": "    empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "function": "store_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_reaction_debt_step_family_tag": {
+      "defect": "Swaps counter and due suffixes.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "find": "pub(crate) fn family_tag(due: bool) -> u8 {\n    if due { 1 } else { 0 }\n}",
+          "replace": "pub(crate) fn family_tag(due: bool) -> u8 {\n    if due { 0 } else { 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "function": "family_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_reaction_debt_step_counts_suffix": {
+      "defect": "Seeks counters in the due family.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "find": "    family_tag(false)\n}",
+          "replace": "    family_tag(true)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "function": "counts_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_reaction_debt_step_due_suffix": {
+      "defect": "Seeks due entries in the count family.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "find": "    family_tag(true)\n}",
+          "replace": "    family_tag(false)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "function": "due_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_reaction_debt_step_count_index": {
+      "defect": "Ignores an existing exact count.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "find": "    if rows == 0 { None } else { Some(0) }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs",
+          "function": "count_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_admitted": {
+      "defect": "Allows a receipt before admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    key && fingerprint && !framed && admitted_at <= written && !metadata && then_arm\n}",
+          "replace": "    key && fingerprint && !framed && !metadata && then_arm\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_calibration_order": {
+      "defect": "Collapses staging and activation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "pub(crate) fn calibration_order(staged: u64, active: u64, written: u64) -> bool {\n    staged < active && active < written\n}",
+          "replace": "pub(crate) fn calibration_order(staged: u64, active: u64, written: u64) -> bool {\n    staged <= active && active < written\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "calibration_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_stage_pair": {
+      "defect": "Pairs different model identities.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    staged == written && model && whole && same && binary\n}",
+          "replace": "    staged == written && model && whole && binary\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "stage_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_lifecycle_row": {
+      "defect": "Allows a partial validity interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    generation && whole\n}",
+          "replace": "    generation\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "lifecycle_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_taint_time": {
+      "defect": "Reuses a prior taint for an exact erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    if exact { tainted == written } else { tainted <= written }\n}",
+          "replace": "    tainted <= written\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "taint_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_erase_shape": {
+      "defect": "Allows an empty version erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    versions != 0 && ends && !kept\n}",
+          "replace": "    ends && !kept\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "erase_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_older": {
+      "defect": "Erases a version of the same commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    version < written\n}",
+          "replace": "    version <= written\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "older",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_plan_current": {
+      "defect": "Refuses a refreshed taint plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    taint || same_basis\n}",
+          "replace": "    same_basis\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "plan_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_backfilled": {
+      "defect": "Activates an incomplete section.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    resident && complete\n}",
+          "replace": "    resident\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "backfilled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_measurement_retained": {
+      "defect": "Refuses a measurement at activation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "pub(crate) fn measurement_retained(ordered: bool, active: u64, basis: u64) -> bool {\n    ordered && active <= basis\n}",
+          "replace": "pub(crate) fn measurement_retained(ordered: bool, active: u64, basis: u64) -> bool {\n    ordered && active < basis\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "measurement_retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_already_local": {
+      "defect": "Overwrites an unattributed calibration.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    match same_owner { Some(same) => same, None => true }\n}",
+          "replace": "    same_owner == Some(true)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "already_local",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_erase_deadline": {
+      "defect": "Loses an earlier waiting deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    let first = match waiting {\n        Some(at) if at < legal => at,\n        Some(_) | None => legal,\n    };\n    if first < now { now } else { first }\n}",
+          "replace": "    if legal < now { now } else { legal }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "erase_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_unknown_place": {
+      "defect": "Ignores missing history.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    already || !found || lacks\n}",
+          "replace": "    already || !found\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "unknown_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_standing_table": {
+      "defect": "Counts a dropped table as standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    !dropped && same_generation\n}",
+          "replace": "    same_generation\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "standing_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_includes_place": {
+      "defect": "Misses rows whose place is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    unknown || named\n}",
+          "replace": "    named\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "includes_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_skip_taint": {
+      "defect": "Skips unit erasures of already tainted models.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    named && tainted\n}",
+          "replace": "    tainted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "skip_taint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_structural_epochs_step_truncated": {
+      "defect": "Omits retirement of the genesis cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "find": "    first > 0\n}",
+          "replace": "    first > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "function": "truncated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_structural_epochs_step_genesis": {
+      "defect": "Omits an inherited base from a snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "find": "    empty_line && empty_base\n}",
+          "replace": "    empty_line\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "function": "genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_structural_epochs_step_fits_domains": {
+      "defect": "Refuses a full domain register.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "find": "    domains <= limit\n}",
+          "replace": "    domains < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "function": "fits_domains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_structural_epochs_step_fits_history": {
+      "defect": "Refuses a full line.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "find": "    changes <= capacity\n}",
+          "replace": "    changes < capacity\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "function": "fits_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_structural_epochs_step_whole_epoch": {
+      "defect": "Admits bucket data alongside a whole epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "find": "pub(crate) fn whole_epoch(partitioned: bool, buckets: usize) -> bool {\n    !partitioned && buckets == 0\n}",
+          "replace": "pub(crate) fn whole_epoch(partitioned: bool, buckets: usize) -> bool {\n    !partitioned\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "function": "whole_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_structural_epochs_step_bucket_epochs": {
+      "defect": "Ignores the partition flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "find": "pub(crate) fn bucket_epochs(partitioned: bool, buckets: usize, width: usize) -> bool {\n    partitioned && buckets == width\n}",
+          "replace": "pub(crate) fn bucket_epochs(partitioned: bool, buckets: usize, width: usize) -> bool {\n    buckets == width\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "function": "bucket_epochs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_structural_epochs_step_change_allowed": {
+      "defect": "Admits an empty bucket advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "find": "    match bits {\n        Some(mask) => partitioned && mask != 0,\n        None => !partitioned,\n    }\n}",
+          "replace": "    match bits {\n        Some(_) => partitioned,\n        None => !partitioned,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "function": "change_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_structural_epochs_step_shape_allowed": {
+      "defect": "Refuses another change to an existing domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "find": "    match same { Some(equal) => equal, None => true }\n}",
+          "replace": "    same.is_none()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "function": "shape_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_structural_epochs_step_wire_partition": {
+      "defect": "Marks a bucket change as whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "find": "    match bits { None => false, Some(_) => true }\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "function": "wire_partition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_structural_epochs_step_mask_present": {
+      "defect": "Discards every nonempty mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "find": "    !empty\n}",
+          "replace": "    empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "function": "mask_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

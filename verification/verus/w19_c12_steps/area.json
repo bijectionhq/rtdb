@@ -1,0 +1,816 @@
+{
+  "summary": "Arrow slice bounds, filter operands, request admission, reaction checkpoints, ranked framing and parent root reads.",
+  "caller_sources": [
+    "rust/crates/format/src/ipc/decoded_schema.rs",
+    "rust/crates/typed/src/filter/operand.rs",
+    "rust/crates/adapter-api/src/evidence/retired_wire.rs",
+    "rust/crates/row-deadlines/src/reaction_cuts.rs",
+    "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::decoded_schema_step::next_depth": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::union_may_be_empty": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::list_may_be_empty": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::child_offset": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::list_window": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::whole_runs": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::strip_zone": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::same_arity": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::nullable": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::reuse_field": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::nullable_leg": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::map_key": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::reuse_offsets": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::operand_step::id_prefix": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::operand_step::unit_visible": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::operand_step::field_holds_null": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::operand_step::system_holds_null": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::operand_step::refusal": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::operand_step::missing_required": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::operand_step::geometry_fault": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::operand_step::null_is_decisive": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::operand_step::keyset_width": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::operand_step::needs_shape": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::retired_wire_step::same_name": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::read_message": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::queries_field": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::query_limit": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::admit_evidence": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::charge_fits": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::exact_charge": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::capped_charge": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::retained_bytes": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::request_memory": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::reaction_cuts_step::inline_visible": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::reaction_cuts_step::rewind_due": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::reaction_cuts_step::more_edits": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::reaction_cuts_step::trim_batch": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::reaction_cuts_step::directory_word": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::reaction_cuts_step::directory_version": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::reaction_cuts_step::inline_present": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::reaction_cuts_step::cut_namespace": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::reaction_cuts_step::version_bytes": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::reaction_cuts_step::inline_root": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::layout_step::bool_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::option_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::origin_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::mode_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::ordinal_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::high_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::low_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::has_item": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::after_item": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::snapshot_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::fetch_step::checkpoint_matches": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::fits": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::sum": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::add_weight": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::cache_weight": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::minimum_needed": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::bounded_delay": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::within_bound": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::retry_pause": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::stored_answer": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"
+  },
+  "controls": {
+    "w19_c12_decoded_schema_next_depth": {
+      "defect": "Rejects a field at the depth limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    if depth > limit || depth == usize::MAX { None } else { Some(depth + 1) }\n",
+          "replace": "    if depth >= limit || depth == usize::MAX { None } else { Some(depth + 1) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "next_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_union_may_be_empty": {
+      "defect": "Loses unused legs of a dense union.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    parent || dense\n",
+          "replace": "    parent && dense\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "union_may_be_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_list_may_be_empty": {
+      "defect": "Misses zero-width children.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    parent || width == 0\n",
+          "replace": "    parent || width != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "list_may_be_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_child_offset": {
+      "defect": "Keeps a sliced struct offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    if is_struct { 0 } else { offset }\n",
+          "replace": "    offset\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "child_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_list_window": {
+      "defect": "Retains the base of an empty list.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    if empty { (0, 0) } else { (first, last) }\n",
+          "replace": "    (first, last)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "list_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_whole_runs": {
+      "defect": "Reuses an unclipped last run.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    start == 0 && count == total && last == end\n",
+          "replace": "    start == 0 && count == total\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "whole_runs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_strip_zone": {
+      "defect": "Drops nonempty time zones.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    enabled && bytes == 0\n",
+          "replace": "    enabled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "strip_zone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_same_arity": {
+      "defect": "Permits missing children.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    actual == target\n",
+          "replace": "    actual <= target\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "same_arity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_nullable": {
+      "defect": "Widens a top-level union.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    declared || (child && dense_null)\n",
+          "replace": "    declared || dense_null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_reuse_field": {
+      "defect": "Reuses a field with changed nullability.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    before == after && same_type\n",
+          "replace": "    same_type\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "reuse_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_nullable_leg": {
+      "defect": "Ignores a null-typed leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    nullable || null_type\n",
+          "replace": "    nullable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "nullable_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_map_key": {
+      "defect": "Treats map values as keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    entries && index == 0\n",
+          "replace": "    entries\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "map_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_decoded_schema_reuse_offsets": {
+      "defect": "Reuses unrebased offsets.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "find": "    base == 0\n",
+          "replace": "    base != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "function": "reuse_offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_operand_id_prefix": {
+      "defect": "Rejects a full-width prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "find": "    bytes <= limit\n",
+          "replace": "    bytes < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "function": "id_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_operand_unit_visible": {
+      "defect": "Hides ordinary units.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "find": "    valid && (!held || shown)\n",
+          "replace": "    valid && shown\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "function": "unit_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_operand_field_holds_null": {
+      "defect": "Rules out null for an unresolved field.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "find": "    match nullable { Some(flag) => flag, None => true }\n",
+          "replace": "    match nullable { Some(flag) => flag, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "function": "field_holds_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_operand_system_holds_null": {
+      "defect": "Disallows null expiration.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "find": "    valid_to || expires\n",
+          "replace": "    valid_to\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "function": "system_holds_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_operand_refusal": {
+      "defect": "Blames a held unit for an impossible id.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "find": "    if null_test { Refusal::Null } else if held && units { Refusal::HeldUnit } else { Refusal::Key }\n",
+          "replace": "    if null_test { Refusal::Null } else if held { Refusal::HeldUnit } else { Refusal::Key }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_operand_missing_required": {
+      "defect": "Requires an optional field.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "find": "    !present && !nullable\n",
+          "replace": "    !present\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "function": "missing_required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_operand_geometry_fault": {
+      "defect": "Rejects canonical geometry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "find": "    !canonical\n",
+          "replace": "    canonical\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "function": "geometry_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_operand_null_is_decisive": {
+      "defect": "Treats a nested null test as the whole condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "find": "    !conjunction\n",
+          "replace": "    conjunction\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "function": "null_is_decisive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_operand_keyset_width": {
+      "defect": "Skips the final id operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "find": "    if supplied <= order { supplied } else { order + 1 }\n",
+          "replace": "    if supplied <= order { supplied } else { order }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "function": "keyset_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_operand_needs_shape": {
+      "defect": "Checks the shape of an untyped null.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "find": "    !kind_fault && !null\n",
+          "replace": "    !kind_fault\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "function": "needs_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_reaction_cuts_inline_visible": {
+      "defect": "Skips the exact checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "find": "    version <= at\n",
+          "replace": "    version < at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "function": "inline_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_reaction_cuts_rewind_due": {
+      "defect": "Replays an applied marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "find": "    match latest { Some(version) => version < marker, None => false }\n",
+          "replace": "    match latest { Some(version) => version <= marker, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "function": "rewind_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_reaction_cuts_more_edits": {
+      "defect": "Visits a row beyond a full batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "find": "    size < limit\n",
+          "replace": "    size <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "function": "more_edits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_reaction_cuts_trim_batch": {
+      "defect": "Stops trimming after a full batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "find": "    if size == 0 { None } else { Some(more_edits(size, limit)) }\n",
+          "replace": "    if size == 0 { None } else { Some(!more_edits(size, limit)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "function": "trim_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_reaction_cuts_directory_word": {
+      "defect": "Orders checkpoint keys oldest first.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "find": "    u64::MAX - version\n",
+          "replace": "    version\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "function": "directory_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_reaction_cuts_directory_version": {
+      "defect": "Returns the complemented version.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "find": "    u64::MAX - word\n",
+          "replace": "    word\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "function": "directory_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_reaction_cuts_inline_present": {
+      "defect": "Treats an empty descriptor as a checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "find": "    bytes != 0\n",
+          "replace": "    bytes == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "function": "inline_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_reaction_cuts_cut_namespace": {
+      "defect": "Accepts a foreign key prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "find": "    match first { Some(byte) => byte == namespace, None => false }\n",
+          "replace": "    match first { Some(byte) => byte != namespace, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "function": "cut_namespace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_reaction_cuts_version_bytes": {
+      "defect": "Rejects a complete checkpoint word.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "find": "    Some(word)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "function": "version_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_reaction_cuts_inline_root": {
+      "defect": "Keeps an uncheckpointed slot root.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "find": "    match version { Some(_) => slots, None => None }\n",
+          "replace": "    slots\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "function": "inline_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_fetch_checkpoint_matches": {
+      "defect": "Accepts a different masking frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "    owner && masking\n",
+          "replace": "    owner\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "checkpoint_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_fetch_fits": {
+      "defect": "Rejects an exact maximum weight.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "    extra <= usize::MAX - bytes\n",
+          "replace": "    extra < usize::MAX - bytes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_fetch_sum": {
+      "defect": "Omits the extra allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "    bytes + extra\n",
+          "replace": "    bytes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_fetch_add_weight": {
+      "defect": "Wraps a large entry to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "    if fits(bytes, extra) { sum(bytes, extra) } else { usize::MAX }\n",
+          "replace": "    if fits(bytes, extra) { sum(bytes, extra) } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "add_weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_fetch_cache_weight": {
+      "defect": "Drops the fixed cost of an entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "    add_weight(add_weight(bytes, basis), 1024)\n",
+          "replace": "    add_weight(bytes, basis)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "cache_weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_fetch_minimum_needed": {
+      "defect": "Uses a short delay without its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "    requested < minimum\n",
+          "replace": "    requested > minimum\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "minimum_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_fetch_bounded_delay": {
+      "defect": "Drops the minimum retry delay.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "    if minimum_needed(requested, minimum) { minimum } else { requested }\n",
+          "replace": "    requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "bounded_delay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_fetch_within_bound": {
+      "defect": "Rejects a delay equal to the read bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "    delay <= bound\n",
+          "replace": "    delay < bound\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "within_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_fetch_retry_pause": {
+      "defect": "Ignores a longer retry hint.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "        Pause::Requested\n",
+          "replace": "        Pause::Minimum\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "retry_pause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c12_fetch_stored_answer": {
+      "defect": "Turns an established absence into a failed lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "        Ok(Ok(None)) => Answer::Absent,\n        Ok(Err(_)) | Err(_) => Answer::Unavailable,\n    }\n}",
+          "replace": "        Ok(Ok(None)) => Answer::Unavailable,\n        Ok(Err(_)) | Err(_) => Answer::Unavailable,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "stored_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

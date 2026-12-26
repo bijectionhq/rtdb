@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use arrow_flight::{
     FlightData,
-    sql::{Command, SqlInfo, SqlSupportedTransaction},
+    sql::{Command, CommandGetDbSchemas, CommandGetTables, SqlInfo, SqlSupportedTransaction},
 };
 use arrow_schema::{DataType, Field, Fields, Schema, UnionFields, UnionMode};
 use bytes::Bytes;
@@ -14,6 +14,7 @@ use rtdb_columnar::{
     FundedColumnBuilder, FundedInt32Builder, FundedInt64Builder, FundedList32Builder,
     FundedMapBuilder, FundedStringBuilder, FundedUInt32Builder,
 };
+use rtdb_session::StatementRead;
 use rtdb_value::id::TableRef;
 use tonic::{Response, Status};
 
@@ -21,6 +22,10 @@ use crate::service::{Call, Output, Service};
 use rtdb_grpc::status::{arrow, cancelled, flight_unsupported as unsupported};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod metadata_step;
+use metadata_step::{LikeMove, LikeToken};
 
 fn catalogs_schema() -> Schema {
     Schema::new(vec![Field::new("catalog_name", DataType::Utf8, false)])
@@ -101,6 +106,23 @@ enum SqlInfoEntry {
     Bitmask(i32),
 }
 
+/// Appends `value` to its child of the union, and gives its type id and its offset there.
+fn append_info(
+    value: &SqlInfoEntry, strings: &mut FundedStringBuilder, bitmasks: &mut FundedInt32Builder,
+) -> Result<(i8, i32), Status> {
+    let (text, taken) = match value {
+        SqlInfoEntry::String(_) => (true, strings.len()),
+        SqlInfoEntry::Bitmask(_) => (false, bitmasks.len()),
+    };
+    let offset = metadata_step::union_offset(taken)
+        .ok_or_else(|| Status::internal("SqlInfo union offset overflow"))?;
+    match value {
+        SqlInfoEntry::String(text) => strings.append_value(text).map_err(status)?,
+        SqlInfoEntry::Bitmask(bits) => bitmasks.append_value(*bits).map_err(status)?,
+    }
+    Ok((metadata_step::union_slot(text), offset))
+}
+
 fn build_sql_info_batch(
     entries: &BTreeMap<u32, SqlInfoEntry>,
     memory: &Arc<MemoryBudget>,
@@ -133,22 +155,9 @@ fn build_sql_info_batch(
 
     for (&code, value) in entries {
         names.append_value(code).map_err(status)?;
-        match value {
-            SqlInfoEntry::String(text) => {
-                let offset = i32::try_from(string_values.len())
-                    .map_err(|_| Status::internal("SqlInfo union offset overflow"))?;
-                string_values.append_value(text).map_err(status)?;
-                type_ids.append(0).map_err(status)?;
-                offsets.append(offset).map_err(status)?;
-            }
-            SqlInfoEntry::Bitmask(bits) => {
-                let offset = i32::try_from(bitmask_values.len())
-                    .map_err(|_| Status::internal("SqlInfo union offset overflow"))?;
-                bitmask_values.append_value(*bits).map_err(status)?;
-                type_ids.append(3).map_err(status)?;
-                offsets.append(offset).map_err(status)?;
-            }
-        }
+        let (type_id, offset) = append_info(value, &mut string_values, &mut bitmask_values)?;
+        type_ids.append(type_id).map_err(status)?;
+        offsets.append(offset).map_err(status)?;
     }
 
     let union_col = FundedColumn::from_union(
@@ -203,53 +212,146 @@ fn after_first(text: &str) -> &str {
     chars.as_str()
 }
 
+/// The token that `pattern` begins with, and the pattern behind it.
+fn next_token(pattern: &str) -> (LikeToken, &str) {
+    let mut characters = pattern.chars();
+    let first = characters.next();
+    let second = if metadata_step::escapes(first) { characters.next() } else { None };
+    (metadata_step::like_token(first, second), characters.as_str())
+}
+
 fn sql_like_matches(mut value: &str, mut pattern: &str) -> bool {
+    // What follows the last star, and the value from the first character that this star has not taken.
     let mut star: Option<(&str, &str)> = None;
-    while let Some(vc) = value.chars().next() {
-        let mut pchars = pattern.chars();
-        match pchars.next() {
-            Some('%') => {
-                pattern = pchars.as_str();
-                star = Some((pattern, value));
+    while let Some(character) = value.chars().next() {
+        let (token, rest) = next_token(pattern);
+        match metadata_step::like_move(token, character, star.is_some()) {
+            LikeMove::Star => {
+                pattern = rest;
+                star = Some((rest, value));
             }
-            Some('\\') => {
-                let matched = match pchars.next() {
-                    Some(escaped) => vc == escaped,
-                    None => vc == '\\',
-                };
-                if matched {
-                    value = after_first(value);
-                    pattern = pchars.as_str();
-                } else if let Some((sp, sv)) = star {
-                    let next_sv = after_first(sv);
-                    star = Some((sp, next_sv));
-                    value = next_sv;
-                    pattern = sp;
-                } else {
-                    return false;
-                }
-            }
-            Some('_') => {
+            LikeMove::Both => {
                 value = after_first(value);
-                pattern = pchars.as_str();
+                pattern = rest;
             }
-            Some(pc) if pc == vc => {
-                value = after_first(value);
-                pattern = pchars.as_str();
+            LikeMove::Again => {
+                let Some((after, held)) = star else { return false };
+                value = after_first(held);
+                pattern = after;
+                star = Some((after, value));
             }
-            _ => {
-                if let Some((sp, sv)) = star {
-                    let next_sv = after_first(sv);
-                    star = Some((sp, next_sv));
-                    value = next_sv;
-                    pattern = sp;
-                } else {
-                    return false;
-                }
+            LikeMove::Refused => return false,
+        }
+    }
+    metadata_step::only_stars(pattern.as_bytes())
+}
+
+/// Whether `name` is the one that the command asks for, if it asks for one.
+fn is_asked(asked: Option<&str>, name: &str) -> bool {
+    metadata_step::admits(asked.map(|asked| name == asked))
+}
+
+/// Whether `name` fits the pattern of the command, if it has one.
+fn fits(pattern: Option<&str>, name: &str) -> bool {
+    metadata_step::admits(pattern.map(|pattern| sql_like_matches(name, pattern)))
+}
+
+/// The database and the name of each schema that holds a table and that the command asks for, in order.
+fn schema_rows(
+    catalog: &StatementRead, command: &CommandGetDbSchemas, memory: &Arc<MemoryBudget>,
+) -> Result<Vec<(String, String)>, Status> {
+    let (asked, pattern) = (command.catalog.as_deref(), command.db_schema_filter_pattern.as_deref());
+    let mut rows = Vec::new();
+    for database in catalog.database_names().filter(|database| is_asked(asked, database)) {
+        let names = catalog.table_names(database, memory).map_err(status)?;
+        let mut previous: Option<&str> = None;
+        for table in names.rows() {
+            let schema = table.schema.as_str();
+            let is_new = metadata_step::is_new_schema(previous.map(|previous| previous == schema));
+            previous = Some(schema);
+            if is_new && fits(pattern, schema) {
+                rows.push((database.to_owned(), schema.to_owned()));
             }
         }
     }
-    pattern.bytes().all(|b| b == b'%')
+    rows.sort_unstable();
+    Ok(rows)
+}
+
+fn build_schemas_batch(rows: &[(String, String)], memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {
+    let credit = Credit::new(memory);
+    let mut catalog_col = FundedStringBuilder::new(&credit);
+    let mut schema_col = FundedStringBuilder::new(&credit);
+    for (database, schema) in rows {
+        catalog_col.append_value(database).map_err(status)?;
+        schema_col.append_value(schema).map_err(status)?;
+    }
+    FundedBatch::from_columns(
+        Arc::new(db_schemas_schema()),
+        vec![catalog_col.finish().map_err(status)?, schema_col.finish().map_err(status)?],
+        rows.len(),
+    )
+    .map_err(status)
+}
+
+/// The database, the schema and the name of each table that the command asks for, in order.
+fn table_rows(
+    catalog: &StatementRead, command: &CommandGetTables, memory: &Arc<MemoryBudget>,
+) -> Result<Vec<(String, String, String)>, Status> {
+    let asked = command.catalog.as_deref();
+    let named = command.table_types.iter().any(|kind| kind == "TABLE");
+    let wanted = metadata_step::wants_tables(command.table_types.len(), named);
+    let (schemas, names) = (command.db_schema_filter_pattern.as_deref(), command.table_name_filter_pattern.as_deref());
+    let mut rows = Vec::new();
+    for database in catalog.database_names().filter(|database| wanted && is_asked(asked, database)) {
+        let tables = catalog.table_names(database, memory).map_err(status)?;
+        let kept = tables.rows().iter().filter(|table| fits(schemas, &table.schema) && fits(names, &table.table));
+        rows.extend(kept.map(|table| (database.to_owned(), table.schema.clone(), table.table.clone())));
+    }
+    rows.sort_unstable();
+    Ok(rows)
+}
+
+/// The IPC message of the schema of a listed table.
+fn table_message(
+    catalog: &StatementRead, database: &str, name: TableRef, memory: &Arc<MemoryBudget>,
+) -> Result<Bytes, Status> {
+    let (table, _binding) = catalog
+        .table_binding(database, name, memory)
+        .map_err(status)?
+        .ok_or_else(|| Status::internal("Selected table is missing from its captured catalog"))?;
+    encode_table_schema(table.columns.iter().map(|(name, ty)| (name.as_str(), ty)), memory)
+}
+
+fn build_tables_batch(
+    catalog: &StatementRead, rows: &[(String, String, String)], include_schema: bool, memory: &Arc<MemoryBudget>,
+) -> Result<FundedBatch, Status> {
+    let credit = Credit::new(memory);
+    let mut catalog_col = FundedStringBuilder::new(&credit);
+    let mut schema_col = FundedStringBuilder::new(&credit);
+    let mut table_col = FundedStringBuilder::new(&credit);
+    let mut type_col = FundedStringBuilder::new(&credit);
+    let mut ipc_col = include_schema.then(|| FundedBinaryBuilder::new(&credit));
+    for (database, schema, table) in rows {
+        catalog_col.append_value(database).map_err(status)?;
+        schema_col.append_value(schema).map_err(status)?;
+        table_col.append_value(table).map_err(status)?;
+        type_col.append_value("TABLE").map_err(status)?;
+        if let Some(ipc) = ipc_col.as_mut() {
+            let message = table_message(catalog, database, TableRef::new(schema, table), memory)?;
+            ipc.append_value(message.as_ref()).map_err(status)?;
+        }
+    }
+    let mut cols = vec![
+        catalog_col.finish().map_err(status)?,
+        schema_col.finish().map_err(status)?,
+        table_col.finish().map_err(status)?,
+        type_col.finish().map_err(status)?,
+    ];
+    if let Some(ipc) = ipc_col {
+        cols.push(ipc.finish().map_err(status)?);
+    }
+    FundedBatch::from_columns(Arc::new(tables_schema(include_schema)), cols, rows.len()).map_err(status)
 }
 
 impl Service {
@@ -266,174 +368,66 @@ impl Service {
 
     fn sql_info(&self, requested: &[u32]) -> Result<FundedBatch, Status> {
         let driver = rtdb_session::metadata::DriverInfo::default();
-        let includes = |info: SqlInfo| requested.is_empty() || requested.contains(&(info as u32));
-        let millis = |timeout: std::time::Duration| timeout.as_millis().min(i32::MAX as u128) as i32;
-        let mut entries = BTreeMap::new();
-        for (info, value) in [
-            (SqlInfo::FlightSqlServerName, driver.server_name),
-            (SqlInfo::FlightSqlServerVersion, rtdb_lang::env::version::runtime_version()),
-        ] {
-            if includes(info) {
-                entries.insert(info as u32, SqlInfoEntry::String(value));
-            }
-        }
+        let millis = |timeout: std::time::Duration| metadata_step::timeout_millis(timeout.as_millis());
         let tx_support = if driver.supports_transactions {
             SqlSupportedTransaction::Transaction as i32
         } else {
             SqlSupportedTransaction::None as i32
         };
-        for (info, value) in [
+        let texts = [
+            (SqlInfo::FlightSqlServerName, driver.server_name),
+            (SqlInfo::FlightSqlServerVersion, rtdb_lang::env::version::runtime_version()),
+        ];
+        let bitmasks = [
             (SqlInfo::FlightSqlServerTransaction, tx_support),
             (SqlInfo::FlightSqlServerStatementTimeout, millis(self.0.transport.prepared_statement_idle_timeout)),
             (SqlInfo::FlightSqlServerTransactionTimeout, millis(self.0.transport.transaction_idle_timeout)),
-        ] {
-            if includes(info) {
-                entries.insert(info as u32, SqlInfoEntry::Bitmask(value));
-            }
-        }
+        ];
+        let entries: BTreeMap<_, _> = texts.into_iter().map(|(info, value)| (info as u32, SqlInfoEntry::String(value)))
+            .chain(bitmasks.into_iter().map(|(info, value)| (info as u32, SqlInfoEntry::Bitmask(value))))
+            .filter(|(info, _)| metadata_step::info_asked(requested.len(), requested.contains(info)))
+            .collect();
         build_sql_info_batch(&entries, self.memory())
+    }
+
+    /// The batch of a command that reads the catalog, under a read that ends with it.
+    async fn catalog_batch(&self, call: &Call, command: &Command) -> Result<FundedBatch, Status> {
+        let memory = self.memory();
+        let connection = self.connection(call, &call.database).await?;
+        let mut native = connection.borrow().await?;
+        let token = native.state().cancellation().child_token();
+        let _cancel = token.clone().drop_guard();
+        let catalog = native.open_statement_read(&token, false).await.map_err(status)?;
+        match command {
+            Command::CommandGetDbSchemas(command) => build_schemas_batch(&schema_rows(&catalog, command, memory)?, memory),
+            Command::CommandGetTables(command) => {
+                build_tables_batch(&catalog, &table_rows(&catalog, command, memory)?, command.include_schema, memory)
+            }
+            _ => Err(unsupported()),
+        }
+    }
+
+    async fn metadata_batch(&self, call: &Call, command: &Command) -> Result<FundedBatch, Status> {
+        let memory = self.memory();
+        match command {
+            Command::CommandGetSqlInfo(command) => self.sql_info(&command.info),
+            Command::CommandGetTableTypes(_) => {
+                self.connection(call, &call.database).await?;
+                build_table_types_batch(memory)
+            }
+            Command::CommandGetCatalogs(_) => {
+                self.connection(call, &call.database).await?;
+                build_catalogs_batch(vec![call.session.placed_database().to_owned()], memory)
+            }
+            command => self.catalog_batch(call, command).await,
+        }
     }
 
     pub async fn metadata_stream(&self, call: Call, command: Command) -> Result<Response<Output<FlightData>>, Status> {
         self.metadata_schema(&command).map_err(|error| call.error(error))?;
-        let work = async {
-            let memory = self.memory();
-            let batch = match command {
-                Command::CommandGetSqlInfo(command) => self.sql_info(&command.info)?,
-                Command::CommandGetTableTypes(_) => {
-                    self.connection(&call, &call.database).await?;
-                    build_table_types_batch(memory)?
-                }
-                Command::CommandGetCatalogs(_) => {
-                    self.connection(&call, &call.database).await?;
-                    build_catalogs_batch(vec![call.session.placed_database().to_owned()], memory)?
-                }
-                command => {
-                    let connection = self.connection(&call, &call.database).await?;
-                    let mut native = connection.borrow().await?;
-                    let token = native.state().cancellation().child_token();
-                    let _cancel = token.clone().drop_guard();
-                    let context = native.open_statement_read(&token, false).await.map_err(status)?;
-                    let catalog = &context;
-                    match command {
-                        Command::CommandGetDbSchemas(command) => {
-                            let filter = command.catalog.as_deref();
-                            let schema_pattern = command.db_schema_filter_pattern.as_deref();
-                            let mut rows: Vec<(String, String)> = Vec::new();
-                            for database in catalog
-                                .database_names()
-                                .filter(|database| filter.is_none_or(|name| *database == name))
-                            {
-                                let names = catalog.table_names(database, memory).map_err(status)?;
-                                let mut previous = None;
-                                for table in names.rows() {
-                                    let schema = table.schema.as_str();
-                                    if previous == Some(schema) {
-                                        continue;
-                                    }
-                                    previous = Some(schema);
-                                    if schema_pattern.is_none_or(|pattern| sql_like_matches(schema, pattern)) {
-                                        rows.push((database.to_owned(), schema.to_owned()));
-                                    }
-                                }
-                            }
-                            rows.sort_unstable();
-                            let credit = Credit::new(memory);
-                            let mut catalog_col = FundedStringBuilder::new(&credit);
-                            let mut schema_col = FundedStringBuilder::new(&credit);
-                            for (database, schema) in &rows {
-                                catalog_col.append_value(database).map_err(status)?;
-                                schema_col.append_value(schema).map_err(status)?;
-                            }
-                            FundedBatch::from_columns(
-                                Arc::new(db_schemas_schema()),
-                                vec![
-                                    catalog_col.finish().map_err(status)?,
-                                    schema_col.finish().map_err(status)?,
-                                ],
-                                rows.len(),
-                            )
-                            .map_err(status)?
-                        }
-                        Command::CommandGetTables(command) => {
-                            let filter = command.catalog.as_deref();
-                            let includes_table = command.table_types.is_empty()
-                                || command.table_types.iter().any(|kind| kind == "TABLE");
-                            let schema_pattern = command.db_schema_filter_pattern.as_deref();
-                            let table_pattern = command.table_name_filter_pattern.as_deref();
-                            let mut rows: Vec<(String, String, String)> = Vec::new();
-                            for database in catalog
-                                .database_names()
-                                .filter(|database| includes_table && filter.is_none_or(|name| *database == name))
-                            {
-                                let tables = catalog.table_names(database, memory).map_err(status)?;
-                                for table in tables.rows() {
-                                    if schema_pattern
-                                        .is_some_and(|pattern| !sql_like_matches(&table.schema, pattern))
-                                        || table_pattern
-                                            .is_some_and(|pattern| !sql_like_matches(&table.table, pattern))
-                                    {
-                                        continue;
-                                    }
-                                    rows.push((
-                                        database.to_owned(),
-                                        table.schema.clone(),
-                                        table.table.clone(),
-                                    ));
-                                }
-                            }
-                            rows.sort_unstable();
-                            let credit = Credit::new(memory);
-                            let mut catalog_col = FundedStringBuilder::new(&credit);
-                            let mut schema_col = FundedStringBuilder::new(&credit);
-                            let mut table_col = FundedStringBuilder::new(&credit);
-                            let mut type_col = FundedStringBuilder::new(&credit);
-                            let mut ipc_col = command.include_schema.then(|| FundedBinaryBuilder::new(&credit));
-                            for (database, schema, table) in &rows {
-                                catalog_col.append_value(database).map_err(status)?;
-                                schema_col.append_value(schema).map_err(status)?;
-                                table_col.append_value(table).map_err(status)?;
-                                type_col.append_value("TABLE").map_err(status)?;
-                                if let Some(ipc) = ipc_col.as_mut() {
-                                    let name = TableRef::new(schema, table);
-                                    let (binding_table, _binding) = catalog
-                                        .table_binding(database, name, memory)
-                                        .map_err(status)?
-                                        .ok_or_else(|| {
-                                            Status::internal("Selected table is missing from its captured catalog")
-                                        })?;
-                                    let message = encode_table_schema(
-                                        binding_table.columns.iter().map(|(name, ty)| (name.as_str(), ty)),
-                                        memory,
-                                    )?;
-                                    ipc.append_value(message.as_ref()).map_err(status)?;
-                                }
-                            }
-                            let mut cols = vec![
-                                catalog_col.finish().map_err(status)?,
-                                schema_col.finish().map_err(status)?,
-                                table_col.finish().map_err(status)?,
-                                type_col.finish().map_err(status)?,
-                            ];
-                            if let Some(ipc) = ipc_col {
-                                cols.push(ipc.finish().map_err(status)?);
-                            }
-                            FundedBatch::from_columns(
-                                Arc::new(tables_schema(command.include_schema)),
-                                cols,
-                                rows.len(),
-                            )
-                            .map_err(status)?
-                        }
-                        _ => return Err(unsupported()),
-                    }
-                }
-            };
-            Ok::<_, Status>(batch)
-        };
         let batch = call
             .cancellation
-            .run_until_cancelled(work)
+            .run_until_cancelled(self.metadata_batch(&call, &command))
             .await
             .ok_or_else(cancelled)
             .and_then(|result| result)

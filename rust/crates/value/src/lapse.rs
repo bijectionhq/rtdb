@@ -38,6 +38,8 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deadline;
 pub use deadline::{Answering, arm_less};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod clock_step;
 
 /// The lease composition and its settlement line, for every RTDB lease whose fence is not a timestamp (a read witness's
 /// cut: `rtdb_reclaim_ledger::held_answers`).
@@ -53,16 +55,11 @@ pub use logkeeper_law::{
 
 /// `duration` in whole microseconds, rounded up; a duration past `u64::MAX` µs saturates.
 pub(crate) fn micros_up(duration: Duration) -> u64 {
-    deadline::checked_micros_up(parts(duration)).unwrap_or(u64::MAX)
+    clock_step::or_most(deadline::checked_micros_up(parts(duration)))
 }
 
 fn parts(duration: Duration) -> (u64, u32) {
     (duration.as_secs(), duration.subsec_nanos())
-}
-
-/// `duration` in whole microseconds, rounded down; a duration past `u64::MAX` µs saturates.
-fn micros_down(duration: Duration) -> u64 {
-    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
 /// Tier 1 (RTDB adapter): a raw, unmargined keeper lower-bound timestamp.
@@ -284,7 +281,10 @@ pub fn deadline_with_rate_margin(start_upper: Timestamp, duration: Duration, max
 /// (`2 * max_rate_ppm`), [`LEASE_PRECISION_US`], and `skew_budget` (`logkeeper_law::holder_lease_holds_us`). Immune to
 /// host wall-clock backwards jumps. `elapsed` and `skew_budget` round up, `lease` rounds down.
 pub fn holder_lease_holds(elapsed: Duration, lease: Duration, skew_budget: Duration, max_rate_ppm: u32) -> bool {
-    logkeeper_law::holder_lease_holds_us(micros_up(elapsed), micros_down(lease), micros_up(skew_budget), max_rate_ppm)
+    let (elapsed, lease, skew_budget) = clock_step::holder_terms(
+        deadline::checked_micros_up(parts(elapsed)), parts(lease), deadline::checked_micros_up(parts(skew_budget)),
+    );
+    logkeeper_law::holder_lease_holds_us(elapsed, lease, skew_budget, max_rate_ppm)
 }
 
 /// How long a holder has held something since it read its two clocks: the larger of the scheduling `ticks` since then,
@@ -292,8 +292,9 @@ pub fn holder_lease_holds(elapsed: Duration, lease: Duration, skew_budget: Durat
 /// (`logkeeper_law::held_ns`). A count that was there at the start and is missing or reversed now bounds nothing, so
 /// the holder has held it for the longest time there is.
 pub fn held_for(ticks: Duration, counted_from: Option<Duration>, counted: Option<Duration>) -> Duration {
-    let held = logkeeper_law::held_ns(ticks.as_nanos(), counted_from.map(|at| at.as_nanos()), counted.map(|at| at.as_nanos()));
-    u64::try_from(held.as_ns()).map_or(Duration::MAX, Duration::from_nanos)
+    let count = |counted: Option<Duration>| clock_step::count_nanoseconds(counted.map(parts));
+    let held = logkeeper_law::held_ns(clock_step::nanoseconds(parts(ticks)), count(counted_from), count(counted));
+    clock_step::held_nanoseconds(held.as_ns()).map_or(Duration::MAX, Duration::from_nanos)
 }
 
 /// Progress-side check (strictly separated from safety): whether a pre-expiry renewal warning window `notice` (rounded
@@ -305,12 +306,8 @@ pub fn renewal_notice_sufficient(
     max_ahead_us: u64,
     min_renewal_budget: Duration,
 ) -> bool {
-    logkeeper_law::renewal_notice_sufficient(
-        micros_down(notice),
-        max_behind_us,
-        max_ahead_us,
-        micros_up(min_renewal_budget),
-    )
+    let (notice, budget) = clock_step::notice_terms(parts(notice), deadline::checked_micros_up(parts(min_renewal_budget)));
+    logkeeper_law::renewal_notice_sufficient(notice, max_behind_us, max_ahead_us, budget)
 }
 
 #[cfg(test)]

@@ -21,6 +21,10 @@
 //! failing, it is the old chain's, and the hand-off before its expiry is the
 //! fallback.
 
+#[path = "jitter_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod jitter_step;
+
 use std::{
     sync::Arc,
     time::{Duration, SystemTime},
@@ -57,13 +61,13 @@ impl Policy {
     /// `retry_ceiling`, less up to half of it by `spread`'s jitter for that attempt.
     fn retry_after(&self, failures: u32, spread: Spread) -> Duration {
         let longest = renewal_step::longest_pause(micros(self.retry_floor), micros(self.retry_ceiling), failures);
-        let jitter = spread.portion(Duration::from_micros(longest / 2), u64::from(failures));
+        let jitter = spread.portion(Duration::from_micros(jitter_step::retry_jitter(longest)), u64::from(failures));
         Duration::from_micros(renewal_step::shortened(longest, micros(jitter)))
     }
 }
 
 fn micros(duration: Duration) -> u64 {
-    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
+    jitter_step::micros(duration.as_micros())
 }
 
 /// The process's own jitter, seeded by its key digest: fixed for the process's life and different per process.
@@ -79,11 +83,10 @@ impl Spread {
     /// A portion of `span` in `[0, span)`, fixed for this process and `salt`.
     fn portion(self, span: Duration, salt: u64) -> Duration {
         // splitmix64 finalizer over the seed and the salt.
-        let mut mixed = self.0 ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        mixed ^= mixed >> 31;
-        span.mul_f64((mixed >> 11) as f64 / (1u64 << 53) as f64)
+        let salted = jitter_step::salted(self.0, salt);
+        let mixed = jitter_step::mix_second(jitter_step::mix_first(salted));
+        let bits = jitter_step::fraction_bits(jitter_step::finalize(mixed));
+        span.mul_f64(bits as f64 / (1u64 << 53) as f64)
     }
 }
 
@@ -189,7 +192,7 @@ impl Validity {
 
 fn instants(validity: Validity, policy: &Policy, spread: Spread) -> Times {
     let (not_before, not_after) = (validity.not_before.as_micros(), validity.not_after.as_micros());
-    let quarter = Duration::from_micros(renewal_step::third_long(not_before, not_after) / 4);
+    let quarter = Duration::from_micros(jitter_step::renewal_jitter(renewal_step::third_long(not_before, not_after)));
     renewal_step::instants(not_before, not_after, micros(policy.expiry_lead), micros(spread.portion(quarter, 0)))
 }
 
@@ -224,7 +227,7 @@ async fn run(
             return;
         }
         let now = wall.now();
-        let current = standing(presented, &policy, now, failures > 0);
+        let current = standing(presented, &policy, now, jitter_step::is_failing(failures));
         sender.send_if_modified(|previous| {
             let changed = *previous != current;
             *previous = current;
@@ -244,7 +247,7 @@ async fn run(
                 let times = instants(presented, &policy, spread);
                 failures = renewal_step::failures_after(failures, installed.is_ok(), now, times.renew_at);
                 report(&identity, failures, installed.err(), renewal_step::is_due(now, times.alarm_at));
-                if failures == 0 {
+                if !jitter_step::is_failing(failures) {
                     continue;
                 }
                 let retry = renewal_step::retry_at(now, micros(policy.retry_after(failures, spread)));
@@ -265,12 +268,12 @@ async fn run(
 fn report(identity: &NodeIdentity, failures: u32, error: Option<rtdb_value::error::Anomaly>, overdue: bool) {
     let node = identity.node();
     let not_after = crate::node::unix_seconds(identity.not_after());
-    if failures == 0 {
+    if !jitter_step::is_failing(failures) {
         tracing::info!(%node, not_after, "renewed the node certificate");
         return;
     }
     let code = error.map_or("renewed-certificate-already-due", |error| error.code.name);
-    if overdue {
+    if jitter_step::should_alarm(failures, overdue) {
         tracing::error!(%node, not_after, code, "node certificate renewal overdue by T_cert/3; the CA or issuance function gives no newer certificate");
     } else {
         tracing::warn!(%node, not_after, code, "node certificate renewal failed");

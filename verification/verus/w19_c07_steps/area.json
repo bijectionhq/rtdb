@@ -1,0 +1,259 @@
+{
+  "summary": "Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages.",
+  "caller_sources": [
+    "rust/crates/session/src/settings.rs",
+    "rust/crates/cell-due/src/due_runner/ranges.rs",
+    "rust/crates/plan/src/access.rs",
+    "rust/crates/sql/src/expression.rs",
+    "rust/crates/adapter-server/src/protocol/status/write.rs",
+    "rust/crates/database/src/feeds/feed.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::settings_step::micros_per_unit": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::timeout_micros": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::enabled_micros": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::whole_micros": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::shown_timeout": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::wire_duration": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::path_given": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::name_span": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::asks_other_rights": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::with_text": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::fixed_bytes": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::with_guc": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::ranges_step::wakes_at": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::looks_ahead": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::more_may_follow": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::stays_ahead": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::is_due": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::tried_until": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::may_be_tried": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::learns": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::earlier": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+    "proof::access_step::fits": "rust/crates/plan/src/access/access_step.rs",
+    "proof::access_step::bounds": "rust/crates/plan/src/access/access_step.rs",
+    "proof::access_step::pairs_fit": "rust/crates/plan/src/access/access_step.rs",
+    "proof::access_step::has_room": "rust/crates/plan/src/access/access_step.rs",
+    "proof::access_step::reads_ended": "rust/crates/plan/src/access/access_step.rs",
+    "proof::access_step::claims_standing": "rust/crates/plan/src/access/access_step.rs",
+    "proof::access_step::reads_every_place": "rust/crates/plan/src/access/access_step.rs",
+    "proof::access_step::uuid_cell": "rust/crates/plan/src/access/access_step.rs",
+    "proof::access_step::id_cell": "rust/crates/plan/src/access/access_step.rs",
+    "proof::expression_step::element_demand": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::result_demand": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::argument_rule": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::argument_demand": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::sleep_answer": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::arity_ok": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::bare_name_ok": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::constant_written": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::precision_ok": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::name_allowed": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::is_modified": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::quantifier": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::write_step::leaves_open": "rust/crates/adapter-server/src/protocol/status/write/write_step.rs",
+    "proof::feed_step::starts_after": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::is_expired": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::asked": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::starts_empty": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::has_ended": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::earliest": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::is_passed": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::stopped_at": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::shown_at": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::closes": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::drops_within": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::drops_image": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::feed_step::before_drop": "rust/crates/database/src/feeds/feed/feed_step.rs",
+    "proof::laws::units_grow_in_their_order": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::a_setting_outweighs_its_texts": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::a_later_clock_waits_no_shorter": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::a_steady_clock_looks_for_nothing": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::a_fitting_selection_fitted_before": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::only_a_bare_form_takes_two_arguments": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::an_optional_argument_takes_nothing_away": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::an_interval_grows_with_the_head": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::a_drop_is_later_than_all_before": "verification/verus/w19_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c07_ranges_wakes_at": {
+      "defect": "Waits for the first due though one can stand too far ahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "    if ahead { Some(0) } else { first }\n",
+          "replace": "    first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "wakes_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c07_ranges_looks_ahead": {
+      "defect": "Misses a clock that was put back.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "    ahead || now < read_at\n",
+          "replace": "    ahead\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "looks_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c07_ranges_more_may_follow": {
+      "defect": "Stops after a full page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "    taken == most\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "more_may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c07_ranges_stays_ahead": {
+      "defect": "Forgets a due that stood too far ahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "    ahead || found\n",
+          "replace": "    found\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "stays_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c07_ranges_is_due": {
+      "defect": "Fires a due one instant late.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "        Some(at) => at <= now,\n",
+          "replace": "        Some(at) => at < now,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "is_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c07_ranges_tried_until": {
+      "defect": "Ends the time at its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "        i64::MAX\n    } else if",
+          "replace": "        now\n    } else if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "tried_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c07_ranges_may_be_tried": {
+      "defect": "Takes a due at the last instant for a new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "    at <= until\n",
+          "replace": "    at < until\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "may_be_tried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c07_ranges_learns": {
+      "defect": "Reads the time of a due that fires now.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "    row && !fires\n",
+          "replace": "    row\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "learns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c07_ranges_earlier": {
+      "defect": "Keeps the later of two times.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "find": "if before <= at { Some(before) } else { Some(at) }",
+          "replace": "if before <= at { Some(at) } else { Some(before) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c07_write_leaves_open": {
+      "defect": "Closes a write on an end that tells nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/write/write_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/write/write_step.rs",
+          "function": "leaves_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

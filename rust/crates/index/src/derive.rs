@@ -1,5 +1,9 @@
 //! Signed section derivation and ordered projection keys.
 
+#[path = "derive_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod derive_step;
+
 use rtdb_value::{error::Result, id::TableRef, index_key::KeyRange};
 
 use crate::{
@@ -48,13 +52,13 @@ pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
         rest = rtdb_value::index_key::skip_ordered_field(rest)?;
     }
     let (id, trailing) = rtdb_value::index_key::split_ordered_place_cow(rest)?;
-    (trailing.is_empty() && !id.is_empty()).then(|| rtdb_value::place::row_key(&place, &id))
+    derive_step::complete_row(trailing.len(), id.len()).then(|| rtdb_value::place::row_key(&place, &id))
 }
 
 /// The ordered entry key before its version and valid-time suffix.
 pub fn sliced_entry_key(entry: &[u8]) -> Option<&[u8]> {
     let (key, _) = ValidSlice::split(entry)?;
-    key.get(..key.len().checked_sub(VersionId::ENCODED)?)
+    key.get(..derive_step::key_end(key.len(), VersionId::ENCODED)?)
 }
 
 /// Streams distinct logical keys with a live version in the selected window, in index order.
@@ -67,7 +71,7 @@ pub fn ordered_keys<'section, 'read>(
     let mut previous = None;
     plain.into_iter().flatten().map(|entry| entry.key.as_slice())
         .chain(sliced.into_iter().flatten().map(|entry| sliced_entry_key(&entry.key).unwrap_or(&entry.key)))
-        .filter(move |key| previous.replace(*key) != Some(*key))
+        .filter(move |key| derive_step::distinct(previous.replace(*key).map(|prior| prior == *key)))
 }
 
 /// A version whose entries are asserted: what is left of its valid time.
@@ -103,14 +107,20 @@ impl<'a, B> IndexTarget<'a, B> {
         'a: 'r,
     {
         let scope = &router.generation.id().scope;
-        if self.key.table != scope.table || self.key.identity != scope.projection || self.key.generation != scope.table_generation {
+        if !derive_step::router_scope(
+            self.key.table == scope.table, self.key.identity == scope.projection, self.key.generation, scope.table_generation,
+        ) {
             return Err(crate::router::invalid_record());
         }
         IndexTarget::routed(self.projection.clone(), self.added, router)
     }
 
     fn routed(projection: Projection, added: &'a [B], router: &'a CommittedRouter) -> Result<Self> {
-        if !matches!(projection.kind, Kind::Vector { dimensions, .. } if usize::from(dimensions) == router.model.dimensions()) {
+        let width = match projection.kind {
+            Kind::Vector { dimensions, .. } => Some(usize::from(dimensions)),
+            _ => None,
+        };
+        if !derive_step::vector_width(width, router.model.dimensions()) {
             return Err(crate::router::invalid_record());
         }
         Ok(Self { projection, added, router: Some(router), key: router.key.clone() })
@@ -122,7 +132,8 @@ impl<B> IndexTarget<'_, B> {
     /// rows of another.
     pub fn unindexed<I: ProjectableImage<Backfill = B>>(&self, image: &I) -> Option<rtdb_value::error::Anomaly> {
         let projected = image.project(self.added);
-        if self.router.is_some_and(|router| router.generation.id().scope.place != projected.place()) { return None; }
+        let local = self.router.map(|router| router.generation.id().scope.place == projected.place());
+        if !derive_step::applies_to_place(local) { return None; }
         self.projection.unindexed(&projected)
     }
 }
@@ -139,19 +150,21 @@ pub fn signed<I: ProjectableImage>(
             let changes: Vec<_> = slices.iter().map(|&slice| Change { asserts, slice }).collect();
             write_changes(target, stamp, image, &changes, entries);
         }
-        Holding::Present => write_changes(target, stamp, image, &one, entries),
-        Holding::Whole => if whole { write_changes(target, stamp, image, &one, entries) },
+        policy @ (Holding::Present | Holding::Whole) => {
+            if derive_step::emit_unsliced(policy == Holding::Present, whole) {
+                write_changes(target, stamp, image, &one, entries);
+            }
+        }
     }
 }
 
 /// How an index of the projection keeps a version.
 fn holding(projection: &Projection) -> Holding {
-    if matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) {
-        Holding::Present
-    } else if carries_valid_slices(projection) {
-        Holding::Slices
-    } else {
-        Holding::Whole
+    let folded = matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }));
+    match derive_step::slice_policy(folded, carries_valid_slices(projection)) {
+        derive_step::Policy::Present => Holding::Present,
+        derive_step::Policy::Slices => Holding::Slices,
+        derive_step::Policy::Whole => Holding::Whole,
     }
 }
 
@@ -200,12 +213,17 @@ fn write_changes<I: ProjectableImage>(
 }
 
 pub fn carries_valid_slices(projection: &Projection) -> bool {
-    matches!(projection.kind, Kind::Text { .. } | Kind::SqlText { .. } | Kind::Vector { .. } | Kind::Spatial { .. }) || whole_slices(projection)
+    derive_step::uses_slices(
+        matches!(projection.kind, Kind::Text { .. } | Kind::SqlText { .. } | Kind::Vector { .. } | Kind::Spatial { .. }),
+        whole_slices(projection),
+    )
 }
 
 pub fn whole_slices(projection: &Projection) -> bool {
-    matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::KeptTotal { .. }
-        | Ordered::ExpiryFoldedTotal { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. }))
+    derive_step::ordered_slices(
+        matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. })),
+        matches!(projection.kind, Kind::Ordered(Ordered::SlicedRows { .. } | Ordered::SqlRows { .. })),
+    )
 }
 
 /// Apply an event over the same timeline for write, history replay and file repair.

@@ -2,7 +2,8 @@ use crate::invalid;
 use crate::BatchShape;
 use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 
-use arrow_schema::DataType;
+use arrow_array::Array;
+use arrow_schema::{DataType, Field};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{ArrowCell, CellReadCheck, Cells, Raw, plain_scalar};
@@ -16,6 +17,11 @@ use rtdb_value::{
 };
 
 use crate::{AggregateTypes, ScalarAccumulator, ScalarKey, SumFactory, without_nullability};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod grouped_step;
+
+use grouped_step::{InPlace, Truth};
 
 #[derive(Clone, Copy)]
 pub struct Rows<'a> {
@@ -38,6 +44,122 @@ impl AsRef<Value> for AggregateCell<'_> {
     }
 }
 
+type Layout = (*const Field, Option<*const LogicalType>);
+
+/// The checks of the layouts that a column was found to have. Most columns have one.
+#[derive(Default)]
+struct Checks<'a> {
+    first: Option<(Layout, CellReadCheck<'a>)>,
+    additional: BTreeMap<Layout, CellReadCheck<'a>>,
+    reservation: Option<Arc<MemoryReservation>>,
+}
+
+impl<'a> Checks<'a> {
+    fn of(&self, layout: Layout) -> Option<&CellReadCheck<'a>> {
+        match &self.first {
+            Some((known, check)) if *known == layout => Some(check),
+            _ => self.additional.get(&layout),
+        }
+    }
+
+    fn add(&mut self, layout: Layout, check: CellReadCheck<'a>, memory: &Arc<MemoryBudget>) -> Result<()> {
+        if self.first.is_none() {
+            self.first = Some((layout, check));
+            return Ok(());
+        }
+        let bytes = grouped_step::bytes_with_one_more(self.additional.len(), 4 * (size_of::<(Layout, CellReadCheck<'_>)>() + 1))
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Read check inventory exceeds addressable memory"))?;
+        match &mut self.reservation {
+            Some(reservation) => crate::sole(reservation)?.cover(bytes)?,
+            None => self.reservation = Some(memory.reserve(bytes)?),
+        }
+        self.additional.insert(layout, check);
+        Ok(())
+    }
+}
+
+/// Admits the first cell of a layout. A column without a logical type gets the one that its field derives.
+fn admit_cell<'a>(
+    field: &'a Field, array: &dyn Array, logical: Option<&LogicalType>, offset: usize, memory: &Arc<MemoryBudget>,
+) -> Result<CellReadCheck<'a>> {
+    let derived;
+    let _schema;
+    let logical = match logical {
+        Some(logical) => logical,
+        None => {
+            _schema = memory.reserve(
+                grouped_step::bytes_of(field.size(), 8)
+                    .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory"))?,
+            )?;
+            derived = rtdb_columnar::from_field(field)?;
+            &derived
+        }
+    };
+    if logical == &LogicalType::Nothing {
+        return Err(rtdb_value::error::Anomaly::from_code(rtdb_columnar::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
+    }
+    CellReadCheck::admit(field, array, logical, offset, memory)
+}
+
+/// Whether `check`, which admitted the first cell of `column`, answers for all its `rows`.
+fn settles_column(column: &Column, rows: usize, check: &CellReadCheck<'_>) -> bool {
+    matches!(column, Column::Arrow { array, .. }
+        if grouped_step::settles_column(array.len(), rows, check.requires_cell_validation()))
+}
+
+/// Whether the exact scalar reader of this layout returns its value on the stack.
+fn is_direct(layout: &DataType) -> bool {
+    matches!(layout,
+        DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 |
+        DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 |
+        DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Date32 | DataType::Date64 |
+        DataType::Timestamp(_, None) | DataType::Time32(_) | DataType::Time64(_) |
+        DataType::Duration(_) | DataType::Interval(_))
+}
+
+fn is_scalar(logical: &LogicalType) -> bool {
+    matches!(logical, LogicalType::Null) || plain_scalar(logical).is_some()
+}
+
+fn reads_inline(column: &Column, row: usize) -> bool {
+    match column.arrow_cell(row) {
+        Some(None) => true,
+        Some(Some((array, _, logical, _))) => grouped_step::is_inline(is_direct(array.data_type()), logical.map(is_scalar)),
+        None => false,
+    }
+}
+
+/// Whether the stored numbers of a cell order as its values do.
+fn orders_raw(input: &ScalarType, layout: &DataType) -> bool {
+    matches!((input, layout), (ScalarType::Timestamp { .. }, DataType::Timestamp(..))
+        | (ScalarType::Decimal { bit_width: 128, .. }, DataType::Decimal128(..)))
+}
+
+fn raw_extremum(cell: ArrowCell<'_>, state: &mut ScalarAccumulator, minimum: bool) -> Option<Result<()>> {
+    match Cells::open(cell.array).and_then(|cells| cells.map_or(Ok(None), |cells| cells.get(cell.row))) {
+        Ok(Some(Raw::Count64(ticks))) => Some(state.temporal_extremum(ticks, minimum)),
+        Ok(Some(Raw::Coefficient { bytes, .. })) => {
+            let [.., low] = bytes.as_chunks::<16>().0 else { return None; };
+            Some(state.decimal_extremum(i128::from_be_bytes(*low), minimum))
+        }
+        Ok(_) => None,
+        Err(anomaly) => Some(Err(anomaly)),
+    }
+}
+
+fn key_extremum(
+    cell: ArrowCell<'_>, logical: &LogicalType, state: &mut ScalarAccumulator, minimum: bool, memory: &Arc<MemoryBudget>,
+) -> Option<Result<()>> {
+    match ScalarKey::read_resolved(cell, logical)? {
+        ScalarKey::Text(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory, || Value::Utf8(text.to_owned()))),
+        ScalarKey::Keyword(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory,
+            || Value::Keyword(rtdb_value::id::Keyword::from_name(text)))),
+        ScalarKey::Uri(text) => Some(state.uri_extremum(text, minimum, memory)),
+        ScalarKey::Bytes(bytes) => Some(state.byte_extremum(bytes, minimum, memory, || Value::Binary(bytes.to_vec()))),
+        _ => None,
+    }
+}
+
 impl<'a> Rows<'a> {
     pub fn columns(batch: &'a ColumnBatch, positions: &[usize], shape: BatchShape, work: &'a impl BatchWork) -> Result<Self> {
         if batch.len != 0 {
@@ -49,59 +171,20 @@ impl<'a> Rows<'a> {
     }
 
     fn validate_column(column: &Column, len: usize, work: &impl BatchWork) -> Result<()> {
-        type Layout = (*const arrow_schema::Field, Option<*const LogicalType>);
-        let mut first: Option<(Layout, CellReadCheck<'_>)> = None;
-        let mut reservation: Option<Arc<MemoryReservation>> = None;
-        let mut additional: BTreeMap<Layout, CellReadCheck<'_>> = BTreeMap::new();
+        let mut checks = Checks::default();
         for row in 0..len {
             work.check_cancelled_at(row)?;
             let Some(Some((array, field, logical, offset))) = column.arrow_cell(row) else { continue; };
             let layout = (std::ptr::from_ref(field), logical.map(std::ptr::from_ref));
-            if let Some((known, check)) = &first && *known == layout {
+            if let Some(check) = checks.of(layout) {
                 check.validate(array, offset)?;
                 continue;
             }
-            if let Some(check) = additional.get(&layout) {
-                check.validate(array, offset)?;
-                continue;
+            let check = admit_cell(field, array, logical, offset, work.memory())?;
+            if checks.first.is_none() && settles_column(column, len, &check) {
+                return Ok(());
             }
-            let check = {
-                let derived;
-                let _schema;
-                let logical = match logical {
-                    Some(logical) => logical,
-                    None => {
-                        _schema = work.memory().reserve(
-                            field.size().checked_mul(8)
-                                .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory"))?,
-                        )?;
-                        derived = rtdb_columnar::from_field(field)?;
-                        &derived
-                    }
-                };
-                if logical == &LogicalType::Nothing {
-                    return Err(rtdb_value::error::Anomaly::from_code(rtdb_columnar::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
-                }
-                CellReadCheck::admit(field, array, logical, offset, work.memory())?
-            };
-            if first.is_none() {
-                if let Column::Arrow { array, .. } = column
-                    && array.len() >= len
-                    && !check.requires_cell_validation()
-                {
-                    return Ok(());
-                }
-                first = Some((layout, check));
-            } else {
-                let bytes = additional.len().checked_add(1)
-                    .and_then(|len| len.checked_mul(4 * (size_of::<(Layout, CellReadCheck<'_>)>() + 1)))
-                    .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Read check inventory exceeds addressable memory"))?;
-                match &mut reservation {
-                    Some(reservation) => crate::sole(reservation)?.cover(bytes)?,
-                    None => reservation = Some(work.memory().reserve(bytes)?),
-                }
-                additional.insert(layout, check);
-            }
+            checks.add(layout, check, work.memory())?;
         }
         Ok(())
     }
@@ -118,22 +201,7 @@ impl<'a> Rows<'a> {
     pub fn value(&self, row: usize, position: Option<usize>) -> Result<AggregateCell<'a>> {
         let Some(position) = position else { return Ok(AggregateCell::Borrowed(&Value::Null)); };
         let column = crate::column_at(self.batch, position)?;
-        let inline = match column.arrow_cell(row) {
-            Some(None) => true,
-            Some(Some((array, _, logical, _))) => {
-                // The exact scalar reader for these layouts returns its value on the stack.
-                let direct = matches!(array.data_type(),
-                    DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 |
-                    DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 |
-                    DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Date32 | DataType::Date64 |
-                    DataType::Timestamp(_, None) | DataType::Time32(_) | DataType::Time64(_) |
-                    DataType::Duration(_) | DataType::Interval(_));
-                direct && logical.is_none_or(|logical| matches!(logical, LogicalType::Scalar(_) | LogicalType::Null)
-                    || matches!(logical, LogicalType::Maybe(inner) if matches!(inner.as_ref(), LogicalType::Scalar(_))))
-            }
-            None => false,
-        };
-        let reservation = if inline { None } else { Some(self.memory.reserve(column.bound(row)?)?) };
+        let reservation = if reads_inline(column, row) { None } else { Some(self.memory.reserve(column.bound(row)?)?) };
         let mut value = column.value(row)?;
         if self.shape.admits_dates() { value.admit_expression_dates()?; }
         Ok(AggregateCell::Read { value, _reservation: reservation })
@@ -146,30 +214,18 @@ impl<'a> Rows<'a> {
         let Some((array, field, logical, row)) = self.batch.columns.get(position?)?.arrow_cell(row)? else {
             return Some(Ok(()));
         };
-        let logical = logical?;
-        let input = plain_scalar(logical)?;
-        if Some(input) != plain_scalar(output) { return None; }
-        if array.is_null(row) { return Some(Ok(())); }
-        match (input, array.data_type()) {
-            (ScalarType::Timestamp { .. }, DataType::Timestamp(..)) | (ScalarType::Decimal { bit_width: 128, .. }, DataType::Decimal128(..)) => {
-                match Cells::open(array).and_then(|cells| cells.map_or(Ok(None), |cells| cells.get(row))) {
-                    Ok(Some(Raw::Count64(ticks))) => Some(state.temporal_extremum(ticks, minimum)),
-                    Ok(Some(Raw::Coefficient { bytes, .. })) => {
-                        let [.., low] = bytes.as_chunks::<16>().0 else { return None; };
-                        Some(state.decimal_extremum(i128::from_be_bytes(*low), minimum))
-                    }
-                    Ok(_) => None,
-                    Err(anomaly) => Some(Err(anomaly)),
+        let input = logical.and_then(plain_scalar);
+        match grouped_step::in_place(input.map(|input| Some(input) == plain_scalar(output)), array.is_null(row)) {
+            InPlace::Declined => None,
+            InPlace::Null => Some(Ok(())),
+            InPlace::Compared => {
+                let cell = ArrowCell { array, field, row };
+                if orders_raw(input?, array.data_type()) {
+                    raw_extremum(cell, state, minimum)
+                } else {
+                    key_extremum(cell, logical?, state, minimum, memory)
                 }
             }
-            _ => match ScalarKey::read_resolved(ArrowCell { array, field, row }, logical)? {
-                ScalarKey::Text(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory, || Value::Utf8(text.to_owned()))),
-                ScalarKey::Keyword(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory,
-                    || Value::Keyword(rtdb_value::id::Keyword::from_name(text)))),
-                ScalarKey::Uri(text) => Some(state.uri_extremum(text, minimum, memory)),
-                ScalarKey::Bytes(bytes) => Some(state.byte_extremum(bytes, minimum, memory, || Value::Binary(bytes.to_vec()))),
-                _ => None,
-            },
         }
     }
 
@@ -195,10 +251,10 @@ pub enum GroupMapping<'a> {
 impl<'a> GroupMapping<'a> {
     pub fn iter(self) -> impl Iterator<Item = usize> + Clone + 'a {
         let (global, ordinals) = match self {
-            Self::Global(len) => (len, Default::default()),
-            Self::Grouped(ordinals) => (0, ordinals),
+            Self::Global(len) => (Some(len), Default::default()),
+            Self::Grouped(ordinals) => (None, ordinals),
         };
-        std::iter::repeat_n(0, global).chain(ordinals.iter().map(|&group| group as usize))
+        std::iter::repeat_n(0, grouped_step::leading_rows(global)).chain(ordinals.iter().map(|&group| group as usize))
     }
 }
 
@@ -223,11 +279,11 @@ impl<T: Default> GroupStates<T> {
     }
 
     pub fn ensure(&mut self, count: usize) -> Result<()> {
-        if self.values.len() >= count { return Ok(()); }
-        let bytes = count.checked_mul(size_of::<T>())
+        let Some(missing) = grouped_step::missing(self.values.len(), count) else { return Ok(()); };
+        let bytes = grouped_step::bytes_of(count, size_of::<T>())
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate group accumulator capacity overflow"))?;
         let reservation = self.state.reserve(bytes)?;
-        self.values.reserve_exact(count - self.values.len());
+        self.values.reserve_exact(missing);
         self.values.resize_with(count, T::default);
         self.reservation = reservation;
         Ok(())
@@ -236,6 +292,14 @@ impl<T: Default> GroupStates<T> {
 
 pub(crate) fn state_at<T>(states: &mut [T], group: usize) -> Result<&mut T> {
     states.get_mut(group).ok_or_else(|| invalid(crate::errors::AGGREGATE_GROUP, "An aggregate group has no state"))
+}
+
+fn truth(value: &Value) -> Truth {
+    let read = match value {
+        Value::Bool(value) => Some(*value),
+        _ => None,
+    };
+    grouped_step::truth_of(matches!(value, Value::Null | Value::Undefined), read)
 }
 
 pub type ScalarGroups = GroupStates<ScalarAccumulator>;
@@ -249,62 +313,88 @@ impl ScalarGroups {
         use AggregateFunction as A;
         match aggregate.function {
             A::Sum | A::SqlSum | A::Average => {
-                let summer = SumFactory::new(types.input(), types.output_type())?;
-                self.ensure(group_count)?;
-                self.sum_page(page, mapping, selected, argument, &summer, work)?;
+                self.sum_groups(page, mapping, selected, group_count, argument, types, work)?;
                 if aggregate.function == A::Average {
                     self.count_page(page, mapping, selected, argument, work)?;
                 }
+                Ok(())
             }
-            A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample => {
-                let inputs = variance_inputs(page, argument, types.input(), scope, work)?;
-                let sum_type = LogicalType::Scalar(ScalarType::F64);
-                let summer = SumFactory::new(types.input(), &sum_type)?;
-                self.ensure(group_count)?;
-                self.sum_page(page, mapping, selected, argument, &summer, work)?;
-                for (row, (value, group)) in inputs.into_iter().zip(mapping.iter()).enumerate() {
-                    work.check_cancelled()?;
-                    if selected(row) && let Some(value) = value {
-                        state_at(&mut self.values, group)?.add_square(value, &self.state)?;
-                    }
-                }
-                self.count_page(page, mapping, selected, argument, work)?;
+            A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample =>
+                self.square_groups(page, mapping, selected, group_count, argument, types, scope, work),
+            A::Min | A::Max =>
+                self.bound_groups(page, mapping, selected, group_count, argument, types, aggregate.function == A::Min, work, timezone),
+            A::Every | A::Any =>
+                self.reduce_groups(page, mapping, selected, group_count, argument, aggregate.function == A::Every, work),
+            _ => Err(crate::broken("A scalar state cannot hold this aggregate")),
+        }
+    }
+
+    fn sum_groups(
+        &mut self, page: Rows<'_>, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool + Copy,
+        group_count: usize, argument: Option<usize>, types: &AggregateTypes, work: &impl BatchWork,
+    ) -> Result<()> {
+        let summer = SumFactory::new(types.input(), types.output_type())?;
+        self.ensure(group_count)?;
+        self.sum_page(page, mapping, selected, argument, &summer, work)
+    }
+
+    /// Adds the count, the sum and the squares of the inputs, of which a variance is made.
+    fn square_groups(
+        &mut self, page: Rows<'_>, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool + Copy,
+        group_count: usize, argument: Option<usize>, types: &AggregateTypes,
+        scope: &rtdb_budget::allocation::AllocationScope, work: &impl BatchWork,
+    ) -> Result<()> {
+        let inputs = variance_inputs(page, argument, types.input(), scope, work)?;
+        let sum_type = LogicalType::Scalar(ScalarType::F64);
+        let summer = SumFactory::new(types.input(), &sum_type)?;
+        self.ensure(group_count)?;
+        self.sum_page(page, mapping, selected, argument, &summer, work)?;
+        for (row, (value, group)) in inputs.into_iter().zip(mapping.iter()).enumerate() {
+            work.check_cancelled()?;
+            if selected(row) && let Some(value) = value {
+                state_at(&mut self.values, group)?.add_square(value, &self.state)?;
             }
-            A::Min | A::Max => {
-                self.ensure(group_count)?;
-                let minimum = aggregate.function == A::Min;
-                let output = types.output_type();
-                for (row, group) in mapping.iter().enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if selected(row) {
-                        let state = state_at(&mut self.values, group)?;
-                        if let Some(result) = page.inline_extremum(row, argument, output, state, minimum, &self.state) {
-                            result?;
-                        } else {
-                            let value = page.value(row, argument)?;
-                            state.scalar_extremum(value.as_ref(), output, minimum, timezone, work.memory(), &self.state)?;
-                        }
-                    }
-                }
+        }
+        self.count_page(page, mapping, selected, argument, work)
+    }
+
+    /// Keeps the least input of each group, or the greatest one.
+    fn bound_groups(
+        &mut self, page: Rows<'_>, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool + Copy,
+        group_count: usize, argument: Option<usize>, types: &AggregateTypes, minimum: bool, work: &impl BatchWork, timezone: &str,
+    ) -> Result<()> {
+        self.ensure(group_count)?;
+        let output = types.output_type();
+        for (row, group) in mapping.iter().enumerate() {
+            work.check_cancelled_at(row)?;
+            if !selected(row) { continue; }
+            let state = state_at(&mut self.values, group)?;
+            if let Some(result) = page.inline_extremum(row, argument, output, state, minimum, &self.state) {
+                result?;
+            } else {
+                let value = page.value(row, argument)?;
+                state.scalar_extremum(value.as_ref(), output, minimum, timezone, work.memory(), &self.state)?;
             }
-            A::Every | A::Any => {
-                self.ensure(group_count)?;
-                let every = aggregate.function == A::Every;
-                for (row, group) in mapping.iter().enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if !selected(row) { continue; }
-                    let state = state_at(&mut self.values, group)?;
-                    let value = page.value(row, argument)?;
-                    match value.as_ref() {
-                        Value::Null | Value::Undefined => (),
-                        Value::Bool(value) => state.reduce_boolean(*value, every)?,
-                        _ => return Err(rtdb_value::error::Anomaly::from_code(
-                            rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Boolean aggregate requires boolean input",
-                        )),
-                    }
-                }
+        }
+        Ok(())
+    }
+
+    fn reduce_groups(
+        &mut self, page: Rows<'_>, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool + Copy,
+        group_count: usize, argument: Option<usize>, every: bool, work: &impl BatchWork,
+    ) -> Result<()> {
+        self.ensure(group_count)?;
+        for (row, group) in mapping.iter().enumerate() {
+            work.check_cancelled_at(row)?;
+            if !selected(row) { continue; }
+            let state = state_at(&mut self.values, group)?;
+            match truth(page.value(row, argument)?.as_ref()) {
+                Truth::Passed => (),
+                Truth::Reduced(value) => state.reduce_boolean(value, every)?,
+                Truth::Refused => return Err(rtdb_value::error::Anomaly::from_code(
+                    rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Boolean aggregate requires boolean input",
+                )),
             }
-            _ => return Err(crate::broken("A scalar state cannot hold this aggregate")),
         }
         Ok(())
     }
@@ -346,7 +436,7 @@ impl ScalarGroups {
             if !selected(row) { continue; }
             if count_is_present(page, row, argument)? {
                 let state = state_at(&mut self.values, group)?;
-                state.count = state.count.wrapping_add(1);
+                state.count = grouped_step::counted(state.count);
             }
         }
         Ok(())
@@ -366,7 +456,7 @@ pub fn variance_inputs(
         return Err(rtdb_value::error::Anomaly::from_code(crate::errors::VARIANCE_INPUT, "Reference variance requires an IntVector, LongVector or DoubleVector"));
     }
     scope.reserve(
-        page.len().checked_mul(size_of::<Option<crate::NumericCell>>())
+        grouped_step::bytes_of(page.len(), size_of::<Option<crate::NumericCell>>())
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Variance input column capacity overflow"))?,
     )?;
     let mut inputs = Vec::with_capacity(page.len());

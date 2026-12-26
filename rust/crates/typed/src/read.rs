@@ -91,6 +91,8 @@ mod aggregate_stop;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_cut;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bound_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_bytes;
 mod page_cuts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -710,7 +712,7 @@ async fn unit_page<S: SectionSource>(
             }
             for (key, mut slices) in rows {
                 if let Some(work) = &mut work { work.examined(slices.len() as u64, true); }
-                if emitted == limit {
+                if bound_step::is_full(emitted, limit) {
                     return Ok(Answer::Rows { rows: page, resume: last });
                 }
                 let next_resume = Keyset(vec![TypedValue::Binary(key)]);
@@ -978,8 +980,8 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
             let companion = projection.identity();
             if companion == identity { continue; }
             let next = captured.stage_progress(&SectionKey { table: table.clone(), identity: companion, generation }).await?;
-            coverage.held = coverage.held.saturating_add(next.coverage.held);
-            coverage.missing = coverage.missing.saturating_add(next.coverage.missing);
+            coverage.held = bound_step::raised_by(coverage.held, next.coverage.held);
+            coverage.missing = bound_step::raised_by(coverage.missing, next.coverage.missing);
             coverage.owners = coverage.owners.min(next.coverage.owners);
             failure = StageFailure::first(failure, next.failure);
         }
@@ -1367,7 +1369,7 @@ async fn join_answer<S: SectionSource>(
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
     answer.section_footprint = None;
     answer.row_erasure = None;
-    let mut work = if clock.is_some() && !parts.is_empty() { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
+    let mut work = if bound_step::reports_parts(clock.is_some(), parts.len()) { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
     if let Some(telemetry) = work.first_mut() { telemetry.returned(&answer.answer); }
     Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
 }
@@ -1480,7 +1482,7 @@ async fn nearest_answer<S: SectionSource>(
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
     answer.section_footprint = None;
     answer.row_erasure = None;
-    let mut work = if clock.is_some() && !parts.is_empty() { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
+    let mut work = if bound_step::reports_parts(clock.is_some(), parts.len()) { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
     if let Some(telemetry) = work.first_mut() { telemetry.returned(&answer.answer); }
     Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
 }
@@ -2558,7 +2560,7 @@ fn aggregate_page(
             contributors = contributors.combine(selected);
             rows
         };
-        if groups.is_none() && plan.predicate_in_ranges {
+        if bound_step::counts_whole_ranges(groups.is_some(), plan.predicate_in_ranges) {
             count = ranges.iter().try_fold(0u64, |total, range| {
                 u64::try_from(rows_in(read.at(range)?, range)).ok().and_then(|rows| total.checked_add(rows)).ok_or_else(invalid_count)
             })?;
@@ -2669,9 +2671,9 @@ fn aggregate_page(
         let mut batch = Vec::new();
         for ((_, fields), rows) in &group_inputs {
             let live = LiveRows::new(*rows).ok_or_else(invalid_count)?;
-            remaining = remaining.checked_sub(live.get() as u64).ok_or_else(invalid_count)?;
+            remaining = bound_step::mass_left(remaining, live.get() as u64).ok_or_else(invalid_count)?;
             batch.push((fields.held(), live));
-            if batch.len() == analytics::ROWS {
+            if bound_step::is_full(batch.len(), analytics::ROWS) {
                 groups.push_section(&batch, budget)?;
                 batch.clear();
             }
@@ -2679,7 +2681,7 @@ fn aggregate_page(
         if remaining != 0 { return Err(invalid_count()); }
         groups.push_section(&batch, budget)?;
     }
-    if let Some(work) = &mut work { work.section(work.index_entries > 0); }
+    if let Some(work) = &mut work { work.section(bound_step::read_entries(0, work.index_entries)); }
     let (left, resume) = match stop {
         None => (None, None),
         Some(Stop { next, left }) => {
@@ -2692,7 +2694,7 @@ fn aggregate_page(
     let covered = || CoveredInputs::new(plan.fields(), residual);
     let mut count_contributor_digest = None;
     let mut aggregate_contributor_digest = None;
-    let (answer, dependency) = if query.section_after.is_some() || resume.is_some() {
+    let (answer, dependency) = if bound_step::is_fragment(query.section_after.is_some(), resume.is_some()) {
         let fragment = match groups {
             Some(groups) => AggregateFragment::Groups(groups.finish_fragment()),
             None => AggregateFragment::Count(count),
@@ -2761,6 +2763,11 @@ impl<'a> AggregateReplay<'a> {
 
 fn range_footprint(predicate: &crate::filter::Predicate, key: SectionKey, ranges: Vec<KeyRange>) -> ReadFootprint {
     ReadFootprint { derived: Some(DerivedFootprint::ranges(key, ranges)), ..predicate.into() }
+}
+
+/// What a key range is charged while it is held.
+fn held_range_bytes(range: &KeyRange) -> u64 {
+    bound_step::range_bytes(range.0.capacity(), range.1.capacity(), std::mem::size_of::<KeyRange>())
 }
 
 fn ranked_range_bytes(ranges: &[KeyRange], ceiling: Option<u64>) -> Result<u64> {
@@ -2841,7 +2848,7 @@ async fn spatial_answer<S: SectionSource>(
     probe.cover();
     let mut spans = Vec::new();
     for range in places.iter().flat_map(|place| probe.span(place)) {
-        budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+        budget.charge(held_range_bytes(&range))?;
         spans.push(range);
     }
     spans.sort_unstable();
@@ -2849,7 +2856,7 @@ async fn spatial_answer<S: SectionSource>(
         if let Some(rank) = probe.row_score(row)? {
             if let Some(work) = &mut work {
                 work.examined(1, false);
-                work.ranked_candidates = work.ranked_candidates.saturating_add(1);
+                work.ranked_candidates = bound_step::raised_by(work.ranked_candidates, 1);
             }
             window.add(row, &AdapterOrigin::Staged, rank, budget)?;
         }
@@ -2873,7 +2880,7 @@ async fn spatial_answer<S: SectionSource>(
             loop {
                 let mut ranges = Vec::new();
                 for range in places.iter().flat_map(|place| probe.ranges(place)) {
-                    budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+                    budget.charge(held_range_bytes(&range))?;
                     ranges.push(range);
                 }
                 ranges.sort_unstable();
@@ -2896,7 +2903,7 @@ async fn spatial_answer<S: SectionSource>(
                             for (row, origin) in pieces {
                                 if let Some(work) = &mut work {
                                     work.examined(1, true);
-                                    work.ranked_candidates = work.ranked_candidates.saturating_add(1);
+                                    work.ranked_candidates = bound_step::raised_by(work.ranked_candidates, 1);
                                 }
                                 if let Some(rank) = probe.competitive_score(&row, &window)? {
                                     window.add_version(&row, &origin, rank, origin.rank_position(identity.1.ordinal), budget)?;
@@ -2911,13 +2918,12 @@ async fn spatial_answer<S: SectionSource>(
         }
     }
     if probe.settle(&window, ended.as_ref().map(|(_, left)| *left)) {
-        let held = |range: &KeyRange| (range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64;
         let mut settled = Vec::new();
         for range in places.iter().flat_map(|place| probe.settled_ranges(place)) {
-            budget.charge(held(&range))?;
+            budget.charge(held_range_bytes(&range))?;
             settled.push(range);
         }
-        budget.release(std::mem::replace(&mut sought, settled).iter().map(held).sum());
+        budget.release(std::mem::replace(&mut sought, settled).iter().map(held_range_bytes).sum());
     }
     sought.sort_unstable();
     let sought_bytes = ranked_range_bytes(&sought, max_page_bytes)?;
@@ -2942,7 +2948,7 @@ async fn spatial_answer<S: SectionSource>(
     };
     let footprint = range_footprint(&query.predicate, key, sought);
     let page = window.finish_bounded(ended.map(|(cut, _)| cut), Some(footprint), meta, sought_bytes)?;
-    if let Some(work) = work { work.section(work.index_entries > 0); }
+    if let Some(work) = work { work.section(bound_step::read_entries(0, work.index_entries)); }
     Ok(Answer::Ranked(page))
 }
 
@@ -2962,7 +2968,7 @@ async fn region_entries<'section, S: SectionSource>(
     for leaves in probe.region_leaves() {
         let mut ranges = Vec::new();
         for range in places.iter().flat_map(|place| probe.leaf_ranges(place, leaves)) {
-            budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+            budget.charge(held_range_bytes(&range))?;
             ranges.push(range);
         }
         ranges.sort_unstable();
@@ -3009,7 +3015,7 @@ async fn region_entries<'section, S: SectionSource>(
                 for (row, origin) in pieces {
                     if let Some(work) = work.as_deref_mut() {
                         work.examined(1, true);
-                        work.ranked_candidates = work.ranked_candidates.saturating_add(1);
+                        work.ranked_candidates = bound_step::raised_by(work.ranked_candidates, 1);
                     }
                     if let Some(rank) = probe.row_score(&row)? {
                         window.add_version(&row, &origin, rank, origin.rank_position(identity.1.ordinal), budget)?;
@@ -3086,7 +3092,7 @@ async fn ordered_answer<S: RankedPageSource>(
     let mut page_bytes = max_page_bytes.map(PageBytes::new);
     let mut bounds = Vec::new();
     for bound in places.iter().flat_map(|place| plan.ranges(place)) {
-        budget.charge((bound.range.0.capacity() + bound.range.1.capacity() + std::mem::size_of::<index::OrderedRun<'_>>()) as u64)?;
+        budget.charge(bound_step::range_bytes(bound.range.0.capacity(), bound.range.1.capacity(), std::mem::size_of::<index::OrderedRun<'_>>()))?;
         bounds.push(bound);
     }
     let table = defined.def.table.table_ref();
@@ -3135,7 +3141,7 @@ async fn ordered_answer<S: RankedPageSource>(
                     cut: cut.basis, context,
                     position: SectionPosition::Rows { suffix, place },
                 };
-                if let Some(work) = &mut work { work.section(work.index_entries > 0); }
+                if let Some(work) = &mut work { work.section(bound_step::read_entries(0, work.index_entries)); }
                 return Ok((Answer::SectionRows { rows, resume }, footprint));
             }
             let wanted = answer_step::batch_rows(limit, rows.len(), row_work.strict, row_work.limit - row_work.examined);
@@ -3160,9 +3166,9 @@ async fn ordered_answer<S: RankedPageSource>(
                         erasure.add_version(&table, version, &row.units, budget)?;
                         if let Some(work) = &mut work { work.examined(1, true); }
                         if plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
-                            if rows.len() == limit {
+                            if bound_step::is_full(rows.len(), limit) {
                                 let footprint = observed(Some(&candidate));
-                                if let Some(work) = &mut work { work.section(work.index_entries > 0); }
+                                if let Some(work) = &mut work { work.section(bound_step::read_entries(0, work.index_entries)); }
                                 return Ok((Answer::Rows { rows, resume: last }, footprint));
                             }
                             let next_key = Keyset::of_page(order, &row, spans_places, defined.def.valid_time());
@@ -3172,7 +3178,7 @@ async fn ordered_answer<S: RankedPageSource>(
                                     .and_then(|(cursor, footprint)| cursor.checked_add(footprint));
                                 if !page_takes(bytes, crate::query::checked_projected_hit_bytes(&row, project), beside)? {
                                     let footprint = observed(Some(&candidate));
-                                    if let Some(work) = &mut work { work.section(work.index_entries > 0); }
+                                    if let Some(work) = &mut work { work.section(bound_step::read_entries(0, work.index_entries)); }
                                     return Ok((Answer::Rows { rows, resume: last }, footprint));
                                 }
                             }
@@ -3187,7 +3193,7 @@ async fn ordered_answer<S: RankedPageSource>(
         if let Some(stop) = examined_here { last_examined = Some((stop.suffix.to_vec(), stop.place.to_vec())); }
     }
     let footprint = observed(None);
-    if let Some(work) = work { work.section(work.index_entries > 0); }
+    if let Some(work) = work { work.section(bound_step::read_entries(0, work.index_entries)); }
     Ok((Answer::Rows { rows, resume: None }, footprint))
 }
 
@@ -3262,7 +3268,9 @@ async fn vector_page<S: RankedPageSource>(
     let (plan, ranking) = boundary.vector_rank(query, &defined.def, generation)?;
     let mut ranking = ranking.with_max_page_bytes(max_page_bytes);
     // Without an active router at any admitted place, a scoped read keeps exact flat ranking rather than the small-population refusal.
-    if captured.vector_routing() == VectorRouting::Exact || access != RankedAccess::Unrestricted { ranking = ranking.without_router(); }
+    if bound_step::ranks_without_router(captured.vector_routing() == VectorRouting::Exact, access == RankedAccess::Unrestricted) {
+        ranking = ranking.without_router();
+    }
     let exact_fallback = match rank_plan.plan {
         RankStrategy::VectorExact { exact_fallback } => exact_fallback,
         _ => None,
@@ -3337,7 +3345,7 @@ async fn vector_page<S: RankedPageSource>(
     served.route = exact_fallback.map_or(crate::query::VectorRoute::Flat, crate::query::VectorRoute::Fallback);
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
         work.ranked_candidates = served.examined;
-        work.section(work.index_entries > previous_entries);
+        work.section(bound_step::read_entries(previous_entries, work.index_entries));
     }
     Ok(Answer::Nearest { page, served })
 }
@@ -3386,7 +3394,9 @@ async fn vector_ann_answer<S: RankedPageSource>(
                 // Once the reader advances past activation, an older retained cut can
                 // still establish recall without reaching into later model versions.
                 let at = Some(cut.basis.version());
-                awaiting_activation_calibration |= router.activation() == at && captured.applied_version() == at;
+                awaiting_activation_calibration = bound_step::awaits_calibration(
+                    awaiting_activation_calibration, router.activation() == at, captured.applied_version() == at,
+                );
                 0
             }
         };
@@ -3419,7 +3429,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     }
     for (bound, place, path, required) in cells {
         // Every retained bound precedes all excluded cells across all places.
-        if calibration_remaining == 0 && ranking.passed_small_population_bound() && ranking.certifies_page(bound) {
+        if bound_step::may_end_ranking(calibration_remaining, ranking.passed_small_population_bound()) && ranking.certifies_page(bound) {
             omitted_bound = Some(bound);
             break;
         }
@@ -3439,7 +3449,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     served.route = crate::query::VectorRoute::Router;
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
         work.ranked_candidates = served.examined;
-        work.section(work.index_entries > previous_entries);
+        work.section(bound_step::read_entries(previous_entries, work.index_entries));
     }
     Ok(answer)
 }
@@ -3876,7 +3886,7 @@ async fn total_answer<S: SectionSource>(
                     recheck_at = sooner(recheck_at, next);
                 }
             }
-            budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+            budget.charge(held_range_bytes(&range))?;
             ranges.push(range);
         }
         ranges.sort_unstable();
@@ -3895,7 +3905,7 @@ async fn total_answer<S: SectionSource>(
     let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Ranges };
     let owned = Held::open_owners(captured, &key, &ranges, reach, budget).await?;
     let reads: Vec<_> = owned.sections().map(ReadSections::read).collect();
-    let admitted = if !basis.folds_expiry() && matches!(access, RowAccess::Labels(_)) && grouped_label.is_none() {
+    let admitted = if bound_step::filters_versions(basis.folds_expiry(), matches!(access, RowAccess::Labels(_)), grouped_label.is_some()) {
         let mut rows = BTreeSet::new();
         for read in &reads {
             let valid = if frame.moving_valid_time { ValidSelect::All } else { basis.valid };
@@ -4035,14 +4045,14 @@ async fn costed_seek<S: SectionSource>(
         if loses {
             drop((held, ranges));
             budget.release(bytes);
-            discarded_bytes = discarded_bytes.saturating_add(bytes);
+            discarded_bytes = bound_step::raised_by(discarded_bytes, bytes);
             continue;
         }
         if let Some(previous) = winner.replace(Opened { key, held, ranges, count, bytes }) {
             let bytes = previous.bytes;
             drop(previous);
             budget.release(bytes);
-            discarded_bytes = discarded_bytes.saturating_add(bytes);
+            discarded_bytes = bound_step::raised_by(discarded_bytes, bytes);
         }
         if read_step::seek_stops_early(count) { break; }
     }

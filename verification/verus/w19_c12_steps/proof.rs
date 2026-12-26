@@ -1,0 +1,14 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/format/src/ipc/decoded_schema_step.rs"]
+mod decoded_schema_step;
+#[path = "../../../rust/crates/typed/src/filter/operand_step.rs"]
+mod operand_step;
+#[path = "../../../rust/crates/row-deadlines/src/reaction_cuts_step.rs"]
+mod reaction_cuts_step;
+#[path = "../../../rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"]
+mod fetch_step;
+
+mod laws;
+
+fn main() {}

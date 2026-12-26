@@ -1,0 +1,589 @@
+{
+  "summary": "Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/verbs/directory.rs",
+    "rust/crates/flight-sql/src/metadata.rs",
+    "rust/crates/fold-persisted/src/history/pins.rs",
+    "rust/crates/value/src/lapse.rs",
+    "rust/crates/writer/src/pipeline/restore.rs",
+    "rust/crates/erasure/src/passes/erasure/walks.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::evidence_step::within_target": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::collected_below": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::opener": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::foreign_target": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::is_registered": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::whole_moments": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::counter_told": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::exactness_told": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::refusal_alone": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::awake_placed": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::parked_placed": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::numbers_stand": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::created_stands": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::shows_proof": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::unlogged": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::evidence_step::starts_at_genesis": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::metadata_step::escapes": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::metadata_step::like_token": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::metadata_step::like_move": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::metadata_step::only_stars": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::metadata_step::admits": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::metadata_step::is_new_schema": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::metadata_step::wants_tables": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::metadata_step::info_asked": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::metadata_step::timeout_millis": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::metadata_step::union_offset": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::metadata_step::union_slot": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+    "proof::register_step::receipt": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+    "proof::register_step::oldest_time": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+    "proof::register_step::is_earlier_fence": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+    "proof::register_step::is_further": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+    "proof::register_step::stays_fenced": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+    "proof::register_step::is_armed": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+    "proof::register_step::closes_name": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+    "proof::clock_step::nanoseconds": "rust/crates/value/src/lapse/clock_step.rs",
+    "proof::clock_step::count_nanoseconds": "rust/crates/value/src/lapse/clock_step.rs",
+    "proof::clock_step::micros_down": "rust/crates/value/src/lapse/clock_step.rs",
+    "proof::clock_step::or_most": "rust/crates/value/src/lapse/clock_step.rs",
+    "proof::clock_step::held_nanoseconds": "rust/crates/value/src/lapse/clock_step.rs",
+    "proof::clock_step::holder_terms": "rust/crates/value/src/lapse/clock_step.rs",
+    "proof::clock_step::notice_terms": "rust/crates/value/src/lapse/clock_step.rs",
+    "proof::port_step::time_or_least": "rust/crates/writer/src/pipeline/restore/port_step.rs",
+    "proof::walk_step::is_masked": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "proof::walk_step::opens_listed": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "proof::walk_step::is_settled": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "proof::walk_step::stands_again": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "proof::laws::a_lower_cut_reaches_the_same_target": "verification/verus/w19_c02_steps/laws.rs",
+    "proof::laws::a_floor_holds_every_earlier_collection": "verification/verus/w19_c02_steps/laws.rs",
+    "proof::laws::a_proof_stays_in_view": "verification/verus/w19_c02_steps/laws.rs",
+    "proof::laws::another_log_shows_only_what_reaches_its_cut": "verification/verus/w19_c02_steps/laws.rs",
+    "proof::laws::one_takes_what_any_literal_takes": "verification/verus/w19_c02_steps/laws.rs",
+    "proof::laws::strings_and_bitmasks_have_their_own_child": "verification/verus/w19_c02_steps/laws.rs",
+    "proof::laws::rounding_keeps_the_order_of_spans": "verification/verus/w19_c02_steps/laws.rs",
+    "proof::laws::witnesses_have_one_order": "verification/verus/w19_c02_steps/laws.rs",
+    "proof::laws::the_oldest_pin_ignores_the_order_of_pins": "verification/verus/w19_c02_steps/laws.rs",
+    "proof::laws::a_restore_without_a_time_holds_the_oldest_pin": "verification/verus/w19_c02_steps/laws.rs",
+    "proof::laws::masks_hold_every_earlier_erase": "verification/verus/w19_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c02_metadata_escapes": {
+      "defect": "Takes a pattern that is over for an escape.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "Some(first) => first == '\\\\',\n        None => false,",
+          "replace": "Some(first) => first == '\\\\',\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "escapes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_metadata_like_token": {
+      "defect": "Takes an underscore for a star.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "else if first == '_' {\n        LikeToken::One\n",
+          "replace": "else if first == '_' {\n        LikeToken::Star\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "like_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_metadata_like_move": {
+      "defect": "Refuses a value that a star could still take.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "    } else if star {\n        LikeMove::Again\n",
+          "replace": "    } else if star {\n        LikeMove::Refused\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "like_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_metadata_only_stars": {
+      "defect": "Matches a rest that asks for more.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "        if pattern[at] != 37 {\n            return false;\n",
+          "replace": "        if pattern[at] != 37 {\n            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "only_stars",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_metadata_admits": {
+      "defect": "Leaves out every name where there is no filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "        Some(matched) => matched,\n        None => true,\n",
+          "replace": "        Some(matched) => matched,\n        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_metadata_is_new_schema": {
+      "defect": "Never lists the first schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "        Some(same) => !same,\n        None => true,\n",
+          "replace": "        Some(same) => !same,\n        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "is_new_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_metadata_wants_tables": {
+      "defect": "Lists nothing for a command that names no kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "    kinds == 0 || named\n",
+          "replace": "    named\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "wants_tables",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_metadata_info_asked": {
+      "defect": "Tells what the command did not ask for.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "if asked == 0 { true } else { named }",
+          "replace": "if asked == 0 { true } else { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "info_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_metadata_timeout_millis": {
+      "defect": "Tells a long timeout as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "{ millis as i32 } else { i32::MAX }",
+          "replace": "{ millis as i32 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "timeout_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_metadata_union_offset": {
+      "defect": "Loses the offset of a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "{ Some(taken as i32) } else { None }",
+          "replace": "{ None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "union_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_metadata_union_slot": {
+      "defect": "Puts the bitmasks among the strings.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "if text { 0 } else { 3 }",
+          "replace": "if text { 0 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "function": "union_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_pins_receipt": {
+      "defect": "Settles a request that was refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "find": "    if committed && refused {\n        Receipt::Contradicts\n",
+          "replace": "    if committed && refused {\n        Receipt::Settles\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "function": "receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_pins_oldest_time": {
+      "defect": "Takes the latest pin for the oldest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "find": "if held <= time { held } else { time }",
+          "replace": "if held <= time { time } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "function": "oldest_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_pins_is_earlier_fence": {
+      "defect": "Replaces an arming by one with the same fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "find": "=> fence < earliest_fence,\n        None => true,",
+          "replace": "=> fence <= earliest_fence,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "function": "is_earlier_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_pins_is_further": {
+      "defect": "Takes the witness that reaches less.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "find": "=> folded < fetched,",
+          "replace": "=> folded > fetched,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "function": "is_further",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_pins_stays_fenced": {
+      "defect": "Refuses a request without a fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "find": "        Some(lapsed) => !lapsed,\n        None => false,\n",
+          "replace": "        Some(lapsed) => !lapsed,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "function": "stays_fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_pins_is_armed": {
+      "defect": "Takes a pin without an arming for an armed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "find": "        Some(fits) => fits,\n        None => false,\n",
+          "replace": "        Some(fits) => fits,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "function": "is_armed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_pins_closes_name": {
+      "defect": "Leaves a name without a pin open.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "find": "        Some(live) => !live,\n        None => true,\n",
+          "replace": "        Some(live) => !live,\n        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "function": "closes_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_lapse_nanoseconds": {
+      "defect": "Leaves out what is less than a second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "find": "    duration.0 as u128 * 1_000_000_000 + duration.1 as u128\n}",
+          "replace": "    duration.0 as u128 * 1_000_000_000\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "function": "nanoseconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_lapse_count_nanoseconds": {
+      "defect": "Loses the count of a clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "find": "Some(counted) => Some(nanoseconds(counted)),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "function": "count_nanoseconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_lapse_micros_down": {
+      "defect": "Takes a lease past the range for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "find": "{ u64::MAX } else { micros as u64 }",
+          "replace": "{ 0 } else { micros as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "function": "micros_down",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_lapse_or_most": {
+      "defect": "Takes a time that no number holds for none at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "find": "        Some(micros) => micros,\n        None => u64::MAX,\n",
+          "replace": "        Some(micros) => micros,\n        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "function": "or_most",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_lapse_held_nanoseconds": {
+      "defect": "Takes the longest holding for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "find": "{ None } else { Some(held as u64) }",
+          "replace": "{ Some(0) } else { Some(held as u64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "function": "held_nanoseconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_lapse_holder_terms": {
+      "defect": "Judges a lease by the skew in place of the time since its claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "find": "(or_most(elapsed_up), micros_down(lease), or_most(skew_up))",
+          "replace": "(or_most(skew_up), micros_down(lease), or_most(skew_up))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "function": "holder_terms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_lapse_notice_terms": {
+      "defect": "Leaves out the time that a renewal needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "find": "(micros_down(notice), or_most(budget_up))",
+          "replace": "(micros_down(notice), 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/clock_step.rs",
+          "function": "notice_terms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_restore_time_or_least": {
+      "defect": "Reads from zero where no time is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/port_step.rs",
+          "find": "        None => i64::MIN,\n    }\n",
+          "replace": "        None => 0,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/port_step.rs",
+          "function": "time_or_least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_walks_is_masked": {
+      "defect": "Owes nothing for a root written under no mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+          "find": "        Some(through) => position <= through,\n        None => false,\n",
+          "replace": "        Some(through) => position <= through,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+          "function": "is_masked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_walks_opens_listed": {
+      "defect": "Never opens another root at the same position.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+          "find": "    readable && !(at == opened && same_digest)\n",
+          "replace": "    readable && at != opened\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+          "function": "opens_listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_walks_is_settled": {
+      "defect": "Takes a root that owes an erase for a settled one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+          "find": "    owed == 0\n}",
+          "replace": "    owed <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+          "function": "is_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_walks_stands_again": {
+      "defect": "Repeats the walks of a database that was walked now.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+          "find": "    !reached && !answered\n",
+          "replace": "    !answered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+          "function": "stands_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

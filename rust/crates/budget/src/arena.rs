@@ -12,10 +12,11 @@ use crate::allocation::AllocationScope;
 use crate::credit::{BudgetAlloc, Credit, FundedVec, try_push};
 use crate::memory::MemoryBudget;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod arena_step;
+
 /// Minimum chunk size allocated by [`FundedArena`] when no larger allocation is requested.
 pub const DEFAULT_ARENA_CHUNK_BYTES: usize = 4096;
-
-const MIN_CHUNK_ALIGN: usize = 16;
 
 struct Chunk {
     ptr: NonNull<u8>,
@@ -26,9 +27,8 @@ struct Chunk {
 
 impl Chunk {
     fn new(size: usize, align: usize, alloc: BudgetAlloc) -> Result<Self> {
-        let align = align.max(MIN_CHUNK_ALIGN);
-        let size = size.max(1);
-        let layout = Layout::from_size_align(size, align).map_err(|_| arena_overflow())?;
+        let size = arena_step::chunk_size(size);
+        let layout = Layout::from_size_align(size, arena_step::chunk_align(align)).map_err(|_| arena_overflow())?;
         let ptr = alloc.allocate(layout).map_err(|_| arena_budget_exceeded(size, alloc.budget()))?;
         Ok(Self {
             ptr: ptr.cast::<u8>(),
@@ -40,14 +40,7 @@ impl Chunk {
 
     fn try_alloc(&mut self, layout: Layout) -> Option<NonNull<u8>> {
         let base = self.ptr.as_ptr() as usize;
-        let current = base.checked_add(self.used)?;
-        let align_mask = layout.align() - 1;
-        let aligned = current.checked_add(align_mask)? & !align_mask;
-        let offset = aligned - base;
-        let end = offset.checked_add(layout.size())?;
-        if end > self.layout.size() {
-            return None;
-        }
+        let (offset, end) = arena_step::place(base, self.used, layout.align() - 1, layout.size(), self.layout.size())?;
         self.used = end;
         // SAFETY: `offset < self.layout.size()` (or `==` for zero-sized layout) within the live chunk allocation.
         let ptr = unsafe { self.ptr.as_ptr().add(offset) };
@@ -75,6 +68,24 @@ struct ArenaState {
     next_chunk_bytes: usize,
 }
 
+impl ArenaState {
+    /// Places a value of `layout` in the newest chunk, if it has room.
+    fn bump(&mut self, layout: Layout) -> Option<NonNull<u8>> {
+        let ptr = self.chunks.last_mut()?.try_alloc(layout)?;
+        self.allocated_bytes = arena_step::counted(self.allocated_bytes, layout.size());
+        Some(ptr)
+    }
+
+    /// Makes `chunk` the newest one.
+    fn add(&mut self, chunk: Chunk) -> Result<()> {
+        let bytes = chunk.layout.size();
+        try_push(&mut self.chunks, chunk)?;
+        self.chunk_bytes = arena_step::counted(self.chunk_bytes, bytes);
+        self.next_chunk_bytes = arena_step::chunk_after(self.next_chunk_bytes);
+        Ok(())
+    }
+}
+
 /// Credit-backed bump arena for parsers, binders and AST construction.
 /// Every chunk is allocated through [`BudgetAlloc`] on the arena's [`Credit`],
 /// so memory is refused before it is allocated and released on drop or reset.
@@ -93,7 +104,6 @@ impl FundedArena {
     /// Creates an empty arena backed by `credit` with a custom initial chunk size.
     pub fn with_chunk_size(credit: Credit, initial_chunk_bytes: usize) -> Self {
         let alloc = credit.allocator();
-        let initial_chunk_bytes = initial_chunk_bytes.max(64);
         Self {
             credit,
             alloc: alloc.clone(),
@@ -102,7 +112,7 @@ impl FundedArena {
                 drops: FundedVec::new_in(alloc),
                 allocated_bytes: 0,
                 chunk_bytes: 0,
-                next_chunk_bytes: initial_chunk_bytes,
+                next_chunk_bytes: arena_step::first_chunk(initial_chunk_bytes),
             }),
         }
     }
@@ -137,26 +147,25 @@ impl FundedArena {
             return Ok(unsafe { NonNull::new_unchecked(std::ptr::without_provenance_mut(layout.align())) });
         }
         let mut state = self.state.borrow_mut();
-        if let Some(chunk) = state.chunks.last_mut() {
-            if let Some(ptr) = chunk.try_alloc(layout) {
-                state.allocated_bytes = state.allocated_bytes.saturating_add(layout.size());
-                return Ok(ptr);
-            }
+        if let Some(ptr) = state.bump(layout) {
+            return Ok(ptr);
         }
-        let requested = layout.size().checked_add(layout.align()).ok_or_else(arena_overflow)?;
-        let desired_cap = state.next_chunk_bytes.max(requested);
-        let mut chunk = match Chunk::new(desired_cap, layout.align(), self.alloc.clone()) {
-            Ok(chunk) => chunk,
-            Err(_) if desired_cap > requested => Chunk::new(requested, layout.align(), self.alloc.clone())?,
-            Err(error) => return Err(error),
-        };
-        let cap = chunk.layout.size();
+        let mut chunk = self.chunk_for(layout, state.next_chunk_bytes)?;
         let ptr = chunk.try_alloc(layout).ok_or_else(arena_overflow)?;
-        try_push(&mut state.chunks, chunk)?;
-        state.chunk_bytes = state.chunk_bytes.saturating_add(cap);
-        state.next_chunk_bytes = state.next_chunk_bytes.saturating_mul(2).min(64 * 1024);
-        state.allocated_bytes = state.allocated_bytes.saturating_add(layout.size());
+        state.add(chunk)?;
+        state.allocated_bytes = arena_step::counted(state.allocated_bytes, layout.size());
         Ok(ptr)
+    }
+
+    /// A chunk with room for a value of `layout`: of `planned` bytes, or of what the value needs where the budget refuses more.
+    fn chunk_for(&self, layout: Layout, planned: usize) -> Result<Chunk> {
+        let needed = arena_step::needed(layout.size(), layout.align()).ok_or_else(arena_overflow)?;
+        let wanted = arena_step::wanted(planned, needed);
+        let chunk = Chunk::new(wanted, layout.align(), self.alloc.clone());
+        if chunk.is_err() && arena_step::may_shrink(wanted, needed) {
+            return Chunk::new(needed, layout.align(), self.alloc.clone());
+        }
+        chunk
     }
 
     /// Allocates `value` in the arena and returns a reference valid for the arena's lifetime.

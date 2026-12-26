@@ -12,6 +12,10 @@ use uuid::Uuid;
 use super::collection::{DisposalProgress, Reclamation, disposal_evidence::{self, Finding, UnreadInquiry, UnreadWait}};
 use super::owed_erase::{NoPublisher, OwedErases};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collector_step;
+use collector_step::{Found, WaitTold};
+
 /// What the order of a drop lets its disposal conclude when part of the log is not certified.
 pub struct DropOrder<'a> {
     pub holds: OrderedHolds,
@@ -156,7 +160,9 @@ impl Collector {
         let inquiry = UnreadInquiry { log, ended, holds: order.holds, over_restore: order.over_restore, mark, destroyed: order.destroyed, dropped: order.dropped };
         let (mut verdict, mut finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
         if let DisposalVerdict::RecordUnread(admission) = verdict {
-            let Some(Finding::Incident(incident)) = finding.filter(|_| admission.database() == database) else {
+            let Some(Finding::Incident(incident)) = finding.filter(|finding| {
+                collector_step::is_admitted_incident(found(Some(finding)), admission.database().as_u128(), database.as_u128())
+            }) else {
                 return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE, "The admitted unread range has no incident"));
             };
             // The alert goes first. A stored record admits the disposal, so a pass that stops between the two repeats the alert.
@@ -185,19 +191,7 @@ impl Collector {
                 ))
             }
             DisposalVerdict::Await(AwaitReason::UncertifiedCoverage) | DisposalVerdict::RecordUnread(_) => {
-                // Only an unfinished staging keeps a range that was accounted for.
-                let wait = match finding {
-                    Some(Finding::Waits(wait)) => Some(wait),
-                    Some(Finding::Incident(_)) if matches!(verdict, DisposalVerdict::Await(_)) => Some(UnreadWait::ForkStaging),
-                    _ => None,
-                };
-                let reason = wait.as_ref().map_or_else(String::new, |wait| format!(". {wait}"));
-                tracing::warn!(%database, %reason, "A dropped database's generations are not all certified; it is kept");
-                if let Some(wait) = wait {
-                    super::erasure::ErasureIncident::DisposalWaits { database, wait }.raise(self.storage.incidents());
-                }
-                Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
-                    format!("The database's generation range is not certified for disposal{reason}")))
+                Err(self.keeps_uncertified(database, wait_of(finding, matches!(verdict, DisposalVerdict::Await(_)))))
             }
             DisposalVerdict::Await(AwaitReason::HoldInstanceStands) => {
                 // Without a closed mark nothing ever settles the instance. With one, the record of the
@@ -234,6 +228,17 @@ impl Collector {
         }
     }
 
+    /// Tells an operator why a drop with an uncertified range stays, and refuses the pass.
+    fn keeps_uncertified(&self, database: Uuid, wait: Option<UnreadWait>) -> Anomaly {
+        let reason = wait.as_ref().map_or_else(String::new, |wait| format!(". {wait}"));
+        tracing::warn!(%database, %reason, "A dropped database's generations are not all certified; it is kept");
+        if let Some(wait) = wait {
+            super::erasure::ErasureIncident::DisposalWaits { database, wait }.raise(self.storage.incidents());
+        }
+        Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
+            format!("The database's generation range is not certified for disposal{reason}"))
+    }
+
     /// Releases the legal holds that the ended database left, if the custodian's decision covers them. False where one waits without
     /// such a decision, which an operator is told of, or where the record changed meanwhile. The next pass asks again.
     async fn release_holds(&self, inquiry: &UnreadInquiry<'_>) -> Result<bool> {
@@ -242,12 +247,15 @@ impl Collector {
         if seen.is_final() { return Ok(true); }
         let ruling = disposal_evidence::hold_ruling(store, inquiry).await?;
         let waits = seen.waits();
-        let Some(release) = HoldRelease::decide(seen, ruling) else {
-            if !waits { return Ok(true); }
+        let release = HoldRelease::decide(seen, ruling);
+        if collector_step::needs_custodian(release.is_some(), waits) {
             super::erasure::ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldRelease }.raise(self.storage.incidents());
             return Ok(false);
-        };
-        LostHolds::decide(store, release).await
+        }
+        match release {
+            Some(release) => LostHolds::decide(store, release).await,
+            None => Ok(true),
+        }
     }
 
     /// Destroys what the cut-off writer of the disposed `database` stored after the last sweep. `None` until its last write
@@ -311,20 +319,7 @@ impl Collector {
         let Some(marks) = self.storage.masking_marks() else { return Err(self.keeps_open(ended.db(), UnreadWait::MaskingMark)) };
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        let mark = match self.storage.told_of_ledger(ended.db(), marks.standing(store, ended).await)? {
-            MarkStanding::Closed(mark) => Some(mark),
-            MarkStanding::Open(mark) => {
-                let admission = self.admit_close(marks, log, ended, order, mark.erase, false).await?;
-                Some(self.close_mark(marks, ended, admission).await?)
-            }
-            MarkStanding::Lost => {
-                // An admitted disposal was judged before its admission, and its sweep may have taken the evidence.
-                if !records.disposal_admitted(ended.db()).await? {
-                    self.admit_close(marks, log, ended, order, None, true).await?;
-                }
-                None
-            }
-        };
+        let mark = self.closed_mark(marks, log, ended, order).await?;
         if !lineage_secrets::has_birth(store, ended.db()).await? {
             let born = ended.kind() == EndKind::Dropped || lineage::lineage(store, ended.db()).await?.birth_admitted();
             if born && !records.disposal_admitted(ended.db()).await? {
@@ -336,8 +331,29 @@ impl Collector {
         Ok(mark)
     }
 
+    /// The closed mark of the ended database, which an open one becomes here. `None` where it was lost.
+    async fn closed_mark(
+        &self, marks: &MaskingMarks, log: &DatabaseLog, ended: LogEnded, order: &DropOrder<'_>,
+    ) -> Result<Option<ClosedMark>> {
+        let store = self.storage.store().as_ref();
+        Ok(match self.storage.told_of_ledger(ended.db(), marks.standing(store, ended).await)? {
+            MarkStanding::Closed(mark) => Some(mark),
+            MarkStanding::Open(mark) => {
+                let admission = self.admit_close(marks, log, ended, order, mark.erase, false).await?;
+                Some(self.close_mark(marks, ended, admission).await?)
+            }
+            MarkStanding::Lost => {
+                // An admitted disposal was judged before its admission, and its sweep may have taken the evidence.
+                if !CollectionRecords::new(store).disposal_admitted(ended.db()).await? {
+                    self.admit_close(marks, log, ended, order, None, true).await?;
+                }
+                None
+            }
+        })
+    }
+
     async fn close_mark(&self, marks: &MaskingMarks, ended: LogEnded, admission: MarkCloseAdmission) -> Result<ClosedMark> {
-        if admission.database() != ended.db() {
+        if !collector_step::same_database(admission.database().as_u128(), ended.db().as_u128()) {
             return Err(Anomaly::from_code(rtdb_log::errors::NOT_ENDED, "The admitted close names another database"));
         }
         // The End of a drop is a commit of its own log, so every hold that somebody was told of stands in it, and the drop's order
@@ -356,7 +372,7 @@ impl Collector {
         let store = self.storage.store().as_ref();
         if !lineage_secrets::has_birth(store, database).await? { return Ok(()); }
         let regions = crate::settlement::lost_regions::LostRegions::read(store, database).await?.outstanding;
-        if !regions.is_empty() {
+        if collector_step::is_outstanding(regions.len()) {
             super::erasure::ErasureIncident::LostRegionHeld { database, erase: None, regions }.raise(self.storage.incidents());
         }
         Ok(())
@@ -379,5 +395,22 @@ impl Collector {
     #[doc(hidden)]
     pub async fn retained_disposal_until_for_test(&self, ended: LogEnded) -> Option<Timestamp> {
         self.retained_disposal_until(ended).await
+    }
+}
+
+fn found(finding: Option<&Finding>) -> Found {
+    match finding {
+        Some(Finding::Waits(_)) => Found::Wait,
+        Some(Finding::Incident(_)) => Found::Incident,
+        None => Found::Nothing,
+    }
+}
+
+/// The wait that a finding over an uncertified range stands for. `awaits` says that the verdict was to wait.
+fn wait_of(finding: Option<Finding>, awaits: bool) -> Option<UnreadWait> {
+    match (collector_step::wait_told(found(finding.as_ref()), awaits), finding) {
+        (WaitTold::Found, Some(Finding::Waits(wait))) => Some(wait),
+        (WaitTold::ForkStaging, _) => Some(UnreadWait::ForkStaging),
+        (WaitTold::Found | WaitTold::Unknown, _) => None,
     }
 }

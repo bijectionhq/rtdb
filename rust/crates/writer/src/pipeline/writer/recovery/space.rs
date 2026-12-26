@@ -5,6 +5,9 @@
 //! by the rule for a recovery ([`lasting`]): a refusal that no later attempt changes is told at the first one, and one that does
 //! not end is told by the timer beside the turns of the writer. A refusal is over once nothing is left for its act to do.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod space_step;
+
 use std::collections::BTreeMap;
 
 use super::{*, lasting::{Attempt, Failing, Left}};
@@ -40,7 +43,7 @@ impl SpaceWatch {
 
     /// What keeps the log from giving space back, once an operator was told of it.
     pub(in crate::pipeline) fn told(&self) -> Option<Anomaly> {
-        self.acts().values().find(|mark| mark.failing.told.is_some()).map(Mark::cause)
+        self.acts().values().find(|mark| space_step::visible(mark.failing.told)).map(Mark::cause)
     }
 
     /// No writer is on the seat.
@@ -53,8 +56,10 @@ impl SpaceWatch {
     pub(in crate::pipeline) fn stopped(&self, act: SpaceAct) {
         let mut acts = self.acts();
         let Some(mark) = acts.get_mut(&act) else { return };
-        mark.runs = false;
-        if mark.refused.is_none() { acts.remove(&act); }
+        match space_step::after_stop(mark.refused.is_some()) {
+            Some(runs) => mark.runs = runs,
+            None => { acts.remove(&act); }
+        }
     }
 
     /// An attempt of `act` stands so at `at`: it runs, or was `refused`. Answers what an operator is told now, and for how long
@@ -76,7 +81,9 @@ impl SpaceWatch {
 
     /// When the acts that run have to be judged next.
     pub(super) fn judged_next(&self) -> Option<u64> {
-        self.acts().values().filter(|mark| mark.runs).map(|mark| lasting::judged_next(mark.failing)).min()
+        self.acts().values().fold(None, |held, mark| {
+            space_step::next_due(held, mark.runs, lasting::judged_next(mark.failing))
+        })
     }
 }
 
@@ -151,9 +158,11 @@ impl WriterCore {
 impl RecoveryWatcher {
     /// Judges the acts that run at `at`. One that has not ended may still end by itself.
     pub(super) fn ask_space(&self, at: u64) {
-        let running: Vec<_> = self.space.acts().iter().filter(|(_, mark)| mark.runs).map(|(act, mark)| (*act, mark.failing.epoch)).collect();
-        for (act, epoch) in running {
-            if let Some((cause, lasted_ns)) = self.space.judge(act, Attempt::Unfinished { epoch, passes: true }, at, None, None) {
+        let running: Vec<_> = self.space.acts().iter().filter_map(|(act, mark)| {
+            space_step::timer_attempt(mark.runs, mark.failing.epoch).map(|attempt| (*act, attempt))
+        }).collect();
+        for (act, (epoch, passes)) in running {
+            if let Some((cause, lasted_ns)) = self.space.judge(act, Attempt::Unfinished { epoch, passes }, at, None, None) {
                 self.tell_space(act, &cause, lasted_ns);
             }
         }
@@ -167,7 +176,7 @@ impl RecoveryWatcher {
             crate::incidents::LOG_SPACE_REFUSED_TOTAL, crate::errors::LOG_SPACE_REFUSED.name,
             format!("{}. The writer of this database cannot free space in its log ({act:?}), for {} seconds now. Writes go on or \
                 wait until the log is full, and each one is refused from then on. What was acknowledged stays committed. Do not \
-                reset or drop the database, and do not declare a loss. {advice}", refused.code.name, lasted_ns / 1_000_000_000),
+                reset or drop the database, and do not declare a loss. {advice}", refused.code.name, space_step::seconds(lasted_ns)),
         ).with_database(self.database.to_string()));
         tracing::warn!(metric = crate::incidents::LOG_SPACE_REFUSED_TOTAL, database = %self.database,
             code = %refused.code.name, ?act, "The log cannot give space back");

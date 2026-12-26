@@ -3,6 +3,10 @@
 //! `rtdb-erasure` depends only on storage, index, maintenance, and `rtdb-reclaim`, never on
 //! `rtdb-writer` or `rtdb-tx` (Pass D §1.2, §3.1, §3.2).
 
+#[path = "storage_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod storage_step;
+
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Versioned};
@@ -162,14 +166,17 @@ impl ErasureStorage {
         self
     }
 
-    pub(crate) fn keeps_deadline_copies(&self) -> bool { self.deadline_copies.is_some() }
+    pub(crate) fn keeps_deadline_copies(&self) -> bool { storage_step::keeps_copies(self.deadline_copies.as_ref()) }
 
     /// Clears the row keys `database`'s ended deadlines left outside its pages ([`DeadlineCopies`]), and tells an operator of
     /// each root of the deadline index that has to go and does not open.
     pub(crate) async fn clear_ended_deadlines(
         &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, basis: CopyBasis<&ErasedPlaces>,
     ) -> Result<EndedCopies> {
-        let Some(copies) = &self.deadline_copies else { return Ok(EndedCopies::Cleared) };
+        let copies = match storage_step::deadline_source(self.deadline_copies.as_ref(), EndedCopies::Cleared) {
+            Ok(copies) => copies,
+            Err(answer) => return Ok(answer),
+        };
         let ReviewedCopies { left, damaged } = copies.clear_ended(cell, database, log, basis).await?;
         for root in damaged {
             ErasureIncident::ObjectUnsettled { database, object: rtdb_blob::key::ObjectKey::new(root)? }.raise(self.incidents.as_ref());
@@ -179,7 +186,10 @@ impl ErasureStorage {
 
     /// [`DeadlineCopies::holds_deadline_of`]. A deployment without row deadlines has none.
     pub(crate) async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &ErasedRows) -> Result<NamedDeadlines> {
-        let Some(copies) = &self.deadline_copies else { return Ok(NamedDeadlines::Free) };
+        let copies = match storage_step::deadline_source(self.deadline_copies.as_ref(), NamedDeadlines::Free) {
+            Ok(copies) => copies,
+            Err(answer) => return Ok(answer),
+        };
         copies.holds_deadline_of(cell, log, erased).await
     }
 
@@ -210,14 +220,14 @@ impl ErasureStorage {
     }
 
     pub(crate) fn purge_archive(&self) -> Option<rtdb_erase_ledger::purge_archive::PurgeArchive<'_>> {
-        self.masking_marks.as_ref().map(|marks| marks.purge_archive(self.store.as_ref()))
+        storage_step::archive_inputs(self.masking_marks(), self.store.as_ref()).map(|(marks, store)| marks.purge_archive(store))
     }
 
     pub(crate) async fn purge_positions(&self, issuer: Uuid) -> Result<(Vec<u64>, bool)> {
-        if let Some(marks) = &self.masking_marks {
-            return marks.purge_positions(self.store.as_ref(), issuer).await;
+        match storage_step::purge_source(self.masking_marks(), self.domain_name()) {
+            Ok(marks) => marks.purge_positions(self.store.as_ref(), issuer).await,
+            Err(domain) => erase_ledger::unmarked_positions(self.store.as_ref(), domain, issuer).await.map(storage_step::unmarked),
         }
-        Ok((erase_ledger::unmarked_positions(self.store.as_ref(), self.domain_name(), issuer).await?, false))
     }
 
     /// The active erases of `issuer`, for a decision that takes an erase the ledger does not name as finished. A disposal
@@ -242,8 +252,8 @@ impl ErasureStorage {
     /// that this build does not understand. No retry of this build ends either, and the work that asked waits for it.
     pub(crate) fn told_of_ledger<T>(&self, issuer: Uuid, read: Result<T>) -> Result<T> {
         read.inspect_err(|error| {
-            if error.code == rtdb_erase_ledger::errors::ERASE_LEDGER || FailedRead::of(error) == FailedRead::Lost {
-                self.raise_ledger_short(issuer, error, error.message.clone().unwrap_or_default());
+            if storage_step::ledger_short(error.code == rtdb_erase_ledger::errors::ERASE_LEDGER, FailedRead::of(error) == FailedRead::Lost) {
+                self.raise_ledger_short(issuer, error, storage_step::refusal(error.message.clone(), String::new()));
             }
         })
     }
@@ -258,9 +268,10 @@ impl ErasureStorage {
     /// still miss the older one. The writer that finds the entry again does, and so does a person who removes the record.
     pub(crate) async fn raise_silent_ledger(&self, issuer: Uuid) -> Result<bool> {
         let lost = lineage::lost_mark::LostMark::of(self.store.as_ref(), issuer).await?;
-        let Some(position) = lost.and_then(|lost| lost.unsettled_silence()) else { return Ok(false) };
+        let Some(position) = storage_step::silence(lost.map(|lost| lost.unsettled_silence())) else { return Ok(false) };
         // Neither a sweep nor descendants that cannot be read hide the loss. The largest family has the most readers at risk.
-        if ledger_sweep_begun(self.store.as_ref(), issuer).await.unwrap_or(false) { return Ok(false); }
+        let swept = storage_step::sweep_confirmed(ledger_sweep_begun(self.store.as_ref(), issuer).await);
+        let Some(position) = storage_step::silent_incident(position, swept) else { return Ok(false) };
         let descendants = CollectionRecords::new(self.store.as_ref()).living_descendants(issuer).await.map_err(|error| error.to_string());
         ErasureIncident::LedgerSilent { issuer, position, descendants }.raise(self.incidents());
         Ok(true)

@@ -3,6 +3,10 @@
 //! The ordering owner holds the [`Book`]: the embedded database holds its own, and a database of shards holds one at home,
 //! whose sequence is home's authority across every owner (SHARD-v2 R40). The optional ticket travels to that authority.
 
+#[path = "reservation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reservation_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
@@ -58,14 +62,12 @@ pub struct DecidingConflict {
 }
 
 impl DecidingConflict {
-    pub const HEADER_BYTES: usize = 16 + 32 + 32 + 8 + 8 + 32 + 4;
+    pub const HEADER_BYTES: usize = reservation_step::header_bytes();
 
     /// Bounds encoding work and keeps the raw footprint out of the public reply.
     pub fn encode(&self, footprint: &[u8]) -> Result<Vec<u8>, Refusal> {
-        if footprint.is_empty() || footprint.len() as u64 > MAX_FOOTPRINT_BYTES {
-            return Err(Refusal::InvalidFootprint);
-        }
-        let guard = u32::try_from(self.guard).map_err(|_| Refusal::InvalidFootprint)?;
+        let guard = reservation_step::encode_guard(self.guard, footprint.len() as u64, MAX_FOOTPRINT_BYTES)
+            .ok_or(Refusal::InvalidFootprint)?;
         let mut bytes = image(&stored::ConflictHeader {
             database: self.database,
             principal: self.principal,
@@ -82,9 +84,8 @@ impl DecidingConflict {
     /// Decodes a conflict payload after the caller has authenticated its seal and purpose.
     pub fn decode(bytes: &[u8]) -> Result<(Self, &[u8]), Refusal> {
         let (header, footprint) = stored::ConflictHeader::restore(bytes).map_err(|_| Refusal::InvalidFootprint)?;
-        if footprint.is_empty() || footprint.len() as u64 > MAX_FOOTPRINT_BYTES {
-            return Err(Refusal::InvalidFootprint);
-        }
+        let guard = reservation_step::decode_guard(header.guard, footprint.len() as u64, MAX_FOOTPRINT_BYTES)
+            .ok_or(Refusal::InvalidFootprint)?;
         let evidence = Self {
             database: header.database,
             principal: header.principal,
@@ -92,7 +93,7 @@ impl DecidingConflict {
             incarnation: header.incarnation,
             position: header.position,
             attempt: header.attempt,
-            guard: header.guard as usize,
+            guard,
         };
         Ok((evidence, footprint))
     }
@@ -116,7 +117,7 @@ impl AfterConflict {
 }
 
 /// The most bytes of one reservation's encoded footprint a durable record carries or a decode reads.
-pub const MAX_FOOTPRINT_BYTES: u64 = 1 << 20;
+pub const MAX_FOOTPRINT_BYTES: u64 = reservation_step::footprint_limit();
 
 /// One guard of a conflicting attempt, as a reservation holds it: the rows a predicate selects, or a signed dependency.
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -1,0 +1,626 @@
+{
+  "summary": "Pure decisions for audited rows, root sections, erase patches, carried checkpoints, key searches and planned pages.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/audit.rs",
+    "rust/crates/fold-persisted/src/sections/catalog.rs",
+    "rust/crates/erasure/src/passes/erasure/patch.rs",
+    "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/value/src/keyed.rs",
+    "rust/crates/database/src/feeds/adapter_read.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::audit_step::is_tree": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+    "proof::audit_step::is_reserved": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+    "proof::audit_step::is_written": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+    "proof::audit_step::begins_at": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+    "proof::audit_step::stated_time": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+    "proof::audit_step::wire_number": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+    "proof::audit_step::written_scale": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+    "proof::catalog_step::owes_commitment": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
+    "proof::catalog_step::covers_floor": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
+    "proof::catalog_step::drops_some": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
+    "proof::patch_step::format_bytes": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+    "proof::patch_step::place_bytes": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+    "proof::patch_step::with_row": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+    "proof::patch_step::named_bytes": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+    "proof::patch_step::replaces_at_once": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+    "proof::patch_step::passes_bounds": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+    "proof::patch_step::loses_none": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+    "proof::patch_step::has_fixed_pages": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+    "proof::patch_step::names_patches": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+    "proof::checkpoint_step::stands_for": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
+    "proof::search_step::crosses": "rust/crates/value/src/keyed/search_step.rs",
+    "proof::plan_page_step::withheld": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::flushed_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::holds_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::lost_sketches": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::distinct_keys": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::has_values": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::ends_before": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::sums_sections": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::batch_size": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::next_least": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::is_spent": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::resumes_inside": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::told_nanos": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::laws::an_open_page_fetches": "verification/verus/w19_c03_steps/laws.rs",
+    "proof::laws::a_batch_stays_within_the_work": "verification/verus/w19_c03_steps/laws.rs",
+    "proof::laws::a_batch_grows_with_its_least": "verification/verus/w19_c03_steps/laws.rs",
+    "proof::laws::a_reservation_ignores_the_order_of_rows": "verification/verus/w19_c03_steps/laws.rs",
+    "proof::laws::a_reservation_never_shrinks": "verification/verus/w19_c03_steps/laws.rs",
+    "proof::laws::a_parquet_replacement_is_whole": "verification/verus/w19_c03_steps/laws.rs",
+    "proof::laws::an_empty_tree_has_one_root": "verification/verus/w19_c03_steps/laws.rs",
+    "proof::laws::a_smaller_tree_stands": "verification/verus/w19_c03_steps/laws.rs",
+    "proof::laws::a_covered_floor_stays_covered": "verification/verus/w19_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c03_audit_is_tree": {
+      "defect": "Refuses the tree of the most leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "find": "    size <= most && (size != 0 || empty_root)\n",
+          "replace": "    size < most && (size != 0 || empty_root)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "function": "is_tree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_audit_is_reserved": {
+      "defect": "Takes a caret for the underscore of a system column.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "find": "        Some(byte) => byte == 95,\n",
+          "replace": "        Some(byte) => byte == 94,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "function": "is_reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_audit_is_written": {
+      "defect": "Writes a declared column that holds no value.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "find": "    !reserved && !null\n",
+          "replace": "    !reserved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "function": "is_written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_audit_begins_at": {
+      "defect": "Lets a row without a stated time begin at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "find": "    if null { i64::MIN } else { at }\n",
+          "replace": "    if null { 0 } else { at }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "function": "begins_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_audit_stated_time": {
+      "defect": "States the epoch in the place of the time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "find": "    if null { None } else { Some(at) }\n",
+          "replace": "    if null { None } else { Some(0) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "function": "stated_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_audit_wire_number": {
+      "defect": "Refuses the last number of the wire.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "find": "    if at <= u32::MAX as usize {",
+          "replace": "    if at < u32::MAX as usize {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "function": "wire_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_audit_written_scale": {
+      "defect": "Refuses a decimal without a fraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "find": "    if scale >= 0 {",
+          "replace": "    if scale > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "function": "written_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_catalog_owes_commitment": {
+      "defect": "Asks no commitment of a publication that only replaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
+          "find": "    replaces || succeeds\n",
+          "replace": "    replaces && succeeds\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
+          "function": "owes_commitment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_catalog_covers_floor": {
+      "defect": "Refuses a floor at the covered version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
+          "find": "covered: u64) -> bool {\n    floor <= covered\n",
+          "replace": "covered: u64) -> bool {\n    floor < covered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
+          "function": "covers_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_catalog_drops_some": {
+      "defect": "Refuses a drop that names one table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
+          "find": "    tables > 0\n",
+          "replace": "    tables > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
+          "function": "drops_some",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_patch_format_bytes": {
+      "defect": "Reads one byte too few to tell the format.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "    if length < 6 { length } else { 6 }\n",
+          "replace": "    if length < 6 { length } else { 5 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "format_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_patch_place_bytes": {
+      "defect": "Reserves one byte for each place.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "{ places * 64 }",
+          "replace": "{ places }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "place_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_patch_with_row": {
+      "defect": "Forgets the node of a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "        held + 512 + marked\n",
+          "replace": "        held + marked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "with_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_patch_named_bytes": {
+      "defect": "Forgets the exact versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "{ rows + versions } else",
+          "replace": "{ rows } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "named_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_patch_replaces_at_once": {
+      "defect": "Replaces a file whose metadata opens under another keyring.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "    patches == 0 && one_ring\n",
+          "replace": "    patches == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "replaces_at_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_patch_passes_bounds": {
+      "defect": "Overlooks one row outside the bounds of its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "    rows > 0\n",
+          "replace": "    rows > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "passes_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_patch_loses_none": {
+      "defect": "Leaves a section as it is that loses entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "    kept == held\n",
+          "replace": "    kept <= held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "loses_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_patch_has_fixed_pages": {
+      "defect": "Forgets the pages of a run index.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "    parquet || indexed\n",
+          "replace": "    parquet\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "has_fixed_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_patch_names_patches": {
+      "defect": "Names patches of a Parquet file.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "    !parquet && patches > 0\n",
+          "replace": "    patches > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "names_patches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_checkpoint_stands_for": {
+      "defect": "Carries a checkpoint of another root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
+          "find": "        Some(at) => same && names && at == through,\n",
+          "replace": "        Some(at) => same && at == through,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
+          "function": "stands_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_withheld": {
+      "defect": "Tells the statistics of a governed table.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "    if !unrestricted || governed {\n",
+          "replace": "    if !unrestricted {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "withheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_flushed_rows": {
+      "defect": "Counts a row where the catalog holds nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "flushed_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_holds_rows": {
+      "defect": "Overlooks the rows of the segments.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "    flushed || live > 0\n",
+          "replace": "    flushed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "holds_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_lost_sketches": {
+      "defect": "Overlooks the sketches that an inherited erase hides.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "    (rows > 0 && !held) || (dropped && empty)\n",
+          "replace": "    dropped && empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "lost_sketches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_distinct_keys": {
+      "defect": "Asks the sketch of an empty table.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "    } else if rows == 0 {\n",
+          "replace": "    } else if unique && rows == 0 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "distinct_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_has_values": {
+      "defect": "Overlooks a column with one value.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "    distinct > 0\n",
+          "replace": "    distinct > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "has_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_ends_before": {
+      "defect": "Ends a page that shows nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "    unbounded && shown\n",
+          "replace": "    unbounded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "ends_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_sums_sections": {
+      "defect": "Sums sections whose entries carry labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "    in_ranges && !labelled\n",
+          "replace": "    in_ranges\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "sums_sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_batch_size": {
+      "defect": "Fetches no candidate to look ahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "        limit - held + 1\n",
+          "replace": "        limit - held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "batch_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_next_least": {
+      "defect": "Never raises the least batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "{ 512 } else { most }",
+          "replace": "{ 1 } else { most }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "next_least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_is_spent": {
+      "defect": "Examines one candidate more than the page may.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "    examined >= work\n",
+          "replace": "    examined > work\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "is_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_resumes_inside": {
+      "defect": "Goes on inside a section after a full page.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "    !full && spent && stopped\n",
+          "replace": "    spent && stopped\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "resumes_inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_plan_page_told_nanos": {
+      "defect": "States no time for a duration past the receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "{ nanos as u64 } else { u64::MAX }",
+          "replace": "{ nanos as u64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "told_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -16,6 +16,9 @@
 //! the epochs in force at that cut rather than the head's. A domain is declared at a cut when the epochs in force there
 //! hold it: an expectation naming one they do not hold is refused, never answered with a default.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod structural_epochs_step;
+
 use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 use prost::Message;
@@ -68,7 +71,7 @@ impl StructuralEpochView {
 
     /// Whether the bounded history has already truncated earlier epoch transitions.
     pub fn history_truncated(&self) -> bool {
-        self.history.0.changes.first_cut().0 > 0
+        structural_epochs_step::truncated(self.history.0.changes.first_cut().0)
     }
 
     /// Checks `expected` against the epochs in force at `version`, a cut this head answered ([`StructuralEpochs::check`]).
@@ -129,7 +132,7 @@ impl StructuralEpochHistory {
     /// once: a change at the newest change's version advances only what that change did not already advance.
     /// Changes never go back in version, so one naming an earlier version than the newest joins the newest.
     pub(crate) fn advance(&mut self, version: Version, mask: StructuralMask) {
-        if mask.is_empty() {
+        if !structural_epochs_step::mask_present(mask.is_empty()) {
             return;
         }
         let line = Arc::make_mut(&mut self.0);
@@ -151,7 +154,9 @@ impl StructuralEpochHistory {
         self.advance(version, mask);
     }
 
-    fn is_genesis(&self) -> bool { self.0.changes == SteppedLine::new() && self.0.base == StructuralEpochs::default() }
+    fn is_genesis(&self) -> bool {
+        structural_epochs_step::genesis(self.0.changes == SteppedLine::new(), self.0.base == StructuralEpochs::default())
+    }
 }
 
 fn epochs_wire(epochs: &StructuralEpochs) -> wire::Epochs {
@@ -165,19 +170,26 @@ fn epochs_wire(epochs: &StructuralEpochs) -> wire::Epochs {
     }
 }
 
+fn domain_of_wire(domain: wire::Domain) -> Result<(DomainName, DomainEpoch)> {
+    let malformed = || invalid("A domain's epochs are one whole epoch or exactly 64 buckets");
+    let partitioned = SNAPSHOT.required(domain.partitioned, "the shape of a domain")?;
+    let epoch = match domain.epoch {
+        Some(epoch) if structural_epochs_step::whole_epoch(partitioned, domain.buckets.len()) => DomainEpoch::Whole(epoch),
+        None if structural_epochs_step::bucket_epochs(partitioned, domain.buckets.len(), DOMAIN_BUCKETS) =>
+            DomainEpoch::Partitioned(Box::new(domain.buckets.try_into().map_err(|_| malformed())?)),
+        _ => return Err(malformed()),
+    };
+    Ok((DomainName::new(domain.name)?, epoch))
+}
+
 fn epochs_of_wire(epochs: wire::Epochs) -> Result<StructuralEpochs> {
-    if epochs.domains.len() > MAX_DOMAINS {
+    if !structural_epochs_step::fits_domains(epochs.domains.len(), MAX_DOMAINS) {
         return Err(invalid("Structural epochs hold at most 64 domains"));
     }
     let mut domains = BTreeMap::new();
-    let malformed = || invalid("A domain's epochs are one whole epoch or exactly 64 buckets");
     for domain in epochs.domains {
-        let epoch = match (SNAPSHOT.required(domain.partitioned, "the shape of a domain")?, domain.epoch, domain.buckets.len()) {
-            (false, Some(epoch), 0) => DomainEpoch::Whole(epoch),
-            (true, None, DOMAIN_BUCKETS) => DomainEpoch::Partitioned(Box::new(domain.buckets.try_into().map_err(|_| malformed())?)),
-            _ => return Err(malformed()),
-        };
-        if domains.insert(DomainName::new(domain.name)?, epoch).is_some() {
+        let (name, epoch) = domain_of_wire(domain)?;
+        if domains.insert(name, epoch).is_some() {
             return Err(invalid("Structural epochs hold each domain once"));
         }
     }
@@ -191,9 +203,12 @@ fn change_wire(version: Version, mask: &StructuralMask) -> wire::Change {
         version: Some(version.0),
         catalog: Some(mask.catalog()),
         erasure: Some(mask.erasure()),
-        domains: mask.domains().map(|(name, advance)| match advance {
-            DomainAdvance::Whole => wire::DomainChange { name: name.to_string(), partitioned: Some(false), buckets: None },
-            DomainAdvance::Partitioned { buckets } => wire::DomainChange { name: name.to_string(), partitioned: Some(true), buckets: Some(*buckets) },
+        domains: mask.domains().map(|(name, advance)| {
+            let buckets = match advance {
+                DomainAdvance::Whole => None,
+                DomainAdvance::Partitioned { buckets } => Some(*buckets),
+            };
+            wire::DomainChange { name: name.to_string(), partitioned: Some(structural_epochs_step::wire_partition(buckets)), buckets }
         }).collect(),
     }
 }
@@ -201,10 +216,13 @@ fn change_wire(version: Version, mask: &StructuralMask) -> wire::Change {
 fn change_of_wire(change: wire::Change) -> Result<StructuralMask> {
     let mut domains = BTreeMap::new();
     for domain in change.domains {
-        let advance = match (SNAPSHOT.required(domain.partitioned, "the shape of a changed domain")?, domain.buckets) {
-            (false, None) => DomainAdvance::Whole,
-            (true, Some(buckets)) if buckets != 0 => DomainAdvance::Partitioned { buckets },
-            _ => return Err(invalid("A domain change advances a whole domain or at least one bucket")),
+        let partitioned = SNAPSHOT.required(domain.partitioned, "the shape of a changed domain")?;
+        if !structural_epochs_step::change_allowed(partitioned, domain.buckets) {
+            return Err(invalid("A domain change advances a whole domain or at least one bucket"));
+        }
+        let advance = match domain.buckets {
+            None => DomainAdvance::Whole,
+            Some(buckets) => DomainAdvance::Partitioned { buckets },
         };
         if domains.insert(DomainName::new(domain.name)?, advance).is_some() {
             return Err(invalid("A structural epoch change names each domain once"));
@@ -214,8 +232,19 @@ fn change_of_wire(change: wire::Change) -> Result<StructuralMask> {
         SNAPSHOT.required(change.catalog, "whether a change advances the catalog")?,
         SNAPSHOT.required(change.erasure, "whether a change advances the erases")?, domains,
     );
-    if mask.is_empty() {
+    if !structural_epochs_step::mask_present(mask.is_empty()) {
         return Err(invalid("A structural epoch change names no epoch"));
+    }
+    Ok(mask)
+}
+
+fn checked_change(change: wire::Change, head: &StructuralEpochs) -> Result<StructuralMask> {
+    let mask = change_of_wire(change)?;
+    for (name, advance) in mask.domains() {
+        let same = head.domain(name).map(|epoch| epoch.shape() == advance.shape());
+        if !structural_epochs_step::shape_allowed(same) {
+            return Err(invalid("A structural epoch change advances a domain in another shape"));
+        }
     }
     Ok(mask)
 }
@@ -239,7 +268,7 @@ impl Schema for StructuralEpochHistory {
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let message = proto::StructuralEpochHistory::decode(bytes).map_err(malformed)?;
         let base = epochs_of_wire(message.base.ok_or_else(|| invalid("A structural epoch history requires its base"))?)?;
-        if message.changes.len() > STRUCTURAL_HISTORY {
+        if !structural_epochs_step::fits_history(message.changes.len(), STRUCTURAL_HISTORY) {
             return Err(invalid("A structural epoch history keeps at most 128 changes"));
         }
         let unordered = || invalid("Structural epoch changes must ascend from their base");
@@ -247,16 +276,13 @@ impl Schema for StructuralEpochHistory {
         let mut head = base.clone();
         for change in message.changes {
             let at = Version(SNAPSHOT.required(change.version, "the version of an epoch change")?);
-            let mask = change_of_wire(change)?;
-            if mask.domains().any(|(name, advance)| head.domain(name).is_some_and(|epoch| epoch.shape() != advance.shape())) {
-                return Err(invalid("A structural epoch change advances a domain in another shape"));
-            }
+            let mask = checked_change(change, &head)?;
             head.advance(&mask);
             if !changes.enter(at, mask) {
                 return Err(unordered());
             }
         }
-        if head.domains().count() > MAX_DOMAINS {
+        if !structural_epochs_step::fits_domains(head.domains().count(), MAX_DOMAINS) {
             return Err(invalid("Structural epochs hold at most 64 domains"));
         }
         let base_version = Version(SNAPSHOT.required(message.base_version, "the base version of the epochs")?);

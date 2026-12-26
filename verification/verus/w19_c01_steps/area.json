@@ -1,0 +1,174 @@
+{
+  "summary": "Pure decisions for erase windows, catalog page layouts, masked events, flush cuts and image exports.",
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/policy.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
+    "rust/crates/fold-persisted/src/erasure.rs",
+    "rust/crates/writer/src/flush_cut.rs",
+    "rust/crates/writer/src/image_export.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::policy_step::is_collected": "rust/crates/fold-core/src/erasure/policy/policy_step.rs",
+    "proof::policy_step::whole_micros": "rust/crates/fold-core/src/erasure/policy/policy_step.rs",
+    "proof::codec_step::format_of": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+    "proof::codec_step::has_tail": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+    "proof::codec_step::inline_fault": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+    "proof::codec_step::paged_fault": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+    "proof::codec_step::rises": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+    "proof::codec_step::repeats": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+    "proof::codec_step::is_counted": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+    "proof::event_step::seen_of": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+    "proof::event_step::opens_delete": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+    "proof::cut_step::cut_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::is_due": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::precedes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::with_label": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::weighing_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::is_full": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::cut_step::both_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
+    "proof::export_step::scan_from": "rust/crates/writer/src/image_export/export_step.rs",
+    "proof::export_step::is_committed": "rust/crates/writer/src/image_export/export_step.rs",
+    "proof::export_step::is_in_root": "rust/crates/writer/src/image_export/export_step.rs",
+    "proof::export_step::time_after": "rust/crates/writer/src/image_export/export_step.rs",
+    "proof::export_step::reaches": "rust/crates/writer/src/image_export/export_step.rs",
+    "proof::export_step::tenure_of": "rust/crates/writer/src/image_export/export_step.rs",
+    "proof::export_step::deadlines_from": "rust/crates/writer/src/image_export/export_step.rs",
+    "proof::laws::a_late_erase_is_in_every_later_window": "verification/verus/w19_c01_steps/laws.rs",
+    "proof::laws::a_longer_bound_is_counted_for_no_less": "verification/verus/w19_c01_steps/laws.rs",
+    "proof::laws::a_cut_leaves_room_for_another": "verification/verus/w19_c01_steps/laws.rs",
+    "proof::laws::a_cut_that_is_due_stays_due": "verification/verus/w19_c01_steps/laws.rs",
+    "proof::laws::a_later_cut_precedes_no_more_files": "verification/verus/w19_c01_steps/laws.rs",
+    "proof::laws::an_export_reads_every_record_above_its_root": "verification/verus/w19_c01_steps/laws.rs",
+    "proof::laws::a_history_ends_at_one_cut": "verification/verus/w19_c01_steps/laws.rs",
+    "proof::laws::pruning_frontiers_follow_a_tail": "verification/verus/w19_c01_steps/laws.rs",
+    "proof::laws::an_entry_without_pages_is_never_read": "verification/verus/w19_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c01_cut_cut_bytes": {
+      "defect": "Cuts an index without a row under the least budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "if unpublished < 2 { 1 } else { unpublished / 2 }",
+          "replace": "unpublished / 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "function": "cut_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_cut_is_due": {
+      "defect": "Never cuts a small index, however old it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "    live >= bytes || aged\n",
+          "replace": "    live >= bytes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "function": "is_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_cut_precedes": {
+      "defect": "Refuses a cut at the position that the files reach.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "Some(at) => holds_rows && at > through,",
+          "replace": "Some(at) => holds_rows && at >= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_cut_with_label": {
+      "defect": "Leaves the value of a label out of the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "Some(total + label + value)",
+          "replace": "Some(total + label)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "function": "with_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_cut_weighing_bytes": {
+      "defect": "Leaves out the fixed part of the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "else { rows * 64 + 1024 }",
+          "replace": "else { rows * 64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "function": "weighing_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_cut_is_full": {
+      "defect": "Prepares one file more than it may.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "    pending >= most\n",
+          "replace": "    pending > most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_cut_both_bytes": {
+      "defect": "Leaves the page directory out of the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "find": "Some(metadata + directory)",
+          "replace": "Some(metadata)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
+          "function": "both_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

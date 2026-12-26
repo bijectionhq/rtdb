@@ -1,3 +1,7 @@
+#[path = "reaction_cuts_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reaction_cuts_step;
+
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range};
 
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress, Slots};
@@ -29,7 +33,7 @@ impl RowDeadlineIndex<'_> {
     /// The newest reaction decision at or below the selected exact version.
     pub async fn reaction_cut(&self, roots: RowDeadlineRoots, at: Version) -> Result<Option<(Version, RowDeadlineRoots)>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
-        let inline = inline_cut(&root)?.filter(|version| *version <= at);
+        let inline = inline_cut(&root)?.filter(|version| reaction_cuts_step::inline_visible(version.0, at.0));
         let mut selected = inline.map(|version| (version, RowDeadlineRoots { slots: roots.slots, fired: None }));
         let end = inline.map_or_else(|| KeyNamespace::ReactionCut.end(), cut_key);
         rtdb_cow_tree::visit(&self.pages, &root, cut_key(at)..end, self.memory, |row| {
@@ -52,10 +56,9 @@ impl RowDeadlineIndex<'_> {
             rtdb_cow_tree::visit(&self.pages, &root, expired.clone(), self.memory, |row| {
                 cut_version(&row.key)?;
                 edits.insert(row.key, None);
-                Ok(edits.len() < BATCH)
+                Ok(reaction_cuts_step::more_edits(edits.len(), BATCH))
             }).await?;
-            if edits.is_empty() { break; }
-            let complete = edits.len() < BATCH;
+            let Some(complete) = reaction_cuts_step::trim_batch(edits.len(), BATCH) else { break; };
             // Only the checkpoint directory changes. The inline checkpoint still names the same state.
             slots = self.apply(slots, Some(&root), edits, inline_cut(&root)?).await?;
             if complete { break; }
@@ -66,9 +69,9 @@ impl RowDeadlineIndex<'_> {
     pub(super) async fn reaction_cut_roots(&self, roots: RowDeadlineRoots) -> Result<BTreeSet<[u8; 32]>> {
         let mut checkpoints = BTreeSet::new();
         if let Some(root) = self.pages.root(roots.slots).await? {
-            if inline_cut(&root)?.is_some() { checkpoints.extend(roots.slots); }
+            checkpoints.extend(reaction_cuts_step::inline_root(inline_cut(&root)?.map(|at| at.0), roots.slots));
             rtdb_cow_tree::visit_prefix(&self.pages, &root, KeyNamespace::ReactionCut.key(), self.memory, |row| {
-                let _ = cut_version(&row.key)?;
+                cut_version(&row.key)?;
                 let slots: Option<[u8; 32]> = decode_value(FORMAT, &row.value)?;
                 checkpoints.extend(slots);
                 Ok(true)
@@ -126,7 +129,8 @@ impl RowDeadlineIndex<'_> {
 
     /// True if the selected restore has durable reaction history and its marker has yet to reclaim it.
     pub async fn owes_reaction_rewind(&self, roots: RowDeadlineRoots, marker: Version) -> Result<bool> {
-        Ok(self.reaction_cut(roots, Version(u64::MAX)).await?.is_some_and(|(latest, _)| latest < marker))
+        let latest = self.reaction_cut(roots, Version(u64::MAX)).await?.map(|(at, _)| at.0);
+        Ok(reaction_cuts_step::rewind_due(latest, marker.0))
     }
 
     pub(super) async fn reaction_rewind(
@@ -178,7 +182,7 @@ impl RowDeadlineIndex<'_> {
 
 pub(super) fn cut_key(at: Version) -> Vec<u8> {
     let mut key = KeyNamespace::ReactionCut.key();
-    key.extend_from_slice(&(!at.0).to_be_bytes());
+    key.extend_from_slice(&reaction_cuts_step::directory_word(at.0).to_be_bytes());
     key
 }
 
@@ -192,15 +196,18 @@ pub(super) fn stored_cut(value: &[u8]) -> Result<Option<[u8; 32]>> { decode_valu
 /// A rewind binds its checkpoint to the new slot root in the authenticated root descriptor.
 /// The next slot mutation freezes that checkpoint as a regular cut entry.
 pub(super) fn inline_cut(root: &RootRef) -> Result<Option<Version>> {
-    if root.summary.is_empty() { return Ok(None); }
-    let bytes = root.summary.as_slice().try_into().map_err(|_| invalid("Invalid inline reaction checkpoint version"))?;
+    if !reaction_cuts_step::inline_present(root.summary.len()) { return Ok(None); }
+    let bytes = reaction_cuts_step::version_bytes(root.summary.as_slice()).ok_or_else(|| invalid("Invalid inline reaction checkpoint version"))?;
     Ok(Some(Version(u64::from_be_bytes(bytes))))
 }
 
 fn cut_version(key: &[u8]) -> Result<Version> {
-    let Some(bytes) = key.strip_prefix(&[KeyNamespace::ReactionCut.byte()]) else { return Err(invalid("Invalid reaction checkpoint key")); };
-    let bytes = bytes.try_into().map_err(|_| invalid("Invalid reaction checkpoint version"))?;
-    Ok(Version(!u64::from_be_bytes(bytes)))
+    if !reaction_cuts_step::cut_namespace(key.first().copied(), KeyNamespace::ReactionCut.byte()) {
+        return Err(invalid("Invalid reaction checkpoint key"));
+    }
+    let bytes = key.get(1..).and_then(reaction_cuts_step::version_bytes)
+        .ok_or_else(|| invalid("Invalid reaction checkpoint version"))?;
+    Ok(Version(reaction_cuts_step::directory_version(u64::from_be_bytes(bytes))))
 }
 
 #[cfg(test)]

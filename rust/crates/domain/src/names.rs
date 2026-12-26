@@ -4,6 +4,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "name_validation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod name_validation_step;
+
 use std::{fmt, ops::Deref};
 
 use uuid::Uuid;
@@ -158,9 +162,9 @@ fn run(alphabet: Alphabet, bytes: &[u8], from: usize) -> usize {
             forall|i: int| from <= i < at ==> alphabet.has(#[trigger] bytes@[i]),
         decreases bytes@.len() - at,
     ))]
-    while at < bytes.len() {
-        if !alphabet.holds(bytes[at]) { return at; }
-        at += 1;
+    while name_validation_step::has_byte(at, bytes.len()) {
+        if !alphabet.holds(name_validation_step::byte_at(bytes, at)) { return at; }
+        at = name_validation_step::advance(at);
     }
     at
 }
@@ -182,6 +186,16 @@ impl AvailabilityZoneId {
 #[allow(clippy::indexing_slicing, reason = "Each index is compared with the length before it is read.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == zone_id(id@)))]
 fn is_zone_id(id: &[u8]) -> bool {
+    if !name_validation_step::zone_size(id.len()) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if zone_id(id@) {
+                let (n, d) = choose|n: int, d: int| #[trigger] zone_parts(id@, n, d);
+                assert(0 < n < d && d + 3 < id@.len() && id@.len() <= 63);
+            }
+        }
+        return false;
+    }
     let number = run(Alphabet::Lower, id, 0);
     let dash = run(Alphabet::Digits, id, number);
     #[cfg(verus_keep_ghost)]
@@ -214,17 +228,17 @@ pub(crate) fn all_hex(bytes: &[u8]) -> bool { run(Alphabet::Hex, bytes, 0) == by
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == segment(encode_utf8(name@))))]
 fn valid_segment(name: &str) -> bool {
     let bytes = name.as_bytes();
-    !bytes.is_empty() && bytes.len() <= 63 && run(Alphabet::Segment, bytes, 0) == bytes.len()
+    name_validation_step::nonempty(bytes.len()) && bytes.len() <= 63 && run(Alphabet::Segment, bytes, 0) == bytes.len()
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == root_id(encode_utf8(value@))))]
 fn valid_root_id(value: &str) -> bool {
     let bytes = value.as_bytes();
-    !bytes.is_empty() && bytes.len() <= 128 && run(Alphabet::RootId, bytes, 0) == bytes.len()
+    !bytes.is_empty() && bytes.len() <= 128 && name_validation_step::complete(run(Alphabet::RootId, bytes, 0), bytes.len())
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reserved_pool(name@)))]
-fn is_reserved_pool(name: &str) -> bool { name == "control" || name == "ingress" || name == "keepers" }
+fn is_reserved_pool(name: &str) -> bool { name_validation_step::service_pool(name) || name == "keepers" }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]

@@ -51,6 +51,8 @@ use crate::deployment::{Cloud, Deployment, KmsKeyArn, RecoveryPartner, RecoveryS
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_step;
 use read_step::{FirstName, Unread, listed, session_seconds, unread};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod loss_step;
 
 /// The witness through this process's own regional replica of the Cell's table.
 pub(super) fn witness(aws: &Aws, wall: Arc<dyn WallClock>, table: &RecoveryWitnessTable) -> Result<Arc<RecoveryWitness>> {
@@ -213,7 +215,7 @@ async fn source_ports(
         witness.clone(), scope.cell.to_string(), serving_region.clone(), keys, evidence,
     ));
     let micros = |seconds: u64| {
-        seconds.checked_mul(1_000_000).and_then(std::num::NonZeroU64::new)
+        loss_step::period_micros(seconds).and_then(std::num::NonZeroU64::new)
             .ok_or_else(|| out_of_scope("recoveryShipping periods must be positive and bounded"))
     };
     let window = Window { width_micros: micros(shipping.width_seconds)?, window_micros: micros(shipping.window_seconds)? };
@@ -261,7 +263,7 @@ impl DeclaredLossSource {
         aws: &Aws, reader: DeclaredLossReader, clock: Arc<dyn WallClock>, witness: Arc<RecoveryWitness>,
         material: Arc<dyn FamilyMaterialRead>, authority: Arc<dyn RecoveryAuthority>,
     ) -> Result<Self> {
-        if material.region() != reader.region || !reader.role_arn.contains(":role/rtdb-loss/") {
+        if !loss_step::is_dedicated(material.region() == reader.region, reader.role_arn.contains(":role/rtdb-loss/")) {
             return Err(out_of_scope("The declared-loss reader must use the partner region and a dedicated rtdb-loss role"));
         }
         let sts = aws_sdk_sts::Client::new(&aws.sdk_config(AwsService::Sts, &reader.region)?);
@@ -274,7 +276,7 @@ impl DeclaredLossSource {
         let Some(seconds) = session_seconds(cut.expires_at.0, now) else {
             return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The scoped recovery reader has expired"));
         };
-        let expires_at = DateTime::from_secs(cut.expires_at.0.div_euclid(1_000_000)).fmt(DateTimeFormat::DateTime)
+        let expires_at = DateTime::from_secs(loss_step::end_second(cut.expires_at.0)).fmt(DateTimeFormat::DateTime)
             .map_err(|_| out_of_scope("The reader expiry has no RFC 3339 form"))?;
         let output = self.sts.assume_role()
             .role_arn(&self.reader.role_arn)
@@ -300,9 +302,10 @@ impl DeclaredLossSource {
 #[async_trait]
 impl RegionalSource for DeclaredLossSource {
     async fn open(&self, cut: RegionalSourceCut<'_>) -> Result<RegionalOpening> {
-        if cut.region != self.reader.region || cut.fence.loss.partner_region != self.reader.region
-            || cut.fence.loss.source_cell != cut.source_cell
-        {
+        let loss = &cut.fence.loss;
+        if !loss_step::is_admitted(
+            cut.region == self.reader.region, loss.partner_region == self.reader.region, loss.source_cell == cut.source_cell,
+        ) {
             return Err(out_of_scope("The declared-loss source serves only its admitted partner region and Cell"));
         }
         let read = self.history_reader(&cut).await?;
@@ -356,13 +359,15 @@ impl RecoveryRead for HistoryReader {
         };
         let no_such_key = matches!(error.as_service_error(), Some(aws_sdk_s3::operation::get_object::GetObjectError::NoSuchKey(_)));
         let status = error.raw_response().map(|response| response.status().as_u16());
-        match unread(status, no_such_key) {
-            Unread::Missing => Err(missing(locator)),
-            Unread::Denied if !self.listed(locator).await? => Err(missing(locator)),
-            Unread::Denied | Unread::Unavailable => {
-                Err(reader_unavailable(format!("Declared-loss history read failed: {error}")))
-            }
+        let unread = unread(status, no_such_key);
+        let listed = match unread {
+            Unread::Denied => Some(self.listed(locator).await?),
+            Unread::Missing | Unread::Unavailable => None,
+        };
+        if loss_step::is_absent(matches!(unread, Unread::Missing), listed) {
+            return Err(missing(locator));
         }
+        Err(reader_unavailable(format!("Declared-loss history read failed: {error}")))
     }
 }
 

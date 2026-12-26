@@ -2,6 +2,11 @@
 //! (`SeatLifecycle::adapter_handoff`); this hook then asks the database's `rank` successor in the pool to seal over it
 //! (`Request::SealHandoff`, `LifecycleActs::handoff`), so the adapter client never chooses where it lands.
 
+#[path = "handoff_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod handoff_step;
+use handoff_step as step;
+
 use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Lsn, Predecessor, SegmentId};
@@ -129,10 +134,10 @@ pub struct PreWarmReady {
 impl PreWarmReady {
     /// Whether `other` describes the exact same `(db_id, head_version, predecessor_epoch, segment)` origin.
     pub fn matches_origin(&self, other: &Self) -> bool {
-        self.db_id == other.db_id
-            && self.head_version == other.head_version
-            && self.predecessor_epoch == other.predecessor_epoch
-            && self.segment == other.segment
+        step::origin(
+            step::same_log(self.db_id == other.db_id, self.segment.0, other.segment.0),
+            step::same_head(self.head_version.0, self.predecessor_epoch, other.head_version.0, other.predecessor_epoch),
+        )
     }
 }
 
@@ -150,6 +155,13 @@ pub enum PreWarmAbort {
 }
 
 impl PreWarmAbort {
+    fn from_read(fenced: bool, error: Anomaly) -> Self {
+        match step::failure(fenced, error) {
+            Some(error) => Self::Failed(error),
+            None => Self::SegmentFenced,
+        }
+    }
+
     /// Converts a Phase-1 abort into a typed RTDB anomaly without fencing Source Node A.
     pub fn into_anomaly(self, db_id: DatabaseId) -> Anomaly {
         match self {
@@ -351,9 +363,7 @@ impl LocalPreWarmTarget {
     ) -> std::result::Result<PreWarmedSeat, PreWarmAbort> {
         let clock = self.log.monotonic();
         let started = clock.now();
-        if cancel.is_cancelled() {
-            return Err(PreWarmAbort::Cancelled);
-        }
+        step::proceed(cancel.is_cancelled()).map_err(|()| PreWarmAbort::Cancelled)?;
         let db = Db(db_id.uuid());
         let read_log = self.log.database(db.0);
         let observed = read_log.observe_head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
@@ -374,9 +384,7 @@ impl LocalPreWarmTarget {
             Head::Hot { segment, .. } => *segment,
             _ => return Err(PreWarmAbort::NotHot),
         };
-        if cancel.is_cancelled() {
-            return Err(PreWarmAbort::Cancelled);
-        }
+        step::proceed(cancel.is_cancelled()).map_err(|()| PreWarmAbort::Cancelled)?;
 
         let buffers = self.opener.buffers();
         let handle = Arc::new(
@@ -384,7 +392,7 @@ impl LocalPreWarmTarget {
                 .reader_at_head(read_log.clone(), head, buffers.object_store().as_ref())
                 .await
                 .map_err(|error| {
-                    if error.code == rtdb_log::errors::HEAD_MOVED { PreWarmAbort::SegmentFenced } else { PreWarmAbort::Failed(error) }
+                    PreWarmAbort::from_read(error.code == rtdb_log::errors::HEAD_MOVED, error)
                 })?,
         );
         debug_assert_eq!(handle.status().role, Role::Follower);
@@ -392,33 +400,30 @@ impl LocalPreWarmTarget {
 
         let result: std::result::Result<PreWarmReady, PreWarmAbort> = async {
             loop {
-                if cancel.is_cancelled() {
-                    return Err(PreWarmAbort::Cancelled);
-                }
+                step::proceed(cancel.is_cancelled()).map_err(|()| PreWarmAbort::Cancelled)?;
                 let current_head = read_log.observe_head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
-                if current_head.head.pool != read_log.db.pool {
-                    return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope)));
-                }
-                if current_head.head.version != expected_version || current_head.writer_epoch.0 != predecessor_epoch {
-                    return Err(PreWarmAbort::HeadMoved {
+                let unchanged = step::same_head(
+                    current_head.head.version.0, current_head.writer_epoch.0, expected_version.0, predecessor_epoch,
+                );
+                match step::observation(current_head.head.pool == read_log.db.pool, unchanged) {
+                    None => return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope))),
+                    Some(false) => return Err(PreWarmAbort::HeadMoved {
                         expected: expected_version,
                         observed: current_head.head.version,
-                    });
+                    }),
+                    Some(true) => {}
                 }
-                if let Err(error) = handle.refresh().await {
-                    if error.is(&Kind::Conflict(ConflictKind::Fenced)) {
-                        return Err(PreWarmAbort::SegmentFenced);
-                    }
-                    return Err(PreWarmAbort::Failed(error));
-                }
+                handle.refresh().await.map_err(|error| {
+                    PreWarmAbort::from_read(error.is(&Kind::Conflict(ConflictKind::Fenced)), error)
+                })?;
                 let through = handle.watch_applied().position();
                 let live_head = probe
                     .cut()
                     .await
                     .map_err(PreWarmAbort::Failed)?
                     .position();
-                let lag_batches = live_head.0.saturating_sub(through.0);
-                if lag_batches <= config.max_lag_batches {
+                let lag_batches = step::lag(live_head.0, through.0);
+                if step::ready(lag_batches, config.max_lag_batches) {
                     return Ok(PreWarmReady {
                         db_id,
                         head_version: expected_version,
@@ -430,7 +435,7 @@ impl LocalPreWarmTarget {
                         elapsed: clock.now() - started,
                     });
                 }
-                if clock.now() - started >= config.timeout {
+                if step::expired((clock.now() - started).as_nanos(), config.timeout.as_nanos()) {
                     return Err(PreWarmAbort::TimedOut { through, head: live_head });
                 }
                 tokio::select! {
@@ -484,7 +489,7 @@ impl PreWarmedTargetHost {
     /// from stealing a newer staged seat.
     pub fn take_staged_for(&self, ready: &PreWarmReady) -> Option<PreWarmedSeat> {
         let mut staged = self.staged.lock();
-        if staged.get(&ready.db_id).is_some_and(|seat| seat.ready.matches_origin(ready)) {
+        if step::claim(staged.get(&ready.db_id).map(|seat| seat.ready.matches_origin(ready))) {
             staged.remove(&ready.db_id)
         } else {
             None
@@ -495,7 +500,7 @@ impl PreWarmedTargetHost {
     /// returning whether a matching staged seat was removed.
     pub fn discard_for(&self, ready: &PreWarmReady) -> bool {
         let mut staged = self.staged.lock();
-        if staged.get(&ready.db_id).is_some_and(|seat| seat.ready.matches_origin(ready)) {
+        if step::claim(staged.get(&ready.db_id).map(|seat| seat.ready.matches_origin(ready))) {
             staged.remove(&ready.db_id);
             true
         } else {
@@ -555,9 +560,7 @@ impl<'a> PreWarmedHandoff<'a> {
         Fut: Future<Output = Result<CutoverReport>>,
     {
         let ready = self.target.pre_warm(db_id, self.config, cancel.clone()).await?;
-        if cancel.is_cancelled() {
-            return Err(PreWarmAbort::Cancelled);
-        }
+        step::proceed(cancel.is_cancelled()).map_err(|()| PreWarmAbort::Cancelled)?;
         cutover(ready).await.map_err(PreWarmAbort::Failed)
     }
 }

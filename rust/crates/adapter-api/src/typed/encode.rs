@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_typed::{
     filter::{Column, Compare, Filter, IndexedMembership, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
     interest::{ChangeProjection, Selection},
-    query::{Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged},
+    query::{FuseComponent, FuseRank, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged},
     submit::Guard,
 };
 use tonic::Status;
@@ -14,6 +14,11 @@ use super::{
     SealedSectionCursor, invalid, keyset_to_wire, proto, ranked_cursor_to_wire,
     supports_section_cursor, table_to_wire, value_to_wire, Value,
 };
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod encode_step;
+
+use encode_step::{Continuation, StagedForm};
 
 fn column_to_wire(column: &Column) -> proto::Column {
     use proto::column::Column as Wire;
@@ -51,14 +56,7 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
     let filter = match filter {
         Filter::Compare { column, op, value } => Wire::Compare(WireCompare {
             column: Some(column_to_wire(column)),
-            op: Some(match op {
-                Compare::Eq => proto::CompareOp::Eq,
-                Compare::Ne => proto::CompareOp::Ne,
-                Compare::Lt => proto::CompareOp::Lt,
-                Compare::Le => proto::CompareOp::Le,
-                Compare::Gt => proto::CompareOp::Gt,
-                Compare::Ge => proto::CompareOp::Ge,
-            } as i32),
+            op: Some(compare_to_wire(*op) as i32),
             value: Some(value_to_wire(value)),
         }),
         Filter::In { column, values } => Wire::In(In {
@@ -77,42 +75,62 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
         Filter::Keyset { order, key, side } => Wire::Keyset(KeysetBound {
             order: order_to_wire(order),
             key: Some(keyset_to_wire(key)),
-            side: Some(match side {
-                KeysetSide::After => proto::KeysetSide::After,
-                KeysetSide::Through => proto::KeysetSide::Through,
-            } as i32),
+            side: Some(side_to_wire(*side) as i32),
         }),
         Filter::And(terms) => Wire::And(filters(terms)),
         Filter::Or(terms) => Wire::Or(filters(terms)),
         Filter::Not(term) => Wire::Not(Box::new(filter_to_wire(term))),
         Filter::PlaceSet { membership, residual } => Wire::PlaceSet(place_set_to_wire(membership, residual.as_deref()).into()),
         Filter::PlaceSetUnion { union, residual } => Wire::PlaceSetUnion(proto::filter::PlaceSetUnion {
-            selectors: union.selectors().map(|selector| match selector {
-                PlaceSetSelector::Indexed { family, membership } => proto::filter::place_set_union::Selector {
-                    family: Bytes::copy_from_slice(family),
-                    membership: Some(place_set_to_wire(membership, None).into()),
-                    exact_destination: None, interval_set: None,
-                },
-                PlaceSetSelector::IndexedIntervals { registry, intervals } => proto::filter::place_set_union::Selector {
-                    family: Bytes::new(),
-                    membership: Some(registry_to_wire(registry).into()),
-                    exact_destination: None,
-                    interval_set: Some(proto::filter::place_set_union::IntervalSet {
-                        intervals: intervals.iter().map(|interval| proto::filter::place_set_union::Interval {
-                            family: Bytes::copy_from_slice(&interval.family),
-                            range: Some(membership_range_to_wire(interval.lower.as_deref(), interval.upper.as_deref())),
-                        }).collect(),
-                    }),
-                },
-                PlaceSetSelector::ExactDestination(place) => proto::filter::place_set_union::Selector {
-                    family: Bytes::new(), membership: None, exact_destination: Some(Bytes::copy_from_slice(place)), interval_set: None,
-                },
-            }).collect(),
+            selectors: union.selectors().map(selector_to_wire).collect(),
             residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),
         }.into()),
     };
     proto::Filter {
         filter: Some(filter),
+    }
+}
+
+fn compare_to_wire(op: Compare) -> proto::CompareOp {
+    match op {
+        Compare::Eq => proto::CompareOp::Eq,
+        Compare::Ne => proto::CompareOp::Ne,
+        Compare::Lt => proto::CompareOp::Lt,
+        Compare::Le => proto::CompareOp::Le,
+        Compare::Gt => proto::CompareOp::Gt,
+        Compare::Ge => proto::CompareOp::Ge,
+    }
+}
+
+fn side_to_wire(side: KeysetSide) -> proto::KeysetSide {
+    match side {
+        KeysetSide::After => proto::KeysetSide::After,
+        KeysetSide::Through => proto::KeysetSide::Through,
+    }
+}
+
+fn selector_to_wire(selector: &PlaceSetSelector) -> proto::filter::place_set_union::Selector {
+    use proto::filter::place_set_union::{Interval, IntervalSet, Selector};
+    match selector {
+        PlaceSetSelector::Indexed { family, membership } => Selector {
+            family: Bytes::copy_from_slice(family),
+            membership: Some(place_set_to_wire(membership, None).into()),
+            exact_destination: None, interval_set: None,
+        },
+        PlaceSetSelector::IndexedIntervals { registry, intervals } => Selector {
+            family: Bytes::new(),
+            membership: Some(registry_to_wire(registry).into()),
+            exact_destination: None,
+            interval_set: Some(IntervalSet {
+                intervals: intervals.iter().map(|interval| Interval {
+                    family: Bytes::copy_from_slice(&interval.family),
+                    range: Some(membership_range_to_wire(interval.lower.as_deref(), interval.upper.as_deref())),
+                }).collect(),
+            }),
+        },
+        PlaceSetSelector::ExactDestination(place) => Selector {
+            family: Bytes::new(), membership: None, exact_destination: Some(Bytes::copy_from_slice(place)), interval_set: None,
+        },
     }
 }
 
@@ -251,25 +269,18 @@ pub(crate) fn join_cursor_to_wire(cursor: &rtdb_typed::query::JoinCursor) -> pro
 }
 
 fn staged_to_wire(staged: &Staged) -> Result<Option<proto::query::Staged>, Status> {
-    if staged.is_empty() {
-        return Ok(None);
-    }
-    if !staged.instant_series.is_empty() {
-        if staged.changes().next().is_some() {
-            return Err(Status::invalid_argument("series edits cannot be mixed with row replacements"));
-        }
-        return Ok(Some(proto::query::Staged {
+    match encode_step::staged_form(staged.is_empty(), !staged.instant_series.is_empty(), staged.changes().next().is_some()) {
+        StagedForm::Nothing => Ok(None),
+        StagedForm::Mixed => Err(Status::invalid_argument("series edits cannot be mixed with row replacements")),
+        StagedForm::Series => Ok(Some(proto::query::Staged {
             instant_series: staged.instant_series.iter().map(super::instant_edit_to_wire).collect(),
             ..Default::default()
-        }));
+        })),
+        StagedForm::Rows => Ok(Some(proto::query::Staged {
+            arrow_ipc: super::wire_ipc::encode_staged(staged)?,
+            ..Default::default()
+        })),
     }
-    let arrow_ipc = super::wire_ipc::encode_staged(staged)?;
-    Ok(Some(proto::query::Staged {
-        additions: Vec::new(),
-        retractions: Vec::new(),
-        instant_series: Vec::new(),
-        arrow_ipc,
-    }))
 }
 
 #[cfg(test)]
@@ -290,34 +301,121 @@ pub(super) fn typed_row_to_wire(row: &rtdb_typed::model::Row) -> proto::query::s
     }
 }
 
+/// Refuses a query that goes on from an earlier page without the sealed position of it, and a position that no section takes.
+fn check_continuation(query: &Query, section_after: Option<&SealedSectionCursor>) -> Result<(), Status> {
+    let same_cut = query.section_after.as_ref().zip(section_after).is_some_and(|(after, sealed)| sealed.cut() == after.cut);
+    let paged = supports_section_cursor(&query.shape);
+    match encode_step::continuation(query.section_after.is_some(), section_after.is_some(), same_cut, paged) {
+        Continuation::Stands => Ok(()),
+        Continuation::Unsealed => Err(invalid("a typed section continuation requires its authenticated position")),
+        Continuation::Unpaged => Err(invalid("the section cursor must accompany a section-paged query")),
+    }
+}
+
+fn describe_query(query: &Query) -> Result<proto::Query, Status> {
+    let predicate = &query.predicate;
+    if !encode_step::describes_alone(
+        predicate.every_place(), predicate.valid == ValidSelect::All, predicate.filter.is_some(),
+        !query.staged.is_empty(), query.section_after.is_some(),
+    ) {
+        return Err(invalid("Describe selects only a table"));
+    }
+    Ok(super::describe_to_wire(&predicate.table))
+}
+
+fn measure_to_wire(measure: &Measure) -> proto::Measure {
+    use proto::measure::Measure as Wire;
+    let measure = match measure {
+        Measure::Count => Wire::Count(proto::Empty {}),
+        Measure::Sum(column) => Wire::Sum(column.clone()),
+        Measure::Min(column) => Wire::Min(column.clone()),
+        Measure::Max(column) => Wire::Max(column.clone()),
+    };
+    proto::Measure { measure: Some(measure) }
+}
+
+fn aggregate_to_wire(group_by: &[String], measures: &[Measure]) -> proto::query::Aggregate {
+    proto::query::Aggregate { group_by: group_by.to_vec(), measures: measures.iter().map(measure_to_wire).collect() }
+}
+
+fn area_to_wire(area: &SpatialArea) -> proto::query::spatial::Area {
+    use proto::query::{self as q, spatial::Area};
+    match area {
+        SpatialArea::Within { west, south, east, north } =>
+            Area::Within(q::Within { west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0) }),
+        SpatialArea::Near { lon, lat, radius_m } =>
+            Area::Near(q::Near { lon: Some(lon.0), lat: Some(lat.0), radius_m: Some(radius_m.0) }),
+        SpatialArea::Intersects { wkb, distance_m } => Area::Intersects(q::Intersects {
+            wkb: Bytes::copy_from_slice(wkb), distance_m: distance_m.map(|distance| distance.0),
+        }),
+        SpatialArea::Knn { lon, lat } => Area::Knn(q::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
+    }
+}
+
+/// The same area as the left side of a join states it.
+fn join_area_to_wire(area: &SpatialArea) -> proto::query::spatial_join::Area {
+    use proto::query::{spatial::Area as Alone, spatial_join::Area};
+    match area_to_wire(area) {
+        Alone::Within(within) => Area::Within(within),
+        Alone::Near(near) => Area::Near(near),
+        Alone::Intersects(intersects) => Area::Intersects(intersects),
+        Alone::Knn(knn) => Area::Knn(knn),
+    }
+}
+
+fn rank_to_wire(rank: &FuseRank) -> proto::query::fuse::component::Rank {
+    use proto::query::{self as q, fuse::component::Rank};
+    match rank {
+        FuseRank::Text { index, query } => Rank::Text(q::Text {
+            index: index.clone(), query: query.clone(), limit: 0, project: None, after: None,
+        }),
+        FuseRank::Vector { index, vector, near, within } => Rank::Vector(q::Vector {
+            index: index.clone(), vector: vector.iter().map(|value| value.0).collect(),
+            limit: 0, nearness: near.map(nearness_to_wire), project: None, after: None,
+            within: within.map(|within| within.0),
+        }),
+    }
+}
+
+fn component_to_wire(component: &FuseComponent) -> Result<proto::query::fuse::Component, Status> {
+    let p = predicate_to_wire(&component.predicate);
+    Ok(proto::query::fuse::Component {
+        table: p.table, places: p.places, families: p.families, valid: p.valid, filter: p.filter,
+        project: Some(projection_to_wire(&component.project)), rank: Some(rank_to_wire(&component.rank)),
+        weight: Some(component.weight.0), staged: staged_to_wire(&component.staged)?,
+    })
+}
+
+fn join_right_to_wire(right: &JoinRight) -> Result<proto::query::spatial_join::Right, Status> {
+    let p = predicate_to_wire(&right.predicate);
+    Ok(proto::query::spatial_join::Right {
+        table: p.table, places: p.places, filter: p.filter, families: p.families, valid: p.valid,
+        staged: staged_to_wire(&right.staged)?, index: right.index.clone(), project: Some(projection_to_wire(&right.project)),
+    })
+}
+
+/// The left page of a correlated nearest read of `query`, which ranks its facts by `shape`.
+fn nearest_left_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
+    use proto::query::{Shape as Wire, nearest_join::Left};
+    let ranked = Query { predicate: query.predicate.clone(), shape: shape.clone(), staged: Default::default(), section_after: None };
+    match query_to_wire(&ranked, None)?.shape {
+        Some(Wire::Text(text)) => Ok(Left::Text(text)),
+        Some(Wire::Vector(vector)) => Ok(Left::Vector(vector)),
+        Some(Wire::Spatial(spatial)) => Ok(Left::Spatial(spatial)),
+        _ => Err(invalid("a correlated nearest read ranks its left facts by text, vector or spatial index")),
+    }
+}
+
 /// Encode a typed query with a previously sealed section continuation when the read is resumed.
 pub fn query_to_wire(
     query: &Query,
     section_after: Option<&SealedSectionCursor>,
 ) -> Result<proto::Query, Status> {
-    use proto::{measure::Measure as WireMeasure, query as q};
-    if let Some(after) = &query.section_after {
-        if section_after.is_none_or(|sealed| sealed.cut() != after.cut) {
-            return Err(invalid(
-                "a typed section continuation requires its authenticated position",
-            ));
-        }
-    }
-    if section_after.is_some() && !supports_section_cursor(&query.shape) {
-        return Err(invalid(
-            "the section cursor must accompany a section-paged query",
-        ));
-    }
+    use proto::query as q;
+    check_continuation(query, section_after)?;
     let projected = |project: &Projection| Some(projection_to_wire(project));
     let shape = match &query.shape {
-        Shape::Describe => {
-            if !query.predicate.every_place() || query.predicate.filter.is_some()
-                || query.predicate.valid != ValidSelect::All || !query.staged.is_empty() || query.section_after.is_some()
-            {
-                return Err(invalid("Describe selects only a table"));
-            }
-            return Ok(super::describe_to_wire(&query.predicate.table));
-        }
+        Shape::Describe => return describe_query(query),
         Shape::Rows {
             project,
             order,
@@ -370,24 +468,8 @@ pub fn query_to_wire(
             columns: request.columns.iter().cloned().collect(),
             after: request.after.as_ref().map(super::answer::contributor_position_to_wire),
         }),
-        Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
-            let aggregate = q::Aggregate {
-                group_by: group_by.clone(),
-                measures: measures.iter().map(|measure| proto::Measure {
-                    measure: Some(match measure {
-                        Measure::Count => WireMeasure::Count(proto::Empty {}),
-                        Measure::Sum(column) => WireMeasure::Sum(column.clone()),
-                        Measure::Min(column) => WireMeasure::Min(column.clone()),
-                        Measure::Max(column) => WireMeasure::Max(column.clone()),
-                    }),
-                }).collect(),
-            };
-            if matches!(query.shape, Shape::CompleteGroups { .. }) {
-                q::Shape::CompleteGroups(aggregate)
-            } else {
-                q::Shape::Aggregate(aggregate)
-            }
-        }
+        Shape::Aggregate { group_by, measures } => q::Shape::Aggregate(aggregate_to_wire(group_by, measures)),
+        Shape::CompleteGroups { group_by, measures } => q::Shape::CompleteGroups(aggregate_to_wire(group_by, measures)),
         Shape::Total { index, group, frame } => q::Shape::Total(q::Total {
             index: index.clone(),
             group: group.iter().map(value_to_wire).collect(),
@@ -434,106 +516,35 @@ pub fn query_to_wire(
             after,
         } => q::Shape::Spatial(q::Spatial {
             index: index.clone(),
-            area: Some(match area {
-                SpatialArea::Within {
-                    west,
-                    south,
-                    east,
-                    north,
-                } => q::spatial::Area::Within(q::Within {
-                    west: Some(west.0),
-                    south: Some(south.0),
-                    east: Some(east.0),
-                    north: Some(north.0),
-                }),
-                SpatialArea::Near { lon, lat, radius_m } => q::spatial::Area::Near(q::Near {
-                    lon: Some(lon.0),
-                    lat: Some(lat.0),
-                    radius_m: Some(radius_m.0),
-                }),
-                SpatialArea::Intersects { wkb, distance_m } => q::spatial::Area::Intersects(q::Intersects {
-                    wkb: Bytes::copy_from_slice(wkb),
-                    distance_m: distance_m.map(|distance| distance.0),
-                }),
-                SpatialArea::Knn { lon, lat } => q::spatial::Area::Knn(q::Knn {
-                    lon: Some(lon.0),
-                    lat: Some(lat.0),
-                }),
-            }),
+            area: Some(area_to_wire(area)),
             project: projected(project),
             limit: *limit,
             after: after.as_ref().map(ranked_cursor_to_wire),
         }),
         Shape::Fuse { components, limit, after } => {
-            use q::fuse::{Component, component::Rank};
-            use rtdb_typed::query::FuseRank;
             query.check_fuse().map_err(tonic::Status::invalid_argument)?;
-            let components = components.iter().map(|component| {
-                let p = predicate_to_wire(&component.predicate);
-                let rank = match &component.rank {
-                    FuseRank::Text { index, query } => Rank::Text(q::Text {
-                        index: index.clone(), query: query.clone(), limit: 0, project: None, after: None,
-                    }),
-                    FuseRank::Vector { index, vector, near, within } => Rank::Vector(q::Vector {
-                        index: index.clone(), vector: vector.iter().map(|value| value.0).collect(),
-                        limit: 0, nearness: near.map(nearness_to_wire), project: None, after: None,
-                        within: within.map(|within| within.0),
-                    }),
-                };
-                Ok(Component { table: p.table, places: p.places, families: p.families, valid: p.valid, filter: p.filter,
-                    project: projected(&component.project), rank: Some(rank), weight: Some(component.weight.0), staged: staged_to_wire(&component.staged)? })
-            }).collect::<Result<Vec<_>, Status>>()?;
-            q::Shape::Fuse(q::Fuse { components, limit: *limit,
-                after: after.as_ref().map(ranked_cursor_to_wire) })
-        }
-        Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } => {
-            use q::spatial_join::{Area, Right};
-            let area = match area {
-                SpatialArea::Within { west, south, east, north } =>
-                    Area::Within(q::Within { west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0) }),
-                SpatialArea::Near { lon, lat, radius_m } =>
-                    Area::Near(q::Near { lon: Some(lon.0), lat: Some(lat.0), radius_m: Some(radius_m.0) }),
-                SpatialArea::Intersects { wkb, distance_m } => Area::Intersects(q::Intersects {
-                    wkb: Bytes::copy_from_slice(wkb), distance_m: distance_m.map(|distance| distance.0),
-                }),
-                SpatialArea::Knn { lon, lat } => Area::Knn(q::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
-            };
-            let p = predicate_to_wire(&right.predicate);
-            q::Shape::SpatialJoin(q::SpatialJoin {
-                index: index.clone(),
-                area: Some(area),
-                right: Some(Right {
-                    table: p.table, places: p.places, filter: p.filter, families: p.families, valid: p.valid,
-                    staged: staged_to_wire(&right.staged)?, index: right.index.clone(), project: projected(&right.project),
-                }),
-                distance_m: distance_m.map(|distance| distance.0),
-                project: projected(project),
-                limit: *limit,
-                after: after.as_ref().map(join_cursor_to_wire),
+            q::Shape::Fuse(q::Fuse {
+                components: components.iter().map(component_to_wire).collect::<Result<_, _>>()?,
+                limit: *limit, after: after.as_ref().map(ranked_cursor_to_wire),
             })
         }
-        Shape::NearestJoin { left, origin, right, radius_m, per, after } => {
-            use q::nearest_join::Left;
-            let ranked = Query { predicate: query.predicate.clone(), shape: left.as_ref().clone(), staged: Default::default(), section_after: None };
-            let left = match query_to_wire(&ranked, None)?.shape {
-                Some(q::Shape::Text(text)) => Left::Text(text),
-                Some(q::Shape::Vector(vector)) => Left::Vector(vector),
-                Some(q::Shape::Spatial(spatial)) => Left::Spatial(spatial),
-                _ => return Err(invalid("a correlated nearest read ranks its left facts by text, vector or spatial index")),
-            };
-            let p = predicate_to_wire(&right.predicate);
-            q::Shape::NearestJoin(q::NearestJoin {
-                left: Some(left),
-                origin: origin.clone(),
-                right: Some(q::spatial_join::Right {
-                    table: p.table, places: p.places, filter: p.filter, families: p.families, valid: p.valid,
-                    staged: staged_to_wire(&right.staged)?, index: right.index.clone(), project: projected(&right.project),
-                }),
-                radius_m: Some(radius_m.0),
-                per: *per,
-                after: after.as_ref().map(join_cursor_to_wire),
-            })
-        }
+        Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } => q::Shape::SpatialJoin(q::SpatialJoin {
+            index: index.clone(),
+            area: Some(join_area_to_wire(area)),
+            right: Some(join_right_to_wire(right)?),
+            distance_m: distance_m.map(|distance| distance.0),
+            project: projected(project),
+            limit: *limit,
+            after: after.as_ref().map(join_cursor_to_wire),
+        }),
+        Shape::NearestJoin { left, origin, right, radius_m, per, after } => q::Shape::NearestJoin(q::NearestJoin {
+            left: Some(nearest_left_to_wire(query, left)?),
+            origin: origin.clone(),
+            right: Some(join_right_to_wire(right)?),
+            radius_m: Some(radius_m.0),
+            per: *per,
+            after: after.as_ref().map(join_cursor_to_wire),
+        }),
     };
     Ok(proto::Query {
         predicate: (!matches!(query.shape, Shape::Fuse { .. })).then(|| predicate_to_wire(&query.predicate)),

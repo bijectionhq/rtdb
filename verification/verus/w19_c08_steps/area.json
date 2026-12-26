@@ -1,0 +1,889 @@
+{
+  "summary": "Pure decisions for expiry sweeps, query work and plan receipts, grouped aggregates, ordered claims, arena chunks and refused opens.",
+  "caller_sources": [
+    "rust/crates/budget/src/arena.rs",
+    "rust/crates/query-operators/src/grouped.rs",
+    "rust/crates/sql-indexes/src/ordered.rs",
+    "rust/crates/writer/src/pipeline/expiry/owner.rs",
+    "rust/crates/cell/src/lifecycle/seats/refused_open.rs",
+    "rust/crates/adapter-api/src/typed/work.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::arena_step::bits_over": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::place": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::chunk_size": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::chunk_align": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::first_chunk": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::needed": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::wanted": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::may_shrink": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::chunk_after": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::counted": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::grouped_step::bytes_of": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+    "proof::grouped_step::bytes_with_one_more": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+    "proof::grouped_step::missing": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+    "proof::grouped_step::settles_column": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+    "proof::grouped_step::is_inline": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+    "proof::grouped_step::in_place": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+    "proof::grouped_step::leading_rows": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+    "proof::grouped_step::truth_of": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+    "proof::grouped_step::counted": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+    "proof::ordered_step::columns_fit": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+    "proof::ordered_step::is_not_stored": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+    "proof::ordered_step::undeclared": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+    "proof::ordered_step::current_spec": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+    "proof::ordered_step::is_current": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+    "proof::ordered_step::count_byte": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+    "proof::ordered_step::ends_there": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+    "proof::ordered_step::claims": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+    "proof::ordered_step::side": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+    "proof::ordered_step::stays_ordered": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+    "proof::owner_step::comes_first": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::owner_step::micros_until": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::owner_step::has_come": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::owner_step::opening": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::owner_step::has_ended": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::owner_step::behind": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::owner_step::starts_over": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::owner_step::waits_for_keepers": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::owner_step::is_refused_again": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::owner_step::keeps_seat": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::refused_open_step::says_of": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+    "proof::refused_open_step::may_pass": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+    "proof::refused_open_step::is_told": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+    "proof::refused_open_step::after_roll": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+    "proof::refused_open_step::tells_loss": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+    "proof::refused_open_step::stays_told": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+    "proof::refused_open_step::minutes": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+    "proof::refused_open_step::warns_of_loss": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+    "proof::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::runs_over": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::runs_plan": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::reason_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::exactness_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::rows_add_up": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::rows_were_probed": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::join_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::answers_nothing": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::laws::a_place_is_aligned": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::a_value_lies_behind_the_used_bytes": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::the_timer_fires_when_the_sweep_is_due": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::keepers_ahead_hold_nothing_back": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::a_walk_goes_on_from_one_key": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::an_executor_walks_one_kind_of_keys": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::only_mixed_rankings_go_both_ways": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::one_entry_adds_its_bytes": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::an_input_changes_the_count": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::the_current_specification_is_one": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::a_told_trouble_stays_told": "verification/verus/w19_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c08_arena_bits_over": {
+      "defect": "Takes the whole address for the bits over the mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "    address & mask\n}",
+          "replace": "    address\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "function": "bits_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_arena_place": {
+      "defect": "Leaves the bytes of the value free for the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "        return None;\n    }\n    Some((start, start + size))",
+          "replace": "        return None;\n    }\n    Some((start, start))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_arena_chunk_size": {
+      "defect": "Allocates an empty chunk.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "if asked == 0 { 1 } else { asked }",
+          "replace": "asked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "function": "chunk_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_arena_chunk_align": {
+      "defect": "Takes the smaller alignment.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "{ LEAST_ALIGN } else { asked }",
+          "replace": "{ asked } else { LEAST_ALIGN }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "function": "chunk_align",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_arena_first_chunk": {
+      "defect": "Lets the first chunk be as small as asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "{ LEAST_FIRST_CHUNK } else { asked }",
+          "replace": "{ asked } else { asked }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "function": "first_chunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_arena_needed": {
+      "defect": "Leaves no room to align the value.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "{ None } else { Some(size + align) }",
+          "replace": "{ None } else { Some(size) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "function": "needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_arena_wanted": {
+      "defect": "Ignores what the value needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "if planned < needed { needed } else { planned }",
+          "replace": "planned"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "function": "wanted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_arena_may_shrink": {
+      "defect": "Tries a chunk of the refused size again.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "    wanted > needed\n",
+          "replace": "    wanted >= needed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "function": "may_shrink",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_arena_chunk_after": {
+      "defect": "Never grows the chunks.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "{ planned * 2 } else { LARGEST_CHUNK }",
+          "replace": "{ planned } else { LARGEST_CHUNK }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "function": "chunk_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_arena_counted": {
+      "defect": "Counts nothing that is added.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "find": "{ total + more } else { usize::MAX }",
+          "replace": "{ total } else { usize::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/arena/arena_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_grouped_bytes_of": {
+      "defect": "Reserves nothing for the entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "find": "Some(bytes) => Some(bytes),",
+          "replace": "Some(_) => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "function": "bytes_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_grouped_bytes_with_one_more": {
+      "defect": "Leaves no room for the entry that comes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "find": "{ None } else { bytes_of(held + 1, entry) }",
+          "replace": "{ None } else { bytes_of(held, entry) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "function": "bytes_with_one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_grouped_missing": {
+      "defect": "Adds the states that are there already.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "find": "{ Some(wanted - held) } else { None }",
+          "replace": "{ Some(wanted) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "function": "missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_grouped_settles_column": {
+      "defect": "Skips the checks that each cell needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "find": "    stored >= rows && !by_cell\n",
+          "replace": "    stored >= rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "function": "settles_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_grouped_is_inline": {
+      "defect": "Reserves for a number on the stack.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "find": "        None => true,\n    }\n}\n\n/// How an extremum",
+          "replace": "        None => false,\n    }\n}\n\n/// How an extremum"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "function": "is_inline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_grouped_in_place": {
+      "defect": "Compares a null.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "find": "if null { InPlace::Null } else { InPlace::Compared }",
+          "replace": "if null { InPlace::Compared } else { InPlace::Compared }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "function": "in_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_grouped_leading_rows": {
+      "defect": "Gives group zero a row that is not there.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "function": "leading_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_grouped_truth_of": {
+      "defect": "Passes over a value of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "find": "        None => Truth::Refused,\n",
+          "replace": "        None => Truth::Passed,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "function": "truth_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_grouped_counted": {
+      "defect": "Stops at the largest count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "find": "{ i64::MIN } else { count + 1 }",
+          "replace": "{ i64::MAX } else { count + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/grouped/grouped_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_ordered_columns_fit": {
+      "defect": "Takes a column twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "1 <= count && count <= 16 && distinct == count",
+          "replace": "1 <= count && count <= 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "function": "columns_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_ordered_is_not_stored": {
+      "defect": "Refuses an index over the id.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    empty || (reserved && !id)\n",
+          "replace": "    empty || reserved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "function": "is_not_stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_ordered_undeclared": {
+      "defect": "Declares an index with partition columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "        Some(Undeclared::Partition)\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "function": "undeclared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_ordered_current_spec": {
+      "defect": "Writes a version that no reader knows.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "spec.push(1u8);",
+          "replace": "spec.push(2u8);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "function": "current_spec",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_ordered_is_current": {
+      "defect": "Takes every version for the current one.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    spec.len() == 1 && spec[0] == 1\n",
+          "replace": "    spec.len() == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "function": "is_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_ordered_count_byte": {
+      "defect": "Writes that a full claim has no bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "{ bounds as u8 } else { u8::MAX }",
+          "replace": "{ bounds as u8 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "function": "count_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_ordered_ends_there": {
+      "defect": "Lets one byte stand behind a claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    left == 0\n",
+          "replace": "    left <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "function": "ends_there",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_ordered_claims": {
+      "defect": "Claims to narrow without a bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    (in_order, bounds > 0)\n",
+          "replace": "    (in_order, true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "function": "claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_ordered_side": {
+      "defect": "Reads a comparison the wrong way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    } else if right {\n        Side::Right\n",
+          "replace": "    } else if right {\n        Side::Left\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "function": "side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_ordered_stays_ordered": {
+      "defect": "Forgets an earlier row without an order key.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    bounded && keyed\n",
+          "replace": "    keyed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "function": "stays_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_owner_comes_first": {
+      "defect": "Arms the timer again for the same time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "Some(next) => deadline < next,",
+          "replace": "Some(next) => deadline <= next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "comes_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_owner_micros_until": {
+      "defect": "Never waits for an expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "{ i64::MAX as u64 } else { left as u64 }",
+          "replace": "{ i64::MAX as u64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "micros_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_owner_has_come": {
+      "defect": "Misses the expiry of this microsecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "    at <= now\n",
+          "replace": "    at < now\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "has_come",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_owner_opening": {
+      "defect": "Trusts the index of an earlier incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "if known == restore { Opening::Reads } else { Opening::Seeds }",
+          "replace": "{ let _ = known; Opening::Reads }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_owner_has_ended": {
+      "defect": "Ends an entry that a version still has.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "Some(taken) => !taken,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "has_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_owner_behind": {
+      "defect": "Passes over the key that follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "    next.push(0);\n",
+          "replace": "    next.push(1);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_owner_starts_over": {
+      "defect": "Starts over without a stuck entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "    due == 0 && stuck\n",
+          "replace": "    due == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "starts_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_owner_waits_for_keepers": {
+      "defect": "Waits before the entry is due.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "Some(at) => through < at && at <= now,",
+          "replace": "Some(at) => through < at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "waits_for_keepers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_owner_is_refused_again": {
+      "defect": "Takes a lack of memory for an error of one try.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "    too_large || over_memory\n",
+          "replace": "    too_large\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "is_refused_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_owner_keeps_seat": {
+      "defect": "Keeps a seat that the head does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "        Some(same) => same,\n        None => false,\n",
+          "replace": "        Some(same) => same,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "keeps_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_refused_open_says_of": {
+      "defect": "Waits for a refusal that lasts.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "find": "    } else if lasts {\n        Says::Lasting\n",
+          "replace": "    } else if lasts {\n        Says::Passing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "function": "says_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_refused_open_may_pass": {
+      "defect": "Times a refusal that lasts.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "find": "    matches!(says, Says::Passing)\n",
+          "replace": "    matches!(says, Says::Passing | Says::Lasting)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "function": "may_pass",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_refused_open_is_told": {
+      "defect": "Tells of a database that is meant to have no writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "find": "Says::ToldElsewhere => false,",
+          "replace": "Says::ToldElsewhere => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "function": "is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_refused_open_after_roll": {
+      "defect": "Tells of a roll that kept its writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "find": "    } else if refused && !held {",
+          "replace": "    } else if refused {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "function": "after_roll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_refused_open_tells_loss": {
+      "defect": "Tells every refusal that answers the operator already.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "find": "    matches!(says, Says::Lasting) && named\n",
+          "replace": "    matches!(says, Says::Lasting)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "function": "tells_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_refused_open_stays_told": {
+      "defect": "Forgets the refused forks when the database opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "find": "    !same || fork\n",
+          "replace": "    !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "function": "stays_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_refused_open_minutes": {
+      "defect": "Counts minutes of 61 seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "find": "    seconds / 60\n",
+          "replace": "    seconds / 61\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "function": "minutes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c08_refused_open_warns_of_loss": {
+      "defect": "Warns also where the time is named.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "find": "        Some(_) => false,\n        None => true,\n",
+          "replace": "        Some(_) => true,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+          "function": "warns_of_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

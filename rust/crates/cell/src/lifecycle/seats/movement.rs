@@ -1,5 +1,10 @@
 //! Fences and hands off a writer during a pool move.
 
+#[allow(clippy::indexing_slicing, reason = "The byte comparison checks the fixed array bounds.")]
+#[path = "movement_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod movement_step;
+
 use std::convert::Infallible;
 
 use super::adopt_run::{self, Act, Told, Unfinished};
@@ -42,7 +47,30 @@ struct LeavingHead {
 
 /// The fenced `head` as the outcome of the source's half. The writer epoch is the one that the fence found.
 fn cut_of(head: &Versioned<Head>, writer_epoch: u64) -> SealOutcome {
-    SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch }
+    let (version, lsn, writer_epoch) = movement_step::sealed_cut(head.version.0, head.value.recorded().0, writer_epoch);
+    SealOutcome::Sealed { version, lsn, writer_epoch }
+}
+
+fn settlement_read(settlement: SealSettlement) -> movement_step::Settlement {
+    use movement_step::Settlement;
+    match settlement {
+        SealSettlement::Landed => Settlement::Landed,
+        SealSettlement::Moved => Settlement::Moved,
+        SealSettlement::Reprepare => Settlement::Reprepare,
+        SealSettlement::Resend => Settlement::Resend,
+        SealSettlement::Stale => Settlement::Stale,
+        SealSettlement::Superseded => Settlement::Superseded,
+    }
+}
+
+async fn selected_control(
+    log: &DatabaseLog, old: &HeadObservation, fence: &MoveFence, adopted: &HeadObservation,
+) -> Result<Option<bool>> {
+    let opened = MoveFence::open(log, adopted).await?.map(|(control, step)| (control, matches!(step, MoveStep::Adopted)));
+    let Some(candidate) = movement_step::candidate(opened) else { return Ok(None) };
+    let same = candidate.same_selection(fence);
+    let Some(control) = movement_step::matching_control(candidate, same) else { return Ok(None) };
+    Ok(Some(movement_step::same_digest(&control.selected_digest(&adopted.head)?, &fence.selected_digest(&old.head)?)))
 }
 
 impl Seats {
@@ -198,18 +226,17 @@ impl Seats {
     async fn landing(&self, adoption: &MoveAdoption<'_>, cut: u64, adopted: &HeadObservation) -> Result<Landing> {
         let MoveAdoption { log, old, fence, .. } = *adoption;
         let settlement = Next::Move { to: log.db.pool.clone() }.settle_unknown(HeadVersion(cut), &adopted.head, adopted.last_seal);
-        Ok(match settlement {
-            SealSettlement::Landed => {
-                let selected = matches!(MoveFence::open(log, adopted).await?, Some((ref opened, MoveStep::Adopted))
-                    if opened.same_selection(fence)
-                        && opened.selected_digest(&adopted.head)? == fence.selected_digest(&old.head)?);
-                // Annex writes since the seal may have replaced the selected control: only the exact successor read
-                // as it was sealed names another Move.
-                Landing::Seal { selected, exact: adopted.head.version.0 == cut + 1 }
+        use movement_step::Review;
+        match movement_step::settlement(settlement_read(settlement)) {
+            Review::Control => {
+                let digest = selected_control(log, old, fence, adopted).await?;
+                // Later annex writes can replace the selected control without changing the last seal.
+                let (selected, exact) = movement_step::seal_evidence(cut, adopted.head.version.0, digest);
+                Ok(Landing::Seal { selected, exact })
             }
-            SealSettlement::Moved | SealSettlement::Reprepare => Landing::Another,
-            SealSettlement::Resend | SealSettlement::Stale | SealSettlement::Superseded => Landing::Unclear,
-        })
+            Review::Another => Ok(Landing::Another),
+            Review::Unclear => Ok(Landing::Unclear),
+        }
     }
 
     /// Arms in the destination what the `adopted` head owes. The route is published, and the move taken off the head, only
@@ -217,11 +244,11 @@ impl Seats {
     async fn stage_moved_dues(
         &self, guard: &MoveGuard<'_>, id: uuid::Uuid, destination: &DatabaseLog, adopted: &Versioned<Head>,
     ) -> Result<()> {
-        let rtdb_log::deadline::RowDeadlineHead::Open(roots) =
-            rtdb_log::deadline::RowDeadlineHead::from_head(adopted).map_err(log_error)?
-        else {
-            return Err(log_error(Refusal::InvalidBasis));
+        let open = match rtdb_log::deadline::RowDeadlineHead::from_head(adopted).map_err(log_error)? {
+            rtdb_log::deadline::RowDeadlineHead::Open(roots) => Some(roots),
+            rtdb_log::deadline::RowDeadlineHead::Frozen { .. } | rtdb_log::deadline::RowDeadlineHead::Gone => None,
         };
+        let roots = movement_step::deadline_roots(open).map_err(|()| log_error(Refusal::InvalidBasis))?;
         let head = AdoptedHead::new(destination, id);
         // The move froze the head and parked it at a complete checkpoint, so its newest root holds all that it owes.
         let reader = self.databases.reader_database(DatabaseId::from(guard.database().0)).await?;

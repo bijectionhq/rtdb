@@ -1,3 +1,7 @@
+#[path = "trace_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod trace_step;
+
 mod cursor_metrics;
 
 pub(crate) use self::cursor_metrics::CursorPull;
@@ -28,7 +32,7 @@ impl QueryTrace {
 }
 impl Drop for QueryTrace {
     fn drop(&mut self) {
-        self.span.attribute("query.peak_memory_bytes", TraceValue::Unsigned(self.memory.peak_bytes() as u64));
+        self.span.attribute("query.peak_memory_bytes", TraceValue::Unsigned(trace_step::peak(self.memory.peak_bytes())));
         self.span.attribute("query.spill_region_peak_bytes", TraceValue::Unsigned(self.spill.peak_bytes()));
     }
 }
@@ -43,22 +47,23 @@ impl CursorTrace {
     pub fn new(context: &Arc<QueryContext>, kind: &'static str, name: &str, pages: bool) -> Option<Self> {
         let tracer = context.tracing.query_tracer()?.clone();
         let parent = context.tracing.parent?;
-        let reservation = context.memory.reserve(name.len().checked_add(2048)?).ok()?;
+        let reservation = context.memory.reserve(trace_step::cursor_bytes(name.len())?).ok()?;
         Some(Self { tracer, parent, name: name.into(), kind, span: None, started: false, timing: CursorTiming::new(Arc::clone(context.catalog.monotonic())), pages,
-            operator_memory: context.operator_root.as_ref().map(|_| Arc::clone(&context.memory)), _reservation: reservation, join_evidence: None })
+            operator_memory: trace_step::operator_budget(context.operator_root.as_ref()).then(|| Arc::clone(&context.memory)), _reservation: reservation, join_evidence: None })
     }
     pub fn start(&mut self) {
-        if !self.started {
-            self.started = true;
+        let (started, open) = trace_step::start_span(self.started);
+        self.started = started;
+        if open {
             self.span = self.tracer.start(Some(self.parent), &self.name, &[("cursor.type", TraceValue::Text(self.kind))]);
-            if let (Some(span), Some(evidence)) = (&mut self.span, self.join_evidence) {
-                span.attribute("cursor.join.build_side", TraceValue::Text(if evidence.build_left { "left" } else { "right" }));
+            if let Some((span, evidence)) = trace_step::attribute_target(self.span.as_mut(), self.join_evidence) {
+                let side = trace_step::build_side(evidence.build_left, "left", "right");
+                span.attribute("cursor.join.build_side", TraceValue::Text(side));
                 span.attribute("cursor.join.build_reason", TraceValue::Text(evidence.reason.as_str()));
-                if let Some(rows) = evidence.build_rows {
-                    span.attribute("cursor.join.estimated_build_rows", TraceValue::Unsigned(rows));
-                }
-                if let Some(rows) = evidence.probe_rows {
-                    span.attribute("cursor.join.estimated_probe_rows", TraceValue::Unsigned(rows));
+                let estimates = trace_step::estimates(evidence.build_rows, evidence.probe_rows);
+                let keys = ["cursor.join.estimated_build_rows", "cursor.join.estimated_probe_rows"];
+                for (key, estimate) in keys.into_iter().zip(estimates) {
+                    if let Some(rows) = estimate { span.attribute(key, TraceValue::Unsigned(rows)); }
                 }
             }
         }
@@ -76,7 +81,7 @@ impl Drop for CursorTrace {
         if let Some(span) = &mut self.span {
             self.timing.record_attributes(span.as_mut(), self.pages);
             if let Some(memory) = &self.operator_memory {
-                OperatorCounter::PeakMemoryBytes.record(span.as_mut(), memory.peak_bytes() as u64);
+                OperatorCounter::PeakMemoryBytes.record(span.as_mut(), trace_step::peak(memory.peak_bytes()));
             }
         }
     }
@@ -84,8 +89,8 @@ impl Drop for CursorTrace {
 pub(crate) fn operator_trace(physical: &PhysicalNode, context: &Arc<QueryContext>) -> Option<CursorTrace> {
     if !operator_evidence_enabled(context) { return None; }
     let kind = physical.operator().name();
-    let extra = match physical.operator() { PhysicalOperator::Scan { scan, .. } => scan.table.name.table.schema.len().saturating_add(scan.table.name.table.table.len()), _ => 0 };
-    let _name = context.memory.reserve(extra.saturating_add(1024)).ok()?;
+    let extra = match physical.operator() { PhysicalOperator::Scan { scan, .. } => trace_step::scan_bytes(scan.table.name.table.schema.len(), scan.table.name.table.table.len()), _ => 0 };
+    let _name = context.memory.reserve(trace_step::name_bytes(extra)).ok()?;
     let name = match physical.operator() { PhysicalOperator::Scan { scan, .. } => format!("query.cursor.scan.{}.{}", scan.table.name.table.schema, scan.table.name.table.table), _ => format!("query.cursor.{kind}") };
     let mut trace = CursorTrace::new(context, kind, &name, true)?;
     if let PhysicalOperator::Join { evidence, .. } = physical.operator() { trace.join_evidence = evidence; }
@@ -121,7 +126,8 @@ impl rtdb_columnar::BatchCursor for TracedBatches {
         self.trace.start();
         let started = self.trace.pull();
         let result = self.input().next_batch().await;
-        if let Ok(batch) = &result { self.trace.completed(started, batch.as_ref().map(|batch| batch.len)); }
+        let rows = result.as_ref().map(|batch| batch.as_ref().map(|batch| batch.len));
+        if let Some(rows) = trace_step::pull_rows(rows) { self.trace.completed(started, rows); }
         result
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
@@ -134,7 +140,7 @@ impl rtdb_columnar::BatchCursor for TracedBatches {
 impl Drop for TracedBatches {
     fn drop(&mut self) {
         self.input = None;
-        if let (Some(node), Some(span)) = (&self.node, &mut self.trace.span) {
+        if let Some((span, node)) = trace_step::attribute_target(self.trace.span.as_mut(), self.node.as_ref()) {
             node.write_trace_attributes(span.as_mut());
         }
     }

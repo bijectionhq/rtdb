@@ -1,3 +1,7 @@
+#[path = "schema_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod schema_step;
+
 use rtdb_value::ordered::{OrderedSet, StructFields};
 use std::sync::Arc;
 
@@ -19,94 +23,122 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
     match logical {
         LogicalType::Nothing => Ok(Field::new(name, DataType::Null, false)),
         LogicalType::Null => Ok(Field::new(name, DataType::Null, true)),
-        LogicalType::Maybe(value) => {
-            let field = to_field(name, value)?;
-            if matches!(field.data_type(), DataType::Union(_, _)) {
-                let mut legs = value.legs();
-                legs.insert(LogicalType::Null);
-                return to_field(field.name(), &LogicalType::from_legs(legs));
-            }
-            if let LogicalType::RunEndEncoded { width, value } = value.as_ref() {
-                return to_field(field.name(), &LogicalType::RunEndEncoded {
-                    width: *width,
-                    value: Box::new(value.as_ref().clone().maybe()),
-                });
-            }
-            Ok(field.with_nullable(true))
-        }
-        LogicalType::RunEndEncoded { width, value } => {
-            if matches!(value.as_ref(), LogicalType::Null | LogicalType::Nothing | LogicalType::RunEndEncoded { .. }) {
-                return Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Null, bottom, and nested run-end layouts cannot be run-end encoded"));
-            }
-            let run_ends = Arc::new(Field::new("run_ends", match width {
-                RunEndWidth::I16 => DataType::Int16,
-                RunEndWidth::I32 => DataType::Int32,
-                RunEndWidth::I64 => DataType::Int64,
-            }, false));
-            Ok(Field::new(name, DataType::RunEndEncoded(run_ends, Arc::new(to_field("values", value)?)), false))
-        }
-        LogicalType::Union(legs) => {
-            let legs = legs.iter().filter(|t| !matches!(t, LogicalType::Nothing)).collect::<Vec<_>>();
-            if legs.len() > 127 {
-                return Err(Anomaly::from_code(crate::errors::TOO_MANY_UNION_LEGS, "Arrow unions support at most 127 XTDB legs"));
-            }
-            let non_null = legs.iter().filter(|t| !matches!(t, LogicalType::Null)).collect::<Vec<_>>();
-            if non_null.len() <= 1 {
-                let normalized = LogicalType::from_legs(legs.into_iter().cloned());
-                return to_field(name, &normalized);
-            }
-            let fields = legs.iter().map(|leg| {
-                if !leg.is_unencoded() {
-                    return Err(Anomaly::from_code(crate::errors::ENCODED_UNION_LEG, "Union legs must be plain at every depth"));
-                }
-                if matches!(leg, LogicalType::Union(_) | LogicalType::Maybe(_)) {
-                    return Err(Anomaly::from_code(crate::errors::NON_MONOMORPHIC_LEG, "A union child must be monomorphic"));
-                }
-                Ok(Arc::new(to_field(leg_name(leg)?, leg)?))
-            }).collect::<Result<Vec<_>>>()?;
-            let ids = (0..fields.len()).map(|i| i as i8);
-            let union = UnionFields::try_new(ids, fields).map_err(super::arrow_error)?;
-            // Arrow checks the field's nullability when the union is a list or struct child.
-            let nullable = non_null.len() != legs.len();
-            Ok(Field::new(name, DataType::Union(union, UnionMode::Dense), nullable))
-        }
+        LogicalType::Maybe(value) => nullable_field(name, value),
+        LogicalType::RunEndEncoded { width, value } => run_field(name, *width, value),
+        LogicalType::Union(legs) => union_field(name, legs),
         LogicalType::Struct(children) => {
             let fields = children.iter().map(|(name, ty)| to_field(name, ty).map(Arc::new)).collect::<Result<Vec<_>>>()?;
             Ok(Field::new(name, DataType::Struct(Fields::from(fields)), false))
         }
-        LogicalType::List { kind, element } => {
-            let child_name = if matches!(kind, ListKind::Map { .. }) { "entries" } else { "$data$" };
-            let child = Arc::new(to_field(child_name, element)?);
-            let (data_type, extension) = match kind {
-                ListKind::List => (DataType::List(child), None),
-                ListKind::Set => (DataType::List(child), Some(ExtensionType::Set)),
-                ListKind::FixedSizeList(n) if *n >= 0 => (DataType::FixedSizeList(child, *n), None),
-                ListKind::FixedSizeList(_) => return Err(Anomaly::from_code(crate::errors::LIST_SIZE, "Fixed-size list length must be nonnegative")),
-                ListKind::TimestampTzRange => (DataType::FixedSizeList(child, 2), Some(ExtensionType::TimestampTzRange)),
-                ListKind::Map { sorted } => {
-                    // A dense union retains its null leg so value admission can report a null key.
-                    // Arrow's map entries still require the key field itself to be non-nullable.
-                    let child = if let DataType::Struct(fields) = child.data_type()
-                        && let [key, value] = fields.as_ref()
-                        && key.is_nullable() && matches!(key.data_type(), DataType::Union(_, UnionMode::Dense))
-                    {
-                        let key = Arc::new(key.as_ref().clone().with_nullable(false));
-                        Arc::new(child.as_ref().clone().with_data_type(DataType::Struct(vec![key, Arc::clone(value)].into())))
-                    } else {
-                        child
-                    };
-                    validate_map_entries(&child)?;
-                    (DataType::Map(child, *sorted), None)
-                }
-            };
-            Ok(with_extension(Field::new(name, data_type, false), extension))
-        }
-        LogicalType::Scalar(scalar) => {
-            let (data_type, extension) = scalar_layout(scalar)?;
-            let field = with_extension(Field::new(name, data_type, false), extension);
-            match scalar { ScalarType::Decimal { precision, scale, bit_width } => rtdb_value::decimal_arrow::with_decimal_parameters(field, rtdb_value::decimal_arrow::DecimalParameters { precision: *precision, scale: *scale, bit_width: *bit_width }), _ => Ok(field) }
-        }
+        LogicalType::List { kind, element } => list_field(name, kind, element),
+        LogicalType::Scalar(scalar) => scalar_field(name, scalar),
     }
+}
+
+fn scalar_field(name: String, scalar: &ScalarType) -> Result<Field> {
+    let (data_type, extension) = scalar_layout(scalar)?;
+    let field = with_extension(Field::new(name, data_type, false), extension);
+    let ScalarType::Decimal { precision, scale, bit_width } = scalar else { return Ok(field) };
+    rtdb_value::decimal_arrow::with_decimal_parameters(field, rtdb_value::decimal_arrow::DecimalParameters {
+        precision: *precision, scale: *scale, bit_width: *bit_width,
+    })
+}
+
+fn nullable_field(name: String, value: &LogicalType) -> Result<Field> {
+    let field = to_field(name, value)?;
+    if matches!(field.data_type(), DataType::Union(_, _)) {
+        let mut legs = value.legs();
+        legs.insert(LogicalType::Null);
+        return to_field(field.name(), &LogicalType::from_legs(legs));
+    }
+    if let LogicalType::RunEndEncoded { width, value } = value {
+        return to_field(field.name(), &LogicalType::RunEndEncoded {
+            width: *width,
+            value: Box::new(value.as_ref().clone().maybe()),
+        });
+    }
+    Ok(field.with_nullable(true))
+}
+
+fn run_field(name: String, width: RunEndWidth, value: &LogicalType) -> Result<Field> {
+    if !run_value(value) {
+        return Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Null, bottom, and nested run-end layouts cannot be run-end encoded"));
+    }
+    let run_ends = Arc::new(Field::new("run_ends", match width {
+        RunEndWidth::I16 => DataType::Int16,
+        RunEndWidth::I32 => DataType::Int32,
+        RunEndWidth::I64 => DataType::Int64,
+    }, false));
+    Ok(Field::new(name, DataType::RunEndEncoded(run_ends, Arc::new(to_field("values", value)?)), false))
+}
+
+fn union_field(name: String, legs: &OrderedSet<LogicalType>) -> Result<Field> {
+    let legs = legs.iter().filter(|t| !matches!(t, LogicalType::Nothing)).collect::<Vec<_>>();
+    if !schema_step::union_fits(legs.len()) {
+        return Err(Anomaly::from_code(crate::errors::TOO_MANY_UNION_LEGS, "Arrow unions support at most 127 XTDB legs"));
+    }
+    let non_null = legs.iter().filter(|t| !matches!(t, LogicalType::Null)).count();
+    if !schema_step::needs_union(non_null) {
+        let normalized = LogicalType::from_legs(legs.into_iter().cloned());
+        return to_field(name, &normalized);
+    }
+    let fields = legs.iter().map(|leg| union_child(leg)).collect::<Result<Vec<_>>>()?;
+    let ids = (0..fields.len()).map(|i| i as i8);
+    let union = UnionFields::try_new(ids, fields).map_err(super::arrow_error)?;
+    // Arrow checks the field's nullability when the union is a list or struct child.
+    let nullable = schema_step::null_leg(legs.len(), non_null);
+    Ok(Field::new(name, DataType::Union(union, UnionMode::Dense), nullable))
+}
+
+fn list_field(name: String, kind: &ListKind, element: &LogicalType) -> Result<Field> {
+    let child_name = if matches!(kind, ListKind::Map { .. }) { "entries" } else { "$data$" };
+    let child = Arc::new(to_field(child_name, element)?);
+    let (data_type, extension) = list_layout(kind, child)?;
+    Ok(with_extension(Field::new(name, data_type, false), extension))
+}
+
+fn list_layout(kind: &ListKind, child: Arc<Field>) -> Result<(DataType, Option<ExtensionType>)> {
+    Ok(match kind {
+        ListKind::List => (DataType::List(child), None),
+        ListKind::Set => (DataType::List(child), Some(ExtensionType::Set)),
+        ListKind::FixedSizeList(n) if schema_step::valid_list_size(*n) => (DataType::FixedSizeList(child, *n), None),
+        ListKind::FixedSizeList(_) => return Err(Anomaly::from_code(crate::errors::LIST_SIZE, "Fixed-size list length must be nonnegative")),
+        ListKind::TimestampTzRange => (DataType::FixedSizeList(child, 2), Some(ExtensionType::TimestampTzRange)),
+        ListKind::Map { sorted } => (DataType::Map(map_entries(child)?, *sorted), None),
+    })
+}
+
+fn map_entries(child: Arc<Field>) -> Result<Arc<Field>> {
+    // A dense union retains its null leg so value admission can report a null key.
+    // Arrow's map entries still require the key field itself to be non-nullable.
+    let child = if let DataType::Struct(fields) = child.data_type()
+        && let [key, value] = fields.as_ref()
+        && schema_step::clear_key_nullability(key.is_nullable(), matches!(key.data_type(), DataType::Union(_, UnionMode::Dense)))
+    {
+        let key = Arc::new(key.as_ref().clone().with_nullable(false));
+        Arc::new(child.as_ref().clone().with_data_type(DataType::Struct(vec![key, Arc::clone(value)].into())))
+    } else {
+        child
+    };
+    validate_map_entries(&child)?;
+    Ok(child)
+}
+
+fn union_child(leg: &LogicalType) -> Result<Arc<Field>> {
+    if !leg.is_unencoded() {
+        return Err(Anomaly::from_code(crate::errors::ENCODED_UNION_LEG, "Union legs must be plain at every depth"));
+    }
+    if matches!(leg, LogicalType::Union(_) | LogicalType::Maybe(_)) {
+        return Err(Anomaly::from_code(crate::errors::NON_MONOMORPHIC_LEG, "A union child must be monomorphic"));
+    }
+    Ok(Arc::new(to_field(leg_name(leg)?, leg)?))
+}
+
+fn run_value(value: &LogicalType) -> bool {
+    schema_step::run_value(
+        matches!(value, LogicalType::Null | LogicalType::Nothing),
+        matches!(value, LogicalType::RunEndEncoded { .. }),
+    )
 }
 
 fn with_extension(field: Field, extension: Option<ExtensionType>) -> Field {
@@ -136,6 +168,12 @@ fn arrow_type(kind: ColumnKind, zone: Option<&str>) -> Option<DataType> {
         ColumnKind::Int16 => DataType::Int16,
         ColumnKind::Int32 => DataType::Int32,
         ColumnKind::Int64 => DataType::Int64,
+        _ => return unsigned_or_float(kind, zone),
+    })
+}
+
+fn unsigned_or_float(kind: ColumnKind, zone: Option<&str>) -> Option<DataType> {
+    Some(match kind {
         ColumnKind::UInt8 => DataType::UInt8,
         ColumnKind::UInt16 => DataType::UInt16,
         ColumnKind::UInt32 => DataType::UInt32,
@@ -143,26 +181,42 @@ fn arrow_type(kind: ColumnKind, zone: Option<&str>) -> Option<DataType> {
         ColumnKind::Float16 => DataType::Float16,
         ColumnKind::Float32 => DataType::Float32,
         ColumnKind::Float64 => DataType::Float64,
+        _ => return byte_or_decimal(kind, zone),
+    })
+}
+
+fn byte_or_decimal(kind: ColumnKind, zone: Option<&str>) -> Option<DataType> {
+    Some(match kind {
         ColumnKind::Utf8 => DataType::Utf8,
         ColumnKind::Binary => DataType::Binary,
-        ColumnKind::FixedSizeBinary(size) => DataType::FixedSizeBinary(i32::try_from(size).ok()?),
+        ColumnKind::FixedSizeBinary(size) => DataType::FixedSizeBinary(schema_step::binary_width(size)?),
         ColumnKind::Decimal32(precision, scale) => DataType::Decimal32(precision, scale),
         ColumnKind::Decimal64(precision, scale) => DataType::Decimal64(precision, scale),
         ColumnKind::Decimal128(precision, scale) => DataType::Decimal128(precision, scale),
         ColumnKind::Decimal256(precision, scale) => DataType::Decimal256(precision, scale),
+        _ => return temporal_type(kind, zone),
+    })
+}
+
+fn temporal_type(kind: ColumnKind, zone: Option<&str>) -> Option<DataType> {
+    Some(match kind {
         ColumnKind::Date32 => DataType::Date32,
         ColumnKind::Date64 => DataType::Date64,
         ColumnKind::Time32(unit) => DataType::Time32(arrow_unit(unit)),
         ColumnKind::Time64(unit) => DataType::Time64(arrow_unit(unit)),
         ColumnKind::Timestamp { unit, .. } => DataType::Timestamp(arrow_unit(unit), zone.map(Arc::from)),
         ColumnKind::Duration(unit) => DataType::Duration(arrow_unit(unit)),
-        ColumnKind::Interval(unit) => DataType::Interval(match unit {
-            column_type::IntervalUnit::YearMonth => arrow_schema::IntervalUnit::YearMonth,
-            column_type::IntervalUnit::DayTime => arrow_schema::IntervalUnit::DayTime,
-            column_type::IntervalUnit::MonthDayNano => arrow_schema::IntervalUnit::MonthDayNano,
-        }),
+        ColumnKind::Interval(unit) => DataType::Interval(arrow_interval(unit)),
         _ => return None,
     })
+}
+
+fn arrow_interval(unit: column_type::IntervalUnit) -> arrow_schema::IntervalUnit {
+    match unit {
+        column_type::IntervalUnit::YearMonth => arrow_schema::IntervalUnit::YearMonth,
+        column_type::IntervalUnit::DayTime => arrow_schema::IntervalUnit::DayTime,
+        column_type::IntervalUnit::MonthDayNano => arrow_schema::IntervalUnit::MonthDayNano,
+    }
 }
 
 fn scalar_layout(scalar: &ScalarType) -> Result<(DataType, Option<ExtensionType>)> {
@@ -201,8 +255,8 @@ pub(crate) fn run_width(ends: &DataType) -> Option<RunEndWidth> {
 
 fn validate_map_entries(field: &Field) -> Result<()> {
     match field.data_type() {
-        DataType::Struct(children) if !field.is_nullable() && matches!(children.iter().as_slice(),
-            [key, value] if key.name() == "key" && value.name() == "value" && !key.is_nullable()) => Ok(()),
+        DataType::Struct(children) if matches!(children.iter().as_slice(),
+            [key, value] if schema_step::map_layout(field.is_nullable(), key.is_nullable(), key.name(), value.name())) => Ok(()),
         _ => Err(Anomaly::from_code(crate::errors::MAP_ENTRIES, "Map entries must be a non-null struct with a non-null key followed by value")),
     }
 }
@@ -234,91 +288,116 @@ fn extension_layout_error(name: &str) -> Anomaly {
 pub(crate) fn numeric_field_matches(field: &Field, logical: &LogicalType) -> Result<bool> {
     let DataType::Union(fields, UnionMode::Dense) = field.data_type() else {
         let ty = plain_field_type(field)?;
-        return Ok(if field.is_nullable() && ty != LogicalType::Null {
+        return Ok(if schema_step::wrap_nullable(field.is_nullable(), ty == LogicalType::Null) {
             matches!(logical, LogicalType::Maybe(inner) if **inner == ty)
         } else {
             *logical == ty
         });
     };
+    numeric_union(field.is_nullable(), fields, logical)
+}
+
+fn numeric_union(field_nullable: bool, fields: &UnionFields, logical: &LogicalType) -> Result<bool> {
     let (value, nullable) = match logical {
         LogicalType::Null => (None, true),
         LogicalType::Maybe(inner) => (Some(inner.as_ref()), true),
         LogicalType::Union(legs) => {
             let nullable = legs.contains(&LogicalType::Null);
-            if legs.len() - usize::from(nullable) < 2 { return Ok(false); }
+            if !schema_step::needs_union(schema_step::non_null_count(legs.len(), nullable)) { return Ok(false); }
             (None, nullable)
         }
         ty => (Some(ty), false),
     };
-    let mut seen_null = field.is_nullable() || fields.is_empty();
+    let expected = match logical {
+        LogicalType::Union(legs) => schema_step::non_null_count(legs.len(), nullable),
+        _ => usize::from(value.is_some()),
+    };
+    let seen_null = schema_step::initial_null(field_nullable, fields.is_empty());
+    check_children(fields, logical, value, seen_null, nullable, expected)
+}
+
+fn check_children(
+    fields: &UnionFields, logical: &LogicalType, value: Option<&LogicalType>,
+    mut seen_null: bool, nullable: bool, expected: usize,
+) -> Result<bool> {
     let mut seen = [false; 129];
     let mut distinct = 0;
     for (_, child) in fields.iter() {
         let ty = plain_field_type(child)?;
         seen_null |= child.is_nullable();
         if ty == LogicalType::Null { continue; }
-        let index = match logical {
-            LogicalType::Union(legs) => legs.get_index_of(&ty),
-            _ => (value == Some(&ty)).then_some(0),
-        };
+        let index = leg_index(logical, value, &ty);
         let Some(present) = index.and_then(|index| seen.get_mut(index)) else { return Ok(false); };
         if !*present {
             *present = true;
             distinct += 1;
         }
     }
-    let expected = match logical {
-        LogicalType::Union(legs) => legs.len() - usize::from(nullable),
-        _ => usize::from(value.is_some()),
-    };
-    Ok(nullable == seen_null && distinct == expected)
+    Ok(schema_step::same_legs(nullable, seen_null, distinct, expected))
+}
+
+fn leg_index(logical: &LogicalType, value: Option<&LogicalType>, ty: &LogicalType) -> Option<usize> {
+    match logical {
+        LogicalType::Union(legs) => legs.get_index_of(ty),
+        _ => (value == Some(ty)).then_some(0),
+    }
 }
 
 fn plain_field_type(field: &Field) -> Result<LogicalType> {
     use DataType::*;
     if let Some((kind, child)) = list_of(field.data_type(), None) {
-        if matches!(kind, ListKind::Map { .. }) { validate_map_entries(child)?; }
-        return Ok(LogicalType::List { kind, element: Box::new(from_field(child)?) });
+        return list_type(kind, child);
     }
     Ok(match field.data_type() {
         Null => if field.is_nullable() { LogicalType::Null } else { LogicalType::Nothing },
-        Struct(children) => {
-            let mut fields = StructFields::new();
-            for child in children {
-                if fields.insert(child.name().clone(), from_field(child)?).is_some() {
-                    return Err(Anomaly::from_code(crate::errors::DUPLICATE_STRUCT_FIELD, format!("Duplicate struct field {}", child.name())));
-                }
-            }
-            LogicalType::Struct(fields)
-        }
-        Union(children, UnionMode::Dense) => {
-            let mut legs = OrderedSet::new();
-            for (_, child) in children.iter() {
-                let leg = from_field(child)?;
-                if !leg.is_unencoded() {
-                    return Err(Anomaly::from_code(crate::errors::ENCODED_UNION_LEG, "Union legs must be plain at every depth"));
-                }
-                legs.extend(leg.legs());
-            }
-            LogicalType::from_legs(legs)
-        }
-        RunEndEncoded(run_ends, values) => {
-            let width = run_width(run_ends.data_type()).ok_or_else(||
-                Anomaly::from_code(crate::errors::RUN_END_WIDTH, "Run ends must have type i16, i32, or i64"))?;
-            if run_ends.is_nullable() || run_ends.name() != "run_ends" || values.name() != "values" || field.is_nullable() {
-                return Err(Anomaly::from_code(crate::errors::RUN_END_FIELDS, "Run-end layout requires non-null run_ends and its values field"));
-            }
-            let value = from_field(values)?;
-            if matches!(value, LogicalType::Null | LogicalType::Nothing | LogicalType::RunEndEncoded { .. }) {
-                return Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Invalid run-end value type"));
-            }
-            LogicalType::RunEndEncoded { width, value: Box::new(value) }
-        }
+        Struct(children) => struct_type(children)?,
+        Union(children, UnionMode::Dense) => union_type(children)?,
+        RunEndEncoded(run_ends, values) => run_type(field, run_ends, values)?,
         other => LogicalType::Scalar(column_scalar(field, None)?.ok_or_else(|| match other {
             FixedSizeBinary(_) | Time32(_) | Time64(_) => Anomaly::from_code(rtdb_value::errors::INVALID_TYPE, format!("Invalid scalar type: {other:?}")),
             _ => Anomaly::from_code(crate::errors::ARROW_TYPE, format!("Unsupported XTDB Arrow type: {other:?}")),
         })?),
     })
+}
+
+fn list_type(kind: ListKind, child: &Field) -> Result<LogicalType> {
+    if matches!(kind, ListKind::Map { .. }) { validate_map_entries(child)?; }
+    Ok(LogicalType::List { kind, element: Box::new(from_field(child)?) })
+}
+
+fn struct_type(children: &Fields) -> Result<LogicalType> {
+    let mut fields = StructFields::new();
+    for child in children {
+        if fields.insert(child.name().clone(), from_field(child)?).is_some() {
+            return Err(Anomaly::from_code(crate::errors::DUPLICATE_STRUCT_FIELD, format!("Duplicate struct field {}", child.name())));
+        }
+    }
+    Ok(LogicalType::Struct(fields))
+}
+
+fn union_type(children: &UnionFields) -> Result<LogicalType> {
+    let mut legs = OrderedSet::new();
+    for (_, child) in children.iter() {
+        let leg = from_field(child)?;
+        if !leg.is_unencoded() {
+            return Err(Anomaly::from_code(crate::errors::ENCODED_UNION_LEG, "Union legs must be plain at every depth"));
+        }
+        legs.extend(leg.legs());
+    }
+    Ok(LogicalType::from_legs(legs))
+}
+
+fn run_type(field: &Field, run_ends: &Field, values: &Field) -> Result<LogicalType> {
+    let width = run_width(run_ends.data_type()).ok_or_else(||
+        Anomaly::from_code(crate::errors::RUN_END_WIDTH, "Run ends must have type i16, i32, or i64"))?;
+    if !schema_step::run_layout(field.is_nullable(), run_ends.is_nullable(), run_ends.name(), values.name()) {
+        return Err(Anomaly::from_code(crate::errors::RUN_END_FIELDS, "Run-end layout requires non-null run_ends and its values field"));
+    }
+    let value = from_field(values)?;
+    if !run_value(&value) {
+        return Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Invalid run-end value type"));
+    }
+    Ok(LogicalType::RunEndEncoded { width, value: Box::new(value) })
 }
 
 fn unit_name(unit: TimeUnit) -> &'static str {
@@ -328,36 +407,72 @@ fn unit_name(unit: TimeUnit) -> &'static str {
 /// Returns the JVM ArrowTypes.toLeg spelling for a monomorphic logical type.
 pub fn leg_name(logical: &LogicalType) -> Result<String> {
     let name = match logical {
-        LogicalType::Null => "null".to_owned(),
-        LogicalType::Struct(_) => "struct".to_owned(),
-        LogicalType::List { kind, .. } => match kind {
-            ListKind::List => "list".to_owned(), ListKind::Set => "set".to_owned(),
-            ListKind::Map { sorted: true } => "map-sorted".to_owned(),
-            ListKind::Map { sorted: false } => "map-unsorted".to_owned(),
-            ListKind::FixedSizeList(n) => format!("fixed-size-list-{n}"),
-            ListKind::TimestampTzRange => "tstz-range".to_owned(),
-        },
-        LogicalType::Scalar(scalar) => match scalar {
-            ScalarType::Bool => "bool".to_owned(),
-            ScalarType::I8 => "i8".to_owned(), ScalarType::I16 => "i16".to_owned(), ScalarType::I32 => "i32".to_owned(), ScalarType::I64 => "i64".to_owned(),
-            ScalarType::U8 => "u8".to_owned(), ScalarType::U16 => "u16".to_owned(), ScalarType::U32 => "u32".to_owned(), ScalarType::U64 => "u64".to_owned(),
-            ScalarType::F16 => "f16".to_owned(), ScalarType::F32 => "f32".to_owned(), ScalarType::F64 => "f64".to_owned(),
-            ScalarType::Utf8 => "utf8".to_owned(), ScalarType::Binary => "binary".to_owned(),
-            ScalarType::FixedSizeBinary(n) => format!("fixed-size-binary-{n}"),
-            ScalarType::Decimal { precision, scale, bit_width } => format!("decimal-{precision}-{scale}-{bit_width}"),
-            ScalarType::DateDay => "date-day".to_owned(), ScalarType::DateMilli => "date-milli".to_owned(),
-            ScalarType::Time { unit, .. } => format!("time-local-{}", unit_name(*unit)),
-            ScalarType::Timestamp { unit, timezone: None } => format!("timestamp-local-{}", unit_name(*unit)),
-            ScalarType::Timestamp { unit, timezone: Some(zone) } => format!("timestamp-tz-{}-{}", unit_name(*unit), zone.to_lowercase().replace(['/', ':'], "_")),
-            ScalarType::Duration(unit) => format!("duration-{}", unit_name(*unit)),
-            ScalarType::Interval(unit) => format!("interval-{}", match unit { IntervalUnit::YearMonth => "year-month", IntervalUnit::DayTime => "day-time", IntervalUnit::MonthDayNano => "month-day-nano" }),
-            ScalarType::IntervalMonthDayMicro => "interval-month-day-micro".to_owned(),
-            ScalarType::Keyword => "keyword".to_owned(), ScalarType::Uuid => "uuid".to_owned(), ScalarType::Uri => "uri".to_owned(),
-            ScalarType::Oid => "oid".to_owned(), ScalarType::RegClass => "regclass".to_owned(), ScalarType::RegProc => "regproc".to_owned(),
-        },
-        _ => return Err(Anomaly::from_code(crate::errors::NON_MONOMORPHIC_LEG, "Union leg naming requires a plain monomorphic type")),
+        LogicalType::Null => Some("null".to_owned()),
+        LogicalType::Struct(_) => Some("struct".to_owned()),
+        LogicalType::List { kind, .. } => Some(list_name(kind)),
+        LogicalType::Scalar(scalar) => integer_name(scalar).or_else(|| scalar_name(scalar))
+            .or_else(|| temporal_name(scalar)).or_else(|| extension_name(scalar)),
+        LogicalType::Nothing | LogicalType::Maybe(_) | LogicalType::Union(_) | LogicalType::RunEndEncoded { .. } => None,
     };
-    Ok(name)
+    name.ok_or_else(|| Anomaly::from_code(crate::errors::NON_MONOMORPHIC_LEG, "Union leg naming requires a plain monomorphic type"))
+}
+
+fn list_name(kind: &ListKind) -> String {
+    match kind {
+        ListKind::List => "list".to_owned(), ListKind::Set => "set".to_owned(),
+        ListKind::Map { sorted: true } => "map-sorted".to_owned(),
+        ListKind::Map { sorted: false } => "map-unsorted".to_owned(),
+        ListKind::FixedSizeList(n) => format!("fixed-size-list-{n}"),
+        ListKind::TimestampTzRange => "tstz-range".to_owned(),
+    }
+}
+
+fn integer_name(scalar: &ScalarType) -> Option<String> {
+    Some(match scalar {
+        ScalarType::I8 => "i8".to_owned(), ScalarType::I16 => "i16".to_owned(), ScalarType::I32 => "i32".to_owned(), ScalarType::I64 => "i64".to_owned(),
+        ScalarType::U8 => "u8".to_owned(), ScalarType::U16 => "u16".to_owned(), ScalarType::U32 => "u32".to_owned(), ScalarType::U64 => "u64".to_owned(),
+        _ => return None,
+    })
+}
+
+fn scalar_name(scalar: &ScalarType) -> Option<String> {
+    Some(match scalar {
+        ScalarType::Bool => "bool".to_owned(),
+        ScalarType::F16 => "f16".to_owned(), ScalarType::F32 => "f32".to_owned(), ScalarType::F64 => "f64".to_owned(),
+        ScalarType::Utf8 => "utf8".to_owned(), ScalarType::Binary => "binary".to_owned(),
+        ScalarType::FixedSizeBinary(n) => format!("fixed-size-binary-{n}"),
+        ScalarType::Decimal { precision, scale, bit_width } => format!("decimal-{precision}-{scale}-{bit_width}"),
+        _ => return None,
+    })
+}
+
+fn temporal_name(scalar: &ScalarType) -> Option<String> {
+    Some(match scalar {
+        ScalarType::DateDay => "date-day".to_owned(), ScalarType::DateMilli => "date-milli".to_owned(),
+        ScalarType::Time { unit, .. } => format!("time-local-{}", unit_name(*unit)),
+        ScalarType::Timestamp { unit, timezone: None } => format!("timestamp-local-{}", unit_name(*unit)),
+        ScalarType::Timestamp { unit, timezone: Some(zone) } => format!("timestamp-tz-{}-{}", unit_name(*unit), zone.to_lowercase().replace(['/', ':'], "_")),
+        ScalarType::Duration(unit) => format!("duration-{}", unit_name(*unit)),
+        _ => return None,
+    })
+}
+
+fn extension_name(scalar: &ScalarType) -> Option<String> {
+    Some(match scalar {
+        ScalarType::Interval(unit) => format!("interval-{}", interval_name(*unit)),
+        ScalarType::IntervalMonthDayMicro => "interval-month-day-micro".to_owned(),
+        ScalarType::Keyword => "keyword".to_owned(), ScalarType::Uuid => "uuid".to_owned(), ScalarType::Uri => "uri".to_owned(),
+        ScalarType::Oid => "oid".to_owned(), ScalarType::RegClass => "regclass".to_owned(), ScalarType::RegProc => "regproc".to_owned(),
+        _ => return None,
+    })
+}
+
+fn interval_name(unit: IntervalUnit) -> &'static str {
+    match unit {
+        IntervalUnit::YearMonth => "year-month",
+        IntervalUnit::DayTime => "day-time",
+        IntervalUnit::MonthDayNano => "month-day-nano",
+    }
 }
 
 #[cfg(test)]

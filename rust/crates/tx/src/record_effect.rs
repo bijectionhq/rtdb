@@ -23,6 +23,10 @@ mod kind;
 use kind::LedgerPart;
 pub(crate) use kind::{EffectKind, RowChange};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod effect_step;
+use effect_step::BindingTable;
+
 /// What staging an effect changes beside rows, with what it carries for it. [`LedgerPart`] says which part an effect may
 /// change.
 pub(crate) enum LedgerChange<'e> {
@@ -234,23 +238,38 @@ pub fn structural_change<'d>(
         mask.record(Entry::Defines, false, definition.domain.as_ref());
     }
     // Copies ahead of their erase show nothing until it closes. The erase then advances the epoch, or their removal does.
-    let ahead = effects.iter().any(|effect| matches!(effect, Effect::HeldCopies { step: HeldCopiesStep::Written { .. }, .. }));
+    let ahead = effects.iter().any(writes_held_copies);
     for effect in effects {
         let (entry, row) = epoch_entry(effect);
         let Some((table, id)) = row else {
             mask.record(entry, false, None);
             continue;
         };
-        let key = id.map_or_else(Vec::new, |id| match id {
-            EntityId::Binary(key) => key,
-            id => id.handle_bytes(),
-        });
-        mask.record_row(entry, !ahead && gates_erasure(table, effect), domain_of(table), &key, |column| match effect {
-            Effect::Put { cells, .. } => cells.get(column).and_then(|value| DomainBucket::of_value(column, value)),
-            _ => None,
-        });
+        let key = id.map_or_else(Vec::new, key_bytes);
+        let gates = effect_step::shows(ahead, gates_erasure(table, effect));
+        mask.record_row(entry, gates, domain_of(table), &key, |column| written_bucket(effect, column));
     }
     mask
+}
+
+/// Whether the effect writes copies for a hold ahead of the erase that keeps them.
+fn writes_held_copies(effect: &Effect) -> bool {
+    matches!(effect, Effect::HeldCopies { step: HeldCopiesStep::Written { .. }, .. })
+}
+
+fn key_bytes(id: EntityId) -> Vec<u8> {
+    match id {
+        EntityId::Binary(key) => key,
+        id => id.handle_bytes(),
+    }
+}
+
+/// The bucket of the value that a put writes to a partition column. No other effect writes one.
+fn written_bucket(effect: &Effect, column: &str) -> Option<DomainBucket> {
+    match effect {
+        Effect::Put { cells, .. } => cells.get(column).and_then(|value| DomainBucket::of_value(column, value)),
+        _ => None,
+    }
 }
 
 /// What `effect` is to the structural epochs, with the table and the row that it names ([`EffectKind::epoch_entry`]). The
@@ -266,7 +285,7 @@ fn epoch_entry(effect: &Effect) -> (Entry, Option<(&TableRef, Option<EntityId>)>
         | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } | Effect::BindingPremise { .. } | Effect::HeldCopies { .. }
         | Effect::LineageAttach(_) => None,
     };
-    let keyed = row.as_ref().is_some_and(|(_, id)| id.is_some());
+    let keyed = effect_step::is_keyed(row.as_ref().map(|(_, id)| id.is_some()));
     (effect.kind().epoch_entry(marks, keyed), row)
 }
 
@@ -280,46 +299,59 @@ pub(crate) fn held_tables() -> BTreeSet<TableRef> {
 /// attachment tables. Creating a live binding or lineage attachment row (`BindingRef::live_row` / `attachment_row`)
 /// does not advance the erasure epoch.
 fn gates_erasure(table: &TableRef, effect: &Effect) -> bool {
-    if table.stores_legal_holds() {
-        return true;
-    }
-    let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table) else {
-        return false;
-    };
-    rtdb_typed::erase::binding::is_system_table(&name) && !is_live_binding_put(&name, effect)
+    let live_put = rtdb_typed::model::TableName::new(&table.schema, &table.table)
+        .filter(rtdb_typed::erase::binding::is_system_table)
+        .map(|name| is_live_binding_put(&name, effect));
+    effect_step::gates(table.stores_legal_holds(), live_put)
 }
 
 fn is_live_binding_put(name: &rtdb_typed::model::TableName, effect: &Effect) -> bool {
-    use rtdb_typed::erase::binding::{self, BoundUnit};
-
     let Effect::Put { valid, cells, .. } = effect else { return false };
-    if *valid != Interval::ALL || cells.get(rtdb_typed::model::EXPIRES).is_some() {
+    if !effect_step::is_lasting(*valid == Interval::ALL, cells.get(rtdb_typed::model::EXPIRES).is_some()) {
         return false;
     }
-    let Some(Value::Binary(key)) = cells.get("_id") else { return false };
-    let Some((place, id)) = rtdb_value::place::split_key(key) else { return false };
-    if place.is_empty() || place.len() > rtdb_typed::model::MAX_KEY_BYTES {
-        return false;
-    }
-    if !matches!(cells.get(rtdb_typed::model::PLACE), Some(Value::Binary(stored_place)) if stored_place.as_slice() == place) {
-        return false;
-    }
-    let Some(Value::Binary(unit_bytes)) = cells.get(binding::UNIT) else { return false };
-    let Some(unit) = BoundUnit::from_bytes(unit_bytes) else { return false };
-    if crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)) != vec![unit_bytes.clone()] {
-        return false;
-    }
-    let Some(Value::Binary(subject)) = cells.get(binding::SUBJECT) else { return false };
-    if subject.len() != 32 || !matches!(cells.get(binding::ISSUED), Some(Value::I64(_))) {
-        return false;
-    }
+    let (Some(id), Some(unit), Some(subject)) = (placed_id(cells), bound_unit(cells), bound_subject(cells)) else { return false };
+    let is_anchor = effect_step::is_same(id, unit.anchor().digest().0.as_slice());
+    effect_step::is_keyed_live(binding_table(name), effect_step::is_same(id, subject), is_anchor, descendant_length(cells))
+}
+
+fn binding_table(name: &rtdb_typed::model::TableName) -> BindingTable {
+    use rtdb_typed::erase::binding;
     if *name == binding::table() {
-        id == subject.as_slice()
+        BindingTable::Bindings
     } else if *name == binding::attachment_table() {
-        id == unit.anchor().digest().0.as_slice()
-            && matches!(cells.get(binding::DESCENDANT), Some(Value::Binary(desc)) if desc.len() == 16)
+        BindingTable::Attachments
     } else {
-        false
+        BindingTable::Other
+    }
+}
+
+/// The id in the key of a binding row, whose place is the one that the row states.
+fn placed_id(cells: &StructFields<Value>) -> Option<&[u8]> {
+    let Some(Value::Binary(key)) = cells.get("_id") else { return None };
+    let (place, id) = rtdb_value::place::split_key(key)?;
+    let Some(Value::Binary(stated)) = cells.get(rtdb_typed::model::PLACE) else { return None };
+    (effect_step::place_fits(place.len(), rtdb_typed::model::MAX_KEY_BYTES) && effect_step::is_same(stated, place)).then_some(id)
+}
+
+/// The unit of a binding row that carries this unit and no other.
+fn bound_unit(cells: &StructFields<Value>) -> Option<rtdb_typed::erase::binding::BoundUnit> {
+    let Some(Value::Binary(bytes)) = cells.get(rtdb_typed::erase::binding::UNIT) else { return None };
+    let unit = rtdb_typed::erase::binding::BoundUnit::from_bytes(bytes)?;
+    (crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)) == vec![bytes.clone()]).then_some(unit)
+}
+
+fn bound_subject(cells: &StructFields<Value>) -> Option<&[u8]> {
+    use rtdb_typed::erase::binding;
+    let Some(Value::Binary(subject)) = cells.get(binding::SUBJECT) else { return None };
+    let issued = matches!(cells.get(binding::ISSUED), Some(Value::I64(_)));
+    effect_step::names_subject(subject.len(), issued).then_some(subject.as_slice())
+}
+
+fn descendant_length(cells: &StructFields<Value>) -> Option<usize> {
+    match cells.get(rtdb_typed::erase::binding::DESCENDANT) {
+        Some(Value::Binary(descendant)) => Some(descendant.len()),
+        _ => None,
     }
 }
 

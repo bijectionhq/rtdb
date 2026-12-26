@@ -1,0 +1,604 @@
+{
+  "summary": "Keeper release, declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions.",
+  "caller_sources": [
+    "rust/crates/log/src/database_scope/keeper_release.rs",
+    "rust/crates/log/src/lost_end.rs",
+    "rust/crates/geometry/src/generator.rs",
+    "rust/crates/grpc/src/status.rs",
+    "rust/crates/cell-records/src/seal_history.rs",
+    "rust/crates/cell/src/handoff.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::keeper_release_step::issued_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::margin_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::issued_by": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::owns": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::recorded_release": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::local_head": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::uncheckpointed": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::opened": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::checkpoint_route": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::in_scope": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::lost_end_step::same_id": "rust/crates/log/src/lost_end_step.rs",
+    "proof::lost_end_step::named_before": "rust/crates/log/src/lost_end_step.rs",
+    "proof::lost_end_step::nibbles": "rust/crates/log/src/lost_end_step.rs",
+    "proof::lost_end_step::hex_digit": "rust/crates/log/src/lost_end_step.rs",
+    "proof::lost_end_step::hex_byte": "rust/crates/log/src/lost_end_step.rs",
+    "proof::lost_end_step::absent": "rust/crates/log/src/lost_end_step.rs",
+    "proof::lost_end_step::accounted": "rust/crates/log/src/lost_end_step.rs",
+    "proof::lost_end_step::same_end": "rust/crates/log/src/lost_end_step.rs",
+    "proof::lost_end_step::birth": "rust/crates/log/src/lost_end_step.rs",
+    "proof::lost_end_step::given_up_range": "rust/crates/log/src/lost_end_step.rs",
+    "proof::measurement_step::geodesic": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::measurement_step::deviation": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::measurement_step::read_plan": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::measurement_step::quadrature": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::measurement_step::invertible": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::measurement_step::piece_end": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::measurement_step::rounds": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::measurement_step::witness_work": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::measurement_step::geographic_pair": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::measurement_step::metric_error": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::measurement_step::finite_pair": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::status_step::incorrect": "rust/crates/grpc/src/status_step.rs",
+    "proof::status_step::conflict": "rust/crates/grpc/src/status_step.rs",
+    "proof::status_step::request": "rust/crates/grpc/src/status_step.rs",
+    "proof::status_step::access": "rust/crates/grpc/src/status_step.rs",
+    "proof::status_step::service": "rust/crates/grpc/src/status_step.rs",
+    "proof::status_step::end": "rust/crates/grpc/src/status_step.rs",
+    "proof::status_step::classify": "rust/crates/grpc/src/status_step.rs",
+    "proof::status_step::unmapped": "rust/crates/grpc/src/status_step.rs",
+    "proof::status_step::page_context": "rust/crates/grpc/src/status_step.rs",
+    "proof::status_step::write_action": "rust/crates/grpc/src/status_step.rs",
+    "proof::seal_history_step::next_position": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::seal_history_step::nonempty": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::seal_history_step::anchor": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::seal_history_step::starts_at": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::seal_history_step::opens": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::seal_history_step::held_anchor": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::seal_history_step::live_batch": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::seal_history_step::archived_frame": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::seal_history_step::fork_birth": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::seal_history_step::genesis_limit": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::handoff_step::same_head": "rust/crates/cell/src/handoff_step.rs",
+    "proof::handoff_step::same_log": "rust/crates/cell/src/handoff_step.rs",
+    "proof::handoff_step::origin": "rust/crates/cell/src/handoff_step.rs",
+    "proof::handoff_step::observation": "rust/crates/cell/src/handoff_step.rs",
+    "proof::handoff_step::lag": "rust/crates/cell/src/handoff_step.rs",
+    "proof::handoff_step::ready": "rust/crates/cell/src/handoff_step.rs",
+    "proof::handoff_step::expired": "rust/crates/cell/src/handoff_step.rs",
+    "proof::handoff_step::claim": "rust/crates/cell/src/handoff_step.rs",
+    "proof::handoff_step::failure": "rust/crates/cell/src/handoff_step.rs",
+    "proof::handoff_step::proceed": "rust/crates/cell/src/handoff_step.rs",
+    "proof::laws::a_larger_clock_margin_never_advances_release": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::a_silent_store_needs_no_signed_absence": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::different_hex_digits_remain_distinct": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::an_empty_panel_set_costs_nothing": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::a_point_stays_at_its_first_endpoint": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::a_contextual_page_keeps_its_native_detail": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::an_unknown_completion_never_becomes_a_conflict": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::every_nonempty_batch_has_a_first_position": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::one_more_applied_batch_reduces_positive_lag": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::a_caught_up_follower_meets_every_lag_limit": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::a_moved_writer_cannot_claim_a_seat": "verification/verus/w19_c19_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c19_lost_end_same_id": {
+      "defect": "Accepts a successor with a different UUID byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "find": "        if a[i] != b[i] { return false; }\n",
+          "replace": "        if a[i] != b[i] { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "function": "same_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_lost_end_named_before": {
+      "defect": "Allows a loss chain to revisit an earlier successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "find": "        if same_id(&ids[i], next) { return true; }\n",
+          "replace": "        if same_id(&ids[i], next) { return false; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "function": "named_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_lost_end_nibbles": {
+      "defect": "Uses the low digit twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "find": "    (byte / 16, byte % 16)\n",
+          "replace": "    (byte % 16, byte % 16)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "function": "nibbles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_lost_end_hex_digit": {
+      "defect": "Starts hexadecimal letters at the wrong code point.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "find": "pub(crate) fn hex_digit(n: u8) -> u8 {\n    if n < 10 { 48 + n } else { 87 + n }\n",
+          "replace": "pub(crate) fn hex_digit(n: u8) -> u8 {\n    if n < 10 { 48 + n } else { 86 + n }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "function": "hex_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_lost_end_hex_byte": {
+      "defect": "Repeats the high digit in a stored identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "find": "    (hex_digit(high), hex_digit(low))\n",
+          "replace": "    (hex_digit(high), hex_digit(high))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "function": "hex_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_lost_end_absent": {
+      "defect": "Reports silent members as signing their absence.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "find": "    !silent\n",
+          "replace": "    silent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "function": "absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_lost_end_accounted": {
+      "defect": "Requires a store to have both answered and stayed silent.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "find": "pub(crate) fn accounted(silent: bool, absent: bool) -> bool {\n    silent || absent\n",
+          "replace": "pub(crate) fn accounted(silent: bool, absent: bool) -> bool {\n    silent && absent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "function": "accounted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_lost_end_same_end": {
+      "defect": "Takes evidence for another segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "find": "    segment && through == end\n",
+          "replace": "    through == end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "function": "same_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_lost_end_birth": {
+      "defect": "Advances an empty successor past zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "find": "    if empty { Some((0, initial)) } else { fork }\n",
+          "replace": "    if empty { Some((1, initial)) } else { fork }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "function": "birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_lost_end_given_up_range": {
+      "defect": "Ignores an incomplete member count or a gap after the survivor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "find": "    segment_end && complete\n",
+          "replace": "    segment_end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_step.rs",
+          "function": "given_up_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_status_incorrect": {
+      "defect": "Loses out-of-range errors.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "find": "    code == 3 || code == 11\n",
+          "replace": "    code == 3\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "function": "incorrect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_status_conflict": {
+      "defect": "Treats an existing key as a fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "find": "    code == 10 || code == 6\n",
+          "replace": "    code == 10\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "function": "conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_status_request": {
+      "defect": "Reports Unsupported for Incorrect responses.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "find": "    if incorrect(code) { Some(Request::Incorrect) }\n",
+          "replace": "    if incorrect(code) { Some(Request::Unsupported) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "function": "request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_status_access": {
+      "defect": "Reports Forbidden for Unauthenticated responses.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "find": "pub(crate) fn access(code: i32) -> Option<Access> {\n    if code == 16 { Some(Access::Unauthenticated) }\n",
+          "replace": "pub(crate) fn access(code: i32) -> Option<Access> {\n    if code == 16 { Some(Access::Forbidden) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "function": "access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_status_service": {
+      "defect": "Reports Busy for Conflict responses.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "find": "    if conflict(code) { Some(Service::Conflict) }\n",
+          "replace": "    if conflict(code) { Some(Service::Busy) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "function": "service",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_status_end": {
+      "defect": "Reports Cancelled for Deadline responses.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "find": "pub(crate) fn end(code: i32) -> End {\n    if code == 4 { End::Deadline }\n",
+          "replace": "pub(crate) fn end(code: i32) -> End {\n    if code == 4 { End::Cancelled }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_status_classify": {
+      "defect": "Loses the distinction between an unknown completion and a fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "find": "    Failure::End(end(code))\n",
+          "replace": "    Failure::End(End::Fault)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_status_unmapped": {
+      "defect": "Remaps a native status.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "find": "pub(crate) fn unmapped(native: bool, code: i32) -> Option<i32> {\n    if native { None } else { Some(code) }\n",
+          "replace": "pub(crate) fn unmapped(native: bool, code: i32) -> Option<i32> {\n    if !native { None } else { Some(code) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "function": "unmapped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_status_page_context": {
+      "defect": "Rewrites native errors even on the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "find": "pub(crate) fn page_context(continues: bool, native: bool) -> bool {\n    continues && native\n",
+          "replace": "pub(crate) fn page_context(continues: bool, native: bool) -> bool {\n    native\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "function": "page_context",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_status_write_action": {
+      "defect": "Skips mapping a foreign write failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "find": "    if not_applied { None } else { Some(!native) }\n",
+          "replace": "    if not_applied { None } else { Some(native) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/status_step.rs",
+          "function": "write_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_handoff_same_head": {
+      "defect": "Misses a change of writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "    version == expected && writer == epoch\n",
+          "replace": "    version == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "same_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_handoff_same_log": {
+      "defect": "Reuses a staged segment from another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "    database && segment == other\n",
+          "replace": "    segment == other\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "same_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_handoff_origin": {
+      "defect": "Allows stale callbacks after a head change.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "    log && head\n",
+          "replace": "    log\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_handoff_observation": {
+      "defect": "Ignores movement of a local head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "    if local { Some(unchanged) } else { None }\n",
+          "replace": "    if local { Some(true) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_handoff_lag": {
+      "defect": "Counts the applied prefix as lag.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "    if head > through { head - through } else { 0 }\n",
+          "replace": "    if head > through { head } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "lag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_handoff_ready": {
+      "defect": "Excludes the exact allowed lag.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "pub(crate) fn ready(lag: u64, limit: u64) -> bool {\n    lag <= limit\n",
+          "replace": "pub(crate) fn ready(lag: u64, limit: u64) -> bool {\n    lag < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_handoff_expired": {
+      "defect": "Waits once more at the deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "    elapsed_ns >= timeout_ns\n",
+          "replace": "    elapsed_ns > timeout_ns\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_handoff_claim": {
+      "defect": "Claims an absent seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_handoff_failure": {
+      "defect": "Conflates a storage failure with fencing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "    if fenced { None } else { Some(error) }\n",
+          "replace": "    if !fenced { None } else { Some(error) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c19_handoff_proceed": {
+      "defect": "Permits cutover after cancellation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "    if cancelled { Err(()) } else { Ok(()) }\n",
+          "replace": "    if !cancelled { Err(()) } else { Ok(()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "proceed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

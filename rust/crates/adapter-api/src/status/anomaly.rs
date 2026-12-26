@@ -17,6 +17,10 @@ use proto::{
     },
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod anomaly_step;
+use anomaly_step::{Early, Signs};
+
 impl proto::refusal::InvalidPredicateDetail {
     pub fn from_anomaly(error: &Anomaly) -> Self {
         Self { code: error.diagnostic_code().to_owned(), detail: error.message.clone().unwrap_or_default() }
@@ -90,36 +94,8 @@ const fn absent_database(missing: NotFoundKind) -> bool {
 }
 
 fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
-    if let Some((pool, route_generation)) = error.moved_to() {
-        return Some(Reason::Moved(Moved { pool: pool.to_owned(), route_generation }));
-    }
-    if error.is_gone() {
-        let cause = match error.context.get("cause").and_then(|cause| cause.as_str()) {
-            Some("ended") => GoneCause::Ended,
-            _ => GoneCause::Unspecified,
-        };
-        return Some(Reason::Gone(Gone {
-            cause: cause.into(),
-            rescope: None,
-            current_scope: scope_told(error),
-        }));
-    }
-    if error.is(&Kind::Route(RouteRefusal::NotSeat)) {
-        return Some(Reason::NotSeat(Empty {}));
-    }
-    if error.is(&Kind::Route(RouteRefusal::NoWriter)) {
-        return Some(Reason::NotWriter(Empty {}));
-    }
-    if error.is(&Kind::Unsupported(rtdb_value::error::UnsupportedKind::ReservationDisabled)) {
-        return Some(Reason::ReservationDisabled(Empty {}));
-    }
-    if error.category() == AnomalyCategory::Unsupported {
-        let feature = error
-            .context
-            .get("feature")
-            .and_then(|feature| feature.as_str())
-            .map_or_else(|| error.code.to_string(), str::to_owned);
-        return Some(Reason::Unsupported(Unsupported { feature }));
+    if let Some(early) = early_refusal(error) {
+        return Some(early);
     }
     Some(match error.kind {
         // A refusal relayed by its kind alone names no scope.
@@ -173,12 +149,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(CapacityExceeded::default()),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::PinRead | AnomalyLimit::PinDurable
             | AnomalyLimit::PinSystem | AnomalyLimit::PinAccount))
-            if rtdb_history::history_pin::refused_class(error).is_some()
-                || rtdb_history::history_pin::refused_account(error).is_some() => Reason::CapacityExceeded(CapacityExceeded {
-            pin_class: rtdb_history::history_pin::refused_class(error).map_or(0, |class| class.number()),
-            pin_account: rtdb_history::history_pin::refused_account(error).map(|account| account.to_vec().into()).unwrap_or_default(),
-            ..CapacityExceeded::default()
-        }),
+            if names_pins(error) => full_pins(error),
         Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)) => Reason::ReservationStockExhausted(ReservationStockExhausted {
             stock: table::stock_number(exhaustion.stock),
         }),
@@ -233,7 +204,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowCount))
-            if error.code.name == rtdb_index::errors::VECTOR_WORK.name => Reason::VectorWork(VectorWork {
+            if has_code(error, rtdb_index::errors::VECTOR_WORK.name) => Reason::VectorWork(VectorWork {
                 expected_calibration_bound: error.expected_calibration_bound(),
             }),
         Kind::Incorrect(IncorrectKind::PinConflict) => Reason::PinConflict(Empty {}),
@@ -242,42 +213,100 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             earliest_until_micros: earliest_until(error).map(|earliest| earliest.0),
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::MemoryBudget))
-            if error.code.name == rtdb_typed::errors::READ_PAGE_BYTES.name => Reason::LimitExceeded(LimitExceeded {
+            if has_code(error, rtdb_typed::errors::READ_PAGE_BYTES.name) => Reason::LimitExceeded(LimitExceeded {
                 kind: LimitKind::PageBytes.into(),
                 limit: rtdb_typed::errors::max_page_bytes(error),
                 feed_item: None,
             }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)) => Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::RowDeadlines.into(),
-            limit: Some(rtdb_history::row_deadline::MAX_ROW_DEADLINES as u64),
+            limit: Some(anomaly_step::limit_told(rtdb_history::row_deadline::MAX_ROW_DEADLINES)),
             feed_item: None,
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::SeriesBytes)) => Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::SeriesBytes.into(),
-            limit: Some(rtdb_typed::instant::MAX_INSTANT_SERIES_BYTES as u64),
+            limit: Some(anomaly_step::limit_told(rtdb_typed::instant::MAX_INSTANT_SERIES_BYTES)),
             feed_item: None,
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => Reason::LimitExceeded(LimitExceeded {
             kind: table::refused_limit_number(class), limit: None, feed_item: None,
         }),
         Kind::Incorrect(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy), unread: None }),
-        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => {
-            let root = error.rejected_grant_root();
-            Reason::Unauthorized(Unauthorized {
-                root_id: root.map(|root| root.id.to_owned()),
-                root_version: root.map(|root| root.version),
-                current_root_version: root.and_then(|root| root.current_version),
-                root_pool: root.and_then(|root| root.pool).map(str::to_owned),
-                outside_footprint_audience: false,
-                outside_pool_ceiling: false,
-            })
-        }
+        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => unauthorized(error),
         // An id that another birth holds says that a database exists. Only a caller that reaches it is told so, which the
         // lifecycle service judges.
         Kind::Forbidden(ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken) => Reason::Forbidden(Empty {}),
         Kind::Forbidden(ForbiddenKind::LedgerClass) => Reason::LedgerClass(Empty {}),
         Kind::Fault(FaultKind::UnrecordableDecision) => Reason::UnrecordableDecision(Empty {}),
         _ => return None,
+    })
+}
+
+/// The refusal that an anomaly names by its route or by a feature, whatever the leaf of its kind is.
+fn early_refusal(error: &Anomaly) -> Option<Reason> {
+    match anomaly_step::early(signs(error)) {
+        Early::Moved => error.moved_to().map(|(pool, route_generation)| Reason::Moved(Moved { pool: pool.to_owned(), route_generation })),
+        Early::Gone => Some(gone(error)),
+        Early::NotSeat => Some(Reason::NotSeat(Empty {})),
+        Early::NoWriter => Some(Reason::NotWriter(Empty {})),
+        Early::ReservationDisabled => Some(Reason::ReservationDisabled(Empty {})),
+        Early::Unsupported => Some(unsupported(error)),
+        Early::ByLeaf => None,
+    }
+}
+
+fn signs(error: &Anomaly) -> Signs {
+    Signs {
+        moved: error.moved_to().is_some(),
+        gone: error.is_gone(),
+        not_seat: error.is(&Kind::Route(RouteRefusal::NotSeat)),
+        no_writer: error.is(&Kind::Route(RouteRefusal::NoWriter)),
+        reservation_disabled: error.is(&Kind::Unsupported(rtdb_value::error::UnsupportedKind::ReservationDisabled)),
+        unsupported: error.category() == AnomalyCategory::Unsupported,
+    }
+}
+
+fn gone(error: &Anomaly) -> Reason {
+    let cause = error.context.get("cause").and_then(|cause| cause.as_str()).map(str::as_bytes);
+    let cause = if anomaly_step::names_cause(cause, "ended".as_bytes()) { GoneCause::Ended } else { GoneCause::Unspecified };
+    Reason::Gone(Gone { cause: cause.into(), rescope: None, current_scope: scope_told(error) })
+}
+
+/// Names the feature of the anomaly's context, or else its code.
+fn unsupported(error: &Anomaly) -> Reason {
+    let feature = error.context.get("feature").and_then(|feature| feature.as_str());
+    Reason::Unsupported(Unsupported { feature: feature.map_or_else(|| error.code.to_string(), str::to_owned) })
+}
+
+fn has_code(error: &Anomaly, name: &str) -> bool { anomaly_step::same_text(error.code.name.as_bytes(), name.as_bytes()) }
+
+fn names_pins(error: &Anomaly) -> bool {
+    anomaly_step::names_pins(
+        rtdb_history::history_pin::refused_class(error).is_some(), rtdb_history::history_pin::refused_account(error).is_some(),
+    )
+}
+
+/// The refusal of a pin whose class or account is full.
+fn full_pins(error: &Anomaly) -> Reason {
+    let account = rtdb_history::history_pin::refused_account(error);
+    Reason::CapacityExceeded(CapacityExceeded {
+        pin_class: anomaly_step::class_number(rtdb_history::history_pin::refused_class(error).map(|class| class.number())),
+        pin_account: account.map(|account| account.to_vec().into()).unwrap_or_default(),
+        ..CapacityExceeded::default()
+    })
+}
+
+/// The refusal on authority. It names the grant root that was refused, if one was.
+fn unauthorized(error: &Anomaly) -> Reason {
+    let root = error.rejected_grant_root();
+    let (root_version, current_root_version) = anomaly_step::root_versions(root.map(|root| (root.version, root.current_version)));
+    Reason::Unauthorized(Unauthorized {
+        root_id: root.map(|root| root.id.to_owned()),
+        root_version,
+        current_root_version,
+        root_pool: root.and_then(|root| root.pool).map(str::to_owned),
+        outside_footprint_audience: false,
+        outside_pool_ceiling: false,
     })
 }
 
@@ -311,10 +340,14 @@ fn serving_scope(held: &HeldScope) -> ServingScope {
 
 fn scope_told(error: &Anomaly) -> Option<ServingScope> { error.held_scope().as_ref().map(serving_scope) }
 
+fn wire_cut(database: [u8; 16], (position, time_micros): (Option<u64>, Option<i64>)) -> Cut {
+    Cut { database_id: database.to_vec().into(), position, time_micros }
+}
+
 fn head_moved(error: &Anomaly) -> Option<Reason> {
     let head = error.moved_head()?;
     Some(Reason::HeadMoved(HeadMoved {
-        head: Some(Cut { database_id: head.database.to_vec().into(), position: Some(head.position), time_micros: head.time_micros }),
+        head: Some(wire_cut(head.database, anomaly_step::cut_told(head.position, head.time_micros))),
         head_version: head.version,
         held: head.held.map(|held| SuspensionIdentity { scope: Some(serving_scope(&held.scope)), retry_key: held.retry_key.into() }),
     }))
@@ -322,16 +355,17 @@ fn head_moved(error: &Anomaly) -> Option<Reason> {
 
 fn suspended(error: &Anomaly) -> Option<Reason> {
     let scope = error.held_scope()?;
-    let fence_cut = error.suspension_fence().map(|(position, time_micros)| Cut {
-        database_id: scope.database.to_vec().into(), position: Some(position), time_micros,
-    });
+    let fence_cut = error.suspension_fence()
+        .map(|(position, time_micros)| wire_cut(scope.database, anomaly_step::cut_told(position, time_micros)));
     Some(Reason::Suspended(Suspended { scope: Some(serving_scope(&scope)), fence_cut }))
 }
 
 fn cut_undone(error: &Anomaly) -> Option<Reason> {
     let undone = error.undone()?;
-    let cut = |position| Cut { database_id: undone.database.to_vec().into(), position: Some(position), time_micros: undone.cap_time_micros };
-    Some(Reason::Undone(Undone { restored_marker: Some(cut(undone.marker)), cap: Some(cut(undone.cap)) }))
+    let (marker, cap) = anomaly_step::restore_told(undone.marker, undone.cap, undone.cap_time_micros);
+    Some(Reason::Undone(Undone {
+        restored_marker: Some(wire_cut(undone.database, marker)), cap: Some(wire_cut(undone.database, cap)),
+    }))
 }
 
 /// The refusal of a missing thing that names no more than its leaf.
@@ -345,18 +379,24 @@ pub fn absent_reason(missing: NotFoundKind) -> Reason {
     }
 }
 
+/// The refusal of a conflict whose leaf names none. A request that may be repeated is `Busy`: called invalid, it would never be
+/// asked again. So is one that lost the race for the head, which did nothing and is sent again as it is. An expected head that
+/// was wrong is told with the one that stands.
+fn conflict_reason(error: &Anomaly) -> Reason {
+    let passes = matches!(error.kind.retry(), rtdb_value::error::Retry::Later);
+    let head_moved = matches!(error.kind, Kind::Conflict(ConflictKind::HeadMoved));
+    let structural = error.code == rtdb_value::errors::STRUCTURAL_EPOCHS_MOVED;
+    if anomaly_step::may_repeat(passes, head_moved, structural, error.remedy().is_some()) {
+        return Reason::Busy(Busy { code: error.diagnostic_code().to_owned() });
+    }
+    Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy), unread: None })
+}
+
 /// Map an [`Anomaly`] to its typed refusal reason without losing structured anomaly fields.
 pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
     let fallback = match error.kind {
         Kind::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),
-        // The same request can succeed later, such as a read whose lease ended. Called invalid, it would never be asked again.
-        Kind::Conflict(_) if matches!(error.kind.retry(), rtdb_value::error::Retry::Later) =>
-            Reason::Busy(Busy { code: error.diagnostic_code().to_owned() }),
-        // Another seal won the race for the head, or the head moved under the order. The order did nothing and is sent again as
-        // it is. An expected head that was wrong is told with the one that stands.
-        Kind::Conflict(ConflictKind::HeadMoved) if error.code != rtdb_value::errors::STRUCTURAL_EPOCHS_MOVED && error.remedy().is_none() =>
-            Reason::Busy(Busy { code: error.diagnostic_code().to_owned() }),
-        Kind::Conflict(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy), unread: None }),
+        Kind::Conflict(_) => conflict_reason(error),
         Kind::Incorrect(_) => Reason::InvalidRequest(Default::default()),
         Kind::Forbidden(_) => Reason::Forbidden(Empty {}),
         Kind::NotFound(missing) => absent_reason(missing),

@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reaction_debt_step;
+
 use std::collections::{BTreeMap, btree_map::Entry};
 
 use rtdb_history::row_deadline::{RowAddress, RowRange, Slots, row_prefix};
@@ -35,13 +38,14 @@ impl RowDeadlineIndex<'_> {
     async fn debt_counts(&self, root: &RootRef, place: &ReactionDebtSelection) -> Result<Option<ReactionDebtCounts>> {
         let key = counts_key(place);
         let rows = rtdb_cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key), self.memory).await?;
-        rows.first().map(|row| decode_value(COUNTS_FORMAT, &row.value)).transpose()
+        reaction_debt_step::count_index(rows.len()).and_then(|index| rows.get(index))
+            .map(|row| decode_value(COUNTS_FORMAT, &row.value)).transpose()
     }
 
     async fn debt_covered(&self, root: &RootRef) -> Result<bool> {
         let key = KeyNamespace::ReactionDebt.key();
         let rows = rtdb_cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key), self.memory).await?;
-        Ok(!rows.is_empty())
+        Ok(reaction_debt_step::marker_present(rows.len()))
     }
 
     async fn first_armed_due(&self, root: &RootRef, place: &ReactionDebtSelection) -> Result<Option<i64>> {
@@ -59,7 +63,9 @@ impl RowDeadlineIndex<'_> {
     /// Builds the projection once for a previously published root during custody recovery.
     pub async fn stage_reaction_debt_upgrade(&self, roots: RowDeadlineRoots) -> Result<RowDeadlineRoots> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots); };
-        if self.debt_covered(&root).await? || self.reaction_enrollments(roots).await?.is_empty() {
+        let covered = self.debt_covered(&root).await?;
+        let enrollments = if covered { 0 } else { self.reaction_enrollments(roots).await?.len() };
+        if !reaction_debt_step::needs_backfill(covered, enrollments) {
             return Ok(roots);
         }
         let mut edits = BTreeMap::new();
@@ -72,33 +78,43 @@ impl RowDeadlineIndex<'_> {
     pub(super) async fn edit_reaction_debt(
         &self, base: Option<&RootRef>, changes: Vec<ReactionDebtChange>, upgrade: bool, edits: &mut TreeEdits,
     ) -> Result<()> {
-        if changes.is_empty() && !upgrade { return Ok(()); }
+        if reaction_debt_step::skip_edits(changes.len(), upgrade) { return Ok(()); }
         let covered = match base {
             Some(root) => self.debt_covered(root).await?,
             None => false,
         };
-        let mut counts = if covered {
-            BTreeMap::new()
-        } else if let Some(root) = base {
-            self.backfill_debt(root, edits).await?
-        } else {
-            mark_debt_covered(edits);
-            BTreeMap::new()
-        };
+        let mut counts = self.initial_counts(base, covered, edits).await?;
+        let saved = base.filter(|_| reaction_debt_step::read_saved(base.is_some(), covered));
         for change in changes {
             let count = match counts.entry(change.place.clone()) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => {
-                    let before = match base.filter(|_| covered) {
-                        Some(root) => self.debt_counts(root, &change.place).await?.unwrap_or_default(),
-                        None => ReactionDebtCounts::default(),
-                    };
-                    entry.insert(before)
+                    entry.insert(self.before_count(saved, &change.place).await?)
                 }
             };
             apply_change(count, &change, edits)?;
         }
         write_counts(counts, edits)
+    }
+
+    async fn before_count(&self, saved: Option<&RootRef>, place: &ReactionDebtSelection) -> Result<ReactionDebtCounts> {
+        match saved {
+            Some(root) => Ok(self.debt_counts(root, place).await?.unwrap_or_default()),
+            None => Ok(ReactionDebtCounts::default()),
+        }
+    }
+
+    async fn initial_counts(
+        &self, base: Option<&RootRef>, covered: bool, edits: &mut TreeEdits,
+    ) -> Result<BTreeMap<ReactionDebtSelection, ReactionDebtCounts>> {
+        match reaction_debt_step::seed_counts(base, covered) {
+            None => Ok(BTreeMap::new()),
+            Some(Some(root)) => self.backfill_debt(root, edits).await,
+            Some(None) => {
+                mark_debt_covered(edits);
+                Ok(BTreeMap::new())
+            }
+        }
     }
 
     async fn backfill_debt(
@@ -142,7 +158,7 @@ fn write_counts(
     counts: BTreeMap<ReactionDebtSelection, ReactionDebtCounts>, edits: &mut BTreeMap<Vec<u8>, Option<Vec<u8>>>,
 ) -> Result<()> {
     for (place, counts) in counts {
-        let value = (!counts.is_empty()).then(|| encode_value(COUNTS_FORMAT, &counts)).transpose()?;
+        let value = reaction_debt_step::store_count(counts.is_empty()).then(|| encode_value(COUNTS_FORMAT, &counts)).transpose()?;
         edits.insert(counts_key(&place), value);
     }
     Ok(())
@@ -154,13 +170,13 @@ fn place_key(place: &ReactionDebtSelection) -> Vec<u8> {
 
 fn counts_key(place: &ReactionDebtSelection) -> Vec<u8> {
     let mut key = place_key(place);
-    key.push(0);
+    key.push(reaction_debt_step::counts_suffix());
     key
 }
 
 fn due_prefix(place: &ReactionDebtSelection) -> Vec<u8> {
     let mut key = place_key(place);
-    key.push(1);
+    key.push(reaction_debt_step::due_suffix());
     key
 }
 

@@ -4,13 +4,17 @@
 //! so one table's jobs keep landing on one worker while it lives, and to the next one when it does not answer.
 //! A domain with no workers builds in the writer's own process, under the same lease, so a single node still compacts.
 
+#[path = "dispatch_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod dispatch_step;
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use futures::{StreamExt, stream::FuturesUnordered};
 
 use rtdb_catalog::Decision;
 use rtdb_keys::StorageDomain;
-use rtdb_value::error::{AnomalyCategory, ConflictKind, Kind, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result};
 use rtdb_domain::names::NodeId;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -58,7 +62,7 @@ impl JobDispatcher {
     ) -> Result<Option<JobReply>> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let workers = self.workers.workers(self.jobs.domain()).await?;
-        if workers.is_empty() {
+        if dispatch_step::local_build(workers.len()) {
             return build_held(self.jobs.as_ref(), request, renewals, cancellation).await.map(Some);
         }
         dispatch_remote(self.workers.as_ref(), workers, request, renewals, &self.untaken, cancellation).await
@@ -84,7 +88,7 @@ impl JobDispatcher {
     ) -> Result<bool> {
         let mut owed = false;
         for (visited, owner) in writer.retirement_owners().await?.into_iter().enumerate() {
-            if cancellation.is_cancelled() || (visited > 0 && rtdb_effects::act::stops()) { return Ok(true); }
+            if cancellation.is_cancelled() || (dispatch_step::may_yield(visited) && rtdb_effects::act::stops()) { return Ok(true); }
             let result = match owner {
                 RetirementOwner::Local(root) => self.jobs.retire_stage_sections(db_id, root, table, &writer).await,
                 RetirementOwner::Unavailable(shard) => {
@@ -92,13 +96,7 @@ impl JobDispatcher {
                     Ok(true)
                 }
             };
-            match result {
-                Ok(retry) => owed |= retry,
-                Err(error) => {
-                    tracing::warn!(%db_id, code = %error.code.name, "A catalog owner's index stage retirement will retry");
-                    owed = true;
-                }
-            }
+            owed = retirement_result(db_id, owed, result);
         }
         Ok(owed)
     }
@@ -107,45 +105,55 @@ impl JobDispatcher {
 
     /// One pass over the catalog `root` lies in.
     async fn pass_at(&self, db_id: Uuid, db_writer: &dyn JobWriter, root: JobRoot, turns: &super::PlanningTurns, cancellation: &CancellationToken) -> Result<bool> {
-        let mut replan = self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await
-            .unwrap_or_else(|error| {
-                tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
-                true
-            });
+        let mut replan = self.retire_files(db_id, root, db_writer, cancellation).await;
         let requests = offered("compaction", self.jobs.compaction_plan(db_id, turns.compaction(root)).await, &mut replan);
         let decisions = self.publish_requests(db_writer, requests, cancellation).await;
         let mut failure = decisions.as_ref().err().cloned();
-        if cancellation.is_cancelled() { return failure.map_or(Ok(true), Err); }
+        if cancellation.is_cancelled() { return dispatch_step::finish(true, failure); }
         // A writer with an unflushed tail can defer publishing the root of an applied compaction.
         if let Some(after) = db_writer.job_root().await?
-            && (after.through != root.through || after.digest != root.digest || decisions.as_ref().is_ok_and(|done| !done.contains(&Decision::Applied)))
+            && dispatch_step::plan_sections(after.through != root.through, after.digest != root.digest,
+                decisions.as_ref().ok().map(|done| done.contains(&Decision::Applied)))
         {
             let sections = self.jobs.section_requests(db_id, turns.sections(after)).await;
             for (table, error) in sections.iter().flat_map(|plan| &plan.unreadable) {
                 self.jobs.note_unbuilt(db_id, table, None, error.code.name);
             }
             let sections = offered("sections", sections, &mut replan);
-            if let Err(error) = self.publish_requests(db_writer, sections, cancellation).await {
-                failure.get_or_insert(error);
-            }
+            let result = self.publish_requests(db_writer, sections, cancellation).await;
+            failure = dispatch_step::first_error(failure, result.err());
         }
-        if cancellation.is_cancelled() { return failure.map_or(Ok(true), Err); }
+        self.pass_files(db_id, db_writer, turns, cancellation, replan, failure).await
+    }
+
+    async fn retire_files(
+        &self, db_id: Uuid, root: JobRoot, db_writer: &dyn JobWriter, cancellation: &CancellationToken,
+    ) -> bool {
+        self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await
+            .unwrap_or_else(|error| {
+                tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
+                true
+            })
+    }
+
+    async fn pass_files(
+        &self, db_id: Uuid, db_writer: &dyn JobWriter, turns: &super::PlanningTurns, cancellation: &CancellationToken,
+        mut replan: bool, mut failure: Option<rtdb_value::error::Anomaly>,
+    ) -> Result<bool> {
+        if cancellation.is_cancelled() { return dispatch_step::finish(true, failure); }
         if let Some(root) = db_writer.job_root().await? {
             let requests = offered("derived files", self.jobs.artefact_plan(db_id, root).await, &mut replan);
-            if let Err(error) = self.publish_requests(db_writer, requests, cancellation).await {
-                failure.get_or_insert(error);
-            }
+            let result = self.publish_requests(db_writer, requests, cancellation).await;
+            failure = dispatch_step::first_error(failure, result.err());
         }
-        if cancellation.is_cancelled() { return failure.map_or(Ok(true), Err); }
+        if cancellation.is_cancelled() { return dispatch_step::finish(true, failure); }
         if let Some(root) = db_writer.job_root().await? {
             let offloads = offered("cold offload", self.jobs.cold_offload_plan(db_id, turns.offload(root)).await, &mut replan);
-            if let Err(error) = self.publish_requests(db_writer, offloads, cancellation).await {
-                failure.get_or_insert(error);
-            }
+            let result = self.publish_requests(db_writer, offloads, cancellation).await;
+            failure = dispatch_step::first_error(failure, result.err());
         }
         // A refused file is reported and tried again by a later pass, and a table apart is merged again, so an idle database is still owed one.
-        replan |= self.jobs.refuses(db_id);
-        failure.map_or(Ok(replan), Err)
+        dispatch_step::finish(dispatch_step::replan_after(replan, self.jobs.refuses(db_id)), failure)
     }
 
     /// Drives the complete-table rewrites owed by an explicit floor raise. A table that cannot be planned holds back no other, and
@@ -218,23 +226,29 @@ impl DomainJobs {
     ) -> Result<Vec<Decision>> {
         let writer = &writer;
         run_requests(self.askable(requests), cancellation, move |request, token| async move {
-            let (request, reply) = self.build_for(writer, &request, &token).await;
-            let reply = match reply {
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => return Ok(None),
-                reply => reply.inspect_err(|error| self.note_refusal(&request, error))?,
-            };
-            if token.is_cancelled() { return Ok(None); }
-            let reply = reply.answering(&request).inspect_err(|error| self.note_refusal(&request, error))?;
-            let published = match reply {
-                JobReply::Built(record) => writer.publish_job(&request.root, record, request.ledger.clone()).await,
-                JobReply::ColdOffloaded(offload) => writer.publish_cold_offload(&request.root, offload, request.ledger.clone()).await,
-                JobReply::NotOffered => return Ok(None),
-            };
-            match published {
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
-                decided => decided.inspect_err(|error| self.note_refusal(&request, error)).map(Some),
-            }
+            self.publish_built(writer, request, token).await
         }).await
+    }
+
+    async fn publish_built(
+        &self, writer: &dyn JobWriter, request: JobRequest, token: CancellationToken,
+    ) -> Result<Option<Decision>> {
+        let (request, reply) = self.build_for(writer, &request, &token).await;
+        let reply = match reply {
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => return Ok(None),
+            reply => reply.inspect_err(|error| self.note_refusal(&request, error))?,
+        };
+        if token.is_cancelled() { return Ok(None); }
+        let reply = reply.answering(&request).inspect_err(|error| self.note_refusal(&request, error))?;
+        let published = match reply {
+            JobReply::Built(record) => writer.publish_job(&request.root, record, request.ledger.clone()).await,
+            JobReply::ColdOffloaded(offload) => writer.publish_cold_offload(&request.root, offload, request.ledger.clone()).await,
+            JobReply::NotOffered => return Ok(None),
+        };
+        match published {
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
+            decided => decided.inspect_err(|error| self.note_refusal(&request, error)).map(Some),
+        }
     }
 
     /// Builds `request` in this process for `writer`, which renews the claims of its uploads. Gives the request under the end
@@ -248,6 +262,17 @@ impl DomainJobs {
     }
 }
 
+fn retirement_result(db_id: Uuid, owed: bool, result: Result<bool>) -> bool {
+    let retry = match result {
+        Ok(retry) => Some(retry),
+        Err(error) => {
+            tracing::warn!(%db_id, code = %error.code.name, "A catalog owner's index stage retirement will retry");
+            None
+        }
+    };
+    dispatch_step::retirement_due(owed, retry)
+}
+
 /// The requests of `plan`, for one kind of `work`. What could not be planned is told by name and planned again by the next pass.
 fn offered(work: &str, plan: Result<JobPlan>, replan: &mut bool) -> Vec<JobRequest> {
     let plan = plan.unwrap_or_else(|error| {
@@ -258,7 +283,7 @@ fn offered(work: &str, plan: Result<JobPlan>, replan: &mut bool) -> Vec<JobReque
     for (table, error) in &plan.unreadable {
         tracing::warn!(work, %table, code = %error.code.name, "Could not plan the jobs of a table");
     }
-    *replan |= !plan.requests.is_empty() || !plan.unreadable.is_empty();
+    *replan = dispatch_step::revisit(*replan, plan.requests.len(), plan.unreadable.len());
     plan.requests
 }
 
@@ -276,12 +301,10 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
     let mut failure = None;
     let mut worked = false;
     loop {
-        while !cancellation.is_cancelled() && running.len() < TABLE_CONCURRENCY {
+        while dispatch_step::room(cancellation.is_cancelled(), running.len(), TABLE_CONCURRENCY) {
             // A pass that was asked to stop begins no further job once one of these is through, and ends those that run: a job
             // that was cut off would begin again from its start. What is queued is planned again.
-            if worked && !queued.is_empty() && rtdb_effects::act::stops() { break; }
-            let Some(request) = queued.iter().position(|request| !active.contains(request.job.table()))
-                .and_then(|index| queued.remove(index)) else { break; };
+            let Some(request) = next_request(&mut queued, &active, worked) else { break };
             let table = request.job.table().clone();
             active.insert(table.clone());
             let publication = publish(request, cancellation.child_token());
@@ -293,11 +316,19 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
         match result {
             Ok(decision) => decisions.extend(decision),
             Err(error) => {
-                failure.get_or_insert(error);
+                failure = dispatch_step::first_error(failure, Some(error));
             }
         }
     }
-    failure.map_or(Ok(decisions), Err)
+    dispatch_step::finish(decisions, failure)
+}
+
+fn next_request(
+    queued: &mut std::collections::VecDeque<JobRequest>, active: &BTreeSet<rtdb_value::id::TableRef>, worked: bool,
+) -> Option<JobRequest> {
+    if dispatch_step::check_stop(worked, queued.len()) && rtdb_effects::act::stops() { return None; }
+    let index = queued.iter().position(|request| !active.contains(request.job.table()))?;
+    queued.remove(index)
 }
 
 async fn dispatch_remote(
@@ -310,20 +341,29 @@ async fn dispatch_remote(
         let started = renewals.begin(request).await?;
         match workers.request(node.clone(), &started, renewals, cancellation).await {
             Ok(reply) => return Ok(Some(reply)),
-            Err(error) if error.category() == AnomalyCategory::Unavailable => {
-                tracing::warn!(%node, code = %error.code.name, "A worker did not take a job; trying the next");
-            }
-            // The build of this worker is at fault, perhaps alone. The next one can be of another version.
-            Err(error) if error.code == crate::errors::UNUSABLE_REPLY => {
-                tracing::error!(%node, job = ?request.job, code = %error.code.name, "A worker gave an unusable reply; trying the next");
-                unusable = Some(error);
-            }
-            Err(error) => return Err(error),
+            Err(error) => worker_failure(&node, request, error, &mut unusable)?,
         }
     }
     if let Some(error) = unusable { return Err(error); }
     untaken.count(&request.job);
     Ok(None)
+}
+
+fn worker_failure(node: &NodeId, request: &JobRequest, error: Anomaly, unusable: &mut Option<Anomaly>) -> Result<()> {
+    match dispatch_step::retry_worker(
+        error.category() == AnomalyCategory::Unavailable, error.code == crate::errors::UNUSABLE_REPLY,
+    ) {
+        dispatch_step::Retry::Away => {
+            tracing::warn!(%node, code = %error.code.name, "A worker did not take a job; trying the next");
+        }
+        // The next worker may have a different build.
+        dispatch_step::Retry::Invalid => {
+            tracing::error!(%node, job = ?request.job, code = %error.code.name, "A worker gave an unusable reply; trying the next");
+            *unusable = Some(error);
+        }
+        dispatch_step::Retry::Stop => return Err(error),
+    }
+    Ok(())
 }
 
 /// `workers` in descending rendezvous score for `affinity`.

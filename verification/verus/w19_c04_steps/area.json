@@ -1,0 +1,1141 @@
+{
+  "summary": "Pure decisions for native query pages, column relayout, decimal float pages, typed read bounds, recovery certificate heads and erased census names.",
+  "caller_sources": [
+    "rust/crates/native-api/src/grpc/query.rs",
+    "rust/crates/columnar/src/conform.rs",
+    "rust/crates/format/src/alp.rs",
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs",
+    "rust/crates/erasure/src/passes/erasure/census_names.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::query_step::is_single_row": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::is_empty_at": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::serves_exact_read": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::lacks_clear_input": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::needs_tokens": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::page_rows": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::resumes": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::reads_at_cut": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::statement_clock": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::token_lapse": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::next_offset": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::order_changed": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::is_paged": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::ends_early": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::claim_source": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::conform_step::keeps_leaf": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::conform_step::may_be_null": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::conform_step::lacks_required": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::conform_step::takes_as_is": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::conform_step::refuses_null": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::conform_step::stores_signed": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::conform_step::field_copies": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::conform_step::schema_base": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::conform_step::with_field": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::conform_step::with_pair": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::conform_step::page_bytes": "rust/crates/columnar/src/conform/conform_step.rs",
+    "proof::alp_step::sampled": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::widened": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::is_closer": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::is_perfect": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::exact_integer": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::raw_bytes": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::shortest": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::has_count": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::holds_range": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::rows_from": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::page_part": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::farthest": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::alp_step::sums_exactly": "rust/crates/format/src/alp/alp_step.rs",
+    "proof::bound_step::is_full": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::raised_by": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::range_bytes": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::may_end_ranking": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::awaits_calibration": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::ranks_without_router": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::is_fragment": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::counts_whole_ranges": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::mass_left": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::filters_versions": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::reports_parts": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::read_entries": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::certificate_step::has_evidence": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::regresses": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::is_witnessed": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::names_parties": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::names_bucket": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::regions_ascend": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::are_numbered": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::bucket_holds": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::has_items": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::stated_revision": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::census_step::names_nothing": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::is_unheld": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::counts_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::is_one_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::tells_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::generation_of": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::masks_bytes": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::holds_unread": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::holds_without_root": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::may_reach": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::census_step::key_after": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+    "proof::laws::a_later_token_lapses_no_earlier": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::laws::a_token_outlives_its_seal": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::laws::a_schema_with_a_field_had_room_without_it": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::laws::a_stored_scalar_is_stored_as_it_is": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::laws::a_later_row_is_no_earlier_in_a_page": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::laws::pages_in_a_row_hold_each_row_once": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::laws::a_counter_ignores_the_order_of_its_parts": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::laws::a_covered_cut_is_before_the_expiry": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::laws::a_bucket_covers_each_earlier_cut": "verification/verus/w19_c04_steps/laws.rs",
+    "proof::laws::more_masks_are_charged_no_less": "verification/verus/w19_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c04_query_is_single_row": {
+      "defect": "Takes a batch without a row for one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "rows == 1",
+          "replace": "rows <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "is_single_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_is_empty_at": {
+      "defect": "Calls a source without an `At` empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "pub(super) fn is_empty_at(stated: bool, selects: bool) -> bool {\n    stated && !selects",
+          "replace": "pub(super) fn is_empty_at(stated: bool, selects: bool) -> bool {\n    !selects"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "is_empty_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_serves_exact_read": {
+      "defect": "Lets a replica answer a query that asks for a `ranked` proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "pub(super) fn serves_exact_read(fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {\n    fixed && !tracks && !holds && !observes && !ranked",
+          "replace": "pub(super) fn serves_exact_read(fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {\n    fixed && !tracks && !holds && !observes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "serves_exact_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_lacks_clear_input": {
+      "defect": "Takes a scoped read for a clear rank input.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": " || scoped)",
+          "replace": ")"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "lacks_clear_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_needs_tokens": {
+      "defect": "Pages an answer without a token authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "tracks || paged",
+          "replace": "tracks"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "needs_tokens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_page_rows": {
+      "defect": "Refuses the largest page that Capabilities allow.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "pub(super) fn page_rows(limit: Option<u32>, most: u32) -> PageRows {\n    match limit {\n        None => PageRows::Whole,\n        Some(rows) => if 1 <= rows && rows <= most",
+          "replace": "pub(super) fn page_rows(limit: Option<u32>, most: u32) -> PageRows {\n    match limit {\n        None => PageRows::Whole,\n        Some(rows) => if 1 <= rows && rows < most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "page_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_resumes": {
+      "defect": "Takes a token of one byte for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "token > 0",
+          "replace": "token > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "resumes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_reads_at_cut": {
+      "defect": "Reads a later page at the time of the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "!continued && exactly",
+          "replace": "exactly"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "reads_at_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_statement_clock": {
+      "defect": "Swaps the clock and the time of the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "pub(super) fn statement_clock(exact: bool, cut: i64, clock: i64) -> i64 {\n    if exact { cut } else { clock }",
+          "replace": "pub(super) fn statement_clock(exact: bool, cut: i64, clock: i64) -> i64 {\n    if exact { clock } else { cut }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "statement_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_token_lapse": {
+      "defect": "A token that outlives the clock lapses at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "{ now + ttl } else { i64::MAX }",
+          "replace": "{ now + ttl } else { now }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "token_lapse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_next_offset": {
+      "defect": "The next page repeats this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "Some(offset + sent)",
+          "replace": "Some(offset)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "next_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_order_changed": {
+      "defect": "Refuses a page before its order was compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "None => false",
+          "replace": "None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "order_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_is_paged": {
+      "defect": "Takes one page limit for the whole answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "limit != u64::MAX",
+          "replace": "limit < u64::MAX - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "is_paged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_ends_early": {
+      "defect": "Loses that one skipped row is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "unskipped > 0",
+          "replace": "unskipped > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "ends_early",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_query_claim_source": {
+      "defect": "Seals the claim of a label scope with the database's issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "ClaimSource::View\n",
+          "replace": "ClaimSource::Issuer\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "claim_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_keeps_leaf": {
+      "defect": "Keeps the layout of an encoded leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "pub(super) fn keeps_leaf(stored: bool, source: bool, nested: bool, encoded: bool) -> bool {\n    stored && source && !nested && !encoded",
+          "replace": "pub(super) fn keeps_leaf(stored: bool, source: bool, nested: bool, encoded: bool) -> bool {\n    stored && source && !nested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "keeps_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_may_be_null": {
+      "defect": "Forgets that the source holds NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "source || declared",
+          "replace": "declared"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "may_be_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_lacks_required": {
+      "defect": "Asks for a field that may be absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "!present && !nullable",
+          "replace": "!present"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "lacks_required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_takes_as_is": {
+      "defect": "Refuses a source that has no value.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "same || bottom",
+          "replace": "same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "takes_as_is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_refuses_null": {
+      "defect": "Refuses NULL for a union that has a leg for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "pub(super) fn refuses_null(union: bool, nullable: bool) -> bool {\n    union && !nullable",
+          "replace": "pub(super) fn refuses_null(union: bool, nullable: bool) -> bool {\n    union"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "refuses_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_stores_signed": {
+      "defect": "Takes a wider signed column for the one of its width.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "pub(super) fn stores_signed(declared: Option<Whole>, stored: Option<Whole>) -> bool {\n    match (declared, stored) {\n        (Some(declared), Some(stored)) => !declared.signed && stored.signed && declared.bits == stored.bits",
+          "replace": "pub(super) fn stores_signed(declared: Option<Whole>, stored: Option<Whole>) -> bool {\n    match (declared, stored) {\n        (Some(declared), Some(stored)) => !declared.signed && stored.signed && declared.bits <= stored.bits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "stores_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_field_copies": {
+      "defect": "Charges one copy of a field.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "Some(size * 8)",
+          "replace": "Some(size)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "field_copies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_schema_base": {
+      "defect": "Charges nothing for the metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "Some(8192 + metadata * 64)",
+          "replace": "Some(8192)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "schema_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_with_field": {
+      "defect": "Charges nothing for a field.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "Some(held + size * 4)",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "with_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_with_pair": {
+      "defect": "Charges nothing for the value of a pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "Some(held + key + value)",
+          "replace": "Some(held + key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "with_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_conform_page_bytes": {
+      "defect": "Charges nothing for the page itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "Some(512 + held)",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "function": "page_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_sampled": {
+      "defect": "Tries a scale on no value of a long page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "{ rows } else { 16 }",
+          "replace": "{ rows } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "sampled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_widened": {
+      "defect": "Drops the greatest integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "{ value } else { high }",
+          "replace": "{ value } else { low }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_is_closer": {
+      "defect": "Takes a later scale that is no better.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "pub(super) fn is_closer(misses: usize, width: u32, best_misses: usize, best_width: u32) -> bool {\n    misses < best_misses || (misses == best_misses && width < best_width",
+          "replace": "pub(super) fn is_closer(misses: usize, width: u32, best_misses: usize, best_width: u32) -> bool {\n    misses < best_misses || (misses == best_misses && width <= best_width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "is_closer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_is_perfect": {
+      "defect": "Stops at a scale whose codes can be narrower.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "misses == 0 && width == 0",
+          "replace": "misses == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "is_perfect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_exact_integer": {
+      "defect": "Stands zero for a value that does not read back.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "pub(super) fn exact_integer(integer: i64, read: u64, written: u64) -> Option<i64> {\n    if read == written { Some(integer) } else { None }",
+          "replace": "pub(super) fn exact_integer(integer: i64, read: u64, written: u64) -> Option<i64> {\n    if read == written { Some(integer) } else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "exact_integer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_raw_bytes": {
+      "defect": "Takes the longest page for an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "{ rows * 8 } else { usize::MAX }",
+          "replace": "{ rows * 8 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "raw_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_shortest": {
+      "defect": "Stores a page raw that Xor makes shorter.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "Shortest::Xor\n",
+          "replace": "Shortest::Raw\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "shortest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_has_count": {
+      "defect": "Takes a stream that ends early.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "expected == count",
+          "replace": "expected >= count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "has_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_holds_range": {
+      "defect": "Reads past the end of a stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "pub(super) fn holds_range(start: usize, end: usize, count: usize) -> bool {\n    start <= end && end <= count",
+          "replace": "pub(super) fn holds_range(start: usize, end: usize, count: usize) -> bool {\n    start <= end && start <= count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "holds_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_rows_from": {
+      "defect": "Reads no row of a full page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "        most\n",
+          "replace": "        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "rows_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_page_part": {
+      "defect": "Reads an empty part of a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "low == high",
+          "replace": "low > high"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "page_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_farthest": {
+      "defect": "Gives the nearer end.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "{ below } else { above }",
+          "replace": "{ above } else { below }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "farthest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_alp_sums_exactly": {
+      "defect": "Sums a run onto a number that a float cannot hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "find": "pub(super) fn sums_exactly(factor: u8, on_grid: bool, held: bool, bound: i128) -> bool {\n    factor == 0 && on_grid && held && bound",
+          "replace": "pub(super) fn sums_exactly(factor: u8, on_grid: bool, held: bool, bound: i128) -> bool {\n    factor == 0 && on_grid && bound"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/alp/alp_step.rs",
+          "function": "sums_exactly",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_is_full": {
+      "defect": "Takes a page past its limit for a full one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "rows == limit",
+          "replace": "rows >= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_raised_by": {
+      "defect": "A counter that overflows stands still.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "{ total + more } else { u64::MAX }",
+          "replace": "{ total + more } else { total }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "raised_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_range_bytes": {
+      "defect": "Charges nothing for the slot of a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "raised_by(raised_by(lower as u64, upper as u64), slot as u64)",
+          "replace": "raised_by(lower as u64, upper as u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "range_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_may_end_ranking": {
+      "defect": "Ends the ranking of a small population early.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "pub(super) fn may_end_ranking(needed: usize, past_small: bool) -> bool {\n    needed == 0 && past_small",
+          "replace": "pub(super) fn may_end_ranking(needed: usize, past_small: bool) -> bool {\n    needed == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "may_end_ranking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_awaits_calibration": {
+      "defect": "Waits for a calibration that nothing applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "pub(super) fn awaits_calibration(waits: bool, activated: bool, applied: bool) -> bool {\n    waits || (activated && applied)",
+          "replace": "pub(super) fn awaits_calibration(waits: bool, activated: bool, applied: bool) -> bool {\n    waits || activated"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "awaits_calibration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_ranks_without_router": {
+      "defect": "Routes a reader that does not see every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "exact || !unrestricted",
+          "replace": "exact"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "ranks_without_router",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_is_fragment": {
+      "defect": "Takes the last part of an answer for the whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "continued || resumes",
+          "replace": "resumes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "is_fragment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_counts_whole_ranges": {
+      "defect": "Counts groups by whole ranges.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "pub(super) fn counts_whole_ranges(grouped: bool, in_ranges: bool) -> bool {\n    !grouped && in_ranges",
+          "replace": "pub(super) fn counts_whole_ranges(grouped: bool, in_ranges: bool) -> bool {\n    in_ranges"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "counts_whole_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_mass_left": {
+      "defect": "Counts the rows of a group twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "Some(left - rows)",
+          "replace": "Some(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "mass_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_filters_versions": {
+      "defect": "Looks at each version of a group that tells its label.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "&& labelled && !grouped",
+          "replace": "&& labelled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "filters_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_reports_parts": {
+      "defect": "Reports a join of which no part ran.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "pub(super) fn reports_parts(clocked: bool, parts: usize) -> bool {\n    clocked && parts > 0",
+          "replace": "pub(super) fn reports_parts(clocked: bool, parts: usize) -> bool {\n    clocked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "reports_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_read_read_entries": {
+      "defect": "Reports entries that nothing read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "after > before",
+          "replace": "after >= before"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "function": "read_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_has_evidence": {
+      "defect": "Takes a read without a certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "activation != 0 && certificate != 0",
+          "replace": "activation != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "has_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_regresses": {
+      "defect": "Takes another head of the certified revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": " || (checked == certified && !same)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "regresses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_is_witnessed": {
+      "defect": "Takes a witness on the day the bucket expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "pub(super) fn is_witnessed(now: i64, bucket_time: i64, expires: i64) -> bool {\n    bucket_time <= now && now < expires",
+          "replace": "pub(super) fn is_witnessed(now: i64, bucket_time: i64, expires: i64) -> bool {\n    bucket_time <= now && now <= expires"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "is_witnessed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_names_parties": {
+      "defect": "Takes a head without a founder.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "!no_database && !no_founder",
+          "replace": "!no_database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "names_parties",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_names_bucket": {
+      "defect": "Takes a head without a retention class.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "domain != 0 && class != 0",
+          "replace": "domain != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "names_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_regions_ascend": {
+      "defect": "Takes a region without a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "first != 0 && ordered",
+          "replace": "ordered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "regions_ascend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_are_numbered": {
+      "defect": "Takes a head without an escrow number.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "&& second != 0 && escrow != 0",
+          "replace": "&& second != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "are_numbered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_bucket_holds": {
+      "defect": "Takes a bucket that ends after it expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "pub(super) fn bucket_holds(cut: i64, start: i64, at: i64, end: i64, expires: i64) -> bool {\n    cut <= at && start <= at && at < end && end <= expires",
+          "replace": "pub(super) fn bucket_holds(cut: i64, start: i64, at: i64, end: i64, expires: i64) -> bool {\n    cut <= at && start <= at && at < end && start <= expires"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "bucket_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_has_items": {
+      "defect": "Takes no list for one with the items.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "None => false",
+          "replace": "None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "has_items",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_stated_revision": {
+      "defect": "States the revision zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "{ None } else { Some(revision) }",
+          "replace": "{ Some(0) } else { Some(revision) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "stated_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -7,6 +7,10 @@
 //! witnessed lower bound, moved on by half of what the node has counted since. So the age is never too high for a fast or
 //! wrong clock, and it is unknown until the first answer of the keepers.
 
+#[path = "watch_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod watch_step;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -77,12 +81,19 @@ struct Standing {
 }
 
 pub(super) fn is_row_due(marker: &DueMarker) -> bool {
-    matches!(marker.kind, DueKind::RowDeadline | DueKind::RowExpiry) && marker.at > 0
+    watch_step::row_due(matches!(marker.kind, DueKind::RowDeadline | DueKind::RowExpiry), marker.at)
 }
 
 fn item(marker: &DueMarker) -> (&'static str, String) { (marker.kind.as_str(), marker.subject().to_owned()) }
 
 impl Watched {
+    fn include_standing(&self, late: &mut LateRowDues, wall: Millis, confirmed: Millis, owns: &impl Fn(&DueBucket) -> bool) {
+        for due in self.standing.values().filter(|due| watch_step::still_standing(wall, due.until) && owns(&due.shard)) {
+            let ages = (late.oldest_age_millis, late.oldest_waiting_age_millis);
+            (late.oldest_age_millis, late.oldest_waiting_age_millis) = watch_step::record(ages, due.waits, watch_step::age_at(confirmed, due.deadline));
+        }
+    }
+
     fn confirmed_now(&self, now: Tick) -> Option<Millis> {
         self.confirmed.map(|(at, seen)| super::late_step::surely_passed(at, millis(now.saturating_duration_since(seen))))
     }
@@ -126,7 +137,8 @@ impl RowDueWatch {
     pub(super) fn asks(&self) -> bool {
         let now = self.monotonic.now();
         let mut watched = self.watched.lock();
-        let asks = watched.asked.is_none_or(|asked| now.saturating_duration_since(asked) >= CONFIRM_EVERY);
+        let elapsed = watched.asked.map(|asked| now.saturating_duration_since(asked).as_nanos());
+        let asks = watch_step::ask_again(elapsed, CONFIRM_EVERY.as_nanos());
         if asks { watched.asked = Some(now); }
         asks
     }
@@ -136,7 +148,7 @@ impl RowDueWatch {
         let at = at_micros.div_euclid(1_000);
         let now = self.monotonic.now();
         let mut watched = self.watched.lock();
-        if watched.confirmed_now(now).is_none_or(|known| known < at) { watched.confirmed = Some((at, now)); }
+        if watch_step::advances(watched.confirmed_now(now), at) { watched.confirmed = Some((at, now)); }
     }
 
     /// The due of `marker` is done, or waits for a new time.
@@ -150,30 +162,32 @@ impl RowDueWatch {
         if !is_row_due(marker) { return; }
         let mut watched = self.watched.lock();
         let confirmed = watched.confirmed_now(self.monotonic.now());
-        watched.standing.retain(|_, due| now < due.until);
+        watched.standing.retain(|_, due| watch_step::still_standing(now, due.until));
         let (logged, waited) = watched.standing.get(&item(marker)).map_or((None, false), |due| (due.logged, due.waits));
-        let waits = waits.unwrap_or(waited);
-        let age = confirmed.map_or(0, |confirmed| confirmed.saturating_sub(held.deadline));
+        let waits = watch_step::waiting(waits, waited);
+        let age = confirmed.map_or(0, |confirmed| watch_step::age_at(confirmed, held.deadline));
         let logs = super::late_step::is_logged(age, logged, LOGGED_AFTER, LOGGED_AGAIN);
         watched.standing.insert(item(marker), Standing {
-            deadline: held.deadline, shard: held.work.bucket().clone(), waits, until: again.saturating_add(HEARD_WITHIN),
-            logged: if logs { Some(age) } else { logged },
+            deadline: held.deadline, shard: held.work.bucket().clone(), waits, until: watch_step::heard_until(again, HEARD_WITHIN),
+            logged: watch_step::last_log(logs, age, logged),
         });
         drop(watched);
-        if logs {
-            let table = held.payload.as_deref().and_then(|payload| serde_json::from_str::<rtdb_row_deadlines::EventTimer>(payload).ok())
-                .map(|timer| timer.table.to_string()).unwrap_or_default();
-            let database = marker.db().map(|db| db.to_string()).unwrap_or_default();
-            tracing::warn!(database, table, kind = marker.kind.as_str(), minutes = age / 60_000, waits, code, "A row due is past its time and did not fire");
-        }
+        if logs { Self::log_late(marker, held, waits, age, code); }
+    }
+
+    fn log_late(marker: &DueMarker, held: &Retimed, waits: bool, age: Millis, code: &str) {
+        let table = held.payload.as_deref().and_then(|payload| serde_json::from_str::<rtdb_row_deadlines::EventTimer>(payload).ok())
+            .map(|timer| timer.table.to_string()).unwrap_or_default();
+        let database = marker.db().map(|db| db.to_string()).unwrap_or_default();
+        tracing::warn!(database, table, kind = marker.kind.as_str(), minutes = watch_step::minutes(age), waits, code, "A row due is past its time and did not fire");
     }
 
     /// The queue holds the due of `marker` for `deadline`, and under a later time, since an attempt before this worker did not
     /// end it. What this node heard of it itself stays.
     pub(super) fn found(&self, marker: &DueMarker, deadline: Millis, shard: &DueBucket, waits: bool, again: Millis) {
-        if !is_row_due(marker) || deadline >= marker.at { return; }
+        if !watch_step::rediscovered(is_row_due(marker), deadline, marker.at) { return; }
         self.watched.lock().standing.entry(item(marker)).or_insert_with(|| Standing {
-            deadline, shard: shard.clone(), waits, until: again.saturating_add(HEARD_WITHIN), logged: None,
+            deadline, shard: shard.clone(), waits, until: watch_step::heard_until(again, HEARD_WITHIN), logged: None,
         });
     }
 
@@ -183,18 +197,15 @@ impl RowDueWatch {
         let watched = self.watched.lock();
         let since = |at: Tick| millis(now.saturating_duration_since(at));
         let idle_millis = watched.shards.iter().filter(|(name, shard)| !shard.served && owns(name))
-            .map(|(_, shard)| since(shard.since)).fold(since(watched.listed), Millis::max);
+            .map(|(_, shard)| since(shard.since)).fold(since(watched.listed), watch_step::oldest);
         let late = watched.confirmed_now(now).map(|confirmed| {
-            let age = |at: Millis| confirmed.saturating_sub(at).max(0);
+            let age = |at: Millis| watch_step::oldest(0, watch_step::age_at(confirmed, at));
             let mut late = LateRowDues {
                 oldest_age_millis: watched.shards.iter().filter(|(name, _)| owns(name))
-                    .filter_map(|(_, shard)| shard.first).map(age).max().unwrap_or(0),
+                    .filter_map(|(_, shard)| shard.first).map(age).fold(0, watch_step::oldest),
                 oldest_waiting_age_millis: 0,
             };
-            for due in watched.standing.values().filter(|due| wall < due.until && owns(&due.shard)) {
-                let oldest = if due.waits { &mut late.oldest_waiting_age_millis } else { &mut late.oldest_age_millis };
-                *oldest = age(due.deadline).max(*oldest);
-            }
+            watched.include_standing(&mut late, wall, confirmed, &owns);
             late
         });
         RowDueReading { late, idle_millis }

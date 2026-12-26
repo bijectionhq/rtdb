@@ -9,6 +9,10 @@
 //! Control keeps every decision it owns: the loss fence, the import and birth records, the inherited founder entry,
 //! the signed birth receipt and the replacement's admission.
 
+#[path = "partner_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod partner_step;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -262,8 +266,11 @@ impl ReplacementPlane {
         let window = ImportWindow::until(images_end);
         let round = Dated::read(self.clock.round()).await?;
         let (lower, upper) = (Timestamp(round.earliest_end_us()), Timestamp(round.latest_begin_us()));
-        if window.admits(recorded, round.since(), lower, upper) { return Ok(()); }
-        Err(if window.has_ended(lower, upper) {
+        let admitted = window.admits(recorded, round.since(), lower, upper);
+        let Some(expired) = partner_step::image_access(admitted, window.has_ended(lower, upper)) else {
+            return Ok(());
+        };
+        Err(if expired {
             Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery images of this family have ended")
         } else {
             Anomaly::from_code(rtdb_keys::errors::ROUND_UNDETERMINED,
@@ -282,8 +289,8 @@ impl ReplacementPlane {
     /// The replacement's lineage is the certified source lineage, its key is held in this Cell's key home, and the
     /// replacement roots the family here, so disposing it destroys the key.
     async fn require_inherited_lineage(&self, replacement: Uuid, founder: Uuid) -> Result<()> {
-        if lineage_of(&self.units, replacement).await? != founder
-            || family_root(&self.units, replacement).await? != Some(founder)
+        if !partner_step::lineage_matches(founder.as_u128(), lineage_of(&self.units, replacement).await?.as_u128())
+            || !partner_step::has_root(founder.as_u128(), family_root(&self.units, replacement).await?.map(|id| id.as_u128()))
             || !self.families.holds(founder).await?
         {
             return Err(fault("A regional replacement must inherit the certified source lineage under this Cell's key home"));
@@ -343,73 +350,77 @@ impl PartnerRecovery {
     /// Answer one request from this Cell's Control.
     pub async fn answer(&self, request: PartnerRequest, node: &crate::agent::residency::NodeServing) -> Result<PartnerAnswer> {
         match request {
-            PartnerRequest::ReadCertificate(request) => Ok(match self.read_certificate(&request).await {
-                Ok(report) => PartnerAnswer::Certificate(report),
-                Err(CertificateReadRefusal::Unavailable(refusal)) => PartnerAnswer::CertificateRefused { integrity: false, refusal },
-                Err(CertificateReadRefusal::Integrity(refusal)) => PartnerAnswer::CertificateRefused { integrity: true, refusal },
-            }),
+            PartnerRequest::ReadCertificate(request) => self.certificate_answer(&request).await,
             PartnerRequest::Bear(request) => {
                 // Before the source's image is opened: from then on the witness names the replacement.
-                if node.acts().is_spent(rtdb_store::register::Db(request.replacement)).await? {
+                let spent = node.acts().is_spent(rtdb_store::register::Db(request.replacement)).await?;
+                if !partner_step::may_act(spent, false) {
                     return Err(spent_replacement(request.replacement));
                 }
                 self.bear(&request).await.map(PartnerAnswer::Born)
             }
             PartnerRequest::IsSpent { replacement } => node.acts().is_spent(rtdb_store::register::Db(replacement)).await.map(PartnerAnswer::Spent),
-            PartnerRequest::GiveUp(order) => {
-                let replacement = rtdb_store::register::Db(order.replacement);
-                if !node.acts().is_spent(replacement).await? {
-                    return Err(out_of_scope("Only a replacement whose id is spent is given up"));
-                }
-                let fenced = node.acts().is_fenced_unborn(replacement).await?;
-                self.view.give_up_exposure(&order.source_cell, order.operation, order.source, order.replacement, fenced).await
-                    .map(|names| PartnerAnswer::GivenUp { names })
-            }
+            PartnerRequest::GiveUp(order) => self.give_up(node, order).await,
             PartnerRequest::RecordDestroyed { database, statement } => {
                 let recorded_at = Timestamp(self.clock.round().await?.latest_begin_us());
                 self.plane.record_destroyed(database, statement, recorded_at).await.map(PartnerAnswer::Destroyed)
             }
             PartnerRequest::OpenWriter { replacement, source, root, terms } => {
-                let expected = rtdb_history::lineage::ForkedBirth::imported(
-                    replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root, terms,
-                )?;
-                let log = node.seats().pool_log().database(replacement);
-                let generation = log.cell_write_fence().filter(|fence| fence.region().is_some())
-                    .ok_or_else(|| recovery_unavailable("The recovery pool has no Cell writer enrollment"))?;
-                generation.check(&log.db.cell).await.map_err(rtdb_log::log_error)?;
-                let current = log.observe_head().await.map_err(rtdb_log::log_error)?;
-                if let Some(birth) = current.birth(&log.db).map_err(rtdb_log::log_error)? {
-                    require_genesis(&birth, &log.db, expected)?;
-                } else {
-                    // A wake may have installed the first segment before publishing its singleton.
-                    // It may finish that attempt, but cannot publish a route without the post-wake opening.
-                    match &current.head.value {
-                        logkeeper_contract::Head::Cold(cold)
-                            if logkeeper_contract::root_digest(&cold.root) == root
-                                && matches!(cold.basis, logkeeper_contract::RootBasis::Empty) => {}
-                        logkeeper_contract::Head::Hot { genesis, .. }
-                            if genesis.db == log.db && genesis.base == logkeeper_contract::Lsn(1)
-                                && matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty) => {}
-                        _ => return Err(fault("The replacement has no matching parked root or initial segment")),
-                    }
-                }
-                let (verdict, hold) = node.wake(replacement.into(), crate::agent::residency::WakeKind::Demand).await?;
-                let (crate::peer::Verdict::Accept { scope }, Some(hold)) = (verdict, hold) else {
-                    return Err(recovery_unavailable("The replacement writer did not open"));
-                };
-                let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-                let birth = observed.birth(&log.db).map_err(rtdb_log::log_error)?
-                    .ok_or_else(|| recovery_unavailable("The replacement has no committed genesis"))?;
-                require_genesis(&birth, &log.db, expected)?;
-                generation.check(&log.db.cell).await.map_err(rtdb_log::log_error)?;
-                hold.require_active_writer(&scope, &observed).await?;
-                Ok(PartnerAnswer::Opened(scope))
+                Self::open_writer(node, replacement, source, root, terms).await
             }
         }
     }
 
+    async fn give_up(&self, node: &crate::agent::residency::NodeServing, order: ReleaseOrder) -> Result<PartnerAnswer> {
+        let replacement = rtdb_store::register::Db(order.replacement);
+        if !partner_step::may_act(node.acts().is_spent(replacement).await?, true) {
+            return Err(out_of_scope("Only a replacement whose id is spent is given up"));
+        }
+        let fenced = node.acts().is_fenced_unborn(replacement).await?;
+        self.view.give_up_exposure(&order.source_cell, order.operation, order.source, order.replacement, fenced).await
+            .map(|names| PartnerAnswer::GivenUp { names })
+    }
+
+    async fn certificate_answer(&self, request: &PartnerCertificateRequest) -> Result<PartnerAnswer> {
+        Ok(match self.read_certificate(request).await {
+            Ok(report) => PartnerAnswer::Certificate(report),
+            Err(CertificateReadRefusal::Unavailable(refusal)) => PartnerAnswer::CertificateRefused { integrity: false, refusal },
+            Err(CertificateReadRefusal::Integrity(refusal)) => PartnerAnswer::CertificateRefused { integrity: true, refusal },
+        })
+    }
+
+    async fn open_writer(
+        node: &crate::agent::residency::NodeServing, replacement: Uuid,
+        source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms,
+    ) -> Result<PartnerAnswer> {
+        let expected = rtdb_history::lineage::ForkedBirth::imported(
+            replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root, terms,
+        )?;
+        let log = node.seats().pool_log().database(replacement);
+        let generation = log.cell_write_fence().filter(|fence| fence.region().is_some())
+            .ok_or_else(|| recovery_unavailable("The recovery pool has no Cell writer enrollment"))?;
+        generation.check(&log.db.cell).await.map_err(rtdb_log::log_error)?;
+        let current = log.observe_head().await.map_err(rtdb_log::log_error)?;
+        if let Some(birth) = current.birth(&log.db).map_err(rtdb_log::log_error)? {
+            require_genesis(&birth, &log.db, expected)?;
+        } else {
+            require_initial(&current.head.value, &log.db, root)?;
+        }
+        let (verdict, hold) = node.wake(replacement.into(), crate::agent::residency::WakeKind::Demand).await?;
+        let (crate::peer::Verdict::Accept { scope }, Some(hold)) = (verdict, hold) else {
+            return Err(recovery_unavailable("The replacement writer did not open"));
+        };
+        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+        let birth = observed.birth(&log.db).map_err(rtdb_log::log_error)?
+            .ok_or_else(|| recovery_unavailable("The replacement has no committed genesis"))?;
+        require_genesis(&birth, &log.db, expected)?;
+        generation.check(&log.db.cell).await.map_err(rtdb_log::log_error)?;
+        hold.require_active_writer(&scope, &observed).await?;
+        Ok(PartnerAnswer::Opened(scope))
+    }
+
     fn destination(&self, fence: &WriterFence) -> Result<()> {
-        if fence.loss.replacement_cell != self.cell.as_str() || fence.loss.partner_region != self.region {
+        if !partner_step::destination(fence.loss.replacement_cell == self.cell.as_str(), fence.loss.partner_region == self.region) {
             return Err(out_of_scope("Regional recovery must run on the named replacement Cell in the partner region"));
         }
         Ok(())
@@ -525,15 +536,34 @@ impl PartnerRecovery {
     }
 }
 
+// A wake may have installed the first segment before publishing its singleton.
+// It may finish that attempt, but cannot publish a route without the post-wake opening.
+fn require_initial(head: &logkeeper_contract::Head, db: &logkeeper_contract::DbRef, root: [u8; 32]) -> Result<()> {
+    let valid = match head {
+        logkeeper_contract::Head::Cold(cold) => partner_step::parked(
+            logkeeper_contract::root_digest(&cold.root) == root,
+            matches!(cold.basis, logkeeper_contract::RootBasis::Empty),
+        ),
+        logkeeper_contract::Head::Hot { genesis, .. } => partner_step::initial_head(
+            &genesis.db == db, genesis.base.0,
+            matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty),
+        ),
+        logkeeper_contract::Head::End { .. } => false,
+    };
+    if valid { return Ok(()); }
+    Err(fault("The replacement has no matching parked root or initial segment"))
+}
+
 fn require_genesis(
     birth: &rtdb_log::sealed_frame::SealedBirth, db: &logkeeper_contract::DbRef, expected: rtdb_history::lineage::ForkedBirth,
 ) -> Result<()> {
     let genesis = &birth.witness.genesis;
     let coordinates = birth.frame.opening.header.coordinates()?;
     let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts)?;
-    if &genesis.db != db || !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
-        || fork != Some(expected) || expected.open_import(genesis.base.0, coordinates).is_none()
-    {
+    let matches = partner_step::genesis_matches(
+        &genesis.db == db, matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty), fork == Some(expected),
+    );
+    if !partner_step::opens_import(matches, expected.open_import(genesis.base.0, coordinates).is_some()) {
         return Err(fault("The observed replacement genesis disagrees with the installed root"));
     }
     Ok(())

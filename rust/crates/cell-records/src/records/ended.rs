@@ -8,6 +8,10 @@ use super::*;
 use crate::standing::TerminalDecision;
 use rtdb_head_look::told_end::AudienceRead;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ended_step;
+use ended_step::{DropFacts, Hearing, MemberForm};
+
 /// How a database ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -58,11 +62,13 @@ pub struct EndedAt {
 impl EndedAt {
     /// The end at `position`, which the head of `head_version` holds. `drop` is the record that its End selected.
     pub fn of(head_version: u64, position: u64, drop: Option<&DropRecord>, recorded_at_millis: i64) -> Self {
+        let kept = ended_step::kept_drop(drop.map(|drop| DropFacts {
+            unreadable_by: drop.unreadable_by_micros, admitted_at: drop.admitted_at_micros,
+            ordered: match drop.holds { DropHolds::Ordered(_) => true, DropHolds::Unbound => false },
+        }));
         Self {
             head_version, position, recorded_at_millis,
-            unreadable_by_micros: drop.map(|drop| drop.unreadable_by_micros),
-            dropped_at_micros: drop.and_then(|drop| drop.admitted_at_micros),
-            ordered: drop.map(|drop| match drop.holds { DropHolds::Ordered(_) => true, DropHolds::Unbound => false }),
+            unreadable_by_micros: kept.unreadable_by, dropped_at_micros: kept.dropped_at, ordered: kept.ordered,
         }
     }
 }
@@ -139,15 +145,17 @@ impl EndedDatabase {
 
     /// Whether the birth of `db` in `realm` admitted `member`, as far as this record tells.
     pub fn audience(&self, db: Db, realm: &CellName, member: Option<TenantMember<'_>>) -> AudienceRead {
-        match &self.access {
-            None => AudienceRead::Unrecorded,
-            Some(access) if access.admits(db, realm, member) => AudienceRead::Admits,
-            Some(_) => AudienceRead::Refuses,
+        match ended_step::hearing(self.access.as_ref().map(|access| access.admits(db, realm, member))) {
+            Hearing::Unrecorded => AudienceRead::Unrecorded,
+            Hearing::Admitted => AudienceRead::Admits,
+            Hearing::Refused => AudienceRead::Refuses,
         }
     }
 
     /// Whether `db` was born with `birth_key`. That tells one incarnation from another, and admits nobody.
-    pub fn was_born_with(&self, db: Db, birth_key: &[u8]) -> bool { self.birth_key == birth_key_digest(db, birth_key) }
+    pub fn was_born_with(&self, db: Db, birth_key: &[u8]) -> bool {
+        ended_step::is_same_digest(&self.birth_key, &birth_key_digest(db, birth_key))
+    }
 }
 
 fn birth_key_digest(db: Db, birth_key: &[u8]) -> [u8; 32] {
@@ -160,18 +168,19 @@ fn birth_key_digest(db: Db, birth_key: &[u8]) -> [u8; 32] {
 
 /// Every part has its length before it, so no two members run together.
 fn member_digest(db: Db, member: &TenantSelector) -> [u8; 32] {
-    let (kind, parts): (u8, [&[u8]; 3]) = match member {
+    let (form, parts): (MemberForm, [&[u8]; 3]) = match member {
         TenantSelector::Local { realm, subject, incarnation } =>
-            (0, [realm.as_str().as_bytes(), subject.as_bytes(), incarnation.as_bytes().as_slice()]),
-        TenantSelector::Oidc { issuer, subject } => (1, [issuer.as_bytes(), subject.as_bytes(), b"".as_slice()]),
-        TenantSelector::CapabilityKey { cell, key_digest } => (2, [cell.as_str().as_bytes(), key_digest.as_slice(), b"".as_slice()]),
+            (MemberForm::Local, [realm.as_str().as_bytes(), subject.as_bytes(), incarnation.as_bytes().as_slice()]),
+        TenantSelector::Oidc { issuer, subject } => (MemberForm::Oidc, [issuer.as_bytes(), subject.as_bytes(), b"".as_slice()]),
+        TenantSelector::CapabilityKey { cell, key_digest } =>
+            (MemberForm::CapabilityKey, [cell.as_str().as_bytes(), key_digest.as_slice(), b"".as_slice()]),
     };
     let mut digest = Sha256::new();
     digest.update(b"rtdb/ended-database/member/v1\0");
     digest.update(db.0.as_bytes());
-    digest.update([kind]);
+    digest.update([ended_step::member_byte(form)]);
     for part in parts {
-        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(ended_step::part_word(part.len()).to_be_bytes());
         digest.update(part);
     }
     digest.finalize().into()
@@ -189,7 +198,8 @@ pub struct UnbornBirth {
 impl UnbornBirth {
     /// `None` where every attempt planned an id of its own, because then nobody asks for this one again.
     pub fn of(db: Db, reserved: &Provisioned) -> Option<Self> {
-        reserved.held_until_micros.map(|_| Self { order: order_digest(db, &reserved.owner, &reserved.request) })
+        ended_step::is_asked_again(reserved.held_until_micros)
+            .then(|| Self { order: order_digest(db, &reserved.owner, &reserved.request) })
     }
 
     pub fn retired_fork(db: Db) -> Self {
@@ -200,7 +210,9 @@ impl UnbornBirth {
     }
 
     /// Whether the caller of `owner` reserved this birth with `request`, under whichever of its keys.
-    pub fn was_ordered_by(&self, db: Db, owner: &RetryId, request: &str) -> bool { self.order == order_digest(db, owner, request) }
+    pub fn was_ordered_by(&self, db: Db, owner: &RetryId, request: &str) -> bool {
+        ended_step::is_same_digest(&self.order, &order_digest(db, owner, request))
+    }
 }
 
 /// Both texts are digests in hexadecimal of one length, so no two orders run together.

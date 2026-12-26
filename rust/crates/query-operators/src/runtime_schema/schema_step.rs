@@ -1,0 +1,188 @@
+//! Which type a runtime schema takes for a value, a parameter and an operator, and what shape an emitted node has.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The inputs that an emitted node keeps.
+#[derive(Clone, Copy)]
+pub(super) enum NodeShape {
+    Leaf,
+    /// One input, beside the types of what is aggregated over it.
+    Aggregate,
+    Unary,
+    Binary,
+}
+
+/// Where the type of a unary operator comes from.
+#[derive(Clone, Copy)]
+pub(super) enum UnaryRule {
+    /// From the function of the same name, over the type that execution has.
+    Function,
+    Null,
+    /// From the operator over the type that its operand has here.
+    Operator,
+}
+
+/// Where the type of a binary operator comes from.
+#[derive(Clone, Copy)]
+pub(super) enum BinaryRule {
+    /// From the operator over the types that execution has.
+    Bitwise,
+    /// The plan's own, since both operands have the types that it planned with.
+    Planned,
+    Null,
+    /// From the operator over the types that its operands have here.
+    Operator,
+}
+
+/// What a comparison asks of the types of its operands.
+#[derive(Clone, Copy)]
+pub(super) enum OperandCheck {
+    Ordered,
+    Equated,
+    Free,
+}
+
+/// What `REGEXP_REPLACE` makes of the type of its source.
+#[derive(Clone, Copy)]
+pub(super) enum SourceRule {
+    Null,
+    Refused,
+    Text,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The bytes that one more parameter type may take: four copies, and a fixed part.
+pub(super) open spec fn parameter_bytes(retained: int) -> int { retained * 4 + 512 }
+
+pub(super) open spec fn inputs_of(shape: NodeShape) -> int {
+    match shape {
+        NodeShape::Leaf => 0,
+        NodeShape::Aggregate => 1,
+        NodeShape::Unary => 1,
+        NodeShape::Binary => 2,
+    }
+}
+
+/// Whether the operator gives NULL without being asked: an operand came out as NULL that was planned with another type.
+pub(super) open spec fn turns_null(planned: bool, null: bool, reads_null: bool) -> bool {
+    !planned && null && !reads_null
+}
+
+}
+
+/// Whether a value has the type that the plan declares for it. A NULL has it only where the type holds one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (is_null && !nullable)))]
+pub(super) fn keeps_declared(is_null: bool, nullable: bool) -> bool {
+    !is_null || nullable
+}
+
+/// Whether a use of a parameter declares its type: not one that an enclosing node binds, and not one without a type.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (local || untyped)))]
+pub(super) fn declares(local: bool, untyped: bool) -> bool {
+    !local && !untyped
+}
+
+/// The reservation of `bytes` with one more parameter type, or `None` where it is more than memory has addresses.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(total) => total == bytes + parameter_bytes(retained as int),
+        None => bytes + parameter_bytes(retained as int) > usize::MAX,
+    },
+))]
+pub(super) fn with_parameter(bytes: usize, retained: usize) -> Option<usize> {
+    if retained > (usize::MAX - 512) / 4 {
+        return None;
+    }
+    let more = retained * 4 + 512;
+    if bytes > usize::MAX - more { None } else { Some(bytes + more) }
+}
+
+/// Whether a scan gives NULL for a field: a system table that does not have the column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (system && !has_column)))]
+pub(super) fn scans_null(system: bool, has_column: bool) -> bool {
+    system && !has_column
+}
+
+/// The shape of a node with `inputs` inputs, or `None` for more than a physical node has.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(shape) => inputs_of(shape) == inputs && (shape is Aggregate <==> aggregate && inputs == 1),
+        None => inputs > 2,
+    },
+))]
+pub(super) fn node_shape(inputs: usize, aggregate: bool) -> Option<NodeShape> {
+    match inputs {
+        0 => Some(NodeShape::Leaf),
+        1 => if aggregate { Some(NodeShape::Aggregate) } else { Some(NodeShape::Unary) },
+        2 => Some(NodeShape::Binary),
+        _ => None,
+    }
+}
+
+/// `planned`: the operand has the type that the plan gave it. `null`: it came out as NULL. `reads_null`: the operator says
+/// something of a NULL.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Function <==> bit_not,
+        out is Null <==> !bit_not && turns_null(planned, null, reads_null),
+))]
+pub(super) fn unary_rule(bit_not: bool, planned: bool, null: bool, reads_null: bool) -> UnaryRule {
+    if bit_not {
+        UnaryRule::Function
+    } else if !planned && null && !reads_null {
+        UnaryRule::Null
+    } else {
+        UnaryRule::Operator
+    }
+}
+
+/// `planned`: both operands have the types that the plan gave them. `null`: one of them came out as NULL.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Bitwise <==> bitwise,
+        out is Planned <==> !bitwise && planned,
+        out is Null <==> !bitwise && turns_null(planned, null, reads_null),
+))]
+pub(super) fn binary_rule(bitwise: bool, planned: bool, null: bool, reads_null: bool) -> BinaryRule {
+    if bitwise {
+        BinaryRule::Bitwise
+    } else if planned {
+        BinaryRule::Planned
+    } else if null && !reads_null {
+        BinaryRule::Null
+    } else {
+        BinaryRule::Operator
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Ordered <==> orders, out is Equated <==> !orders && equates,
+))]
+pub(super) fn operand_check(orders: bool, equates: bool) -> OperandCheck {
+    if orders {
+        OperandCheck::Ordered
+    } else if equates {
+        OperandCheck::Equated
+    } else {
+        OperandCheck::Free
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Null <==> null, out is Refused <==> !null && !text,
+))]
+pub(super) fn source_rule(null: bool, text: bool) -> SourceRule {
+    if null {
+        SourceRule::Null
+    } else if text {
+        SourceRule::Text
+    } else {
+        SourceRule::Refused
+    }
+}

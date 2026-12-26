@@ -1,3 +1,7 @@
+#[path = "delivery_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod delivery_step;
+
 use std::{future::Future, sync::Arc, time::Duration};
 
 use super::{read::ReadAdmission, read_capture::{CapturedHead, UnopenedHead}, read_progress::InflightBasis, serving::SpeculativeReadRelease};
@@ -111,13 +115,19 @@ pub fn relay_witness_header(witness: &RelayWitness) -> String {
 
 /// Parses [`relay_witness_header`]'s form; anything else is no witness, and a hop with no witness is refused.
 pub fn parse_relay_witness_header(value: &str) -> Option<RelayWitness> {
-    let mut parts = value.split('/');
-    let witness = RelayWitness {
-        floor_us: parts.next()?.parse().ok()?,
-        ceiling_us: parts.next()?.parse().ok()?,
-        deadline_us: parts.next()?.parse().ok()?,
-    };
-    parts.next().is_none().then_some(witness)
+    let mut parts = value.as_bytes().split(|&byte| delivery_step::separator(byte));
+    let (floor_us, ceiling_us, deadline_us) = delivery_step::complete_header(
+        relay_time(parts.next()?)?, relay_time(parts.next()?)?, relay_time(parts.next()?)?,
+        parts.next().is_some(),
+    )?;
+    Some(RelayWitness { floor_us, ceiling_us, deadline_us })
+}
+
+// Accumulate signed digits so the magnitude of i64::MIN never has to fit in i64.
+fn relay_time(field: &[u8]) -> Option<i64> {
+    let (negative, start) = delivery_step::field_start(*field.first()?);
+    if !delivery_step::has_digits(field.len(), start) { return None; }
+    field[start..].iter().try_fold(0, |value, &byte| delivery_step::append_digit(value, byte, negative))
 }
 
 impl From<DeliveryDeadline> for DeliveryCutoff {
@@ -174,7 +184,7 @@ impl DeliveryGrant {
     /// The earliest transport deadline the windows of `release` set on this grant's clocks, consuming it.
     fn release_deadline(&self, release: AnswerRelease) -> Result<Option<DeliveryDeadline>> {
         release.into_bounds().into_iter().try_fold(None, |earliest: Option<DeliveryDeadline>, window| {
-            if !window.applies_to(self.0.monotonic()) {
+            if delivery_step::clock_changed(window.applies_to(self.0.monotonic())) {
                 return Err(Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The relay clock changed before delivery"));
             }
             let deadline = self.0.release_deadline(window.sampled, window.clock, window.allowance).ok_or_else(|| {
@@ -288,5 +298,18 @@ impl super::DatabaseHandle {
             let value = read(head, read_ctx).await.map_err(|error| rtdb_budget::memory::end_of_read(error, false))?;
             Ok((value, answer))
         }
+    }
+}
+
+#[test]
+fn relay_header_accepts_exactly_three_signed_decimal_fields() {
+    let witness = parse_relay_witness_header("-9223372036854775808/+000/9223372036854775807").unwrap();
+    assert_eq!((witness.floor_us, witness.ceiling_us, witness.deadline_us), (i64::MIN, 0, i64::MAX));
+    assert_eq!(relay_witness_header(&witness), "-9223372036854775808/0/9223372036854775807");
+    for invalid in [
+        "-9223372036854775809/0/1", "1/0/9223372036854775808", "1/2", "1/2/3/",
+        "/2/3", "1/+/3", "1/2/-", "1/ 2/3", "1/2/3\n", "1/2/٣",
+    ] {
+        assert!(parse_relay_witness_header(invalid).is_none());
     }
 }

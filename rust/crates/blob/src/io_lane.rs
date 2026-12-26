@@ -1,3 +1,7 @@
+#[path = "io_lane_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod io_lane_step;
+
 use std::{collections::{HashMap, VecDeque}, sync::Arc};
 
 use parking_lot::Mutex;
@@ -36,8 +40,8 @@ impl Capacity {
 
     fn remaining(self, used: Self) -> Self {
         Self::new(
-            self.requests.saturating_sub(used.requests),
-            self.bytes.saturating_sub(used.bytes),
+            io_lane_step::requests_left(self.requests, used.requests),
+            io_lane_step::bytes_left(self.bytes, used.bytes),
         )
     }
 }
@@ -101,13 +105,8 @@ impl IoLane {
         deployment: Option<&Arc<str>>,
     ) -> Result<Admission> {
         let class = class as usize;
-        let maximum = self
-            .reserved
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| *index != class)
-            .fold(self.capacity, |remaining, (_, reserve)| remaining.remaining(*reserve));
-        let charge = bytes.min(maximum.bytes);
+        let maximum = self.maximum(class);
+        let charge = io_lane_step::charge(bytes, maximum.bytes);
         let ready = {
             let mut state = self.state.lock();
             let arrived = state.time;
@@ -124,24 +123,7 @@ impl IoLane {
                 });
             }
             let queue = &mut state.classes[class].waiting;
-            queue.retain(|request| !request.ready.is_closed());
-            let mut waiting_bytes = charge;
-            let mut deployment_bytes = charge;
-            let mut deployment_requests = 1;
-            for request in &*queue {
-                waiting_bytes = waiting_bytes.saturating_add(request.charge);
-                if deployment.is_some() && request.deployment.as_ref() == deployment {
-                    deployment_bytes = deployment_bytes.saturating_add(request.charge);
-                    deployment_requests += 1;
-                }
-            }
-            if queue.len() >= MAX_WAITING
-                || waiting_bytes > maximum.bytes.saturating_mul(2)
-                || deployment_requests > MAX_WAITING_PER_DEPLOYMENT
-                || deployment_bytes > maximum.bytes
-            {
-                return Err(Error::IoLaneFull);
-            }
+            Self::check_queue(queue, charge, deployment, maximum.bytes)?;
             let (send, ready) = oneshot::channel();
             queue.push_back(Request {
                 deployment: deployment.cloned(),
@@ -157,10 +139,40 @@ impl IoLane {
         (&mut waiting.ready).await.map_err(|_| Error::IoLaneFull)
     }
 
+    fn maximum(&self, class: usize) -> Capacity {
+        self
+            .reserved
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != class)
+            .fold(self.capacity, |remaining, (_, reserve)| remaining.remaining(*reserve))
+    }
+
+    fn check_queue(
+        queue: &mut VecDeque<Request>, charge: u64, deployment: Option<&Arc<str>>, maximum: u64,
+    ) -> Result<()> {
+        queue.retain(|request| !request.ready.is_closed());
+        let mut waiting_bytes = charge;
+        let mut deployment_bytes = charge;
+        let mut deployment_requests = 1;
+        for request in &*queue {
+            waiting_bytes = io_lane_step::queued_bytes(waiting_bytes, request.charge);
+            if deployment.is_some() && request.deployment.as_ref() == deployment {
+                deployment_bytes = io_lane_step::queued_bytes(deployment_bytes, request.charge);
+                deployment_requests += 1;
+            }
+        }
+        if !io_lane_step::queue_fits(queue.len(), waiting_bytes, maximum, MAX_WAITING)
+            || !io_lane_step::deployment_queue_fits(deployment_requests, deployment_bytes, maximum, MAX_WAITING_PER_DEPLOYMENT)
+        {
+            return Err(Error::IoLaneFull);
+        }
+        Ok(())
+    }
+
     fn deployment_fits(&self, state: &State, deployment: Option<&Arc<str>>) -> bool {
-        deployment
-            .and_then(|deployment| state.active_by_deployment.get(deployment))
-            .is_none_or(|active| *active < self.capacity.requests.div_ceil(2))
+        let active = deployment.and_then(|key| state.active_by_deployment.get(key)).copied();
+        io_lane_step::active_fits(active, self.capacity.requests)
     }
 
     fn fits(&self, state: &State, class: usize, charge: u64) -> bool {
@@ -173,12 +185,13 @@ impl IoLane {
             .fold(self.capacity.remaining(state.used), |remaining, (_, (reserved, other))| {
                 remaining.remaining(reserved.remaining(other.used))
             });
-        remaining.requests > 0 && charge <= remaining.bytes
+        io_lane_step::has_space(remaining.requests, remaining.bytes, charge)
     }
 
     fn finish(state: &State, class: usize, bytes: u64, arrived: u128) -> u128 {
-        let start = state.classes[class].finish.max(arrived);
-        start + u128::from(bytes.max(REQUEST_COST)).div_ceil(WEIGHTS[class])
+        let start = io_lane_step::start_time(state.classes[class].finish, arrived);
+        let service = u128::from(io_lane_step::cost(bytes, REQUEST_COST)).div_ceil(WEIGHTS[class]);
+        io_lane_step::finish_time(start, service)
     }
 
     fn start(
@@ -190,8 +203,8 @@ impl IoLane {
         deployment: Option<&Arc<str>>,
     ) {
         let finish = Self::finish(state, class, bytes, arrived);
-        let start = state.classes[class].finish.max(arrived);
-        state.time = state.time.max(start);
+        let start = io_lane_step::start_time(state.classes[class].finish, arrived);
+        state.time = io_lane_step::advance(state.time, start);
         let selected = &mut state.classes[class];
         selected.finish = finish;
         selected.used.requests += 1;
@@ -203,21 +216,15 @@ impl IoLane {
         }
     }
 
-    fn next(self: &Arc<Self>) -> Option<(oneshot::Sender<Admission>, Admission)> {
-        let mut state = self.state.lock();
-        for class in &mut state.classes {
-            while class.waiting.front().is_some_and(|request| request.ready.is_closed()) {
-                class.waiting.pop_front();
-            }
-        }
+    fn choose(&self, state: &State) -> Option<(usize, usize)> {
         let heads = || {
             state.classes.iter().enumerate().filter_map(|(class, queue)| {
                 let (index, request) = queue.waiting.iter().enumerate().find(|(_, request)| {
                     !request.ready.is_closed()
-                        && self.deployment_fits(&state, request.deployment.as_ref())
+                        && self.deployment_fits(state, request.deployment.as_ref())
                 })?;
                 Some((
-                    Self::finish(&state, class, request.bytes, request.arrived),
+                    Self::finish(state, class, request.bytes, request.arrived),
                     class,
                     index,
                     request.charge,
@@ -225,17 +232,27 @@ impl IoLane {
             })
         };
         let (_, preferred, index, charge) = heads().min()?;
-        let (class, index) = if self.fits(&state, preferred, charge) {
-            (preferred, index)
+        if self.fits(state, preferred, charge) {
+            Some((preferred, index))
         } else {
             let (_, class, index, _) = heads()
                 .filter(|&(_, class, _, charge)| {
                     let reserve = self.reserved[class].remaining(state.classes[class].used);
-                    reserve.requests > 0 && charge <= reserve.bytes
+                    io_lane_step::has_space(reserve.requests, reserve.bytes, charge)
                 })
                 .min()?;
-            (class, index)
-        };
+            Some((class, index))
+        }
+    }
+
+    fn next(self: &Arc<Self>) -> Option<(oneshot::Sender<Admission>, Admission)> {
+        let mut state = self.state.lock();
+        for class in &mut state.classes {
+            while class.waiting.front().is_some_and(|request| request.ready.is_closed()) {
+                class.waiting.pop_front();
+            }
+        }
+        let (class, index) = self.choose(&state)?;
         let request = state.classes[class].waiting.remove(index)?;
         Self::start(
             &mut state,

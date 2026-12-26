@@ -5,11 +5,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use bijection_effects::WallTime;
 use rtdb_net::tls::pem;
 use rtdb_crypto::{KeyDigest, PublicKey};
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 use x509_parser::{certificate::X509Certificate, extensions::GeneralName, parse_x509_certificate};
 
 use crate::{NodeSubject, SubjectCodec, names_step::{self, Name}, peer_step, subject::invalid};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod certificate_step;
+use certificate_step::{Issuer, NameRefusal};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Certificate {
@@ -63,7 +67,7 @@ pub(crate) fn leaf<'a, 'der>(chain: &'a [CertificateDer<'der>]) -> Result<&'a Ce
 pub(crate) fn parse_certificate<'a>(der: &'a CertificateDer<'_>) -> Result<X509Certificate<'a>> {
     let (rest, certificate) =
         parse_x509_certificate(der.as_ref()).map_err(|_| invalid("Unparseable certificate"))?;
-    if !rest.is_empty() {
+    if !certificate_step::is_whole(rest.len()) {
         return Err(invalid("Trailing certificate bytes"));
     }
     Ok(certificate)
@@ -88,18 +92,21 @@ pub(crate) fn alternative_names<'der>(certificate: &X509Certificate<'der>) -> Re
 
 /// Every URI of a certificate of our own issuers, where all of its alternative names were understood.
 pub(crate) fn uris<'der>(certificate: &X509Certificate<'der>) -> Result<Vec<&'der str>> {
-    if !names_step::all_understood(&alternative_names(certificate)?) {
-        return Err(invalid("The certificate carries a name of an unknown form"));
-    }
-    every_uri(certificate)
+    admitted_uris(certificate, Issuer::Ours)
 }
 
 /// Every URI of a certificate of a customer's issuer, which can carry names for other programs.
 pub(crate) fn client_uris<'der>(certificate: &X509Certificate<'der>) -> Result<Vec<&'der str>> {
-    if !names_step::all_readable(&alternative_names(certificate)?) {
-        return Err(invalid("The certificate carries a name that cannot be read"));
+    admitted_uris(certificate, Issuer::Customer)
+}
+
+fn admitted_uris<'der>(certificate: &X509Certificate<'der>, issuer: Issuer) -> Result<Vec<&'der str>> {
+    let names = alternative_names(certificate)?;
+    match certificate_step::name_refusal(issuer, names_step::all_understood(&names), names_step::all_readable(&names)) {
+        None => every_uri(certificate),
+        Some(NameRefusal::Unknown) => Err(invalid("The certificate carries a name of an unknown form")),
+        Some(NameRefusal::Unreadable) => Err(invalid("The certificate carries a name that cannot be read")),
     }
-    every_uri(certificate)
 }
 
 fn every_uri<'der>(certificate: &X509Certificate<'der>) -> Result<Vec<&'der str>> {
@@ -134,17 +141,24 @@ pub(crate) fn parse_leaf(der: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> 
     let certificate = parse_certificate(der)?;
     let subject = codec.decode(&mut uris(&certificate)?.into_iter())?;
     let validity = certificate.validity();
+    let bounds = certificate_step::bounds_since_epoch(validity.not_before.timestamp(), validity.not_after.timestamp());
+    let (not_before, not_after) = bounds.ok_or_else(out_of_time)?;
     Ok(Leaf {
         subject,
-        not_before: instant(validity.not_before.timestamp())?,
-        not_after: instant(validity.not_after.timestamp())?,
+        not_before: at_second(not_before)?,
+        not_after: at_second(not_after)?,
         key: PublicKey::from_spki(certificate.public_key().raw)?.digest(),
     })
 }
 
 fn instant(seconds: i64) -> Result<SystemTime> {
-    u64::try_from(seconds)
-        .ok()
-        .and_then(|seconds| UNIX_EPOCH.checked_add(Duration::from_secs(seconds)))
-        .ok_or_else(|| invalid("A certificate validity bound precedes 1970"))
+    at_second(certificate_step::since_epoch(seconds).ok_or_else(out_of_time)?)
+}
+
+fn at_second(since_epoch: u64) -> Result<SystemTime> {
+    UNIX_EPOCH.checked_add(Duration::from_secs(since_epoch)).ok_or_else(out_of_time)
+}
+
+fn out_of_time() -> Anomaly {
+    invalid("A certificate validity bound precedes 1970")
 }

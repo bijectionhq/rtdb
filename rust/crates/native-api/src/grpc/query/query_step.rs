@@ -1,0 +1,168 @@
+//! What a native query asks for, which page of its answer it gets and when that page's token lapses.
+//!
+//! `verification/verus/w19_c04_steps` mounts this file.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// How many rows a page of the answer holds.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum PageRows {
+    /// The query names no page and gets the whole answer.
+    Whole,
+    Rows(u64),
+    /// The limit is not one that Capabilities name.
+    Outside,
+}
+
+/// Who seals the claim of a tracked query.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ClaimSource {
+    Untracked,
+    /// The view of a label scope made it when the query was admitted.
+    View,
+    /// The token issuer of the database seals it.
+    Issuer,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn least(one: int, other: int) -> int { if one <= other { one } else { other } }
+
+/// When a token that lives for `ttl` microseconds from `now` lapses. The last instant stands for every later one.
+pub open spec fn lapse(now: int, ttl: int) -> int { least(now + least(ttl, i64::MAX as int), i64::MAX as int) }
+
+/// The clock that a statement reads at.
+pub open spec fn clock_of(exact: bool, cut: i64, clock: i64) -> i64 { if exact { cut } else { clock } }
+
+}
+
+/// Whether a batch of parameters is one row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> rows != 1))]
+pub(super) fn is_single_row(rows: usize) -> bool {
+    rows == 1
+}
+
+/// Whether a source states an `At` that selects nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stated && !selects))]
+pub(super) fn is_empty_at(stated: bool, selects: bool) -> bool {
+    stated && !selects
+}
+
+/// Whether an exact replica may answer: the query fixes its basis, holds and tracks nothing, and asks for no `ranked` proof.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (fixed && !tracks && !holds && !observes && !ranked),
+))]
+pub(super) fn serves_exact_read(fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {
+    fixed && !tracks && !holds && !observes && !ranked
+}
+
+/// Whether a query that needs a clear rank input is refused: it has to track an exact read of every row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!clear || (tracks && exact && !scoped)),
+))]
+pub(super) fn lacks_clear_input(clear: bool, tracks: bool, exact: bool, scoped: bool) -> bool {
+    clear && (!tracks || !exact || scoped)
+}
+
+/// Whether a query needs the token authority of its database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!tracks && !paged)))]
+pub(super) fn needs_tokens(tracks: bool, paged: bool) -> bool {
+    tracks || paged
+}
+
+/// The rows of a page that asks for `limit`, of which Capabilities allow `most`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Whole <==> limit is None,
+        limit matches Some(rows) ==> (1 <= rows <= most ==> out == PageRows::Rows(rows as u64)),
+        limit matches Some(rows) ==> (!(1 <= rows <= most) ==> out is Outside),
+))]
+pub(super) fn page_rows(limit: Option<u32>, most: u32) -> PageRows {
+    match limit {
+        None => PageRows::Whole,
+        Some(rows) => if 1 <= rows && rows <= most { PageRows::Rows(rows as u64) } else { PageRows::Outside },
+    }
+}
+
+/// Whether a page goes on from a token, by the bytes of the token.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> token == 0))]
+pub(super) fn resumes(token: usize) -> bool {
+    token > 0
+}
+
+/// Whether a statement reads at the time of its cut: the first page of a query at an exact basis does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (exactly && !continued)))]
+pub(super) fn reads_at_cut(continued: bool, exactly: bool) -> bool {
+    !continued && exactly
+}
+
+/// The clock that a statement reads at, in microseconds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == clock_of(exact, cut, clock)))]
+pub(super) fn statement_clock(exact: bool, cut: i64, clock: i64) -> i64 {
+    if exact { cut } else { clock }
+}
+
+/// When the token of a page lapses, in microseconds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lapse(now as int, ttl as int)))]
+pub(super) fn token_lapse(now: i64, ttl: u128) -> i64 {
+    let ttl = if ttl <= i64::MAX as u128 { ttl as i64 } else { i64::MAX };
+    if now <= i64::MAX - ttl { now + ttl } else { i64::MAX }
+}
+
+/// Where the page after this one begins. None where no offset reaches.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        offset + sent <= u64::MAX ==> out == Some((offset + sent) as u64),
+        offset + sent > u64::MAX ==> out is None,
+))]
+pub(super) fn next_offset(offset: u64, sent: u64) -> Option<u64> {
+    if sent <= u64::MAX - offset { Some(offset + sent) } else { None }
+}
+
+/// Whether the rows before a page came in another order than they were sent. `same` compares the two, once the batch that
+/// arrives at the page was read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same == Some(false)))]
+pub(super) fn order_changed(same: Option<bool>) -> bool {
+    match same {
+        Some(same) => !same,
+        None => false,
+    }
+}
+
+/// Whether the answer is cut into pages, by the rows that it may hold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> limit == u64::MAX))]
+pub(super) fn is_paged(limit: u64) -> bool {
+    limit != u64::MAX
+}
+
+/// Whether the answer ended before the rows of the page began.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> unskipped == 0))]
+pub(super) fn ends_early(unskipped: u64) -> bool {
+    unskipped > 0
+}
+
+/// Who seals the claim of a query.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Untracked <==> !tracks,
+        out is View <==> (tracks && scoped),
+        out is Issuer <==> (tracks && !scoped),
+))]
+pub(super) fn claim_source(tracks: bool, scoped: bool) -> ClaimSource {
+    if !tracks {
+        ClaimSource::Untracked
+    } else if scoped {
+        ClaimSource::View
+    } else {
+        ClaimSource::Issuer
+    }
+}

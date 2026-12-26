@@ -3,6 +3,10 @@
 //! Row visibility resolves inside `rtdb-query-scan` in one per-partition-scan transient ([`RowVisibility`])
 //! over each partition's captured [`Snapshot`] and the statement's explicit [`ReadVisibility`].
 
+#[path = "visibility_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod visibility_step;
+
 use std::collections::BTreeSet;
 
 use rtdb_columnar::ArrowCell;
@@ -31,7 +35,11 @@ fn last_instant(bounds: TemporalBounds) -> Timestamp { bounds.system_time.upper(
 /// The rows of the scanned table that `scan` shows over `bounds`. The target of an ERASE is every stored version, those of a
 /// dropped table included.
 fn shown_rows(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> ShownRows {
-    if scan.includes_expired { ShownRows::ALL } else { snapshot.shown_rows(&scan.table.name.table, last_instant(bounds)) }
+    if visibility_step::uses_generation(scan.includes_expired) {
+        snapshot.shown_rows(&scan.table.name.table, last_instant(bounds))
+    } else {
+        ShownRows::ALL
+    }
 }
 
 /// Whether an index of the table that began at version `generation` holds every row that `scan` shows over `bounds`. An index
@@ -45,10 +53,11 @@ pub fn index_holds_shown_rows(snapshot: &Snapshot, scan: &Scan, bounds: Temporal
 /// time.
 pub fn check_dropped_types(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> Result<()> {
     let dropped = scan.table.dropped();
-    if scan.includes_expired || dropped.retyped.is_empty() { return Ok(()); }
+    if !visibility_step::check_types(scan.includes_expired, dropped.retyped.len()) { return Ok(()); }
     let shown = snapshot.shown_rows(&scan.table.name.table, last_instant(bounds)).generation();
-    let Some(retyped) = shown.and_then(|generation| dropped.retyped.get(&generation)) else { return Ok(()) };
-    let Some(column) = scan.columns.iter().find(|column| retyped.contains(&column.name)) else { return Ok(()) };
+    let Some(column) = shown.and_then(|generation| dropped.retyped.get(&generation))
+        .and_then(|retyped| scan.columns.iter().find(|column| retyped.contains(&column.name)))
+    else { return Ok(()) };
     Err(Anomaly::from_code(crate::errors::DROPPED_COLUMN_TYPE, format!(
         "Column {} of {} had another type before the table was dropped at version {}; read the database at a cut before the drop instead",
         column.name, scan.table.name.table, dropped.before,
@@ -94,19 +103,21 @@ impl RowVisibility {
     /// and transaction decisions (which must fail with `ProtectedRowUnreadable` rather than skip
     /// unreadable rows).
     pub fn filter_labels(&self) -> Option<(&str, &BTreeSet<Vec<u8>>)> {
-        let column = self.column.as_deref()?;
-        match &self.visibility {
-            ReadVisibility::Query(ReaderScope::Scoped { labels }) => Some((column, &labels.read)),
+        let labels = match &self.visibility {
+            ReadVisibility::Query(ReaderScope::Scoped { labels }) => Some(&labels.read),
             ReadVisibility::Query(ReaderScope::PublicOnly | ReaderScope::Unrestricted)
             | ReadVisibility::Decision(_) => None,
-        }
+        };
+        visibility_step::filter_labels(self.column.as_deref(), labels)
     }
 
     /// Whether this read is a restricted query under which redacted assertions project to deletes
     /// rather than failing with `ERASED_ASSERTION`, and unreadable rows are filtered away.
     pub fn hides_redacted_assertions(&self) -> bool {
-        matches!(self.visibility, ReadVisibility::Query(_))
-            && self.visibility.row_access(self.column.is_some()) != RowAccess::All
+        visibility_step::hide_redactions(
+            matches!(self.visibility, ReadVisibility::Query(_)),
+            self.visibility.row_access(self.column.is_some()) == RowAccess::All,
+        )
     }
 
     pub(crate) fn project_operation(&self, op: EventOp) -> EventOp {
@@ -114,19 +125,23 @@ impl RowVisibility {
     }
 
     fn label_column(&self) -> Option<&str> {
-        self.column.as_deref().filter(|_| self.visibility.needs_label(true))
+        if visibility_step::read_label(self.column.is_some(), self.visibility.needs_label(true)) {
+            self.column.as_deref()
+        } else {
+            None
+        }
     }
 
     /// The columns [`Self::admits_winner`] reads, which must be decoded from put pages.
     pub fn required_columns(&self) -> impl Iterator<Item = &str> {
-        self.label_column().into_iter().chain(self.live_at.map(|_| EXPIRES))
+        self.label_column().into_iter().chain(visibility_step::read_expiry(self.live_at.map(|at| at.0)).then_some(EXPIRES))
     }
 
     /// The put columns `scan` decodes: those it yields and those that decide whether it may.
     pub fn put_columns(&self, scan: &Scan) -> Vec<String> {
         let mut columns: Vec<String> = scan.columns.iter().map(|field| field.name.clone()).collect();
         for required in self.required_columns() {
-            if !columns.iter().any(|column| column == required) { columns.push(required.to_owned()); }
+            if visibility_step::append_column(columns.iter().any(|column| visibility_step::same_column(column, required))) { columns.push(required.to_owned()); }
         }
         columns
     }
@@ -151,8 +166,8 @@ fn stored_expiry(batch: &IndexBatch, row: usize) -> Result<Option<i64>> {
     let event = batch.view().borrow_event(row)?;
     let Some((field, array, row)) = event.put_column(EXPIRES) else { return Ok(None) };
     let cell = ArrowCell { field, array, row };
-    if cell.is_null()? { return Ok(None); }
-    cell.timestamp_micros().map(Some)
+    if !visibility_step::decode_expiry(cell.is_null()?) { return Ok(None); }
+    visibility_step::expiry_value(cell.timestamp_micros())
         .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_SCHEMA, "A stored expiry is not a timestamp"))
 }
 

@@ -3,6 +3,10 @@
 //! A writer that stops between the commit of an erase and its mark leaves the erase owed. The next writer publishes it, but a
 //! drop can end the log first. The disposal is then the last one that can: once the mark is closed, the erase reaches nobody.
 
+#[path = "owed_erase_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owed_erase_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::BoxFuture;
@@ -52,36 +56,41 @@ async fn named_erases(storage: &crate::ErasureStorage, database: Uuid, published
     let (store, domain) = (storage.store().as_ref(), storage.domain_name());
     let mut named = Vec::new();
     let listed = storage.told_of_ledger(database, erase_ledger::listed(store, domain, database).await)?;
-    for position in listed.into_iter().filter(|&position| position > published) {
-        let (entry, subjects, unread) = match erase_ledger::subjects(store, domain, database, position).await {
-            Ok((entry, subjects)) => (Some(entry), Some(subjects), None),
-            Err(error) if lost_for_good(&error) => {
-                raise_unread(storage, database, position, &error);
-                let entry = still_opens(erase_ledger::written_entry(store, domain, database, position).await)?;
-                (entry, None, Some(error.code.name.to_owned()))
-            }
-            Err(error) => {
-                // No retry of this build ends it, so an operator is told that the disposal waits for it.
-                if error.code == rtdb_erase_ledger::errors::ERASE_LEDGER { raise_unread(storage, database, position, &error); }
-                return Err(error);
-            }
-        };
-        let mut rows: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for subjects in &subjects {
-            let whole = subjects.tables.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
-            let exact = subjects.versions.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
-            for (table, iid) in whole.chain(exact) {
-                rows.entry(format!("{}.{}", table.schema, table.table)).or_default().insert(hex_bytes(&iid.0));
-            }
-        }
-        named.push(NamedErase {
-            position,
-            erase_ids: entry.iter().flat_map(|entry| &entry.erase_ordinals)
-                .map(|&ordinal| hex_bytes(&rtdb_typed::submit::erasure_id(Version(position), ordinal))).collect(),
-            rows, units: entry.iter().flat_map(|entry| &entry.units).map(|unit| hex_bytes(unit)).collect(), unread,
-        });
+    for position in listed.into_iter().filter(|&position| owed_erase_step::unpublished(position, published)) {
+        named.push(named_erase(storage, database, position).await?);
     }
     Ok(named)
+}
+
+async fn named_erase(storage: &crate::ErasureStorage, database: Uuid, position: u64) -> Result<NamedErase> {
+    let (store, domain) = (storage.store().as_ref(), storage.domain_name());
+    let (entry, subjects, unread) = match erase_ledger::subjects(store, domain, database, position).await {
+        Ok((entry, subjects)) => (Some(entry), Some(subjects), None),
+        Err(error) if lost_for_good(&error) => {
+            raise_unread(storage, database, position, &error);
+            let entry = still_opens(erase_ledger::written_entry(store, domain, database, position).await)?;
+            (entry, None, Some(error.code.name.to_owned()))
+        }
+        Err(error) => {
+            // No retry of this build ends it, so an operator is told that the disposal waits for it.
+            if error.code == rtdb_erase_ledger::errors::ERASE_LEDGER { raise_unread(storage, database, position, &error); }
+            return Err(error);
+        }
+    };
+    let mut rows: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for subjects in &subjects {
+        let whole = subjects.tables.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
+        let exact = subjects.versions.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
+        for (table, iid) in whole.chain(exact) {
+            rows.entry(format!("{}.{}", table.schema, table.table)).or_default().insert(hex_bytes(&iid.0));
+        }
+    }
+    Ok(NamedErase {
+        position,
+        erase_ids: entry.iter().flat_map(|entry| &entry.erase_ordinals)
+            .map(|&ordinal| hex_bytes(&rtdb_typed::submit::erasure_id(Version(position), ordinal))).collect(),
+        rows, units: entry.iter().flat_map(|entry| &entry.units).map(|unit| hex_bytes(unit)).collect(), unread,
+    })
 }
 
 fn raise_unread(storage: &crate::ErasureStorage, database: Uuid, position: u64, error: &Anomaly) {
@@ -97,7 +106,9 @@ fn lost_for_good(error: &Anomaly) -> bool { FailedRead::of(error).is_final() }
 /// Whether the record of a declared loss was read and does not say where the successor starts. Its End was checked before, so a
 /// CA that is missing here is not the cause. The relatives are then flagged from position zero, which is more than was lost.
 pub(super) fn start_is_lost(error: &Anomaly) -> bool {
-    lost_for_good(error) || error.code.is_one_of(&[rtdb_log::errors::REFUSED_FAULT, rtdb_log::errors::FENCE_CERTIFICATE])
+    owed_erase_step::lost_start(
+        lost_for_good(error), error.code.is(&rtdb_log::errors::REFUSED_FAULT), error.code.is(&rtdb_log::errors::FENCE_CERTIFICATE),
+    )
 }
 
 /// What of a damaged entry still opens: nothing, once it is lost for good.
@@ -111,7 +122,7 @@ fn still_opens<T>(read: Result<Option<T>>) -> Result<Option<T>> {
 /// Whether the stored incident of `database` flags every relative.
 async fn flagged(store: &UnitStore, database: Uuid, end: u64, relatives: &Relatives) -> Result<bool> {
     let Relatives::Named(relatives) = relatives else { return Ok(false) };
-    Ok(OwedErase::of(store, database).await?.is_some_and(|record| record.covers(end, relatives)))
+    Ok(owed_erase_step::flagged_family(OwedErase::of(store, database).await?.map(|record| record.covers(end, relatives))))
 }
 
 fn known(relatives: &Relatives) -> FamilyReaders {
@@ -150,22 +161,20 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
     };
     let marks = storage.masking_marks().ok_or_else(|| kept(UnreadWait::MaskingMark))?;
     let erased_through = marks.read(database).await?.erase;
-    let line = match rtdb_fold_persisted::durable_roots::newest_readable(store, database).await? {
-        Some(Ok(root)) => Some(root.version_line()?),
-        Some(Err(_)) | None => None,
-    };
+    let line = loss_coordinates(store, database).await?;
     let incident = OwedErase {
         database, end: lost.end(), erased_through, last_masking: lost.last_masking(),
         unreadable: vec![UnreadableRange {
-            from: lost.durable().map_or(0, |durable| durable.saturating_add(1)), through: u64::MAX,
+            from: owed_erase_step::first_lost(lost.durable()), through: u64::MAX,
             proof: UnreadableProof::DeclaredLost { successor: lost.successor() },
         }],
-        named: named_erases(storage, database, erased_through.unwrap_or(0)).await?,
+        named: named_erases(storage, database, owed_erase_step::ledger_floor(erased_through)).await?,
         refusal: "declared-loss".into(), relatives,
     };
-    if OwedErase::of(store, database).await?.is_some_and(|stored| stored == incident) { return Ok(true); }
+    let same = OwedErase::of(store, database).await?.map(|stored| stored == incident);
+    if owed_erase_step::already_recorded(same) { return Ok(true); }
     // The alert goes first. A stored record ends this review, so a pass that stops between the two repeats the alert.
-    if crate::overlooked::took_an_erase(!incident.named.is_empty(), lost.last_masking(), marked_at(line, erased_through), lost.durable()) {
+    if crate::overlooked::took_an_erase(owed_erase_step::named_loss(incident.named.len()), lost.last_masking(), marked_at(line, erased_through), lost.durable()) {
         ErasureIncident::OwedErase { incident: incident.clone() }.raise(storage.incidents());
     } else {
         tracing::info!(%database, relatives = ?incident.relatives, "A declared loss is recorded on the relatives, and no erase is known to be lost");
@@ -174,13 +183,20 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
     Ok(true)
 }
 
+async fn loss_coordinates(store: &UnitStore, database: Uuid) -> Result<Option<FrameCoordinates>> {
+    Ok(match rtdb_fold_persisted::durable_roots::newest_readable(store, database).await? {
+        Some(Ok(root)) => Some(root.version_line()?),
+        Some(Err(_)) | None => None,
+    })
+}
+
 /// Takes the instances of the ended database, whose mark is `closed`, out of the fence slot of `family`, and tells an operator
 /// of the legal holds among them that wait for a decision, or that the record of them failed.
 pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid, closed: &ClosedMark, family: Uuid) -> Result<()> {
     let wait = match closed.settle_instances(storage.store().as_ref(), family).await {
         Ok(record) => {
             let (holds, units) = record.waiting();
-            if holds == 0 { return Ok(()); }
+            if !owed_erase_step::holds_pending(holds) { return Ok(()); }
             UnreadWait::LostHolds { holds, units }
         }
         Err(error) if error.fate().turn() == Turn::Stop => UnreadWait::LostHoldsUnread { code: error.code.name.to_owned() },
@@ -193,13 +209,20 @@ pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid,
 /// Whether a legal hold that the lost `database` left waits for the custodian: on its record or still in the slot of the family,
 /// or the record is missing or can not be read. A database without a birth record has no family whose slot it could stand in.
 pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool> {
-    match LostHolds::of(store, database).await {
-        Ok(Some(record)) if record.kept().next().is_some() => Ok(true),
-        Ok(Some(_)) => Ok(lineage_secrets::has_birth(store, database).await?
-            && HoldFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await?),
-        Ok(None) => lineage_secrets::has_birth(store, database).await,
-        Err(error) if error.fate().turn() == Turn::Stop => Ok(true),
-        Err(error) => Err(error),
+    use owed_erase_step::HoldAction;
+    let kept = match LostHolds::of(store, database).await {
+        Ok(record) => record.map(|record| record.kept().next().is_some()),
+        Err(error) if error.fate().turn() == Turn::Stop => return Ok(true),
+        Err(error) => return Err(error),
+    };
+    match owed_erase_step::hold_action(kept) {
+        HoldAction::Wait => Ok(true),
+        HoldAction::CheckBirth => lineage_secrets::has_birth(store, database).await,
+        HoldAction::CheckSlot => {
+            let born = lineage_secrets::has_birth(store, database).await?;
+            let standing = born && HoldFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await?;
+            Ok(owed_erase_step::slot_wait(born, standing))
+        }
     }
 }
 

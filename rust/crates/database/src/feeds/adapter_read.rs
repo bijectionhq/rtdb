@@ -1,6 +1,8 @@
 //! Durable sections and row histories pinned for the passive typed engine.
 
 mod strict_scan;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod plan_page_step;
 pub use strict_scan::ScanPage;
 pub(crate) use strict_scan::read_strict_scan_at;
 
@@ -562,7 +564,7 @@ async fn read_typed_at_mode_inner(
                         rows_returned: returned,
                         ranked_candidates: 0,
                         sections_read: 0,
-                        serve_ns: now().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
+                        serve_ns: plan_page_step::told_nanos(now().saturating_duration_since(started).as_nanos()),
                         exact: true,
                         exact_fallback: None,
                         member_roots: 0,
@@ -939,6 +941,22 @@ pub(crate) async fn family_subject_rows(
     })
 }
 
+/// The entries of a family from `start` on, where any are left.
+fn family_range_from(family: &[u8], start: Option<&Vec<u8>>) -> Option<KeyRange> {
+    let (mut lo, hi) = rtdb_typed::seek::family_entries(family);
+    if let Some(start) = start && &lo < start { lo.clone_from(start); }
+    (lo < hi).then_some((lo, hi))
+}
+
+/// The place that an entry of the place index names. It has to be one that `predicate` asks for.
+fn admitted_place(id: EntityId, predicate: &Predicate) -> Result<Vec<u8>> {
+    match id {
+        EntityId::Binary(key) => split_ordered_place(&key).map(|(place, _)| place),
+        _ => None,
+    }.filter(|place| predicate.admits_place(place))
+        .ok_or_else(|| not_typed(&predicate.table))
+}
+
 /// One place is chosen from the explicit routes and the heads of their family ranges.
 async fn next_binding_place(
     source: &DurableSections<'_>, predicate: &Predicate, after: Option<&[u8]>, budget: &mut ReadBudget,
@@ -947,22 +965,14 @@ async fn next_binding_place(
     if predicate.families.is_empty() { return Ok(next); }
     let table = KeyIndex::Places.table(&predicate.table);
     let start = after.map(|after| successor(&ordered_place(after)));
-    let ranges = predicate.families.iter().filter_map(|family| {
-        let (mut lo, hi) = rtdb_typed::seek::family_entries(family);
-        if let Some(start) = &start && &lo < start { lo.clone_from(start); }
-        (lo < hi).then_some((lo, hi))
-    });
+    let ranges = predicate.families.iter().filter_map(|family| family_range_from(family, start.as_ref()));
     let captured = OrderedRanges::open(source.head, source.storage, source.cut, &BTreeSet::from([table.clone()])).await?;
     for range in ranges {
         let wanted = NonZeroUsize::MIN;
         let mut allowance = RowWindowAllowance::new(wanted);
         let found = captured.seek_row_window(&table, &byte_range(range)?, false, wanted, &mut allowance, budget).await?;
         let Some((id, _)) = found.entries.into_iter().next() else { continue };
-        let place = match id {
-            EntityId::Binary(key) => split_ordered_place(&key).map(|(place, _)| place),
-            _ => None,
-        }.filter(|place| predicate.admits_place(place))
-            .ok_or_else(|| not_typed(&predicate.table))?;
+        let place = admitted_place(id, predicate)?;
         if next.as_ref().is_none_or(|next| &place < next) {
             next = Some(place);
         }
@@ -1358,12 +1368,7 @@ impl SectionSource for DurableSections<'_> {
     {
         // Check the raw range length before ownership filtering. A truncated
         // owner range cannot certify the set of places at the captured cut.
-        let complete_places = |length| {
-            if !adapter_read_step::place_window_complete(index == KeyIndex::Places, length, wanted) {
-                return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "The place family exceeds one primary row window"));
-            }
-            Ok(())
-        };
+        let complete_places = |length| require_complete_places(index, length, wanted);
         let table = index.table(table);
         let place_range;
         let captured = match index {
@@ -1479,6 +1484,14 @@ impl SectionSource for DurableSections<'_> {
     async fn routers(&self, budget: &mut ReadBudget) -> Result<Vec<CommittedRouter>> {
         self.range.vector_routers(budget).await
     }
+}
+
+/// Refuses a range of `length` entries that the window of the seek may have cut short.
+fn require_complete_places(index: KeyIndex, length: usize, wanted: Option<usize>) -> Result<()> {
+    if !adapter_read_step::place_window_complete(index == KeyIndex::Places, length, wanted) {
+        return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "The place family exceeds one primary row window"));
+    }
+    Ok(())
 }
 
 /// Whether a page ended because it may read no more.
@@ -1688,8 +1701,77 @@ impl DurableSnapshotStats<'_> {
         if !adapter_read_step::column_distinct_counts_available(flushed.is_some(), live, self.definitions.is_some()) {
             return None;
         }
-        let total_rows = flushed.unwrap_or(0).checked_add(live)?;
+        let total_rows = plan_page_step::flushed_rows(flushed).checked_add(live)?;
         Some((flushed, live, total_rows))
+    }
+
+    /// Why a reader with `access` gets no statistics of a table, if they get none.
+    fn withheld(&self, table: &TableName, table_ref: &TableRef, access: RowAccess<'_>) -> Option<plan_page_step::Withheld> {
+        let snapshot = self.head.fold().snapshot();
+        let expires = snapshot.table_catalog().metadata(table_ref)
+            .is_some_and(|m| m.column_types.get(rtdb_typed::model::EXPIRES).is_some());
+        // The answer is none where definitions are known and do not have the table.
+        let temporal = self.table_has_temporal_or_expiry(table);
+        // Disclosure and reader scope take strict precedence over cut staleness (`F07-02`).
+        plan_page_step::withheld(
+            access == RowAccess::All,
+            self.is_governed_or_restricted(table_ref),
+            temporal == Some(true) || expires,
+            self.cut == self.head.cut().basis.position(),
+            temporal.is_some(),
+        )
+    }
+
+    /// The statistics of a table of which nothing is withheld.
+    fn counted_stats(
+        &self, probe: &rtdb_typed::planning::RelationStatsProbe<'_>, table_ref: &TableRef, access: RowAccess<'_>,
+    ) -> rtdb_typed::planning::RelationStats {
+        use rtdb_typed::planning::RelationStats;
+
+        let dropped = || RelationStats::from_catalog_sketch(self.cut, 0, None, probe.index_shape, None, true);
+        if self.has_active_erasure(table_ref) {
+            return dropped();
+        }
+        let snapshot = self.head.fold().snapshot();
+        let meta = snapshot.table_catalog().metadata(table_ref);
+        let Some((flushed, live, rows)) = self.snapshot_row_counts(table_ref, meta.map(|m| m.row_count)) else {
+            return RelationStats::UNAVAILABLE;
+        };
+        if !plan_page_step::holds_rows(flushed.is_some(), live) {
+            return RelationStats::from_catalog_sketch(self.cut, 0, Some(0), probe.index_shape, None, false);
+        }
+        let sketches = snapshot.column_sketches(table_ref);
+        if meta.is_some_and(|m| plan_page_step::lost_sketches(m.row_count, sketches.is_some(), m.sketches_dropped.is_some(), m.hlls.is_empty())) {
+            return dropped();
+        }
+        let distinct_keys = Self::distinct_keys(probe, sketches, plan_page_step::flushed_rows(flushed), live, rows);
+        RelationStats::from_catalog_sketch(self.cut, rows, distinct_keys, probe.index_shape, self.selectivity(probe, access), false)
+    }
+
+    /// How many keys the index of `probe` tells apart among the `rows` of its table.
+    fn distinct_keys(
+        probe: &rtdb_typed::planning::RelationStatsProbe<'_>, sketches: Option<&BTreeMap<String, Vec<u8>>>,
+        flushed: u64, live: u64, rows: u64,
+    ) -> Option<u64> {
+        use plan_page_step::DistinctKeys;
+
+        let first = probe.key_columns.first();
+        let by_id = first.is_some_and(|column| column == ID);
+        let unique = matches!(probe.index_shape, rtdb_typed::planning::IndexShape::UniqueExactKey);
+        match plan_page_step::distinct_keys(probe.key_columns.len(), by_id, rows, unique) {
+            DistinctKeys::Unknown => None,
+            DistinctKeys::Zero => Some(0),
+            DistinctKeys::Rows => Some(rows),
+            DistinctKeys::Sketch => Self::hll_distinct(sketches?, first?, flushed, live, rows),
+        }
+    }
+
+    /// The share of its rows that a filter of `probe` on one column selects.
+    fn selectivity(&self, probe: &rtdb_typed::planning::RelationStatsProbe<'_>, access: RowAccess<'_>) -> Option<u16> {
+        use rtdb_typed::planning::SnapshotStatsSource;
+
+        let distinct = self.table_column_distinct(probe.table, probe.filter_column?, access)?;
+        plan_page_step::has_values(distinct).then(|| adapter_read_step::selectivity_bps_from_ndv(distinct))
     }
 
     fn table_has_temporal_or_expiry(&self, table: &TableName) -> Option<bool> {
@@ -1713,132 +1795,17 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
         probe: &rtdb_typed::planning::RelationStatsProbe<'_>,
         access: RowAccess<'_>,
     ) -> rtdb_typed::planning::RelationStats {
-        use rtdb_typed::planning::{IndexShape, RelationStats};
+        use plan_page_step::Withheld;
+        use rtdb_typed::planning::RelationStats;
 
-        if access != RowAccess::All {
-            return RelationStats::withheld_by_disclosure();
-        }
         let table_ref = probe.table.table_ref();
-        // Disclosure and reader scope take strict precedence over cut staleness (`F07-02`).
-        if self.is_governed_or_restricted(&table_ref) {
-            return RelationStats::withheld_by_disclosure();
+        match self.withheld(probe.table, &table_ref, access) {
+            Some(Withheld::Disclosure) => RelationStats::withheld_by_disclosure(),
+            Some(Withheld::Temporal) => RelationStats::withheld_for_temporal_versions(),
+            Some(Withheld::Stale) => RelationStats::stale_for_cut(Some(self.head.cut().basis.position())),
+            Some(Withheld::Undefined) => RelationStats::UNAVAILABLE,
+            None => self.counted_stats(probe, &table_ref, access),
         }
-        let snapshot = self.head.fold().snapshot();
-        let meta = snapshot.table_catalog().metadata(&table_ref);
-        if let Some(defs) = self.definitions {
-            if let Some(defined) = defs.get(probe.table)
-                && (defined.def.valid_time() || defined.def.expires)
-            {
-                return RelationStats::withheld_for_temporal_versions();
-            }
-        }
-        if meta.is_some_and(|m| m.column_types.get(rtdb_typed::model::EXPIRES).is_some()) {
-            return RelationStats::withheld_for_temporal_versions();
-        }
-        let head_cut = self.head.cut().basis.position();
-        if self.cut != head_cut {
-            return RelationStats::stale_for_cut(Some(head_cut));
-        }
-        if let Some(defs) = self.definitions
-            && !defs.contains_key(probe.table)
-        {
-            return RelationStats::UNAVAILABLE;
-        }
-        if self.has_active_erasure(&table_ref) {
-            return RelationStats::from_catalog_sketch(
-                self.cut,
-                0,
-                None,
-                probe.index_shape,
-                None,
-                true,
-            );
-        }
-        let flushed = match meta {
-            Some(m) => match u64::try_from(m.row_count) {
-                Ok(n) => Some(n),
-                Err(_) => return RelationStats::UNAVAILABLE,
-            },
-            None => None,
-        };
-        let live: u64 = match snapshot
-            .iter_segments(&table_ref)
-            .try_fold(0u64, |acc, seg| acc.checked_add(u64::from(seg.row_count())))
-        {
-            Some(n) => n,
-            None => return RelationStats::UNAVAILABLE,
-        };
-        let known = flushed.is_some() || live > 0;
-        if !known {
-            if self.definitions.is_some() {
-                return RelationStats::from_catalog_sketch(
-                    self.cut,
-                    0,
-                    Some(0),
-                    probe.index_shape,
-                    None,
-                    false,
-                );
-            }
-            return RelationStats::UNAVAILABLE;
-        }
-        let Some(rows) = flushed.unwrap_or(0).checked_add(live) else {
-            return RelationStats::UNAVAILABLE;
-        };
-
-        let sketches = snapshot.column_sketches(&table_ref);
-        let inherited_drop = meta.is_some_and(|m| m.row_count > 0) && sketches.is_none();
-        let explicit_drop = meta.is_some_and(|m| m.sketches_dropped.is_some() && m.hlls.is_empty());
-        if inherited_drop || explicit_drop {
-            return RelationStats::from_catalog_sketch(
-                self.cut,
-                0,
-                None,
-                probe.index_shape,
-                None,
-                true,
-            );
-        }
-
-        let distinct_keys = match probe.key_columns {
-            [] => None,
-            [col] if col == ID => Some(rows),
-            [col] => {
-                if rows == 0 {
-                    Some(0)
-                } else if matches!(probe.index_shape, IndexShape::UniqueExactKey) {
-                    Some(rows)
-                } else {
-                    sketches.and_then(|s| {
-                        Self::hll_distinct(s, col, flushed.unwrap_or(0), live, rows)
-                    })
-                }
-            }
-            _ => {
-                if rows == 0 {
-                    Some(0)
-                } else if matches!(probe.index_shape, IndexShape::UniqueExactKey) {
-                    Some(rows)
-                } else {
-                    None
-                }
-            }
-        };
-        let selectivity_bps = probe.filter_column.and_then(|filter_col| {
-            let ndv = self.table_column_distinct(probe.table, filter_col, access)?;
-            if ndv == 0 {
-                return None;
-            }
-            Some(adapter_read_step::selectivity_bps_from_ndv(ndv))
-        });
-        RelationStats::from_catalog_sketch(
-            self.cut,
-            rows,
-            distinct_keys,
-            probe.index_shape,
-            selectivity_bps,
-            false,
-        )
     }
 
     fn table_column_distinct(
@@ -1871,7 +1838,7 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
         if !adapter_read_step::column_distinct_sketches_usable(meta.sketches_dropped.is_some(), meta.hlls.is_empty()) {
             return None;
         }
-        Self::hll_distinct(sketches, column, flushed.unwrap_or(0), live, total_rows)
+        Self::hll_distinct(sketches, column, plan_page_step::flushed_rows(flushed), live, total_rows)
     }
 }
 
@@ -2829,6 +2796,11 @@ fn finalize_columnar_slices(plan: &read::PrimaryColumnarPlan<'_>, slices: &mut V
     plan.check_order(slices.iter().map(|slice| (slice.key.as_slice(), slice.valid.from)))
 }
 
+/// Whether one of the versions of a key is a row that lives at `at`.
+fn holds_live_put(events: &[ProjectedEvent<ColumnarPut>], at: i64) -> bool {
+    events.iter().any(|event| event.put.as_ref().is_some_and(|put| put.live_at(at)))
+}
+
 /// One window of a columnar page: the slices of its keys that the page may show, in the page's order.
 #[allow(clippy::too_many_arguments)]
 async fn columnar_window(
@@ -2848,9 +2820,7 @@ async fn columnar_window(
     let mut allowance = RowWindowAllowance::new(walk.limit());
     let mut remaining_slices = adapter_read_step::slice_budget_limit(plan.limit());
     let mut slices = Vec::new();
-    let counts = |events: &[ProjectedEvent<ColumnarPut>]| {
-        events.iter().any(|event| event.put.as_ref().is_some_and(|put| put.live_at(source.cut.system_time.0)))
-    };
+    let counts = |events: &[ProjectedEvent<ColumnarPut>]| holds_live_put(events, source.cut.system_time.0);
     let zone_map = build_zone_map_query(source.head, &table, defined, predicate, visibility, access, source.cut);
     let zone_map_ref = (!zone_map.is_unrestricted()).then_some(&zone_map);
     let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
@@ -2946,6 +2916,16 @@ fn append_columnar_part(parts: &mut Vec<arrow_array::RecordBatch>, limited: arro
     }
 }
 
+/// The end of a page before a window that was refused with `error`. A row whose own slices fill a window is one that the
+/// reader may see, so the page ends before it. Any other error is the answer.
+fn page_before(
+    plan: &read::PrimaryColumnarPlan<'_>, error: Anomaly, erasure: Option<rtdb_typed::recorded_answer::AnswerErasure>,
+) -> Result<(Option<rtdb_typed::filter::Keyset>, Option<rtdb_typed::recorded_answer::RowEvidence>)> {
+    let shown = plan.last_shown();
+    if !plan_page_step::ends_before(is_unbounded(&error), shown.is_some()) { return Err(error); }
+    Ok((shown.cloned(), erasure.map(Into::into)))
+}
+
 /// The page of `first`, window after window until one ends it. Only a reader whom a label restricts reads more than one.
 async fn eval_primary_columnar(
     source: &DurableSections<'_>,
@@ -2968,28 +2948,22 @@ async fn eval_primary_columnar(
         let mut walk = plan.walk()?;
         let slices = match columnar_window(source, plan, &mut walk, visibility, access, &needed_cols, budget).await {
             Ok(slices) => slices,
-            // A row whose own slices fill a window is one that the reader may see. The page ends before it.
-            Err(error) if is_unbounded(&error) && plan.last_shown().is_some() => {
-                break (plan.last_shown().cloned(), track_erasure.then(|| erasure.into()));
-            }
-            Err(error) => return Err(error),
+            Err(error) => break page_before(plan, error, track_erasure.then_some(erasure))?,
         };
         let window_charge = read::Admission::charged(budget).saturating_sub(charged);
         let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols, plan.include_system_from())?;
         let window = plan.prefix(&batch, walk)?;
         examined = examined.saturating_add(window.examined_end as u64);
         record_window_erasure(track_erasure, &mut erasure, &table, &slices, window.examined_end, budget)?;
-        let limited = filter_columnar_prefix(&batch, window.output_end, window.mask.as_ref())?;
-        append_columnar_part(&mut parts, limited);
+        append_columnar_part(&mut parts, filter_columnar_prefix(&batch, window.output_end, window.mask.as_ref())?);
         let Some(next) = window.next_window(plan) else {
             break window.finish(track_erasure.then_some(erasure))?;
         };
         release_unused_window_charge(&slices, window.output_end, window.mask.as_ref(), window_charge, budget);
         following = Some(next);
     };
-    let limited = concat_columnar_parts(parts)?;
-    let projected = mask_unprojected_columns(limited, &defined.def, first.project())?;
-    Ok((read::ColumnarRows { batch: projected, resume }, row_erasure, examined))
+    let batch = mask_unprojected_columns(concat_columnar_parts(parts)?, &defined.def, first.project())?;
+    Ok((read::ColumnarRows { batch, resume }, row_erasure, examined))
 }
 
 /// Exercise the primary projection on a single page of already resolved puts.
@@ -3769,7 +3743,7 @@ async fn eval_index_only_count(
         let valid_win = temporal.map(|(w, _)| w);
         let read = base_read.with_zone_maps(&zone_maps, clearance, valid_win);
         let executor = IndexCoverageExecutor::new(&planned.descriptor);
-        let use_fast_summary = planned.predicate_in_ranges && planned.indexed_visibility_column.is_none();
+        let use_fast_summary = plan_page_step::sums_sections(planned.predicate_in_ranges, planned.indexed_visibility_column.is_some());
         let (count, contributors, stats) = executor.execute_count(
             &read,
             &ranges,
@@ -3861,7 +3835,7 @@ async fn eval_index_only_count(
         rows_returned: 0,
         ranked_candidates: 0,
         sections_read: u64::from(count > 0),
-        serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
+        serve_ns: plan_page_step::told_nanos(now_clock().saturating_duration_since(started).as_nanos()),
         exact: true,
         exact_fallback: None,
         member_roots: 0,
@@ -4003,7 +3977,7 @@ async fn eval_index_only_rows(
             rows_returned: 0,
             ranked_candidates: 0,
             sections_read: 0,
-            serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
+            serve_ns: plan_page_step::told_nanos(now_clock().saturating_duration_since(started).as_nanos()),
             exact: true,
             exact_fallback: None,
             member_roots: 0,
@@ -4146,7 +4120,7 @@ async fn eval_index_only_rows(
 
     let (rows, last_keyset) = page.into_parts();
     let returned = rows.len() as u64;
-    let is_section_rows = hit_lookahead.is_none() && hit_work_cap && last_suffix_place.is_some();
+    let is_section_rows = plan_page_step::resumes_inside(hit_lookahead.is_some(), hit_work_cap, last_suffix_place.is_some());
     let resume_for_col = if hit_lookahead.is_some() { last_keyset.clone() } else { None };
     let columnar = if prefer_columnar && !is_section_rows {
         let batch = build_wire_batch_from_rows(&defined.def, &rows, Some(project))?;
@@ -4193,7 +4167,7 @@ async fn eval_index_only_rows(
         rows_returned: returned,
         ranked_candidates: 0,
         sections_read: u64::from(rows_examined > 0),
-        serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
+        serve_ns: plan_page_step::told_nanos(now_clock().saturating_duration_since(started).as_nanos()),
         exact: true,
         exact_fallback: None,
         member_roots: 0,
@@ -4294,7 +4268,7 @@ async fn eval_late_materialize_rows(
             rows_returned: 0,
             ranked_candidates: 0,
             sections_read: 0,
-            serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
+            serve_ns: plan_page_step::told_nanos(now_clock().saturating_duration_since(started).as_nanos()),
             exact: true,
             exact_fallback: None,
             member_roots: 0,
@@ -4409,11 +4383,9 @@ async fn eval_late_materialize_rows(
                 hit_work_cap = true;
                 break;
             }
-            let remaining = limit + 1 - page.rows().len();
-            let wanted = remaining
-                .max(min_batch)
-                .min(MAX_LATE_MATERIALIZE_BATCH)
-                .min(read::SECTION_PAGE_WORK - candidates_examined);
+            let wanted = plan_page_step::batch_size(
+                limit, page.rows().len(), min_batch, MAX_LATE_MATERIALIZE_BATCH, candidates_examined, read::SECTION_PAGE_WORK,
+            );
             let mut batch: Vec<(Candidate<'_, &rtdb_index::section::SignedEntry>, Iid)> = Vec::with_capacity(wanted.min(1024));
 
             while batch.len() < wanted {
@@ -4438,7 +4410,7 @@ async fn eval_late_materialize_rows(
                         && index_terms.iter().all(|term| term.matches(&probe_row))
                 });
                 if !any_entry_passes_index_filter {
-                    if candidates_examined == read::SECTION_PAGE_WORK {
+                    if plan_page_step::is_spent(candidates_examined, read::SECTION_PAGE_WORK) {
                         break;
                     }
                     continue;
@@ -4453,7 +4425,7 @@ async fn eval_late_materialize_rows(
                     return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "One ordered row names two instances"));
                 }
                 batch.push((candidate, iid));
-                if candidates_examined == read::SECTION_PAGE_WORK {
+                if plan_page_step::is_spent(candidates_examined, read::SECTION_PAGE_WORK) {
                     break;
                 }
             }
@@ -4579,7 +4551,7 @@ async fn eval_late_materialize_rows(
                 break;
             }
             if !page.is_full() {
-                min_batch = if min_batch == 1 { 512 } else { MAX_LATE_MATERIALIZE_BATCH };
+                min_batch = plan_page_step::next_least(min_batch, MAX_LATE_MATERIALIZE_BATCH);
             }
         }
         let owned = |(suffix, place): (&[u8], &[u8])| (suffix.to_vec(), place.to_vec());
@@ -4592,7 +4564,7 @@ async fn eval_late_materialize_rows(
 
     let (rows, last_keyset) = page.into_parts();
     let returned = rows.len() as u64;
-    let is_section_rows = hit_lookahead.is_none() && hit_work_cap && last_suffix_place.is_some();
+    let is_section_rows = plan_page_step::resumes_inside(hit_lookahead.is_some(), hit_work_cap, last_suffix_place.is_some());
     let resume_for_col = if hit_lookahead.is_some() { last_keyset.clone() } else { None };
     let columnar = if prefer_columnar && !is_section_rows {
         let batch = build_wire_batch_from_rows(&defined.def, &rows, Some(project))?;
@@ -4639,7 +4611,7 @@ async fn eval_late_materialize_rows(
         rows_returned: returned,
         ranked_candidates: 0,
         sections_read: u64::from(rows_examined > 0),
-        serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
+        serve_ns: plan_page_step::told_nanos(now_clock().saturating_duration_since(started).as_nanos()),
         exact: true,
         exact_fallback: None,
         member_roots: 0,

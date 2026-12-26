@@ -1,0 +1,793 @@
+{
+  "summary": "Streaming Parquet groups, column batches, relay witnesses, series, fresh reads and retired authorities.",
+  "caller_sources": [
+    "rust/crates/format/src/parquet/write.rs",
+    "rust/crates/query-operators/src/batches.rs",
+    "rust/crates/database/src/delivery.rs",
+    "rust/crates/lang/src/series.rs",
+    "rust/crates/writer/src/pipeline/fresh.rs",
+    "rust/crates/deploy/src/providers/evidence.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::write_step::valid_group_size": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::write_step::fits_sink": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::write_step::metadata_columns": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::write_step::has_rows": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::write_step::group_room": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::write_step::chunk_rows": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::write_step::write_whole": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::write_step::next_offset": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::write_step::flush_due": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::write_step::remaining_rows": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::batches_step::skip_pages": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::nonempty": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::estimate_needed": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::seen_bytes": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::spill_required": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::side_budget": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::field_charge": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::child_number": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::full": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::next_capacity": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::inventory_charge": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::delivery_step::separator": "rust/crates/database/src/delivery_step.rs",
+    "proof::delivery_step::sign": "rust/crates/database/src/delivery_step.rs",
+    "proof::delivery_step::digit": "rust/crates/database/src/delivery_step.rs",
+    "proof::delivery_step::extend": "rust/crates/database/src/delivery_step.rs",
+    "proof::delivery_step::in_range": "rust/crates/database/src/delivery_step.rs",
+    "proof::delivery_step::append_digit": "rust/crates/database/src/delivery_step.rs",
+    "proof::delivery_step::field_start": "rust/crates/database/src/delivery_step.rs",
+    "proof::delivery_step::has_digits": "rust/crates/database/src/delivery_step.rs",
+    "proof::delivery_step::complete_header": "rust/crates/database/src/delivery_step.rs",
+    "proof::delivery_step::clock_changed": "rust/crates/database/src/delivery_step.rs",
+    "proof::series_step::signed_series": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::zones_compatible": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::finer": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::leading_part": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::millis_to_nanos": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::stop": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::next_count": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::move_calendar": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::check_due": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::growth": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::valid_index": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::needs_growth": "rust/crates/lang/src/series_step.rs",
+    "proof::fresh_step::bind_probe": "rust/crates/writer/src/pipeline/fresh_step.rs",
+    "proof::fresh_step::held_prefix": "rust/crates/writer/src/pipeline/fresh_step.rs",
+    "proof::fresh_step::hot": "rust/crates/writer/src/pipeline/fresh_step.rs",
+    "proof::fresh_step::cold": "rust/crates/writer/src/pipeline/fresh_step.rs",
+    "proof::fresh_step::needs_ready": "rust/crates/writer/src/pipeline/fresh_step.rs",
+    "proof::fresh_step::position": "rust/crates/writer/src/pipeline/fresh_step.rs",
+    "proof::fresh_step::hot_covers": "rust/crates/writer/src/pipeline/fresh_step.rs",
+    "proof::fresh_step::same_root": "rust/crates/writer/src/pipeline/fresh_step.rs",
+    "proof::fresh_step::can_answer": "rust/crates/writer/src/pipeline/fresh_step.rs",
+    "proof::fresh_step::reader_head": "rust/crates/writer/src/pipeline/fresh_step.rs",
+    "proof::evidence_step::retired_only": "rust/crates/deploy/src/providers/evidence_step.rs",
+    "proof::evidence_step::retirement_due": "rust/crates/deploy/src/providers/evidence_step.rs",
+    "proof::evidence_step::covers": "rust/crates/deploy/src/providers/evidence_step.rs",
+    "proof::evidence_step::try_retired": "rust/crates/deploy/src/providers/evidence_step.rs",
+    "proof::evidence_step::needs_diagnosis": "rust/crates/deploy/src/providers/evidence_step.rs",
+    "proof::evidence_step::issuer_missing": "rust/crates/deploy/src/providers/evidence_step.rs",
+    "proof::evidence_step::has_room": "rust/crates/deploy/src/providers/evidence_step.rs",
+    "proof::evidence_step::report_issuer": "rust/crates/deploy/src/providers/evidence_step.rs",
+    "proof::evidence_step::evidence_time": "rust/crates/deploy/src/providers/evidence_step.rs",
+    "proof::evidence_step::prior_issuers": "rust/crates/deploy/src/providers/evidence_step.rs",
+    "proof::laws::every_nonempty_suffix_makes_progress": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::laws::an_unfilled_group_cannot_overrun": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::laws::a_tight_budget_cannot_prevent_a_spill": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::laws::first_small_batch_bypasses_the_estimate": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::laws::signed_decimal_limits": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::laws::an_inclusive_endpoint_is_emitted_once": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::laws::growth_fits_the_remaining_slots": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::laws::filtering_preserves_the_reader_decision": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::laws::a_later_head_covers_only_the_hot_round": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::laws::retirement_only_admits_kept_evidence": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::laws::an_issuer_is_reported_at_most_once": "verification/verus/w19_c15_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c15_write_valid_group_size": {
+      "defect": "Accepts only zero-sized row groups.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "find": "    rows != 0\n",
+          "replace": "    rows == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "function": "valid_group_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_write_fits_sink": {
+      "defect": "Forgets the pending write.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "find": "    position <= limit && bytes <= limit - position\n",
+          "replace": "    position <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "function": "fits_sink",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_write_metadata_columns": {
+      "defect": "Omits metadata for an empty schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "find": "    if fields == 0 { 1 } else { fields }\n",
+          "replace": "    fields\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "function": "metadata_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_write_has_rows": {
+      "defect": "Skips single-row batches.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "find": "    rows > 0\n",
+          "replace": "    rows > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "function": "has_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_write_group_room": {
+      "defect": "Makes no progress on a full group.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "find": "    if buffered < limit { limit - buffered } else { 1 }\n",
+          "replace": "    if buffered < limit { limit - buffered } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "function": "group_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_write_chunk_rows": {
+      "defect": "Overfills the row group.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "find": "    if remaining < room_left { remaining } else { room_left }\n",
+          "replace": "    remaining\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "function": "chunk_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_write_write_whole": {
+      "defect": "Writes an entire batch in place of its slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "find": "    take == rows\n",
+          "replace": "    take != rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "function": "write_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_write_next_offset": {
+      "defect": "Repeats a slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "find": "    offset + take\n",
+          "replace": "    offset\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "function": "next_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_write_flush_due": {
+      "defect": "Leaves a group at its exact limit buffered.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "find": "    buffered >= limit\n",
+          "replace": "    buffered > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "function": "flush_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_write_remaining_rows": {
+      "defect": "Counts written rows twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "find": "    rows - offset\n",
+          "replace": "    rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/write_step.rs",
+          "function": "remaining_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_skip_pages": {
+      "defect": "Skips no page at offset one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    offset != 0\n",
+          "replace": "    offset > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "skip_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_nonempty": {
+      "defect": "Loses singleton batches.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    rows != 0\n",
+          "replace": "    rows > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_estimate_needed": {
+      "defect": "Omits the first 128-row estimate.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "pub(crate) fn estimate_needed(seen: usize, rows: usize) -> bool {\n    seen > 0 || rows >= 128\n",
+          "replace": "pub(crate) fn estimate_needed(seen: usize, rows: usize) -> bool {\n    seen > 0 || rows > 128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "estimate_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_seen_bytes": {
+      "defect": "Charges one byte per key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    if seen > usize::MAX / 192 { usize::MAX } else { seen * 192 }\n",
+          "replace": "    if seen > usize::MAX / 192 { usize::MAX } else { seen }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "seen_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_spill_required": {
+      "defect": "Disregards retained keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    limit < usize::MAX && (batch > limit || keys > limit - batch)\n",
+          "replace": "    limit < usize::MAX && batch > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "spill_required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_side_budget": {
+      "defect": "Gives the right side the entire budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    limit / 2\n",
+          "replace": "    limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "side_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_field_charge": {
+      "defect": "Omits backing metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    if size <= usize::MAX - 512 { Some(size + 512) } else { None }\n",
+          "replace": "    if size <= usize::MAX - 512 { Some(size) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "field_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_child_number": {
+      "defect": "Reuses the parent index.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    count + 1\n",
+          "replace": "    count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "child_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_full": {
+      "defect": "Grows only a non-full inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    count == capacity\n",
+          "replace": "    count != capacity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_next_capacity": {
+      "defect": "Never starts the inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    if capacity == 0 { Some(1) } else if capacity <= usize::MAX / 2 { Some(capacity * 2) } else { None }\n",
+          "replace": "    if capacity == 0 { Some(0) } else if capacity <= usize::MAX / 2 { Some(capacity * 2) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "next_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_batches_inventory_charge": {
+      "defect": "Drops the inventory overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "    if bytes <= usize::MAX - 256 { Some(bytes + 256) } else { None }\n",
+          "replace": "    if bytes <= usize::MAX - 256 { Some(bytes) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "inventory_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_delivery_separator": {
+      "defect": "Reads commas as separators.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "find": "    byte == 47\n",
+          "replace": "    byte == 44\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "function": "separator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_delivery_sign": {
+      "defect": "Discards a minus sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "find": "    match first {\n        45 => Some(true),\n        43 => Some(false),\n        _ => None,\n    }\n",
+          "replace": "    match first {\n        45 | 43 => Some(false),\n        _ => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "function": "sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_delivery_digit": {
+      "defect": "Rejects digit nine.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "find": "    if byte >= 48 && byte <= 57 { Some(byte - 48) } else { None }\n",
+          "replace": "    if byte >= 48 && byte < 57 { Some(byte - 48) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "function": "digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_delivery_extend": {
+      "defect": "Adds a negative field's digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "find": "    let base = (value as i128) * 10;\n    if negative { base - digit as i128 } else { base + digit as i128 }\n",
+          "replace": "    let base = (value as i128) * 10;\n    base + digit as i128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_delivery_in_range": {
+      "defect": "Loses the minimum timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "find": "    value >= i64::MIN as i128 && value <= i64::MAX as i128\n",
+          "replace": "    value > i64::MIN as i128 && value <= i64::MAX as i128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "function": "in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_delivery_append_digit": {
+      "defect": "Drops the last digit of the timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "find": "    let d = match digit(byte) {\n        Some(d) => d,\n        None => return None,\n    };\n    let next = extend(value, d, negative);\n    if in_range(next) { Some(next as i64) } else { None }\n",
+          "replace": "    let d = match digit(byte) {\n        Some(d) => d,\n        None => return None,\n    };\n    let next = extend(value, d, negative);\n    if in_range(next) { Some(value) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "function": "append_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_delivery_field_start": {
+      "defect": "Skips the first unsigned digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "find": "    match sign(first) {\n        Some(negative) => (negative, 1),\n        None => (false, 0),\n    }\n",
+          "replace": "    match sign(first) {\n        Some(negative) => (negative, 1),\n        None => (false, 1),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "function": "field_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_delivery_has_digits": {
+      "defect": "Accepts a bare sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "find": "    length > start\n",
+          "replace": "    length >= start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "function": "has_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_delivery_complete_header": {
+      "defect": "Transposes the relay bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "find": "    if extra { None } else { Some((floor, ceiling, deadline)) }\n",
+          "replace": "    if extra { None } else { Some((ceiling, floor, deadline)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "function": "complete_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_delivery_clock_changed": {
+      "defect": "Refuses a release on the original clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "find": "    !applies\n",
+          "replace": "    applies\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery_step.rs",
+          "function": "clock_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_evidence_retired_only": {
+      "defect": "Permits a retired key that still connects.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "find": "    !shares_live_key\n",
+          "replace": "    shares_live_key\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "function": "retired_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_evidence_retirement_due": {
+      "defect": "Rejects retirement at the current millisecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "find": "    match now_ms {\n        Some(now) => (through_ms as u128) <= now,\n        None => false,\n    }\n",
+          "replace": "    match now_ms {\n        Some(now) => (through_ms as u128) < now,\n        None => false,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "function": "retirement_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_evidence_covers": {
+      "defect": "Rejects evidence signed at retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "find": "pub(crate) fn covers(at_ms: u64, through_ms: u64) -> bool {\n    at_ms <= through_ms\n",
+          "replace": "pub(crate) fn covers(at_ms: u64, through_ms: u64) -> bool {\n    at_ms < through_ms\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_evidence_try_retired": {
+      "defect": "Lets a retired issuer answer a fresh request.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "find": "pub(crate) fn try_retired(kept: bool, accepted: bool) -> bool {\n    kept && !accepted\n",
+          "replace": "pub(crate) fn try_retired(kept: bool, accepted: bool) -> bool {\n    !accepted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "function": "try_retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_evidence_needs_diagnosis": {
+      "defect": "Diagnoses only successful signatures.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "find": "    !accepted\n",
+          "replace": "    accepted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "function": "needs_diagnosis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_evidence_issuer_missing": {
+      "defect": "Labels evidence from a retired authority as unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "find": "    !live && !retired\n",
+          "replace": "    !live\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "function": "issuer_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_evidence_has_room": {
+      "defect": "Logs one issuer too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "find": "    named < limit\n",
+          "replace": "    named <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_evidence_report_issuer": {
+      "defect": "Repeats an issuer already logged.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "find": "    has_room(count, limit) && !known\n",
+          "replace": "    has_room(count, limit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "function": "report_issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_evidence_evidence_time": {
+      "defect": "Rounds the retirement check down to a second.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "find": "    seconds as u128 * 1000 + millis as u128\n",
+          "replace": "    seconds as u128 * 1000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "function": "evidence_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c15_evidence_prior_issuers": {
+      "defect": "Compares a retired CA with itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "find": "    index\n",
+          "replace": "    _count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
+          "function": "prior_issuers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

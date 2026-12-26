@@ -1,0 +1,374 @@
+{
+  "summary": "Pure decisions for custody dependencies, query encoding, join layouts, held session reads, due firings and parks.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/edep.rs",
+    "rust/crates/adapter-api/src/typed/encode.rs",
+    "rust/crates/query-operators/src/join_key.rs",
+    "rust/crates/session/src/capture.rs",
+    "rust/crates/cell-due/src/due_runner/firing.rs",
+    "rust/crates/cell/src/lifecycle/seats/parking.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::edep_step::opening_of": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+    "proof::edep_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+    "proof::edep_step::opened": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+    "proof::edep_step::seen": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+    "proof::edep_step::refusal_cut": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+    "proof::edep_step::spans_databases": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+    "proof::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+    "proof::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+    "proof::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+    "proof::join_key_step::sum_of": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::layout_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::with_condition": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::hash_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::larger_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::id_after": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::failure_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::row_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::failed_cell": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::reads_each_row": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::capture_step::is_stopped": "rust/crates/session/src/capture/capture_step.rs",
+    "proof::capture_step::asks_anew": "rust/crates/session/src/capture/capture_step.rs",
+    "proof::firing_step::owes_rest": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+    "proof::firing_step::refused_as": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+    "proof::firing_step::still_counts": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+    "proof::firing_step::clocks_apart": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+    "proof::firing_step::micros_held": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+    "proof::firing_step::time_left": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+    "proof::firing_step::whole_minutes": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+    "proof::firing_step::is_spent": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+    "proof::parking_step::is_selected": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::ends_erase": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::certifier": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::has_batch": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::is_still_cut": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::uncut": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::parking_step::is_own_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::laws::one_other_answer_ends_the_span": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::laws::nothing_seen_is_no_version": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::laws::a_position_of_the_same_cut_seals": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::laws::the_highest_id_ignores_the_order": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::laws::a_layout_costs_the_same_either_way": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::laws::rows_share_no_cell": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::laws::a_second_stop_changes_nothing": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::laws::a_new_statement_was_not_stopped": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::laws::minutes_follow_the_time": "verification/verus/w19_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c09_encode_continuation": {
+      "defect": "Takes the sealed position of another cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "if goes_on && !(sealed && same_cut) {",
+          "replace": "if goes_on && !sealed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_encode_describes_alone": {
+      "defect": "Drops the position of a description that goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "!filtered && !staged && !goes_on",
+          "replace": "!filtered && !staged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "describes_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_encode_staged_form": {
+      "defect": "Sends the rows and drops the edits of a series.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "    } else if rows {\n        StagedForm::Mixed",
+          "replace": "    } else if rows {\n        StagedForm::Rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "staged_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_firing_owes_rest": {
+      "defect": "Fires an act again that nobody stopped.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "    stopped_short && went_on\n",
+          "replace": "    went_on\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "function": "owes_rest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_firing_refused_as": {
+      "defect": "Counts a move of the database as a failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "    } else if unsettled {\n        Refused::Deferred",
+          "replace": "    } else if unsettled {\n        Refused::Failed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "function": "refused_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_firing_still_counts": {
+      "defect": "Counts a refusal at the end of its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "(now as i128) - (last as i128) < (within as i128)",
+          "replace": "(now as i128) - (last as i128) <= (within as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "function": "still_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_firing_clocks_apart": {
+      "defect": "Drops the clock behind where the sum is too large.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "{ ahead + behind } else { u64::MAX }",
+          "replace": "{ ahead + behind } else { ahead }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "function": "clocks_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_firing_micros_held": {
+      "defect": "Takes the longest claim for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "{ micros as u64 } else { u64::MAX }",
+          "replace": "{ micros as u64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "function": "micros_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_firing_time_left": {
+      "defect": "Takes the farthest time for the most past one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "    if left > i64::MAX as i128 {\n        i64::MAX",
+          "replace": "    if left > i64::MAX as i128 {\n        i64::MIN"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "function": "time_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_firing_whole_minutes": {
+      "defect": "Tells a past time as one to come.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "        -((past / 60_000) as i64)",
+          "replace": "        (past / 60_000) as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "function": "whole_minutes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_firing_is_spent": {
+      "defect": "Keeps a claim whose clocks have no valid bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "function": "is_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_parking_is_selected": {
+      "defect": "Parks a head older than the selected one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "last_seal <= selected && version >= selected",
+          "replace": "last_seal <= selected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "is_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_parking_ends_erase": {
+      "defect": "Takes every idle park for the end of an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "    idle && transient\n",
+          "replace": "    idle\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "ends_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_parking_certifier": {
+      "defect": "Leaves out the certifier of this node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "    } else if offered {\n        Certifier::IfRouted",
+          "replace": "    } else if offered {\n        Certifier::Nobody"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "certifier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_parking_has_batch": {
+      "defect": "Has no batch at the first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "    position != 0\n",
+          "replace": "    position > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "has_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_parking_is_still_cut": {
+      "defect": "Refuses a park that read no segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "is_still_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_parking_uncut": {
+      "defect": "Gives up a park whose segment expired.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "    } else if expired {\n        Uncut::Expired",
+          "replace": "    } else if expired {\n        Uncut::Refused"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "uncut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_parking_is_own_end": {
+      "defect": "Takes a seal without a batch for the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "function": "is_own_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

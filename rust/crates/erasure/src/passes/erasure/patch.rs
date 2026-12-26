@@ -23,6 +23,9 @@ use super::{ErasureIncident, corrupt, retractions::Beside, sealed_object, swap::
 use crate::ErasureStorage;
 use rtdb_erase_ledger::erase_ledger;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod patch_step;
+
 const METADATA_PATCH: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-metadata-patch/v1\0");
 
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
@@ -212,10 +215,10 @@ impl NamedIn {
     fn of(subjects: &ErasedSubjects, table: &TableRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let (erased, versions) = (subjects.of(table), subjects.versions_of(table));
         // A place in a map with its share of the nodes, and one node at least for the versions of a row.
-        let named = erased.map_or(0, BTreeMap::len).saturating_mul(64);
+        let named = patch_step::place_bytes(erased.map_or(0, BTreeMap::len));
         let exact = versions.into_iter().flat_map(BTreeMap::values)
-            .fold(0usize, |bytes, marks| bytes.saturating_add(512).saturating_add(marks.len().saturating_mul(64)));
-        let held = memory.reserve(named.saturating_add(exact))?;
+            .fold(0usize, |bytes, marks| patch_step::with_row(bytes, marks.len()));
+        let held = memory.reserve(patch_step::named_bytes(named, exact))?;
         let subjects = ErasedSubjects {
             t_e: subjects.t_e,
             version: subjects.version,
@@ -278,7 +281,7 @@ impl<'a> Patcher<'a> {
         let store = self.storage.store().as_ref();
         let memory = &self.storage.options().memory;
         let length = site.descriptor.data.as_ref().and_then(|data| data.length).ok_or_else(|| corrupt("a patched file records no data length"))?;
-        let prefix = store.read_object(site.view, ObjectRead::Range(0..length.min(6))).await?;
+        let prefix = store.read_object(site.view, ObjectRead::Range(0..patch_step::format_bytes(length))).await?;
         let format = rtdb_format::detect_format(&prefix).ok_or_else(|| corrupt("a patched file names no data format"))?;
         let parquet = format == rtdb_format::DataFormat::Parquet;
         let metadata_length = match site.trie.metadata_file_size {
@@ -304,7 +307,7 @@ impl<'a> Patcher<'a> {
             use rtdb_maintenance::{page_values::{RebuiltLeaves, slot_event_page}, row_groups::RowGroupRewrite};
             let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
                 .ok_or_else(|| corrupt("Missing Parquet metadata seal"))?;
-            if !site.overlay.is_empty() || metadata_seal.ring() != site.seal.ring() {
+            if !patch_step::replaces_at_once(site.overlay.len(), metadata_seal.ring() == site.seal.ring()) {
                 return Err(corrupt("Parquet replacement requires one atomic data and metadata keyring"));
             }
             // The old file and the new one stand on scratch disk, so the erase needs the memory of one row group. The new file
@@ -321,7 +324,7 @@ impl<'a> Patcher<'a> {
                 units.hold_to_page(&named.table, batch, |unit| closing.contains(&unit.0), &budget);
                 let blooms = basis.blooming.contains(&index);
                 let outside = basis.passed_over(index, batch)?;
-                if outside > 0 {
+                if patch_step::passes_bounds(outside) {
                     // The database is the one whose erase rewrites the file, which a descendant can hold too.
                     let found = rtdb_maintenance::OutsideBounds {
                         database: issuer, table: named.table.clone(), file: original.clone(), page: index, rows: outside,
@@ -335,7 +338,7 @@ impl<'a> Patcher<'a> {
                     changed.insert(index, redacted.leaf)?;
                     return Ok(Some(redacted.batch));
                 }
-                if outside > 0 {
+                if patch_step::passes_bounds(outside) {
                     changed.insert(index, rtdb_format::columns_for_event_page(batch, blooms, seed)?)?;
                 }
                 Ok(None)
@@ -441,7 +444,7 @@ impl<'a> Patcher<'a> {
                 subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_none()
                     && !retracted.names(entry)
             });
-            if kept.entries().len() == section.entries().len() {
+            if patch_step::loses_none(kept.entries().len(), section.entries().len()) {
                 sections.push(held.clone());
                 continue;
             }
@@ -459,7 +462,7 @@ impl<'a> Patcher<'a> {
             });
             replaced_sections.push((key, seal));
         }
-        let pager: &'static dyn Paging = if parquet || rebuilt.run_index.is_some() { &FIXED } else { &ARROW_FILE };
+        let pager: &'static dyn Paging = if patch_step::has_fixed_pages(parquet, rebuilt.run_index.is_some()) { &FIXED } else { &ARROW_FILE };
         let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
         let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, pager, rebuilt.bytes).await?;
         let replacement = publication::File {
@@ -475,7 +478,7 @@ impl<'a> Patcher<'a> {
             sections,
             ..publication::File::default()
         };
-        let overlay = (!parquet && !next_overlay.is_empty()).then_some(next_overlay);
+        let overlay = patch_step::names_patches(parquet, next_overlay.len()).then_some(next_overlay);
         let record = Replacement { file: replacement, overlay }.encode()?;
         let record_digest = rtdb_store::sha256(&record);
         let record_key = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;

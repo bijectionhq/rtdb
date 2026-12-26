@@ -90,6 +90,8 @@ mod ring_step;
 mod collection_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pass_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod checkpoint_step;
 pub(super) mod disposal_evidence;
 
 
@@ -1997,9 +1999,10 @@ impl Reclamation<'_> {
         let image = durable_roots::RootObject::stored(db, key, &bytes)?;
         let invalid = || rtdb_log::log_error(logkeeper_contract::Refusal::InvalidBasis);
         let checkpoint = image.basis.checkpoint().ok_or_else(invalid)?;
-        if !checkpoint.db.same_database(&log.db) || !checkpoint.names(&image.root)
-            || durable_roots::root_key_position(db, key) != Some(checkpoint.through)
-        {
+        if !checkpoint_step::stands_for(
+            checkpoint.db.same_database(&log.db), checkpoint.names(&image.root),
+            durable_roots::root_key_position(db, key).map(|at| at.0), checkpoint.through.0,
+        ) {
             return Err(invalid());
         }
         rtdb_log::same_policy(log.verifier.as_ref(), &checkpoint.genesis().members)?;

@@ -5,6 +5,11 @@ use std::panic::AssertUnwindSafe;
 use super::{*, limits::within_limits};
 use crate::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod firing_step;
+
+use firing_step::{Refused, clocks_apart, time_left, whole_minutes};
+
 impl DueRunner {
     /// Fires one due purpose, implementing:
     /// - Amendment 7 row deadlines (deferred while suspended, destination-only after move)
@@ -99,16 +104,7 @@ impl DueRunner {
             tokio::select! {
                 biased;
                 result = &mut act => {
-                    let outcome = match result.result {
-                        // It stopped as it was asked and owes the rest, so nothing it answered ends the due.
-                        Ok(FireOutcome::Done | FireOutcome::NotYet | FireOutcome::Later { .. }) if result.stopped_short => FireOutcome::Later { at: 0 },
-                        Ok(outcome) => outcome,
-                        Err(error) if error.code == rtdb_cell_records::errors::TURN_KEPT => FireOutcome::NotYet,
-                        Err(error) if [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code) => FireOutcome::Deferred,
-                        // The reason is logged, so it names the code alone: a message can quote what the act read.
-                        Err(error) => FireOutcome::Failed { error: error.code.name.to_owned() },
-                    };
-                    return Some((outcome, held));
+                    return Some((act_outcome(result.result, result.stopped_short), held));
                 }
                 () = self.claims.asked_back() => return Some((FireOutcome::GivenBack, held)),
                 () = self.monotonic.sleep(ceiling / 4) => {
@@ -294,7 +290,7 @@ impl DueRunner {
         };
         let now = millis(self.monotonic.now().saturating_duration_since(self.began));
         // The shard comes again within seconds, so one that was silent for longer went to another node.
-        held.retain(|_, tries| tries.last.is_some_and(|last| now.saturating_sub(last) < REFUSED_WITHIN));
+        held.retain(|_, tries| firing_step::still_counts(tries.last, now, REFUSED_WITHIN));
         let prior = held.get(&key).copied().unwrap_or(Tries { failures: 0, first: None, last: None });
         let tries = tries_after(prior, Tried::Failed { now });
         held.insert(key, tries);
@@ -303,14 +299,14 @@ impl DueRunner {
         let overdue = crate::due_kind::Told::not_handed_over().tells(before, failing);
         self.failures.record(due.kind, tries.failures, overdue);
         if overdue {
-            tracing::warn!(key = %due.key(), kind = due.kind.as_str(), attempts = tries.failures, minutes = failing / 60_000, overdue, code = error.code.name, "A due item escalated");
+            tracing::warn!(key = %due.key(), kind = due.kind.as_str(), attempts = tries.failures, minutes = whole_minutes(failing), overdue, code = error.code.name, "A due item escalated");
         }
     }
 
     /// Whether `work` stands further ahead than its whole wait, by more than two clocks of the cell may lie apart.
     pub(super) fn stands_ahead(&self, work: &DueWork, now: Millis) -> bool {
         let bounds = self.config.clock_bounds;
-        work.stands_ahead(now, millis(Duration::from_micros(bounds.max_ahead_us.saturating_add(bounds.max_behind_us))))
+        work.stands_ahead(now, millis(Duration::from_micros(clocks_apart(bounds.max_ahead_us, bounds.max_behind_us))))
     }
 
     /// Lets a due whose time a wrong clock set wait from now on, and tells an operator. If the clock of this node is the wrong
@@ -322,7 +318,7 @@ impl DueRunner {
             return timers.current(work).await.map(drop);
         };
         tracing::error!(target: "rtdb::incident", key = %work.marker.key(), kind = work.marker.kind.as_str(),
-            ahead_minutes = work.marker.at.saturating_sub(now) / 60_000, waits_millis = back.marker.at.saturating_sub(now),
+            ahead_minutes = whole_minutes(time_left(work.marker.at, now)), waits_millis = time_left(back.marker.at, now),
             "A due stood further ahead than it was to wait, so the clock of the node that set it or of this one is wrong; it waits from now on");
         Ok(())
     }
@@ -533,6 +529,26 @@ impl DueRunner {
     }
 }
 
+/// What the act of a due answered, as its settlement takes it.
+fn act_outcome(answer: Result<FireOutcome>, stopped_short: bool) -> FireOutcome {
+    match answer {
+        Ok(outcome) => {
+            let went_on = matches!(outcome, FireOutcome::Done | FireOutcome::NotYet | FireOutcome::Later { .. });
+            // It stopped as it was asked and owes the rest, so nothing it answered ends the due.
+            if firing_step::owes_rest(stopped_short, went_on) { FireOutcome::Later { at: 0 } } else { outcome }
+        }
+        Err(error) => {
+            let unsettled = [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code);
+            match firing_step::refused_as(error.code == rtdb_cell_records::errors::TURN_KEPT, unsettled) {
+                Refused::NotYet => FireOutcome::NotYet,
+                Refused::Deferred => FireOutcome::Deferred,
+                // The reason is logged, so it names the code alone: a message can quote what the act read.
+                Refused::Failed => FireOutcome::Failed { error: error.code.name.to_owned() },
+            }
+        }
+    }
+}
+
 fn row_payload(marker: &DueMarker, payload: &str) -> Result<(Db, rtdb_row_deadlines::EventTimer)> {
     let (db, id) = marker.row_deadline_subject().ok_or_else(|| malformed(marker, "row deadline"))?;
     let timer: rtdb_row_deadlines::EventTimer =
@@ -565,8 +581,8 @@ pub(super) fn extension_required() -> Anomaly {
 
 /// What a holder leaves unused of a claim of `ceiling` ([`super::lease_step`]).
 fn skew_budget(ceiling: Duration, bounds: logkeeper_contract::ClockBounds) -> Duration {
-    let micros = u64::try_from(ceiling.as_micros()).unwrap_or(u64::MAX);
-    Duration::from_micros(super::lease_step::unused(micros, bounds.max_ahead_us.saturating_add(bounds.max_behind_us)))
+    let micros = firing_step::micros_held(ceiling.as_micros());
+    Duration::from_micros(super::lease_step::unused(micros, clocks_apart(bounds.max_ahead_us, bounds.max_behind_us)))
 }
 
 /// Whether elapsed time since the send of the last confirmed claim or renewal has exhausted the safe holder lease
@@ -578,16 +594,10 @@ fn claim_monotonic_exhausted(
     ceiling: Duration,
     bounds: logkeeper_contract::ClockBounds,
 ) -> bool {
-    if !bounds.is_valid() {
-        return true;
-    }
-    let skew_budget = skew_budget(ceiling, bounds);
-    !rtdb_value::lapse::holder_lease_holds(
-        elapsed,
-        ceiling,
-        skew_budget,
-        bounds.max_rate_ppm,
-    )
+    let holds = bounds.is_valid().then(|| {
+        rtdb_value::lapse::holder_lease_holds(elapsed, ceiling, skew_budget(ceiling, bounds), bounds.max_rate_ppm)
+    });
+    firing_step::is_spent(holds)
 }
 
 /// Whether a failed claim renewal must stop the running act: either suspend-aware monotonic elapsed time since the last

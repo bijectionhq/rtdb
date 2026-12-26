@@ -1,5 +1,9 @@
 //! Payload-free row event addresses (SHARD-v2 R61).
 
+#[path = "addresses_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod addresses_step;
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_place;
 
@@ -62,7 +66,7 @@ impl KeyedRowAddress {
     pub fn erases_in(&self, table: &TableRef) -> bool {
         use rtdb_format::event::{ChangeEventOrder, change_event_key};
 
-        self.writer_receipt[0] == 0 && self.writer_receipt == change_event_key(table, ChangeEventOrder::Ledger, &[&self.iid.0])
+        addresses_step::is_ledger(self.writer_receipt[0]) && self.writer_receipt == change_event_key(table, ChangeEventOrder::Ledger, &[&self.iid.0])
     }
 
     pub(crate) fn coordinates(&self) -> impl Iterator<Item = (KeySelector, u32)> + '_ {
@@ -135,7 +139,7 @@ impl RowAddresses {
     pub fn positioned_rows_from(&self, first: Option<[u8; 32]>) -> Option<impl ExactSizeIterator<Item = (&RowAddress, [u8; 32])>> {
         let Events::Routed(routed) = &self.events else { return None; };
         let receipts = &routed.writer_receipts;
-        let start = first.map_or(0, |first| receipts.partition_point(|receipt| *receipt < first));
+        let start = addresses_step::seek_start(first.map(|first| receipts.partition_point(|receipt| *receipt < first)));
         Some(routed.rows.iter().skip(start).zip(receipts.iter().copied().skip(start)))
     }
 
@@ -160,7 +164,7 @@ impl RowAddresses {
     /// The physical writer slots used by ordinary Changes, excluding synthetic keyed erase routes.
     pub fn local_writer_slots(&self) -> Option<&[RowSlot]> {
         let slots = self.local_slots()?;
-        let after_ledger = slots.partition_point(|slot| slot.writer_receipt[0] == 0);
+        let after_ledger = slots.partition_point(|slot| addresses_step::is_ledger(slot.writer_receipt[0]));
         let (_, writers) = slots.split_at(after_ledger);
         let end = writers.partition_point(|slot| rtdb_format::event::is_writer_change_key(&slot.writer_receipt));
         Some(writers.split_at(end).0)
@@ -170,8 +174,10 @@ impl RowAddresses {
         let mut keyed_rows = BTreeMap::new();
         for row in rows {
             let receipt = row.writer_receipt;
-            if self.table_for_receipt(receipt).is_none() || row.column_coordinates.keys().any(|name| !declared_identifier(name))
-                || keyed_rows.insert(receipt, row).is_some()
+            let signed = self.table_for_receipt(receipt).is_some();
+            let invalid_column = signed && row.column_coordinates.keys().any(|name| !declared_identifier(name));
+            if !addresses_step::accept_route(signed, invalid_column)
+                || !addresses_step::fresh_route(keyed_rows.insert(receipt, row))
             {
                 return Err(invalid());
             }
@@ -212,12 +218,17 @@ impl RowAddresses {
     pub fn keyed_row(&self, receipt: [u8; 32]) -> Option<&KeyedRowAddress> { self.keyed_rows.get(&receipt) }
 
     fn decode_rows(rows: Vec<proto::RowAddress>) -> Result<Vec<RowAddress>> {
-        rows.into_iter().map(|row| Ok(RowAddress {
-            table: TableRef::new(row.table_schema.ok_or_else(invalid)?, row.table_name.ok_or_else(invalid)?),
-            cell: row.cell.map_or(Cell::Home, Cell::At),
-            owner: row.owner.ok_or_else(invalid)?,
-            governed: row.governed.ok_or_else(invalid)?,
-        })).collect()
+        rows.into_iter().map(|row| {
+            let table = Self::decode_table(row.table_schema, row.table_name)?;
+            let (owner, governed) = addresses_step::row_flags(row.owner, row.governed).ok_or_else(invalid)?;
+            let cell = addresses_step::read_cell(row.cell.map(Cell::At), Cell::Home);
+            Ok(RowAddress { table, cell, owner, governed })
+        }).collect()
+    }
+
+    fn decode_table(schema: Option<String>, name: Option<String>) -> Result<TableRef> {
+        let (schema, name) = addresses_step::table_parts(schema, name).ok_or_else(invalid)?;
+        Ok(TableRef::new(schema, name))
     }
 
     pub(crate) fn to_proto(&self) -> Result<proto::RowAddresses> {
@@ -258,21 +269,10 @@ impl RowAddresses {
     pub(crate) fn from_proto(frame: proto::RowAddresses) -> Result<Self> {
         let database = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
         let version = Version(frame.version.ok_or_else(invalid)?);
-        let keyed_rows = frame.keyed_rows.into_iter().map(|row| Ok(KeyedRowAddress {
-            writer_receipt: row.writer_receipt.and_then(|value| value.try_into().ok()).ok_or_else(invalid)?,
-            iid: Iid(row.iid.and_then(|value| value.try_into().ok()).ok_or_else(invalid)?),
-            place_digest: Iid(row.place_digest.and_then(|value| value.try_into().ok()).ok_or_else(invalid)?),
-            row_hash: row.row_hash.ok_or_else(invalid)?,
-            column_coordinates: Self::decode_column_coordinates(row.column_coordinates)?,
-        })).collect::<Result<Vec<_>>>()?;
-        let addresses = if !frame.slots.is_empty() {
-            if !frame.rows.is_empty() || !frame.writer_receipts.is_empty() {
-                return Err(invalid());
-            }
-            let slots = frame.slots.into_iter().map(|slot| Ok(RowSlot {
-                table: TableRef::new(slot.table_schema.ok_or_else(invalid)?, slot.table_name.ok_or_else(invalid)?),
-                writer_receipt: slot.writer_receipt.and_then(|receipt| receipt.try_into().ok()).ok_or_else(invalid)?,
-            })).collect::<Result<Vec<_>>>()?;
+        let keyed_rows = frame.keyed_rows.into_iter().map(Self::decode_keyed).collect::<Result<Vec<_>>>()?;
+        let local = addresses_step::local_layout(frame.slots.len(), frame.rows.len(), frame.writer_receipts.len()).ok_or_else(invalid)?;
+        let addresses = if local {
+            let slots = frame.slots.into_iter().map(Self::decode_slot).collect::<Result<Vec<_>>>()?;
             Self::from_local_slots(database, version, slots)?
         } else {
             let receipts = frame.writer_receipts.into_iter()
@@ -282,11 +282,31 @@ impl RowAddresses {
         addresses.with_keyed_rows(keyed_rows)
     }
 
+    fn decode_keyed(row: proto::KeyedRowAddress) -> Result<KeyedRowAddress> {
+        let writer_receipt = row.writer_receipt.and_then(|value| value.try_into().ok()).ok_or_else(invalid)?;
+        let (iid, digest) = addresses_step::point_keys(row.iid, row.place_digest).ok_or_else(invalid)?;
+        Ok(KeyedRowAddress {
+            writer_receipt,
+            iid: Iid(iid.try_into().map_err(|_| invalid())?),
+            place_digest: Iid(digest.try_into().map_err(|_| invalid())?),
+            row_hash: row.row_hash.ok_or_else(invalid)?,
+            column_coordinates: Self::decode_column_coordinates(row.column_coordinates)?,
+        })
+    }
+
+    fn decode_slot(slot: proto::RowSlot) -> Result<RowSlot> {
+        Ok(RowSlot {
+            table: Self::decode_table(slot.table_schema, slot.table_name)?,
+            writer_receipt: slot.writer_receipt.and_then(|receipt| receipt.try_into().ok()).ok_or_else(invalid)?,
+        })
+    }
+
     fn decode_column_coordinates(wire: Vec<proto::keyed_row_address::ColumnCoordinate>) -> Result<BTreeMap<String, u32>> {
         let mut coordinates = BTreeMap::new();
         for entry in wire {
             let column = entry.column.ok_or_else(invalid)?;
-            if !declared_identifier(&column) || coordinates.last_key_value().is_some_and(|(previous, _)| previous >= &column) {
+            let out_of_order = coordinates.last_key_value().is_some_and(|(previous, _)| previous >= &column);
+            if !addresses_step::accept_column(declared_identifier(&column), out_of_order) {
                 return Err(invalid());
             }
             coordinates.insert(column, entry.hash.ok_or_else(invalid)?);

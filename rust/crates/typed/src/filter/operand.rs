@@ -1,5 +1,9 @@
 //! The operands and the positions that an admission refuses.
 
+#[path = "operand_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operand_step;
+
 use std::{borrow::Cow, fmt};
 
 use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}, meaning, needs::conjuncts, unmet::{Conjunct, first_refused, is_key}};
@@ -18,15 +22,29 @@ impl fmt::Display for MistypedOperand {
         match self.fault {
             Fault::Operand { wants, given } => write!(f, "The operand for column {column} must be {wants:?}, and it is {given:?}"),
             Fault::Item { wants, given } => write!(f, "The operand for an item of column {column} must be {wants:?}, and it is {given:?}"),
-            Fault::NoList(kind) => write!(f, "Column {column} is {kind:?}, and a containment test needs a list"),
-            Fault::NoPrefix(kind) => write!(f, "Column {column} is {kind:?}, and a prefix test needs text, bytes or an id"),
-            Fault::NoOrder(kind) => write!(f, "Column {column} is {kind:?}, and a range test needs a column with an order"),
+            fault @ (Fault::NoList(kind) | Fault::NoPrefix(kind) | Fault::NoOrder(kind)) =>
+                write!(f, "Column {column} is {kind:?}, and {}", test_requirement(fault)),
             Fault::Length { wants, given } => write!(f, "The operand for column {column} must be a vector of {wants} components, and it has {given}"),
-            Fault::UnknownField => write!(f, "The operand for column {column} has a struct field that the column does not declare"),
-            Fault::MissingField => write!(f, "The operand for column {column} lacks a struct field that the column requires"),
-            Fault::NullWithin => write!(f, "The operand for column {column} has a null within a list or a struct, and no row stores one"),
-            Fault::NotCanonical => write!(f, "The operand for column {column} must be a WGS84 geometry in canonical WKB, as a row stores it"),
+            fault @ (Fault::UnknownField | Fault::MissingField | Fault::NullWithin | Fault::NotCanonical) =>
+                write!(f, "The operand for column {column} {}", shape_message(fault)),
         }
+    }
+}
+
+fn test_requirement(fault: Fault) -> &'static str {
+    match fault {
+        Fault::NoList(_) => "a containment test needs a list",
+        Fault::NoPrefix(_) => "a prefix test needs text, bytes or an id",
+        _ => "a range test needs a column with an order",
+    }
+}
+
+fn shape_message(fault: Fault) -> &'static str {
+    match fault {
+        Fault::UnknownField => "has a struct field that the column does not declare",
+        Fault::MissingField => "lacks a struct field that the column requires",
+        Fault::NullWithin => "has a null within a list or a struct, and no row stores one",
+        _ => "must be a WGS84 geometry in canonical WKB, as a row stores it",
     }
 }
 
@@ -94,7 +112,9 @@ impl Kind {
 }
 
 fn operand(ty: &ColumnType, value: &Value) -> Option<Fault> {
-    kind::compared(Kind::of_type(ty), Kind::of_value(value)).or_else(|| shape(ty, value))
+    let given = Kind::of_value(value);
+    let fault = kind::compared(Kind::of_type(ty), given);
+    if operand_step::needs_shape(fault.is_some(), given.is_none()) { shape(ty, value) } else { fault }
 }
 
 /// The fault of what a value holds. No row stores a value with one, so equality with it says nothing.
@@ -103,18 +123,19 @@ fn shape(ty: &ColumnType, value: &Value) -> Option<Fault> {
         (ColumnType::List(item), Value::List(values)) => values.iter()
             .find_map(|value| kind::listed(Kind::of_type(item), Kind::of_value(value)).or_else(|| shape(item, value))),
         (ColumnType::Vector { dims }, Value::Vector(components)) => kind::measured(*dims, components.len()),
-        (ColumnType::Struct(fields), Value::Struct(values)) => {
-            let declared = |name: &str| fields.iter().find(|field| field.name == name);
-            values.iter().find_map(|(name, value)| {
-                let field = declared(name);
-                kind::fielded(field.map(|field| (Kind::of_type(&field.ty), field.nullable)), Some(Kind::of_value(value)))
-                    .or_else(|| shape(&field?.ty, value))
-            }).or_else(|| fields.iter().filter(|field| !values.contains_key(&field.name))
-                .find_map(|field| kind::fielded(Some((Kind::of_type(&field.ty), field.nullable)), None)))
-        }
-        (ColumnType::Geometry, Value::Geometry(wkb)) => (!canonical_geometry(wkb)).then_some(Fault::NotCanonical),
+        (ColumnType::Struct(fields), Value::Struct(values)) => struct_shape(fields, values),
+        (ColumnType::Geometry, Value::Geometry(wkb)) => operand_step::geometry_fault(canonical_geometry(wkb)).then_some(Fault::NotCanonical),
         _ => None,
     }
+}
+
+fn struct_shape(fields: &[crate::model::FieldType], values: &std::collections::BTreeMap<String, Value>) -> Option<Fault> {
+    values.iter().find_map(|(name, value)| {
+        let field = fields.iter().find(|field| field.name == *name);
+        kind::fielded(field.map(|field| (Kind::of_type(&field.ty), field.nullable)), Some(Kind::of_value(value)))
+            .or_else(|| shape(&field?.ty, value))
+    }).or_else(|| fields.iter().any(|field| operand_step::missing_required(values.contains_key(&field.name), field.nullable))
+        .then_some(Fault::MissingField))
 }
 
 fn contained(ty: &ColumnType, value: &Value) -> Option<Fault> {
@@ -126,7 +147,9 @@ impl Keyset {
     /// The first order value, or the id after them, of a kind that its column does not compare with. A null is of every
     /// kind, as an absent value has a place in every order.
     pub(crate) fn mistyped(&self, order: &[OrderKey], def: &TableDef) -> Option<MistypedOperand> {
-        order.iter().map(|key| &key.column).chain([&Column::Id]).zip(&self.0).find_map(|(column, value)| {
+        let width = operand_step::keyset_width(order.len(), self.0.len());
+        self.0.iter().take(width).enumerate().find_map(|(index, value)| {
+            let column = order.get(index).map_or(&Column::Id, |key| &key.column);
             operand(column.shown(def)?.as_ref(), value).map(|fault| MistypedOperand { column: column.clone(), fault })
         })
     }
@@ -146,13 +169,20 @@ impl Filter {
                 (column, values.iter().find_map(|value| operand(&ty, value)))
             }
             Self::Contains { column, value } => (column, contained(column.shown(def)?.as_ref(), value)),
-            Self::And(terms) | Self::Or(terms) => return terms.iter().find_map(|term| term.mistyped_operand(def)),
-            Self::Not(term) => return term.mistyped_operand(def),
-            Self::Keyset { order, key, .. } => return key.mistyped(order, def),
             Self::Prefix { column, prefix } => (column, kind::begun(Kind::of_type(column.shown(def)?.as_ref()), Kind::of_value(prefix))),
             Self::IsNull(_) | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => return None,
+            Self::And(_) | Self::Or(_) | Self::Not(_) | Self::Keyset { .. } => return self.nested_operand(def),
         };
         fault.map(|fault| MistypedOperand { column: column.clone(), fault })
+    }
+
+    fn nested_operand(&self, def: &TableDef) -> Option<MistypedOperand> {
+        match self {
+            Self::And(terms) | Self::Or(terms) => terms.iter().find_map(|term| term.mistyped_operand(def)),
+            Self::Not(term) => term.mistyped_operand(def),
+            Self::Keyset { order, key, .. } => key.mistyped(order, def),
+            _ => None,
+        }
     }
 }
 
@@ -180,9 +210,9 @@ impl fmt::Display for Unmet {
 impl Column {
     fn holds_null(&self, def: &TableDef) -> bool {
         match self {
-            Self::Id | Self::Units | Self::ValidFrom => false,
-            Self::ValidTo | Self::Expires => true,
-            Self::Field(name) => def.column(name).is_none_or(|column| column.nullable),
+            Self::Field(name) => operand_step::field_holds_null(def.column(name).map(|column| column.nullable)),
+            Self::Id | Self::Units | Self::ValidFrom | Self::ValidTo | Self::Expires =>
+                operand_step::system_holds_null(matches!(self, Self::ValidTo), matches!(self, Self::Expires)),
         }
     }
 }
@@ -193,9 +223,9 @@ impl Filter {
         let held = |key: &[u8]| is_key(key.len(), MAX_KEY_BYTES);
         match self {
             Self::IsNull(column) => (Conjunct::Null(column.holds_null(def)), column.clone()),
-            Self::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => (Conjunct::Key(prefix.len() <= MAX_KEY_BYTES), Column::Id),
+            Self::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => (Conjunct::Key(operand_step::id_prefix(prefix.len(), MAX_KEY_BYTES)), Column::Id),
             Self::Contains { column: Column::Units, value: Value::Binary(unit) } =>
-                (Conjunct::Key(held(unit) && (!def.table.is_legal_hold() || crate::erase::is_shown_on_a_copy(unit))), Column::Units),
+                (Conjunct::Key(operand_step::unit_visible(held(unit), def.table.is_legal_hold(), crate::erase::is_shown_on_a_copy(unit))), Column::Units),
             _ => (meaning::named_ids(self).map_or(Conjunct::Other, |ids| Conjunct::Key(ids.iter().any(|id| held(id)))), Column::Id),
         }
     }
@@ -206,12 +236,13 @@ impl Predicate {
     pub(crate) fn unmet(&self, def: &TableDef) -> Option<Unmet> {
         let filter = self.row_filter()?;
         let (asked, mut columns): (Vec<_>, Vec<_>) = conjuncts(filter).into_iter().map(|term| term.meetable(def)).unzip();
-        let at = first_refused(&asked, !matches!(filter, Filter::And(_)))?;
+        let at = first_refused(&asked, operand_step::null_is_decisive(matches!(filter, Filter::And(_))))?;
         let column = columns.swap_remove(at);
-        Some(match column {
-            column if matches!(filter, Filter::IsNull(_)) => Unmet::Null(column),
-            Column::Units if def.table.is_legal_hold() => Unmet::HeldUnit,
-            column => Unmet::Key(column),
+        let reason = operand_step::refusal(matches!(filter, Filter::IsNull(_)), matches!(column, Column::Units), def.table.is_legal_hold());
+        Some(match reason {
+            operand_step::Refusal::Null => Unmet::Null(column),
+            operand_step::Refusal::HeldUnit => Unmet::HeldUnit,
+            operand_step::Refusal::Key => Unmet::Key(column),
         })
     }
 

@@ -1,3 +1,8 @@
+#[path = "partition_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod partition_step;
+use partition_step as step;
+
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
@@ -82,7 +87,13 @@ impl PartitionValue {
     }
 
     fn root(&self) -> Result<&Root> {
-        self.head.as_ref().ok_or_else(|| invalid("No catalog root is installed on this partition"))
+        step::installed(self.head.as_ref()).map_err(|()| invalid("No catalog root is installed on this partition"))
+    }
+
+    fn cached_snapshot(&self, minimum: Option<TxId>) -> Option<Snapshot> {
+        let live = self.live_snapshot.as_ref()?;
+        let basis = minimum.and_then(|_| live.latest_completed_tx().map(|key| key.tx_id.0));
+        step::fresh_enough(basis, minimum.map(|id| id.0)).then(|| self.snapshot_with_live(live))
     }
 
     fn snapshot_with_live(&self, live: &Arc<LiveIndex>) -> Snapshot {
@@ -116,21 +127,11 @@ impl PartitionState {
 
     /// The caller's basis barrier runs before this capture; this passive object never waits for log progress.
     pub fn open_snapshot(&self, minimum: Option<TxId>) -> Snapshot {
-        let fresh = |live: &LiveIndex| minimum.is_none_or(|minimum| {
-            live.latest_completed_tx().is_some_and(|basis| basis.tx_id >= minimum)
-        });
-        {
-            let value = self.value.read();
-            if let Some(live) = &value.live_snapshot {
-                if fresh(live) { return value.snapshot_with_live(live); }
-            }
-        }
+        if let Some(snapshot) = self.value.read().cached_snapshot(minimum) { return snapshot; }
         let mut value = self.value.write();
-        if let Some(live) = &value.live_snapshot {
-            if fresh(live) { return value.snapshot_with_live(live); }
-        }
+        if let Some(snapshot) = value.cached_snapshot(minimum) { return snapshot; }
         let mut next = value.as_ref().clone();
-        next.live_snapshot = Some(Arc::clone(&next.live));
+        next.live_snapshot = step::cached(Arc::clone(&next.live));
         let snapshot = next.snapshot();
         *value = Arc::new(next);
         snapshot
@@ -148,11 +149,11 @@ impl PartitionState {
             Ok((live, register_tables(&captured.table_catalog, write)?))
         });
         let mut value = self.value.write();
-        let unchanged = Arc::ptr_eq(&value.live, &captured.live) && Arc::ptr_eq(&value.table_catalog, &captured.table_catalog);
-        let (live, table_catalog) = match built {
-            Ok(built) if unchanged => built,
-            Err(error) if unchanged => return Err(error),
-            built => {
+        let current = step::unchanged(Arc::ptr_eq(&value.live, &captured.live),
+            Arc::ptr_eq(&value.table_catalog, &captured.table_catalog));
+        let (live, table_catalog) = match step::publish(built, current) {
+            Ok(answer) => answer?,
+            Err(built) => {
                 drop((value, built));
                 return self.apply_locked(write);
             }
@@ -190,21 +191,20 @@ impl PartitionState {
     pub fn install_head(&self, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>, trie_catalog: Arc<TrieCatalog>) {
         let mut value = self.value.write();
         let mut next = value.as_ref().clone();
-        next.table_catalog = Arc::clone(catalog.table_catalog());
         next.trie_catalog = trie_catalog;
-        next.head = Some(Root { catalog, meta, masks: SnapshotMasks::none() });
+        (next.table_catalog, next.head) = step::with_root(Arc::clone(catalog.table_catalog()),
+            Root { catalog, meta, masks: SnapshotMasks::none() });
         *value = Arc::new(next);
     }
 
     /// Seals the live index at its head and freezes that cut for a flush; applies continue into a new segment.
     pub fn freeze(&self) -> Result<FrozenLive> {
         let mut value = self.value.write();
-        let hi = value.live.latest_completed_tx().ok_or_else(|| invalid("An empty partition has no cut to flush"))?;
+        let hi = step::flush_cut(value.live.latest_completed_tx()).map_err(|()| invalid("An empty partition has no cut to flush"))?;
         let sealed = value.live.seal();
         let frozen = sealed.freeze(hi)?;
         let mut next = value.as_ref().clone();
-        next.live = Arc::new(sealed);
-        next.live_snapshot = None;
+        (next.live, next.live_snapshot) = step::sealed(Arc::new(sealed), next.live_snapshot);
         *value = Arc::new(next);
         Ok(frozen)
     }
@@ -215,8 +215,7 @@ impl PartitionState {
         let mut value = self.value.write();
         let live = value.live.absorb(hi)?;
         let mut next = value.as_ref().clone();
-        next.live = Arc::new(live);
-        next.live_snapshot = None;
+        (next.live, next.live_snapshot) = step::sealed(Arc::new(live), next.live_snapshot);
         *value = Arc::new(next);
         Ok(())
     }
@@ -225,7 +224,7 @@ impl PartitionState {
 /// `catalog` with entries for `tables`, sharing it when every table already has one: a catalog is replaced rather than
 /// changed, and its identity keys the memos built from it.
 fn register_tables(catalog: &Arc<TableCatalog>, write: &StagedWrite) -> Result<Arc<TableCatalog>> {
-    if !write.registers_tables(catalog) { return Ok(Arc::clone(catalog)); }
+    if step::share_catalog(write.registers_tables(catalog)) { return Ok(Arc::clone(catalog)); }
     write.register_tables(catalog).map(Arc::new)
 }
 

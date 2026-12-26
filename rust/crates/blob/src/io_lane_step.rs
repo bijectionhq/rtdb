@@ -1,0 +1,110 @@
+//! Capacity, queue admission and virtual time of the shared blob lane.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn left(limit: int, used: int) -> int { if limit > used { limit - used } else { 0 } }
+pub open spec fn fits(slots: usize, bytes: u64, charge: u64) -> bool { slots > 0 && charge <= bytes }
+pub open spec fn later(a: u128, b: u128) -> u128 { if a < b { b } else { a } }
+pub open spec fn capped(bytes: int) -> int { if bytes > u64::MAX { u64::MAX as int } else { bytes } }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == left(limit as int, used as int),
+))]
+pub(crate) fn requests_left(limit: usize, used: usize) -> usize {
+    if used < limit { limit - used } else { 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == left(limit as int, used as int),
+))]
+pub(crate) fn bytes_left(limit: u64, used: u64) -> u64 {
+    if limit <= used { 0 } else { limit - used }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if bytes <= maximum { bytes } else { maximum },
+))]
+pub(crate) fn charge(bytes: u64, maximum: u64) -> u64 {
+    if bytes > maximum { maximum } else { bytes }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(bytes + charge),
+))]
+pub(crate) fn queued_bytes(bytes: u64, charge: u64) -> u64 {
+    if charge > u64::MAX - bytes { u64::MAX } else { bytes + charge }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(2 * maximum),
+))]
+pub(crate) fn queue_limit(maximum: u64) -> u64 {
+    queued_bytes(maximum, maximum)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (waiting < limit && bytes <= 2 * maximum),
+))]
+pub(crate) fn queue_fits(waiting: usize, bytes: u64, maximum: u64, limit: usize) -> bool {
+    waiting < limit && bytes <= queue_limit(maximum)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (requests <= limit && bytes <= maximum),
+))]
+pub(crate) fn deployment_queue_fits(requests: usize, bytes: u64, maximum: u64, limit: usize) -> bool {
+    requests <= limit && bytes <= maximum
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (active is None || active->0 < (capacity + 1) / 2),
+))]
+pub(crate) fn active_fits(active: Option<usize>, capacity: usize) -> bool {
+    match active {
+        None => true,
+        Some(count) => count < capacity / 2 + capacity % 2,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> fits(requests, bytes, charge),
+))]
+pub(crate) fn has_space(requests: usize, bytes: u64, charge: u64) -> bool {
+    requests != 0 && charge <= bytes
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == later(finish, arrival),
+))]
+pub(crate) fn start_time(finish: u128, arrival: u128) -> u128 {
+    if finish > arrival { finish } else { arrival }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == later(time, start),
+))]
+pub(crate) fn advance(time: u128, start: u128) -> u128 {
+    if time < start { start } else { time }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if bytes < minimum { minimum } else { bytes },
+))]
+pub(crate) fn cost(bytes: u64, minimum: u64) -> u64 {
+    if bytes < minimum { minimum } else { bytes }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start + service <= u128::MAX,
+    ensures out == start + service,
+))]
+pub(crate) fn finish_time(start: u128, service: u128) -> u128 {
+    start + service
+}

@@ -1,8 +1,15 @@
 //! Status helpers shared by the RTDB gRPC services.
 
+#[path = "status_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod status_step;
+use status_step as step;
+
 use rtdb_value::{ending::{Stop, StopReason, WriteState}, error::{Anomaly, Key, Kind, OutcomeEffect, UnsupportedKind, WriteEnd}};
 use rtdb_wire::grpc::{anomaly, as_status, decode_status_anomaly, detail};
-use tonic::{Code, Status};
+use tonic::Status;
+#[cfg(test)]
+use tonic::Code;
 
 pub fn incorrect(message: &str) -> Status {
     anomaly(Anomaly::from_code(
@@ -27,23 +34,49 @@ pub fn unavailable(message: &str) -> Status {
     ))
 }
 
-pub fn map_status(status: Status) -> Status {
-    if status.metadata().get_bin("rtdb-error-bin").is_some() {
-        return status;
+fn request_code(kind: step::Request) -> rtdb_value::error::Code {
+    match kind {
+        step::Request::Incorrect => crate::errors::STATUS_INCORRECT,
+        step::Request::Unsupported => crate::errors::UNSUPPORTED,
+        step::Request::NotFound => crate::errors::STATUS_NOT_FOUND,
     }
-    let code = match status.code() {
-        Code::InvalidArgument | Code::OutOfRange => crate::errors::STATUS_INCORRECT,
-        Code::Unimplemented => crate::errors::UNSUPPORTED,
-        Code::NotFound => crate::errors::STATUS_NOT_FOUND,
-        Code::Unauthenticated => crate::errors::STATUS_UNAUTHENTICATED,
-        Code::PermissionDenied => crate::errors::STATUS_FORBIDDEN,
-        Code::Aborted | Code::AlreadyExists => crate::errors::STATUS_CONFLICT,
-        Code::ResourceExhausted => crate::errors::STATUS_BUSY,
-        Code::Unavailable => crate::errors::UNAVAILABLE,
-        Code::DeadlineExceeded => crate::errors::STATUS_DEADLINE_EXCEEDED,
-        Code::Cancelled => crate::errors::STATUS_CANCELLED,
-        Code::Unknown => crate::errors::STATUS_COMPLETION_UNKNOWN,
-        _ => crate::errors::STATUS_FAULT,
+}
+
+fn access_code(kind: step::Access) -> rtdb_value::error::Code {
+    match kind {
+        step::Access::Unauthenticated => crate::errors::STATUS_UNAUTHENTICATED,
+        step::Access::Forbidden => crate::errors::STATUS_FORBIDDEN,
+    }
+}
+
+fn service_code(kind: step::Service) -> rtdb_value::error::Code {
+    match kind {
+        step::Service::Conflict => crate::errors::STATUS_CONFLICT,
+        step::Service::Busy => crate::errors::STATUS_BUSY,
+        step::Service::Unavailable => crate::errors::UNAVAILABLE,
+    }
+}
+
+fn end_code(kind: step::End) -> rtdb_value::error::Code {
+    match kind {
+        step::End::Deadline => crate::errors::STATUS_DEADLINE_EXCEEDED,
+        step::End::Cancelled => crate::errors::STATUS_CANCELLED,
+        step::End::Unknown => crate::errors::STATUS_COMPLETION_UNKNOWN,
+        step::End::Fault => crate::errors::STATUS_FAULT,
+    }
+}
+
+fn has_detail(status: &Status) -> bool {
+    status.metadata().get_bin("rtdb-error-bin").is_some()
+}
+
+pub fn map_status(status: Status) -> Status {
+    let Some(wire) = step::unmapped(has_detail(&status), status.code() as i32) else { return status };
+    let code = match step::classify(wire) {
+        step::Failure::Request(kind) => request_code(kind),
+        step::Failure::Access(kind) => access_code(kind),
+        step::Failure::Service(kind) => service_code(kind),
+        step::Failure::End(kind) => end_code(kind),
     };
     let kind = code.kind.clone();
     let native = Anomaly::from_code(code, status.message().to_owned());
@@ -61,7 +94,7 @@ pub fn invalid(message: impl Into<String>) -> Status { Status::invalid_argument(
 /// The status that leaves for `error`. A read that goes on from an earlier page, or under the ticket of an earlier answer
 /// (`continues`), says of no event which one ended it.
 pub fn page_status(continues: bool, error: Status) -> Status {
-    if !continues { return error; }
+    if !step::page_context(continues, has_detail(&error)) { return error; }
     match decode_status_anomaly(&error) {
         Some(native) => anomaly(rtdb_database::read_progress::page_refusal(continues, native)),
         None => error,
@@ -84,10 +117,10 @@ pub fn cancelled() -> Status {
 
 /// `error` as the end of a call whose write stood at `write`: it keeps its reason.
 pub fn with_write(error: Status, write: WriteState) -> Status {
-    if write.effect() == OutcomeEffect::NotApplied {
+    let Some(map) = step::write_action(write.effect() == OutcomeEffect::NotApplied, has_detail(&error)) else {
         return error;
-    }
-    let error = map_status(error);
+    };
+    let error = if map { map_status(error) } else { error };
     decode_status_anomaly(&error).map_or(error, |reason| anomaly(reason.with_write(write)))
 }
 

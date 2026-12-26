@@ -12,6 +12,9 @@ use super::{
     unsettled_write_status,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod write_step;
+
 /// The refusal of a call that writes. A bare reason does not turn into one: whoever has only a reason says that the write
 /// stays [`Self::open`].
 #[derive(Clone, Debug, PartialEq)]
@@ -36,7 +39,7 @@ impl WriteRefused {
     pub fn effect(&self, verb: Verb) -> RefusalEffect { effect_behind(verb, &self.reason, true, self.open) }
 
     /// Whether the refusal of `verb` leaves its write open.
-    pub(crate) fn leaves_open(&self, verb: Verb) -> bool { self.effect(verb) != RefusalEffect::NotApplied }
+    pub(crate) fn leaves_open(&self, verb: Verb) -> bool { write_step::leaves_open(Some(self.effect(verb) == RefusalEffect::NotApplied)) }
 
     pub(super) fn told(self, verb: Verb) -> Refusal {
         let effect = self.effect(verb);
@@ -81,7 +84,7 @@ impl WriteStatus {
 
     /// Whether this end leaves the write open.
     pub(crate) fn leaves_open(&self) -> bool {
-        decode_status_refusal(&self.0).is_none_or(|refusal| refusal.effect() != Effect::NotApplied)
+        write_step::leaves_open(decode_status_refusal(&self.0).map(|refusal| refusal.effect() == Effect::NotApplied))
     }
 
     /// What the owner of an edit answered. An edit that was cancelled or ran out of time may have applied.

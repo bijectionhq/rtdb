@@ -43,6 +43,9 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_cut;
 use page_cut::{PageCut, page_cut};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod query_step;
+use query_step::{ClaimSource, PageRows};
 mod sent_rows;
 use sent_rows::SentRows;
 
@@ -51,7 +54,7 @@ fn decode_query_arguments(bytes: Buffer, memory: &Arc<MemoryBudget>) -> ValueRes
     let [batch] = stream.pages() else {
         return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_REQUEST, "Parameters require exactly one Arrow batch"));
     };
-    if batch.as_record_batch().num_rows() != 1 {
+    if !query_step::is_single_row(batch.as_record_batch().num_rows()) {
         return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_REQUEST, "Parameters require exactly one row"));
     }
     ArgumentBatch::from_funded(batch.clone(), memory, ArgumentLimits::single_row())
@@ -179,7 +182,7 @@ impl NativeService {
             let mut remaining = limit;
             let mut sent = 0_u64;
             // Only a page of a paged query names the rows before it.
-            let mut passed = (limit != u64::MAX).then(SentRows::default);
+            let mut passed = query_step::is_paged(limit).then(SentRows::default);
             let mut first = Some(first);
             loop {
                 service.check_target_attachment(&call, &target)?;
@@ -192,7 +195,7 @@ impl NativeService {
                         let earlier = batch.slice(0, discard as usize).map_err(rtdb_wire::grpc::anomaly)?;
                         let earlier = rtdb_columnar::conform_batch(earlier, &schema, &memory).map_err(rtdb_wire::grpc::anomaly)?;
                         passed.pass(earlier.batch()).map_err(rtdb_wire::grpc::anomaly)?;
-                        if arrives && passed.digest() != page.sent { return Err(page_order_changed()); }
+                        if query_step::order_changed(arrives.then(|| passed.digest() == page.sent)) { return Err(page_order_changed()); }
                     }
                     let data = if take == 0 { Vec::new() } else {
                         let slice = batch.slice(discard as usize, take as usize).map_err(rtdb_wire::grpc::anomaly)?;
@@ -225,14 +228,14 @@ impl NativeService {
                     yield item;
                 }
                 if more {
-                    let offset = page.offset.checked_add(sent).ok_or_else(|| status::incorrect("Page offset overflow"))?;
+                    let offset = query_step::next_offset(page.offset, sent).ok_or_else(|| status::incorrect("Page offset overflow"))?;
                     let next = PageToken { offset, sent: passed.as_ref().map_or(page.sent, SentRows::digest), ..page };
                     let issuer = issuer.as_ref().ok_or_else(|| status::unsupported("query.page"))?;
                     trailer_msg.next = Some(issuer.seal_page_in(&next, labels.as_ref(), service.page_token_expiry()).await.map_err(rtdb_wire::grpc::anomaly)?);
                     break;
                 }
             }
-            if skip != 0 { Err(cursor_expired())?; }
+            if query_step::ends_early(skip) { Err(cursor_expired())?; }
             if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
             let grant = cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
             let (release, closure) = service.check_target_delivery(&call, &target, &inflight).await?;
@@ -316,8 +319,7 @@ impl NativeService {
     }
 
     fn page_token_expiry(&self) -> Timestamp {
-        let ttl = i64::try_from(self.page_token_ttl.as_micros()).unwrap_or(i64::MAX);
-        Timestamp(self.node().now().0.saturating_add(ttl))
+        Timestamp(query_step::token_lapse(self.node().now().0, self.page_token_ttl.as_micros()))
     }
 
     /// Refuses a caller whose account or chain was withdrawn since the call was admitted.
@@ -353,17 +355,14 @@ impl NativeService {
             .map_err(|_| status::incorrect("Unknown source layer"))?;
         require_main_source(layer)?;
         let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
-        if source.at.is_some() && selection.is_none() {
+        if query_step::is_empty_at(source.at.is_some(), selection.is_some()) {
             return Err(status::incorrect("Empty At selector"));
         }
-        if !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
-            || request.track
-            || request.scoped_hold.is_some()
-            || request.observe_applied_position
-            || checks.clear_input
-            || checks.artefacts
-            || request.ranked_ivf.is_some()
-        {
+        if !query_step::serves_exact_read(
+            matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_))),
+            request.track, request.scoped_hold.is_some(), request.observe_applied_position,
+            checks.clear_input || checks.artefacts || request.ranked_ivf.is_some(),
+        ) {
             return Err(status::unsupported("query.exact-read"));
         }
         let authority = if request.page.is_some() {
@@ -372,17 +371,9 @@ impl NativeService {
             None
         };
         let request_hash = fingerprint(&request);
-        let (limit, after) = match &request.page {
-            Some(page) if (1..=MAX_PAGE_ROWS).contains(&page.limit) => {
-                (u64::from(page.limit), page.after.as_slice())
-            }
-            Some(_) => {
-                return Err(status::incorrect("Query page limit is outside Capabilities limits"));
-            }
-            None => (u64::MAX, &[][..]),
-        };
+        let (limit, after) = page_window(request.page.as_ref())?;
         let (continuation, issuer) = match authority {
-            Some(authority) if !after.is_empty() => {
+            Some(authority) if query_step::resumes(after.len()) => {
                 let (page, issuer) = authority
                     .resume_page_in(after, None, self.node().now())
                     .await
@@ -396,12 +387,12 @@ impl NativeService {
             None => (None, None),
         };
         let now = self.node().now();
-        let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
+        let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selection::Exactly(_))));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
         let read = replica.read.admit(at, now, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
         let read_cut = read.cut();
         let cut = read_cut.recorded_time.unwrap_or(Timestamp::MIN);
-        let clock = if exact { cut } else { clock };
+        let clock = Timestamp(query_step::statement_clock(exact, cut.0, clock.0));
         let erasure = continued_erasure(continuation.as_ref(), &read)?;
         let inflight = InflightBasis::of(&read);
         let held = HeldJudgement::new(self.node().monotonic());
@@ -482,7 +473,7 @@ impl NativeService {
             .map_err(|_| status::incorrect("Unknown source layer"))?;
         require_main_source(layer)?;
         let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
-        if source.at.is_some() && selection.is_none() {
+        if query_step::is_empty_at(source.at.is_some(), selection.is_some()) {
             return Err(status::incorrect("Empty At selector"));
         }
         if request.scoped_hold.is_some() {
@@ -496,11 +487,9 @@ impl NativeService {
         {
             return Err(status::unsupported(rtdb_auth::ROW_VISIBILITY));
         }
-        if checks.clear_input
-            && (!request.track
-                || !matches!(selection, Some(Selection::Exactly(_)))
-                || admitted.scope().is_some())
-        {
+        if query_step::lacks_clear_input(
+            checks.clear_input, request.track, matches!(selection, Some(Selection::Exactly(_))), admitted.scope().is_some(),
+        ) {
             return Err(status::unsupported(CLEAR_RANK_INPUT));
         }
         if checks.artefacts {
@@ -509,7 +498,7 @@ impl NativeService {
         if request.ranked_ivf.is_some() {
             return Err(status::unsupported(RANKED_IVF));
         }
-        let authority = if request.track || request.page.is_some() {
+        let authority = if query_step::needs_tokens(request.track, request.page.is_some()) {
             Some(database.read_tokens())
         } else {
             None
@@ -519,17 +508,9 @@ impl NativeService {
             uuid::Uuid::from_bytes(scope.labels.main_read_database_id(*raw_scope.as_bytes()))
         });
         let request_hash = fingerprint(&request);
-        let (limit, after) = match &request.page {
-            Some(page) if (1..=MAX_PAGE_ROWS).contains(&page.limit) => {
-                (u64::from(page.limit), page.after.as_slice())
-            }
-            Some(_) => {
-                return Err(status::incorrect("Query page limit is outside Capabilities limits"));
-            }
-            None => (u64::MAX, &[][..]),
-        };
+        let (limit, after) = page_window(request.page.as_ref())?;
         let (continuation, issuer) = match authority {
-            Some(authority) if !after.is_empty() => {
+            Some(authority) if query_step::resumes(after.len()) => {
                 let (page, issuer) = authority
                     .resume_page_in(
                         after,
@@ -547,7 +528,7 @@ impl NativeService {
             None => (None, None),
         };
         let now = self.node().now();
-        let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
+        let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selection::Exactly(_))));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
         let scoped_clock = continuation.map_or(now, |page| page.clock);
         let AdmittedQuery { read, cut: view_cut, claim: view_claim, reader_scope } =
@@ -573,7 +554,7 @@ impl NativeService {
             .map_err(rtdb_wire::grpc::anomaly)?;
             (context, scoped_clock)
         } else {
-            let clock = if exact { cut } else { clock };
+            let clock = Timestamp(query_step::statement_clock(exact, cut.0, clock.0));
             shared_plans = Some(self.node().shared_plans().clone());
             let context = call
                 .cancellation
@@ -615,23 +596,25 @@ impl NativeService {
             .execute_query(&prepared, parameters.as_ref(), request.track)
             .await
             .map_err(rtdb_wire::grpc::anomaly)?;
-        let claim = if admitted.scope().is_some() && request.track {
-            let claim = view_claim.ok_or_else(|| status::unsupported("query.track"))?;
-            Some(proto::Claim { value: claim.into_bytes() })
-        } else if request.track {
-            let issuer = issuer.as_ref().ok_or_else(|| status::unsupported("query.track"))?;
-            let evidence = ClaimEvidence {
-                basis: page.basis,
-                footprint,
-                binding: rtdb_keys::claims::ClaimBinding::Unbound,
-                // A committed read judges lifetimes at its cut (`rtdb_query_scan::expiry_instant`), whatever the clock says.
-                live_at: None,
-                valid_at: Some(clock),
-            };
-            let claim = issuer.seal_claim(&evidence).await.map_err(rtdb_wire::grpc::anomaly)?;
-            Some(proto::Claim { value: claim.into_bytes() })
-        } else {
-            None
+        let claim = match query_step::claim_source(request.track, admitted.scope().is_some()) {
+            ClaimSource::Untracked => None,
+            ClaimSource::View => {
+                let claim = view_claim.ok_or_else(|| status::unsupported("query.track"))?;
+                Some(proto::Claim { value: claim.into_bytes() })
+            }
+            ClaimSource::Issuer => {
+                let issuer = issuer.as_ref().ok_or_else(|| status::unsupported("query.track"))?;
+                let evidence = ClaimEvidence {
+                    basis: page.basis,
+                    footprint,
+                    binding: rtdb_keys::claims::ClaimBinding::Unbound,
+                    // A committed read judges lifetimes at its cut (`rtdb_query_scan::expiry_instant`), whatever the clock says.
+                    live_at: None,
+                    valid_at: Some(clock),
+                };
+                let claim = issuer.seal_claim(&evidence).await.map_err(rtdb_wire::grpc::anomaly)?;
+                Some(proto::Claim { value: claim.into_bytes() })
+            }
         };
         let applied_position = request.observe_applied_position.then(|| page.basis.position());
         let trailer = proto::QueryTrailer {
@@ -656,6 +639,16 @@ impl NativeService {
             held,
         })
     }
+}
+
+/// The most rows of a page of the answer, and the token that the page goes on from. A query without a page gets every row.
+fn page_window(page: Option<&proto::Page>) -> Result<(u64, &[u8]), Status> {
+    let limit = match query_step::page_rows(page.map(|page| page.limit), MAX_PAGE_ROWS) {
+        PageRows::Whole => u64::MAX,
+        PageRows::Rows(rows) => rows,
+        PageRows::Outside => return Err(status::incorrect("Query page limit is outside Capabilities limits")),
+    };
+    Ok((limit, page.map_or(&[][..], |page| page.after.as_slice())))
 }
 
 /// The erasure state a page of this query is read under: a continuation's must equal the one its first page sealed,

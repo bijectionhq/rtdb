@@ -96,6 +96,8 @@ mod path_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod port_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore_step;
@@ -2649,7 +2651,7 @@ impl ForkHistory<'_> {
         let inherited = self.birth_version().await?.filter(|version| version.0 == floor.position)
             .map(|version| (version, floor_time));
         open_basis(head, &self.database.buffers, basis, request, Version(floor.position),
-            floor_time.unwrap_or(Timestamp::MIN), inherited, ()).await
+            Timestamp(port_step::time_or_least(floor.time_micros)), inherited, ()).await
     }
 
     /// Refuses a restore to `position` at or below an erase whose entry the ledger of its database retired. The refusal names the
@@ -3168,7 +3170,7 @@ impl AwakePort<'_, '_> {
                     return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,
                         "Rows remain above the restore's flush; restore again"));
                 }
-                self.point = Some(FlushedPoint { head, registered, cap: self.recorded.unwrap_or(Timestamp::MIN) });
+                self.point = Some(FlushedPoint { head, registered, cap: Timestamp(port_step::time_or_least(self.recorded.map(|time| time.0))) });
             }
             Ask::Keep { position } => {
                 let seat_log = &forks.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;

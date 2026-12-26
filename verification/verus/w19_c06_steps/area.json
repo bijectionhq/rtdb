@@ -1,0 +1,631 @@
+{
+  "summary": "Pure decisions for runtime schema types, kept database ends, certificate admission, live unit bindings, ingress relays and declared-loss reads.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/runtime_schema.rs",
+    "rust/crates/cell-records/src/records/ended.rs",
+    "rust/crates/identity/src/certificate.rs",
+    "rust/crates/tx/src/record_effect.rs",
+    "rust/crates/adapter-server/src/ingress.rs",
+    "rust/crates/deploy/src/providers/recovery.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::schema_step::keeps_declared": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::declares": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::with_parameter": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::scans_null": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::node_shape": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::unary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::binary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::operand_check": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::source_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::ended_step::hearing": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+    "proof::ended_step::member_byte": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+    "proof::ended_step::part_word": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+    "proof::ended_step::is_asked_again": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+    "proof::ended_step::kept_drop": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+    "proof::ended_step::is_same_digest": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+    "proof::certificate_step::is_whole": "rust/crates/identity/src/certificate/certificate_step.rs",
+    "proof::certificate_step::name_refusal": "rust/crates/identity/src/certificate/certificate_step.rs",
+    "proof::certificate_step::since_epoch": "rust/crates/identity/src/certificate/certificate_step.rs",
+    "proof::certificate_step::bounds_since_epoch": "rust/crates/identity/src/certificate/certificate_step.rs",
+    "proof::effect_step::is_same": "rust/crates/tx/src/record_effect/effect_step.rs",
+    "proof::effect_step::is_lasting": "rust/crates/tx/src/record_effect/effect_step.rs",
+    "proof::effect_step::place_fits": "rust/crates/tx/src/record_effect/effect_step.rs",
+    "proof::effect_step::names_subject": "rust/crates/tx/src/record_effect/effect_step.rs",
+    "proof::effect_step::names_descendant": "rust/crates/tx/src/record_effect/effect_step.rs",
+    "proof::effect_step::is_keyed_live": "rust/crates/tx/src/record_effect/effect_step.rs",
+    "proof::effect_step::gates": "rust/crates/tx/src/record_effect/effect_step.rs",
+    "proof::effect_step::shows": "rust/crates/tx/src/record_effect/effect_step.rs",
+    "proof::effect_step::is_keyed": "rust/crates/tx/src/record_effect/effect_step.rs",
+    "proof::relay_step::relay": "rust/crates/adapter-server/src/ingress/relay_step.rs",
+    "proof::relay_step::asks_witness": "rust/crates/adapter-server/src/ingress/relay_step.rs",
+    "proof::relay_step::is_told_witness": "rust/crates/adapter-server/src/ingress/relay_step.rs",
+    "proof::relay_step::is_full": "rust/crates/adapter-server/src/ingress/relay_step.rs",
+    "proof::relay_step::loss": "rust/crates/adapter-server/src/ingress/relay_step.rs",
+    "proof::loss_step::period_micros": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+    "proof::loss_step::end_second": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+    "proof::loss_step::is_admitted": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+    "proof::loss_step::is_dedicated": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+    "proof::loss_step::is_absent": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+    "proof::laws::a_reservation_ignores_the_order_of_parameters": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::laws::a_planned_operand_never_turns_an_operator_null": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::laws::the_inputs_of_a_node_tell_its_shape": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::laws::members_of_two_forms_have_two_bytes": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::laws::what_our_issuers_may_name_a_customer_may_name": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::laws::an_attachment_without_its_fork_is_never_live": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::laws::a_subject_keys_no_attachment": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::laws::a_reader_ends_with_its_cut": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::laws::a_later_cut_never_ends_its_reader_earlier": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::laws::a_shorter_period_can_be_counted": "verification/verus/w19_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w19_c06_schema_keeps_declared": {
+      "defect": "Takes a NULL parameter for a value that every declared type holds, and refuses the others.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    !is_null || nullable\n",
+          "replace": "    nullable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "keeps_declared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_schema_declares": {
+      "defect": "Lets a parameter that an Apply binds declare the type of an outer one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    !local && !untyped\n",
+          "replace": "    !untyped\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "declares",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_schema_with_parameter": {
+      "defect": "Reserves nothing for a parameter type.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Some(bytes + more)",
+          "replace": "Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "with_parameter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_schema_scans_null": {
+      "defect": "Gives NULL for a column that a user table lacks.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    system && !has_column\n",
+          "replace": "    !has_column\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "scans_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_schema_node_shape": {
+      "defect": "Loses the types of an aggregation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "1 => if aggregate { Some(NodeShape::Aggregate) } else { Some(NodeShape::Unary) },",
+          "replace": "1 => Some(NodeShape::Unary),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "node_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_schema_unary_rule": {
+      "defect": "Gives NULL over an operand that was planned as NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "} else if !planned && null && !reads_null {",
+          "replace": "} else if null && !reads_null {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "unary_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_schema_binary_rule": {
+      "defect": "Gives NULL for an operator that says something of a NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "} else if null && !reads_null {",
+          "replace": "} else if null {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "binary_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_schema_operand_check": {
+      "defect": "Lets operands be equated that have no common type.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "        OperandCheck::Equated\n",
+          "replace": "        OperandCheck::Free\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "operand_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_schema_source_rule": {
+      "defect": "Takes a source that is no text.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    } else if text {\n",
+          "replace": "    } else if !text {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "source_rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_ended_hearing": {
+      "defect": "Tells the end to a caller whom the birth did not admit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "find": "Some(false) => Hearing::Refused,",
+          "replace": "Some(false) => Hearing::Admitted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "function": "hearing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_ended_member_byte": {
+      "defect": "Gives a capability key the byte of an OIDC identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "find": "MemberForm::CapabilityKey => 2,\n    }\n}\n\n/// The word",
+          "replace": "MemberForm::CapabilityKey => 1,\n    }\n}\n\n/// The word"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "function": "member_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_ended_part_word": {
+      "defect": "States half the length of a part.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "find": "    length as u64\n",
+          "replace": "    (length / 2) as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "function": "part_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_ended_is_asked_again": {
+      "defect": "Keeps a birth that nobody asks for, and forgets the one that was held.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "find": "    held_until.is_some()\n",
+          "replace": "    held_until.is_none()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "function": "is_asked_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_ended_kept_drop": {
+      "defect": "Tells the deadline of a drop as the time of its order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "find": "dropped_at: facts.admitted_at, ordered",
+          "replace": "dropped_at: Some(facts.unreadable_by), ordered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "function": "kept_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_ended_is_same_digest": {
+      "defect": "Takes a digest for another at the first byte that differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "function": "is_same_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_certificate_is_whole": {
+      "defect": "Takes a certificate with bytes behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/certificate/certificate_step.rs",
+          "find": "    rest == 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/certificate/certificate_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_certificate_name_refusal": {
+      "defect": "Refuses a customer certificate for a name that means nothing here.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/certificate/certificate_step.rs",
+          "find": "Issuer::Customer => if readable { None }",
+          "replace": "Issuer::Customer => if understood { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/certificate/certificate_step.rs",
+          "function": "name_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_certificate_since_epoch": {
+      "defect": "Moves a bound from before 1970 to 1970.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/certificate/certificate_step.rs",
+          "find": "if seconds < 0 { None }",
+          "replace": "if seconds < 0 { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/certificate/certificate_step.rs",
+          "function": "since_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_certificate_bounds_since_epoch": {
+      "defect": "Ends a certificate when it begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/certificate/certificate_step.rs",
+          "find": "Some((from, until))",
+          "replace": "Some((from, from))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/certificate/certificate_step.rs",
+          "function": "bounds_since_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_effect_is_same": {
+      "defect": "Takes two byte strings for one at the first byte that differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "function": "is_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_effect_is_lasting": {
+      "defect": "Takes a binding that expires for a live one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "find": "    all_time && !expires\n",
+          "replace": "    all_time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "function": "is_lasting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_effect_place_fits": {
+      "defect": "Takes an empty place.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "find": "    length != 0 && length <= most\n",
+          "replace": "    length <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "function": "place_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_effect_names_subject": {
+      "defect": "Takes a binding that does not say when it was issued.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "find": "    subject == 32 && issued\n",
+          "replace": "    subject == 32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "function": "names_subject",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_effect_names_descendant": {
+      "defect": "Takes a part of a database id for the whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "find": "Some(length) => length == 16,",
+          "replace": "Some(length) => length <= 16,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "function": "names_descendant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_effect_is_keyed_live": {
+      "defect": "Takes an attachment that names no fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "find": "is_anchor && names_descendant(descendant),",
+          "replace": "is_anchor,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "function": "is_keyed_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_effect_gates": {
+      "defect": "Lets the removal of a binding pass without an erase hearing of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "find": "Some(live) => holds || !live,",
+          "replace": "Some(live) => holds || live,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "function": "gates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_effect_shows": {
+      "defect": "Shows copies before their erase closes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "find": "    !ahead && gating\n",
+          "replace": "    gating\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "function": "shows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_effect_is_keyed": {
+      "defect": "Takes a put without a readable key for one that names its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "find": "Some(keyed) => keyed,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
+          "function": "is_keyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_loss_period_micros": {
+      "defect": "Takes seconds for microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "find": "Some(seconds * 1_000_000)",
+          "replace": "Some(seconds)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "function": "period_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_loss_end_second": {
+      "defect": "Ends the reader of a cut before 1970 a second late.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "find": "-(before as i64) - 1",
+          "replace": "-(before as i64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "function": "end_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_loss_is_admitted": {
+      "defect": "Opens the loss of another Cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "find": "    same_region && same_partner && same_cell\n",
+          "replace": "    same_region && same_partner\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "function": "is_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_loss_is_dedicated": {
+      "defect": "Reads under a role that is not of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "find": "    same_region && dedicated\n",
+          "replace": "    same_region\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "function": "is_dedicated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c06_loss_is_absent": {
+      "defect": "Tells an object that the listing shows as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "find": "Some(shown) => missing || !shown,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "function": "is_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

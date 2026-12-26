@@ -27,6 +27,10 @@ use tokio::sync::mpsc;
 use crate::ServerHandle;
 use crate::driver::{Command, HostLifecycle};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod handle_step;
+use handle_step::{AttachRuling, Role};
+
 /// What a node's handle reaches: its serving engine, agent, pool lifecycle and the cell's registers.
 #[derive(Clone)]
 pub(crate) struct NodeParts {
@@ -97,14 +101,11 @@ impl HostHandle {
         let Some(membership) = &self.control_membership else { return; };
         let mut changes = membership.changes();
         loop {
-            let now = rtdb_cell_records::timing::wall_millis(wall);
-            if matches!(
-                membership.placement_capacity(pool, now),
-                rtdb_cell_membership::pool_envelope::PlacementCapacity::Available(_)
-            ) {
+            if !handle_step::keeps_waiting(has_capacity(membership, pool, wall), true) {
                 return;
             }
-            if changes.changed().await.is_err() {
+            let watched = changes.changed().await.is_ok();
+            if !handle_step::keeps_waiting(false, watched) {
                 return;
             }
         }
@@ -187,21 +188,7 @@ impl HostHandle {
     /// this node. Control admits a create only after the node publishes its membership.
     pub async fn attach(&self, name: &str) -> Result<Attachment> {
         rtdb_cell_records::name::DatabaseName::parse(name)?;
-        let node = match &self.node {
-            Some(HostNodeParts::ReadWrite(node)) => node,
-            Some(HostNodeParts::StatelessAnalytical { .. }) => {
-                return Err(Anomaly::from_code(
-                    crate::errors::ATTACH_ROLE,
-                    "A stateless analytical reader holds no writer tenure and cannot attach a writable database",
-                ));
-            }
-            None => {
-                return Err(Anomaly::from_code(
-                    crate::errors::ATTACH_ROLE,
-                    "Only a node attaches a database",
-                ));
-            }
-        };
+        let node = self.attaching()?;
         self.lifecycle().serving().await?;
         let agent = &node.agent;
         let db_id = match bound(&node.registers, agent.pool(), name).await? {
@@ -214,6 +201,39 @@ impl HostHandle {
         };
         Ok(Attachment { name: name.to_owned(), catalog: catalog_name(db_id), scope, server: node.server.clone(), _in_use: in_use })
     }
+
+    fn role(&self) -> Role {
+        handle_step::role_of(self.node.as_ref().map(|node| matches!(node, HostNodeParts::ReadWrite(_))))
+    }
+
+    /// The parts of a node that attaches databases, or why this process attaches none.
+    fn attaching(&self) -> Result<&NodeParts> {
+        match handle_step::attach_ruling(self.role()) {
+            AttachRuling::Attaches => self.writer().ok_or_else(no_node),
+            AttachRuling::NoTenure => Err(Anomaly::from_code(
+                crate::errors::ATTACH_ROLE,
+                "A stateless analytical reader holds no writer tenure and cannot attach a writable database",
+            )),
+            AttachRuling::NoNode => Err(no_node()),
+        }
+    }
+
+    fn writer(&self) -> Option<&NodeParts> {
+        match &self.node {
+            Some(HostNodeParts::ReadWrite(node)) => Some(node),
+            Some(HostNodeParts::StatelessAnalytical { .. }) | None => None,
+        }
+    }
+}
+
+fn no_node() -> Anomaly { Anomaly::from_code(crate::errors::ATTACH_ROLE, "Only a node attaches a database") }
+
+/// Whether the membership view shows capacity to place a database in `pool` now.
+fn has_capacity(
+    membership: &rtdb_cell_membership::membership::Membership, pool: &Pool, wall: &dyn logkeeper_contract::effects::WallClock,
+) -> bool {
+    let now = rtdb_cell_records::timing::wall_millis(wall);
+    matches!(membership.placement_capacity(pool, now), rtdb_cell_membership::pool_envelope::PlacementCapacity::Available(_))
 }
 
 /// Passive: one database attached on a node, held in use there until dropped.
@@ -258,7 +278,7 @@ pub(crate) async fn bound(registers: &DueStore, pool: &Pool, name: &str) -> Resu
 #[cfg(feature = "servers")]
 fn embedded_statement(name: &str) -> [u8; 32] {
     use sha2::Digest as _;
-    sha2::Sha256::new_with_prefix(b"rtdb.host/embedded-installation/v1\0").chain_update(name.as_bytes()).finalize().into()
+    sha2::Sha256::digest(handle_step::statement(b"rtdb.host/embedded-installation/v1\0", name.as_bytes())).into()
 }
 
 /// Creates `name` in the node's pool. A create another process won first answers the database it bound.
@@ -271,13 +291,20 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
         realm: node.lifecycle.realm()?, subject: rtdb_auth::ROOT_USERNAME.into(),
         incarnation: rtdb_auth::AccountIncarnation::ROOT,
     };
-    match node.lifecycle.create_installation(request, &operator).await {
-        Ok(installation) => uuid::Uuid::from_slice(&installation.database_id).map(DatabaseId::from)
-            .map_err(|_| Anomaly::from_code(rtdb_adapter_server::protocol::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")),
-        Err(error) if error.is(&Kind::Conflict(ConflictKind::NameTaken)) => bound(&node.registers, node.agent.pool(), name).await?
-            .ok_or_else(|| not_served(name, "another pool binds the name, or its dropped database is not disposed yet")),
-        Err(error) => Err(error),
+    let created = node.lifecycle.create_installation(request, &operator).await;
+    if handle_step::finds_other(created.as_ref().err().map(|error| error.is(&Kind::Conflict(ConflictKind::NameTaken)))) {
+        return bound(&node.registers, node.agent.pool(), name).await?
+            .ok_or_else(|| not_served(name, "another pool binds the name, or its dropped database is not disposed yet"));
     }
+    created_database(&created?.database_id)
+}
+
+/// The database that the answer to a create names.
+#[cfg(feature = "servers")]
+fn created_database(id: &[u8]) -> Result<DatabaseId> {
+    handle_step::created_id(id).map(|id| DatabaseId::from(uuid::Uuid::from_bytes(id))).ok_or_else(|| {
+        Anomaly::from_code(rtdb_adapter_server::protocol::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")
+    })
 }
 
 #[cfg(not(feature = "servers"))]

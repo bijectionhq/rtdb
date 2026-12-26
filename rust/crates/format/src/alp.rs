@@ -11,6 +11,10 @@ use crate::{
 use rtdb_value::error::{Anomaly, Result};
 use std::ops::Range;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod alp_step;
+use alp_step::Shortest;
+
 const MAGIC: &[u8; 4] = b"ALP1";
 const POW: [f64; 19] = [
     1., 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
@@ -39,7 +43,7 @@ impl Scale {
             return None;
         }
         let x = q as i64;
-        (self.restore(x).to_bits() == v.to_bits()).then_some(x)
+        alp_step::exact_integer(x, self.restore(x).to_bits(), v.to_bits())
     }
 
     fn choose(page: &[f64]) -> Self {
@@ -48,29 +52,33 @@ impl Scale {
         for e in 0..=MAX_EXPONENT {
             for f in 0..=MAX_EXPONENT {
                 let scale = Self { e, f };
-                let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-                let mut misses = 0;
-                let samples = page.len().min(16);
-                let spread = (0..samples).filter_map(|i| page.get(i * (page.len() - 1) / (samples - 1).max(1)));
-                for &v in spread {
-                    if let Some(q) = scale.integer(v) {
-                        lo = lo.min(q);
-                        hi = hi.max(q);
-                    } else {
-                        misses += 1;
-                    }
-                }
-                let candidate = (misses, 64 - hi.abs_diff(lo).leading_zeros());
-                if candidate < score {
-                    score = candidate;
+                let (misses, width) = scale.fit(page);
+                if alp_step::is_closer(misses, width, score.0, score.1) {
+                    score = (misses, width);
                     best = scale;
                 }
-                if score == (0, 0) {
+                if alp_step::is_perfect(score.0, score.1) {
                     return best;
                 }
             }
         }
         best
+    }
+
+    /// How many of the sampled values the scale misses, and the bits that the codes of the others take.
+    fn fit(self, page: &[f64]) -> (usize, u32) {
+        let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+        let mut misses = 0;
+        let samples = alp_step::sampled(page.len());
+        let spread = (0..samples).filter_map(|i| page.get(i * (page.len() - 1) / (samples - 1).max(1)));
+        for &v in spread {
+            if let Some(q) = self.integer(v) {
+                (lo, hi) = alp_step::widened(lo, hi, q);
+            } else {
+                misses += 1;
+            }
+        }
+        (misses, 64 - hi.abs_diff(lo).leading_zeros())
     }
 }
 
@@ -83,8 +91,7 @@ fn decimal(page: &[f64]) -> Vec<u8> {
         let integer = scale.integer(v);
         ints.push(integer);
         if let Some(q) = integer {
-            lo = lo.min(q);
-            hi = hi.max(q);
+            (lo, hi) = alp_step::widened(lo, hi, q);
         } else {
             *apart = Some(v.to_bits());
         }
@@ -107,13 +114,10 @@ fn decimal(page: &[f64]) -> Vec<u8> {
 fn encoded(page: &[f64]) -> (Encoding, Vec<u8>) {
     let frame = decimal(page);
     let xor = float_xor::encode(page);
-    let raw_len = page.len() * 8;
-    if frame.len() <= xor.len() && frame.len() <= raw_len {
-        (Encoding::Decimal, frame)
-    } else if xor.len() < raw_len {
-        (Encoding::Xor, xor)
-    } else {
-        (Encoding::Raw, page.iter().flat_map(|x| x.to_le_bytes()).collect())
+    match alp_step::shortest(frame.len(), xor.len(), alp_step::raw_bytes(page.len())) {
+        Shortest::Decimal => (Encoding::Decimal, frame),
+        Shortest::Xor => (Encoding::Xor, xor),
+        Shortest::Raw => (Encoding::Raw, page.iter().flat_map(|x| x.to_le_bytes()).collect()),
     }
 }
 
@@ -133,6 +137,53 @@ impl SeriesAggregate {
         self.sum += sum;
         self.min = self.min.min(min);
         self.max = self.max.max(max);
+    }
+
+    /// Adds a contiguous run of integers of one scale.
+    fn merge_run(&mut self, scale: Scale, ints: &[i64], mode: Sum) {
+        let (low, high, total) = run_extent(ints);
+        self.count += ints.len();
+        self.min = self.min.min(scale.restore(low));
+        self.max = self.max.max(scale.restore(high));
+        self.sum = match mode {
+            Sum::Scaled => self.sum + total as f64 * pow(scale.f) / pow(scale.e),
+            Sum::Ordered => ordered_sum(self.sum, scale, ints, total, alp_step::farthest(low, high) * ints.len() as i128),
+        };
+    }
+}
+
+/// The least and the greatest integer of a run, and the sum of all.
+fn run_extent(ints: &[i64]) -> (i64, i64, i128) {
+    let mut sums = [0i128; 8];
+    let mut lows = [i64::MAX; 8];
+    let mut highs = [i64::MIN; 8];
+    for chunk in ints.chunks(8) {
+        let lanes = sums.iter_mut().zip(&mut lows).zip(&mut highs);
+        for (((sum, low), high), &q) in lanes.zip(chunk) {
+            *sum += i128::from(q);
+            *low = (*low).min(q);
+            *high = (*high).max(q);
+        }
+    }
+    let low = lows.into_iter().fold(i64::MAX, i64::min);
+    let high = highs.into_iter().fold(i64::MIN, i64::max);
+    (low, high, sums.iter().sum::<i128>())
+}
+
+/// `sum` with the values of a run added from left to right. `total` is the sum of the integers, and no partial sum of them lies
+/// farther from zero than `bound`.
+fn ordered_sum(sum: f64, scale: Scale, ints: &[i64], total: i128, bound: i128) -> f64 {
+    // On a binary grid with exact partial sums, reassociation is lossless.
+    // Otherwise preserve every rounding step of the decoded fold.
+    let grid = (1u64 << scale.e) as f64;
+    let divisor = 5i64.pow(u32::from(scale.e));
+    let prior = sum * grid;
+    if alp_step::sums_exactly(scale.f, prior.fract() == 0.0, prior.abs() <= (1u64 << 52) as f64, bound)
+        && ints.iter().all(|q| q % divisor == 0)
+    {
+        sum + (total / i128::from(divisor)) as f64 / grid
+    } else {
+        ints.iter().fold(sum, |sum, &q| sum + scale.restore(q))
     }
 }
 
@@ -178,56 +229,13 @@ impl AlpBlock {
         };
         scan(bytes, None, Some(range), |run| match run {
             Run::Float(v) => result.merge(1, v, v, v),
-            Run::Integers(scale, ints) => {
-                let mut sums = [0i128; 8];
-                let mut lows = [i64::MAX; 8];
-                let mut highs = [i64::MIN; 8];
-                for chunk in ints.chunks(8) {
-                    let lanes = sums.iter_mut().zip(&mut lows).zip(&mut highs);
-                    for (((sum, low), high), &q) in lanes.zip(chunk) {
-                        *sum += i128::from(q);
-                        *low = (*low).min(q);
-                        *high = (*high).max(q);
-                    }
-                }
-                let low = lows.into_iter().fold(i64::MAX, i64::min);
-                let high = highs.into_iter().fold(i64::MIN, i64::max);
-                result.count += ints.len();
-                result.min = result.min.min(scale.restore(low));
-                result.max = result.max.max(scale.restore(high));
-                let total = sums.iter().sum::<i128>();
-                match mode {
-                    Sum::Scaled => {
-                        result.sum += total as f64 * pow(scale.f) / pow(scale.e)
-                    }
-                    Sum::Ordered => {
-                        // On a binary grid with exact partial sums, reassociation is lossless.
-                        // Otherwise preserve every rounding step of the decoded fold.
-                        let grid = (1u64 << scale.e) as f64;
-                        let divisor = 5i64.pow(u32::from(scale.e));
-                        let prior = result.sum * grid;
-                        let bound =
-                            i128::from(low).abs().max(i128::from(high).abs()) * ints.len() as i128;
-                        if scale.f == 0
-                            && prior.fract() == 0.0
-                            && prior.abs() <= (1u64 << 52) as f64
-                            && bound <= 1i128 << 52
-                            && ints.iter().all(|q| q % divisor == 0)
-                        {
-                            result.sum += (total / i128::from(divisor)) as f64 / grid;
-                        } else {
-                            for &q in ints {
-                                result.sum += scale.restore(q);
-                            }
-                        }
-                    }
-                }
-            }
+            Run::Integers(scale, ints) => result.merge_run(scale, ints, mode),
         })?;
         Ok(result)
     }
 }
 
+#[derive(Clone, Copy)]
 enum Sum {
     Ordered,
     Scaled,
@@ -254,17 +262,11 @@ fn scan(
     mut visit: impl FnMut(Run<'_>),
 ) -> Result<()> {
     let (count, input) = open(bytes, MAGIC)?;
-    let range = range.unwrap_or(0..count);
-    if expected.is_some_and(|n| n != count) { return Err(damaged("Float stream has another number of values than its block")); }
-    if range.start > range.end || range.end > count { return Err(invalid("Scan range is not inside the float stream")); }
+    let range = checked_range(count, expected, range)?;
     let pages = read_pages(input, count).map_err(misread)?;
     for (start, (encoding, page)) in (0..count).step_by(ROWS).zip(pages) {
-        let n = (count - start).min(ROWS);
-        let lo = range.start.saturating_sub(start).min(n);
-        let hi = range.end.saturating_sub(start).min(n);
-        if lo == hi {
-            continue;
-        }
+        let n = alp_step::rows_from(start, count, ROWS);
+        let Some((lo, hi)) = alp_step::page_part(range.start, range.end, start, n) else { continue };
         match encoding {
             Encoding::Raw => {
                 for value in page.as_chunks::<8>().0.iter().take(hi).skip(lo) {
@@ -276,30 +278,41 @@ fn scan(
                     visit(Run::Float(value));
                 }
             }
-            Encoding::Decimal => {
-                let frame = read_decimal(page, n).map_err(misread)?;
-                let scale = Scale { e: frame.e, f: frame.f };
-                let base = frame.base as i64;
-                let mut ints = [0; ROWS];
-                for (int, &code) in ints.iter_mut().zip(&frame.codes).take(hi).skip(lo) {
-                    *int = raised(base, code)
-                        .ok_or_else(|| damaged("Decimal frame overflow"))?;
-                }
-                let apart = apart_of(&frame.listed, n).ok_or_else(|| damaged("Invalid decimal exception index"))?;
-                let mut next = lo;
-                while next < hi {
-                    if let Some(&Some(bits)) = apart.get(next) {
-                        visit(Run::Float(f64::from_bits(bits)));
-                        next += 1;
-                        continue;
-                    }
-                    let end = run_end(&apart, next, hi);
-                    let run = ints.get(next..end).ok_or_else(|| damaged("Invalid decimal exception index"))?;
-                    visit(Run::Integers(scale, run));
-                    next = end;
-                }
-            }
+            Encoding::Decimal => scan_decimal(page, n, lo..hi, &mut visit)?,
         }
+    }
+    Ok(())
+}
+
+/// The range to read of a stream of `count` values, which is all of it where the caller names none.
+fn checked_range(count: usize, expected: Option<usize>, range: Option<Range<usize>>) -> Result<Range<usize>> {
+    let range = range.unwrap_or(0..count);
+    if !alp_step::has_count(expected, count) { return Err(damaged("Float stream has another number of values than its block")); }
+    if !alp_step::holds_range(range.start, range.end, count) { return Err(invalid("Scan range is not inside the float stream")); }
+    Ok(range)
+}
+
+/// Visits the rows `part` of a decimal page of `n` rows, each run of integers at once.
+fn scan_decimal(page: &[u8], n: usize, part: Range<usize>, visit: &mut impl FnMut(Run<'_>)) -> Result<()> {
+    let frame = read_decimal(page, n).map_err(misread)?;
+    let scale = Scale { e: frame.e, f: frame.f };
+    let base = frame.base as i64;
+    let mut ints = [0; ROWS];
+    for (int, &code) in ints.iter_mut().zip(&frame.codes).take(part.end).skip(part.start) {
+        *int = raised(base, code).ok_or_else(|| damaged("Decimal frame overflow"))?;
+    }
+    let apart = apart_of(&frame.listed, n).ok_or_else(|| damaged("Invalid decimal exception index"))?;
+    let mut next = part.start;
+    while next < part.end {
+        if let Some(&Some(bits)) = apart.get(next) {
+            visit(Run::Float(f64::from_bits(bits)));
+            next += 1;
+            continue;
+        }
+        let end = run_end(&apart, next, part.end);
+        let run = ints.get(next..end).ok_or_else(|| damaged("Invalid decimal exception index"))?;
+        visit(Run::Integers(scale, run));
+        next = end;
     }
     Ok(())
 }

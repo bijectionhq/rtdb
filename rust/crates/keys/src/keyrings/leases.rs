@@ -1,5 +1,9 @@
 //! Cached key leases and the per-object gates that serialize their I/O.
 
+#[path = "leases_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod leases_step;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     convert::Infallible,
@@ -63,11 +67,7 @@ struct State<K, V> {
 
 impl<K: Ord, V> State<K, V> {
     fn evict_expired(&mut self, now: Duration) {
-        while self
-            .deadlines
-            .first()
-            .is_some_and(|(until, _)| !runs(now, *until))
-        {
+        while leases_step::evict_due(self.deadlines.first().map(|(until, _)| runs(now, *until))) {
             self.evict_first();
         }
     }
@@ -76,8 +76,9 @@ impl<K: Ord, V> State<K, V> {
         let Some((_, key)) = self.deadlines.pop_first() else { return };
         // Without an entry no value of this key is held, so nothing is left to evict.
         let Some(entry) = self.entries.get_mut(&key) else { return };
-        entry.lease = None;
-        if !is_kept(entry.users, false) {
+        let (lease, remove) = leases_step::after_eviction(entry.users);
+        entry.lease = lease;
+        if remove {
             self.entries.remove(&key);
         }
     }
@@ -158,11 +159,12 @@ pub(crate) enum Held<R> {
 
 impl<R> Held<R> {
     pub(crate) fn state(&self) -> KeyState {
-        match self {
-            Self::Absent => KeyState::Absent,
-            Self::Destroyed => KeyState::Destroyed,
-            Self::Live(_) => KeyState::Live,
-        }
+        let present = match self {
+            Self::Absent => None,
+            Self::Destroyed => Some(false),
+            Self::Live(_) => Some(true),
+        };
+        leases_step::take_state(present, KeyState::Absent, KeyState::Destroyed, KeyState::Live)
     }
 }
 
@@ -249,16 +251,16 @@ where
         &self, reads: &R, purpose: LeaseUse,
     ) -> Result<(V, Duration), lease_run::Refusal<R::Error>> {
         if let Some((key, until)) = self.live()
-            && (purpose == LeaseUse::Now
-                || super::lease_step::opens_another(self.cache.now().as_nanos(), until.as_nanos(), L_KEY.as_nanos())
-                || self.tried_since())
+            && self.can_use(purpose, until)
         {
             return Ok((key, until));
         }
         match self.fill(reads).await {
-            Err(refusal @ (lease_run::Refusal::Failed(_) | lease_run::Refusal::Late)) => {
+            Err(refusal) if leases_step::unanswered(
+                matches!(&refusal, lease_run::Refusal::Failed(_)), matches!(&refusal, lease_run::Refusal::Late),
+            ) => {
                 self.leave_unanswered();
-                self.live().ok_or(refusal)
+                leases_step::fallback(self.live(), refusal)
             }
             Err(refusal) => {
                 self.clear();
@@ -266,6 +268,14 @@ where
             }
             opened => opened,
         }
+    }
+
+    fn can_use(&self, purpose: LeaseUse, until: Duration) -> bool {
+        let opening = (purpose == LeaseUse::Opening).then(|| {
+            super::lease_step::opens_another(self.cache.now().as_nanos(), until.as_nanos(), L_KEY.as_nanos())
+        });
+        let short_term = leases_step::needs_attempt(opening);
+        leases_step::can_reuse(short_term, short_term && self.tried_since())
     }
 
     /// Whether a renewal was given up since the caller came.
@@ -289,7 +299,7 @@ where
             Ok::<_, Infallible>((told, port))
         }).await;
         end?;
-        port.key.map(|key| (key, port.until)).ok_or(lease_run::Refusal::Stray)
+        leases_step::filled(port.key, port.until).ok_or(lease_run::Refusal::Stray)
     }
 
     pub(crate) fn store(&self, value: V, until: Duration) -> bool {
@@ -325,7 +335,8 @@ where
 
     pub(crate) fn clear(&self) {
         let mut state = self.cache.state.write();
-        if let Some((_, until)) = state.entries.get_mut(&self.key).and_then(|entry| entry.lease.take()) {
+        let lease = state.entries.get_mut(&self.key).and_then(|entry| entry.lease.take());
+        if let Some(until) = leases_step::cleared_deadline(lease) {
             state.deadlines.remove(&(until, self.key.clone()));
             self.cache.changed.notify_one();
         }
@@ -336,9 +347,10 @@ impl<K: Ord, V> Drop for Slot<'_, K, V> {
     fn drop(&mut self) {
         let mut state = self.cache.state.write();
         let Some(entry) = state.entries.get_mut(&self.key) else { return };
-        entry.users = left(entry.users);
-        if !is_kept(entry.users, entry.lease.is_some()) {
-            state.entries.remove(&self.key);
+        let remaining = left(entry.users);
+        match leases_step::release_slot(remaining, is_kept(remaining, entry.lease.is_some())) {
+            Some(users) => entry.users = users,
+            None => { state.entries.remove(&self.key); }
         }
     }
 }

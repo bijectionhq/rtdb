@@ -4,6 +4,11 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "spans_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spans_step;
+use spans_step as step;
+
 use std::cmp::Ordering;
 
 use rtdb_format::key_bound::is_point;
@@ -195,7 +200,7 @@ fn corner(cell: u64, fill: u8) -> Iid {
     ensures forall|id: Seq<u8>| id.len() == 16 ==> #[trigger] within(out, id) == (start <= big_endian::value(id) < end),
 ))]
 pub(in crate::persisted::read_set) fn cells(start: u64, end: u128) -> (Iid, Iid) {
-    let last = (end - 1) as u64;
+    let last = step::last_cell(end);
     let out = (corner(start, 0), corner(last, 255));
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -215,8 +220,8 @@ pub(in crate::persisted::read_set) fn cells(start: u64, end: u128) -> (Iid, Iid)
     forall|id: Seq<u8>| id.len() == 16 ==> #[trigger] within(out, id) == (id.take(4) == place@),
 ))]
 pub(super) fn place(place: [u8; 4]) -> (Iid, Iid) {
-    let first = Iid::placed(place, &Iid([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
-    let last = Iid::placed(place, &Iid([255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]));
+    let first = Iid::placed(place, &Iid(step::place_extreme(0)));
+    let last = Iid::placed(place, &Iid(step::place_extreme(255)));
     let out = (first, last);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -255,7 +260,7 @@ pub(super) fn ends_within(hi: &[u8], end: Option<&[u8]>) -> bool {
     match end {
         None => true,
         Some(end) => {
-            let inside = hi.len() != 0 && !below(end, hi);
+            let inside = step::inside_limit(hi.len(), below(end, hi));
             #[cfg(verus_keep_ghost)]
             proof! {
                 if inside {
@@ -276,8 +281,8 @@ pub(super) fn ends_within(hi: &[u8], end: Option<&[u8]>) -> bool {
         && (forall|id: Seq<u8>| #[trigger] within(both, id) ==> within(left, id) && within(right, id)),
 ))]
 pub(super) fn common(left: (Iid, Iid), right: (Iid, Iid)) -> Option<(Iid, Iid)> {
-    let lower = if below(left.0.0.as_slice(), right.0.0.as_slice()) { right.0 } else { left.0 };
-    let upper = if below(right.1.0.as_slice(), left.1.0.as_slice()) { right.1 } else { left.1 };
+    let lower = step::later(left.0, right.0, below(left.0.0.as_slice(), right.0.0.as_slice()));
+    let upper = step::earlier(left.1, right.1, below(right.1.0.as_slice(), left.1.0.as_slice()));
     #[cfg(verus_keep_ghost)]
     proof! {
         lex::order(left.0.0@, right.0.0@);
@@ -309,7 +314,7 @@ pub(super) fn common(left: (Iid, Iid), right: (Iid, Iid)) -> Option<(Iid, Iid)> 
 ))]
 pub(super) fn joined(last: (Iid, Iid), next: (Iid, Iid)) -> Option<(Iid, Iid)> {
     if below(last.1.0.as_slice(), next.0.0.as_slice()) { return None; }
-    let both = (last.0, if below(last.1.0.as_slice(), next.1.0.as_slice()) { next.1 } else { last.1 });
+    let both = (last.0, step::later(last.1, next.1, below(last.1.0.as_slice(), next.1.0.as_slice())));
     #[cfg(verus_keep_ghost)]
     proof! {
         if !lex::before(next.0.0@, last.0.0@) {
@@ -336,7 +341,7 @@ pub(super) fn joined(last: (Iid, Iid), next: (Iid, Iid)) -> Option<(Iid, Iid)> {
 ))]
 pub(super) fn joined_keys<'a, 'b>(last: (&'a [u8], &'b [u8]), next: (&'a [u8], &'b [u8])) -> Option<(&'a [u8], &'b [u8])> {
     if last.1.len() != 0 && below(last.1, next.0) { return None; }
-    let stays = last.1.len() == 0 || (next.1.len() != 0 && !below(last.1, next.1));
+    let stays = step::keep_end(last.1.len(), next.1.len(), below(last.1, next.1));
     let both = (last.0, if stays { last.1 } else { next.1 });
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -376,13 +381,13 @@ pub(super) fn merged_ids(spans: &[(Iid, Iid)]) -> Vec<(Iid, Iid)> {
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = out@; }
         let both = if out.len() == 0 { None } else {
-            let last = out[out.len() - 1];
+            let last = out[step::predecessor(out.len())];
             if below(next.0.0.as_slice(), last.0.0.as_slice()) { None } else { joined(last, next) }
         };
         if both.is_some() { let _ = out.pop(); }
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost rest = out@; }
-        let grown = match both { Some(both) => both, None => next };
+        let grown = step::coalesced(both, next);
         out.push(grown);
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -481,13 +486,13 @@ pub(super) fn merged_keys<'a, 'b>(spans: &[(&'a [u8], &'b [u8])]) -> Vec<(&'a [u
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = out@; }
         let both = if out.len() == 0 { None } else {
-            let last = out[out.len() - 1];
+            let last = out[step::predecessor(out.len())];
             if below(next.0, last.0) { None } else { joined_keys(last, next) }
         };
         if both.is_some() { let _ = out.pop(); }
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost rest = out@; }
-        let grown = match both { Some(both) => both, None => next };
+        let grown = step::coalesced(both, next);
         out.push(grown);
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -528,7 +533,7 @@ pub(super) fn merged_keys<'a, 'b>(spans: &[(&'a [u8], &'b [u8])]) -> Vec<(&'a [u
 pub(super) fn contains(spans: &[(&[u8], &[u8])], key: &[u8]) -> bool {
     let test = {
         #[cfg_attr(verus_keep_ghost, verus_spec(started => ensures started == !lex::before(key@, span.0@)))]
-        |span: &(&[u8], &[u8])| -> bool { !below(key, span.0) }
+        |span: &(&[u8], &[u8])| -> bool { step::started(below(key, span.0)) }
     };
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost starts = |span: (&[u8], &[u8])| !lex::before(key@, span.0@); }
@@ -614,7 +619,7 @@ pub(super) fn selected<'a, T>(rows: &'a [(Vec<u8>, T)], lo: &[u8], hi: &[u8]) ->
             assert(cut::descends(rest@, under, 0, rest@.len() as int));
         }
     }
-    if hi.len() == 0 { return rest; }
+    if step::unbounded(hi.len()) { return rest; }
     let inside = {
         #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(row.0@, hi@)))]
         |row: &(Vec<u8>, T)| -> bool { below(row.0.as_slice(), hi) }

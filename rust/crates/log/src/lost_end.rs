@@ -1,3 +1,8 @@
+#[path = "lost_end_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lost_end_step;
+use lost_end_step as step;
+
 use logkeeper_contract::{
     Checkpoint, CheckpointEvidence, Digest32, DurablePoint, EMPTY_CHAIN, EndCause, Head, Lsn, Member, RootBasis, SegmentGenesis, SegmentId, SegmentRef,
 };
@@ -87,11 +92,12 @@ pub struct Survivor {
 impl Survivor {
     /// `None` for a basis no loss successor is born on.
     pub fn of(birth: &RootBasis) -> Option<Self> {
-        match birth {
-            RootBasis::Empty => Some(Self { position: 0, chain: EMPTY_CHAIN }),
-            RootBasis::Fork { parent, cap } => Some(Self { position: cap.0, chain: crate::fork_child(parent, *cap).chain }),
-            RootBasis::Checkpoint(_) | RootBasis::Lost { .. } => None,
-        }
+        let fork = match birth {
+            RootBasis::Fork { parent, cap } => Some((cap.0, crate::fork_child(parent, *cap).chain)),
+            RootBasis::Empty | RootBasis::Checkpoint(_) | RootBasis::Lost { .. } => None,
+        };
+        step::birth(matches!(birth, RootBasis::Empty), EMPTY_CHAIN, fork)
+            .map(|(position, chain)| Self { position, chain })
     }
 
     pub(crate) fn point(self) -> link::Point { link::Point { position: self.position, chain: self.chain } }
@@ -117,13 +123,13 @@ impl LossChain {
 
     /// The chain after `next`, the declared loss of this chain's successor.
     pub(crate) fn followed_by(self, next: LostEnd) -> Result<Self> {
-        if next.db != self.successor() { return Err(broken_chain(next.db)); }
+        if !step::same_id(next.db.as_bytes(), self.successor().as_bytes()) { return Err(broken_chain(next.db)); }
         self.append(next)
     }
 
     fn append(mut self, next: LostEnd) -> Result<Self> {
         let successor = next.successor.into_bytes();
-        if !evidence::extends(next.durable, next.successor == next.db, self.successors.contains(&successor)) {
+        if !evidence::extends(next.durable, step::same_id(&successor, next.db.as_bytes()), step::named_before(&self.successors, &successor)) {
             return Err(broken_chain(next.db));
         }
         self.successors.push(successor);
@@ -187,9 +193,19 @@ pub struct GoneStore {
     store: String,
 }
 
+fn hex_id(id: u128) -> String {
+    let mut text = String::with_capacity(32);
+    for byte in id.to_be_bytes() {
+        let (high, low) = step::hex_byte(byte);
+        text.push(char::from(high));
+        text.push(char::from(low));
+    }
+    text
+}
+
 impl GoneStore {
     fn of(member: &Member) -> Self {
-        Self { keeper: format!("{:032x}", member.keeper.0), store: format!("{:032x}", member.store.0) }
+        Self { keeper: hex_id(member.keeper.0), store: hex_id(member.store.0) }
     }
 }
 
@@ -198,20 +214,22 @@ impl GivenUp {
     pub(crate) fn of(end: &Checkpoint, from: Lsn, silent: &[Member]) -> Self {
         let header = end.genesis();
         Self {
-            segment: format!("{:032x}", header.id().0),
+            segment: hex_id(header.id().0),
             from: from.0,
             through: end.through.0,
             silent: silent.iter().map(GoneStore::of).collect(),
-            absent: header.members.iter().filter(|member| !silent.contains(member)).map(GoneStore::of).collect(),
+            absent: header.members.iter().filter(|member| step::absent(silent.contains(member))).map(GoneStore::of).collect(),
         }
     }
 
     /// Whether this accounts for every member of the segment that ends at `end`, from the position after `survivor`.
     pub(crate) fn accounts_for(&self, end: &Checkpoint, survivor: Survivor) -> bool {
         let header = end.genesis();
-        self.segment == format!("{:032x}", header.id().0) && self.through == end.through.0
-            && evidence::complete(survivor.position, self.from, self.silent.len(), self.absent.len(), header.members.len())
-            && header.members.iter().map(GoneStore::of).all(|store| self.silent.contains(&store) || self.absent.contains(&store))
+        step::given_up_range(
+            step::same_end(self.segment == hex_id(header.id().0), self.through, end.through.0),
+            evidence::complete(survivor.position, self.from, self.silent.len(), self.absent.len(), header.members.len()),
+        ) && header.members.iter().map(GoneStore::of)
+            .all(|store| step::accounted(self.silent.contains(&store), self.absent.contains(&store)))
     }
 }
 

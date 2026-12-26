@@ -8,6 +8,9 @@ use super::tenure::{Tenure, TenureAct, TenureNews, TenureSource};
 use super::*;
 use crate::due_queue::{DueRegisters, DueRepairCursor, StrayKey};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ranges_step;
+
 impl DueRunner {
     /// Return the exact child to the director even on revocation. A later
     /// acquisition takes it back before subscribing or scanning from page one.
@@ -124,24 +127,38 @@ struct Interrupts<'a> {
     pressure: BoxFuture<'a, ()>,
 }
 
+type Invitation = std::result::Result<(DueWork, bool), broadcast::error::RecvError>;
+
 enum ShardNews {
-    Stop,
-    Pressure,
-    RepairDue,
+    /// What the tenure is told as it is.
+    Plain(TenureNews<Instant>),
     ChildEnded,
     Woke,
     /// `None`: the director is gone.
     Ranges(Option<Revisions>),
-    Invitation(std::result::Result<(DueWork, bool), broadcast::error::RecvError>),
+    Invitation(Invitation),
     Batch,
 }
 
 impl Sources<Tenure<Instant>, ShardNews> for Interrupts<'_> {
     fn sources(&mut self, _: &Tenure<Instant>) -> Vec<(TenureSource, BoxFuture<'_, ShardNews>)> {
         vec![
-            (TenureSource::Stop, self.stop.cancelled().map(|()| ShardNews::Stop).boxed()),
-            (TenureSource::Pressure, self.pressure.as_mut().map(|()| ShardNews::Pressure).boxed()),
+            (TenureSource::Stop, self.stop.cancelled().map(|()| ShardNews::Plain(TenureNews::Stop)).boxed()),
+            (TenureSource::Pressure, self.pressure.as_mut().map(|()| ShardNews::Plain(TenureNews::Pressure)).boxed()),
         ]
+    }
+}
+
+async fn repair_due(at: Option<Instant>) -> ShardNews {
+    if let Some(at) = at { tokio::time::sleep_until(at).await; }
+    ShardNews::Plain(TenureNews::RepairDue)
+}
+
+/// A subscription without its receiver hears nothing more, which ends the tenure as a closed one does.
+fn next_invitation<'s>(subscription: &'s mut Subscription<'_>) -> BoxFuture<'s, Invitation> {
+    match subscription.receiver.as_mut() {
+        Some(receiver) => receiver.recv().boxed(),
+        None => future::ready(Err(broadcast::error::RecvError::Closed)).boxed(),
     }
 }
 
@@ -178,23 +195,12 @@ struct ShardDesk<'a> {
 
 impl Sources<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
     fn sources(&mut self, tenure: &Tenure<Instant>) -> Vec<(TenureSource, BoxFuture<'_, ShardNews>)> {
-        if let Some(child) = self.standby.as_ref() {
-            self.deadlines.remove(&child.key);
-        }
-        let next = if self.ahead { Some(0) } else { self.deadlines.first_key_value().map(|(_, work)| work.marker.at) };
+        let next = self.next_due();
         let repair_at = tenure.repair_at().copied();
         let Self { runner, family, subscription, review_range, seen, standby, .. } = self;
         let (family, seen) = (&*family, &*seen);
-        // A subscription without its receiver hears nothing more, which ends the tenure as a closed one does.
-        let invitations = match subscription.receiver.as_mut() {
-            Some(receiver) => receiver.recv().boxed(),
-            None => future::ready(Err(broadcast::error::RecvError::Closed)).boxed(),
-        };
         vec![
-            (TenureSource::Repair, async move {
-                if let Some(at) = repair_at { tokio::time::sleep_until(at).await; }
-                ShardNews::RepairDue
-            }.boxed()),
+            (TenureSource::Repair, repair_due(repair_at).boxed()),
             (TenureSource::Child, Standby::joined(standby).map(|()| ShardNews::ChildEnded).boxed()),
             (TenureSource::Dues, runner.until_wall(next).map(|()| ShardNews::Woke).boxed()),
             (TenureSource::Sweep, future::ready(ShardNews::Woke).boxed()),
@@ -202,7 +208,7 @@ impl Sources<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
                 let changed = review_range.wait_for(|ranges| family.revisions(ranges) != *seen).await;
                 ShardNews::Ranges(changed.map(|ranges| family.revisions(&ranges)).ok())
             }.boxed()),
-            (TenureSource::Invitations, invitations.map(ShardNews::Invitation).boxed()),
+            (TenureSource::Invitations, next_invitation(subscription).map(ShardNews::Invitation).boxed()),
             (TenureSource::Batch, future::ready(ShardNews::Batch).boxed()),
         ]
     }
@@ -211,46 +217,20 @@ impl Sources<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
 impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
     fn hear(&mut self, news: ShardNews) -> TenureNews<Instant> {
         match news {
-            ShardNews::Stop => TenureNews::Stop,
-            ShardNews::Pressure => TenureNews::Pressure,
-            ShardNews::RepairDue => TenureNews::RepairDue,
-            ShardNews::ChildEnded => {
-                *self.standby = None;
-                TenureNews::ChildEnded
-            }
+            ShardNews::Plain(news) => news,
+            ShardNews::ChildEnded => self.child_ended(),
             ShardNews::Woke => {
                 let now = self.now();
                 let ranks = self.ranks_first(now);
                 if ranks {
                     self.batch = take_ready(&mut self.deadlines, self.fire_after, now).into();
                 }
-                if ranks { self.take_ahead(now); }
-                let more = self.deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now);
-                self.watch_first();
+                let more = self.settle_woken(ranks, now);
                 TenureNews::Woke { ranks, taken: !self.batch.is_empty(), more }
             }
             ShardNews::Ranges(None) => TenureNews::Unlinked,
-            ShardNews::Ranges(Some(latest)) => {
-                let seen = std::mem::replace(&mut self.seen, latest);
-                TenureNews::Ranges { own: latest.0 != seen.0, children: latest.1 != seen.1, empty: self.deadlines.is_empty() }
-            }
-            ShardNews::Invitation(Ok((work, true))) => {
-                let key = work.key();
-                if self.cursor.is_some() {
-                    self.listed.insert(key.clone());
-                }
-                if self.runner.stands_ahead(&work, self.now()) { self.ahead = true; }
-                self.deadlines.insert(key, work);
-                self.watch_first();
-                TenureNews::Armed
-            }
-            ShardNews::Invitation(Ok((work, false))) => {
-                self.deadlines.remove(&work.key());
-                self.watch_first();
-                TenureNews::Removed { empty: self.deadlines.is_empty() }
-            }
-            ShardNews::Invitation(Err(broadcast::error::RecvError::Lagged(_))) => TenureNews::Missed,
-            ShardNews::Invitation(Err(broadcast::error::RecvError::Closed)) => TenureNews::Unlinked,
+            ShardNews::Ranges(Some(latest)) => self.ranges_changed(latest),
+            ShardNews::Invitation(invitation) => self.invited(invitation),
             ShardNews::Batch => {
                 if self.batch.is_empty() {
                     TenureNews::BatchDone { empty: self.deadlines.is_empty() }
@@ -265,58 +245,117 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
 
     async fn carry_out(&mut self, act: TenureAct) -> TenureNews<Instant> {
         match act {
-            TenureAct::Merge => {
-                let merged = self.timers.merge_if_empty(&self.runner.pool, &self.family.shard).await;
-                TenureNews::Merged {
-                    retry: merged.err().map(|error| {
-                        tracing::warn!(code = %error.code, shard = self.family.shard.as_str(), "Could not merge an empty due shard");
-                        self.next_review()
-                    }),
-                }
-            }
-            TenureAct::Split => {
-                let split = self.timers.split(&self.runner.pool, &self.family.shard).await.unwrap_or_else(|error| {
-                    tracing::warn!(code = %error.code, shard = self.family.shard.as_str(), "Could not split a due shard");
-                    false
-                });
-                TenureNews::Split { split }
-            }
-            TenureAct::Fire { split } => {
-                let fired = self.fire(split).await;
-                self.watch_first();
-                TenureNews::Fired { retry: (!fired).then(|| self.next_review()) }
-            }
-            TenureAct::ReadPage { acquire } => {
-                let scan = if acquire { QueueScan::Acquire } else { QueueScan::Repair };
-                self.read_page(scan).await
-            }
-            TenureAct::CloseListing { prune } => {
-                // Provider order is opaque. Only a complete, unchanged scan
-                // can drop cached nominations missing from the listing.
-                if prune {
-                    self.deadlines.retain(|key, _| self.listed.contains(key));
-                }
-                self.leave_listing();
-                self.watch_first();
-                self.learn_deadlines().await;
-                TenureNews::Closed { empty: self.deadlines.is_empty(), retry: self.next_review() }
-            }
+            TenureAct::Merge => self.merge().await,
+            TenureAct::Split => self.split().await,
+            TenureAct::Fire { split } => self.fire_next(split).await,
+            TenureAct::ReadPage { acquire } => self.read_page(if acquire { QueueScan::Acquire } else { QueueScan::Repair }).await,
+            TenureAct::CloseListing { prune } => { self.close_listing(prune).await }
         }
     }
 }
 
 impl ShardDesk<'_> {
+    fn child_ended(&mut self) -> TenureNews<Instant> {
+        *self.standby = None;
+        TenureNews::ChildEnded
+    }
+
+    fn ranges_changed(&mut self, latest: Revisions) -> TenureNews<Instant> {
+        let seen = std::mem::replace(&mut self.seen, latest);
+        TenureNews::Ranges { own: latest.0 != seen.0, children: latest.1 != seen.1, empty: self.deadlines.is_empty() }
+    }
+
+    fn invited(&mut self, invitation: Invitation) -> TenureNews<Instant> {
+        match invitation {
+            Ok((work, true)) => self.arm(work),
+            Ok((work, false)) => self.disarm(&work),
+            Err(broadcast::error::RecvError::Lagged(_)) => TenureNews::Missed,
+            Err(broadcast::error::RecvError::Closed) => TenureNews::Unlinked,
+        }
+    }
+
+    fn arm(&mut self, work: DueWork) -> TenureNews<Instant> {
+        let key = work.key();
+        if self.cursor.is_some() {
+            self.listed.insert(key.clone());
+        }
+        self.ahead = ranges_step::stays_ahead(self.ahead, self.runner.stands_ahead(&work, self.now()));
+        self.deadlines.insert(key, work);
+        self.watch_first();
+        TenureNews::Armed
+    }
+
+    fn disarm(&mut self, work: &DueWork) -> TenureNews<Instant> {
+        self.deadlines.remove(&work.key());
+        self.watch_first();
+        TenureNews::Removed { empty: self.deadlines.is_empty() }
+    }
+
+    async fn merge(&mut self) -> TenureNews<Instant> {
+        let merged = self.timers.merge_if_empty(&self.runner.pool, &self.family.shard).await;
+        let retry = merged.err().map(|error| {
+            tracing::warn!(code = %error.code, shard = self.family.shard.as_str(), "Could not merge an empty due shard");
+            self.next_review()
+        });
+        TenureNews::Merged { retry }
+    }
+
+    async fn split(&mut self) -> TenureNews<Instant> {
+        let split = self.timers.split(&self.runner.pool, &self.family.shard).await.unwrap_or_else(|error| {
+            tracing::warn!(code = %error.code, shard = self.family.shard.as_str(), "Could not split a due shard");
+            false
+        });
+        TenureNews::Split { split }
+    }
+
+    async fn fire_next(&mut self, split: bool) -> TenureNews<Instant> {
+        let fired = self.fire(split).await;
+        self.watch_first();
+        TenureNews::Fired { retry: (!fired).then(|| self.next_review()) }
+    }
+
+    /// Provider order is opaque. Only a complete, unchanged scan can drop cached nominations missing from the listing.
+    async fn close_listing(&mut self, prune: bool) -> TenureNews<Instant> {
+        if prune {
+            self.deadlines.retain(|key, _| self.listed.contains(key));
+        }
+        self.leave_listing();
+        self.watch_first();
+        self.learn_deadlines().await;
+        TenureNews::Closed { empty: self.deadlines.is_empty(), retry: self.next_review() }
+    }
+
     fn now(&self) -> Millis {
         rtdb_cell_records::timing::wall_millis(self.runner.wall.as_ref())
     }
 
+    /// The time of the first due that the desk holds. The one that its standby fires is no longer cached.
+    fn next_due(&mut self) -> Option<Millis> {
+        if let Some(child) = self.standby.as_ref() {
+            self.deadlines.remove(&child.key);
+        }
+        ranges_step::wakes_at(self.ahead, self.first_due())
+    }
+
+    fn first_due(&self) -> Option<Millis> {
+        self.deadlines.first_key_value().map(|(_, work)| work.marker.at)
+    }
+
+    /// Ends the turn of a wake once the batch holds what is due. The answer says whether more is due than the batch holds.
+    fn settle_woken(&mut self, ranks: bool, now: Millis) -> bool {
+        if ranks { self.take_ahead(now); }
+        let more = ranges_step::is_due(self.first_due(), now);
+        self.watch_first();
+        more
+    }
+
     /// Puts the dues whose time a wrong clock set into the batch, which brings them back ([`DueRunner::fire_work`]).
     fn take_ahead(&mut self, now: Millis) {
-        let put_back = now < std::mem::replace(&mut self.read_at, now);
-        if !std::mem::take(&mut self.ahead) && !put_back { return; }
+        let read_at = std::mem::replace(&mut self.read_at, now);
+        if !ranges_step::looks_ahead(std::mem::take(&mut self.ahead), now, read_at) { return; }
         let keys: Vec<String> = self.deadlines.iter().filter(|(_, work)| self.runner.stands_ahead(work, now))
             .take(FIRE_BATCH).map(|(key, _)| key.clone()).collect();
-        self.ahead = keys.len() == FIRE_BATCH;
+        self.ahead = ranges_step::more_may_follow(keys.len(), FIRE_BATCH);
         self.batch.extend(keys.iter().filter_map(|key| self.deadlines.remove(key)));
     }
 
@@ -324,7 +363,8 @@ impl ShardDesk<'_> {
     fn watch_first(&self) {
         let row = |work: &&DueWork| late::is_row_due(&work.marker);
         // The cache is in the order of time.
-        let first = self.batch.iter().filter(row).chain(self.deadlines.values().find(row)).map(|work| work.marker.at).min();
+        let first = self.batch.iter().filter(row).chain(self.deadlines.values().find(row)).map(|work| work.marker.at)
+            .fold(None, ranges_step::earlier);
         self.runner.late.first(&self.family.shard, first);
     }
 
@@ -332,10 +372,10 @@ impl ShardDesk<'_> {
     /// attempt for one escalation ceiling at most, so a later one was never tried.
     async fn learn_deadlines(&mut self) {
         if std::mem::replace(&mut self.learned, true) { return; }
-        let until = self.now().saturating_add(millis(self.runner.config.escalation_ceiling));
+        let until = ranges_step::tried_until(self.now(), millis(self.runner.config.escalation_ceiling));
         let fired_now = self.standby.as_ref().map(|child| child.key.as_str());
-        let rows: Vec<_> = self.deadlines.iter().take_while(|(_, work)| work.marker.at <= until)
-            .filter(|(key, work)| late::is_row_due(&work.marker) && Some(key.as_str()) != fired_now)
+        let rows: Vec<_> = self.deadlines.iter().take_while(|(_, work)| ranges_step::may_be_tried(work.marker.at, until))
+            .filter(|(key, work)| ranges_step::learns(late::is_row_due(&work.marker), Some(key.as_str()) == fired_now))
             .map(|(_, work)| work.marker.clone()).take(late::READ_AT_MOST).collect();
         self.runner.learn_deadlines(&self.family.shard, &rows).await;
     }
@@ -395,25 +435,12 @@ impl ShardDesk<'_> {
             Ok(page) => page,
             Err(error) => {
                 tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");
-                self.leave_listing();
-                return TenureNews::PageFailed { retry: self.next_review() };
+                return self.page_failed();
             }
         };
-        // Without a cursor this was the first page of a listing.
-        if self.cursor.is_none() { self.walk = rtdb_blob::ListingWalk::begin(); }
-        if let Err(error) = self.walk.advance(page.through.as_ref().map(|next| next.continuation.clone()), None) {
-            tracing::warn!(code = %rtdb_value::error::Anomaly::from(error).code.name, shard = shard.as_str(), "A due queue continuation repeated");
-            self.leave_listing();
-            return TenureNews::PageFailed { retry: self.next_review() };
-        }
-        for StrayKey { key, unknown_kind } in page.strays {
-            if self.strays.contains(&key) { continue; }
-            tracing::error!(target: "rtdb::incident", key, unknown_kind, shard = shard.as_str(),
-                "This build cannot read a due. It stays in the store, and only a node that knows it can fire it");
-            self.strays.insert(key);
-        }
-        let now = self.now();
-        if page.work.iter().any(|work| self.runner.stands_ahead(work, now)) { self.ahead = true; }
+        if !self.goes_on(page.through.as_ref()) { return self.page_failed(); }
+        self.name_strays(page.strays);
+        self.note_ahead(&page.work);
         self.cursor = page.through;
         for work in page.work {
             let key = work.key();
@@ -421,6 +448,37 @@ impl ShardDesk<'_> {
             self.deadlines.insert(key, work);
         }
         TenureNews::Page { more: self.cursor.is_some(), rescan: page.rescan, retry: page.retry_repair }
+    }
+
+    fn page_failed(&mut self) -> TenureNews<Instant> {
+        self.leave_listing();
+        TenureNews::PageFailed { retry: self.next_review() }
+    }
+
+    /// Whether the open listing goes on at a place where it was not before.
+    fn goes_on(&mut self, next: Option<&DueRepairCursor>) -> bool {
+        // Without a cursor this was the first page of a listing.
+        if self.cursor.is_none() { self.walk = rtdb_blob::ListingWalk::begin(); }
+        let Err(error) = self.walk.advance(next.map(|next| next.continuation.clone()), None) else { return true };
+        tracing::warn!(code = %rtdb_value::error::Anomaly::from(error).code.name, shard = self.family.shard.as_str(), "A due queue continuation repeated");
+        false
+    }
+
+    /// Names each key that this build cannot read once in a tenure.
+    fn name_strays(&mut self, strays: Vec<StrayKey>) {
+        for StrayKey { key, unknown_kind } in strays {
+            if self.strays.contains(&key) { continue; }
+            tracing::error!(target: "rtdb::incident", key, unknown_kind, shard = self.family.shard.as_str(),
+                "This build cannot read a due. It stays in the store, and only a node that knows it can fire it");
+            self.strays.insert(key);
+        }
+    }
+
+    /// Remembers whether one of the dues that a page found stands too far ahead.
+    fn note_ahead(&mut self, found: &[DueWork]) {
+        let now = self.now();
+        let ahead = found.iter().any(|work| self.runner.stands_ahead(work, now));
+        self.ahead = ranges_step::stays_ahead(self.ahead, ahead);
     }
 
     /// The next page is the first one of a new listing.

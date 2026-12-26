@@ -1,0 +1,92 @@
+//! Cache eviction, shared renewal and the result of a lease attempt.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn reusable(short_term: bool, attempted: bool) -> bool {
+    short_term ==> attempted
+}
+
+pub open spec fn short(opening: Option<bool>) -> bool { opening == Some(false) }
+
+pub open spec fn retryable(failed: bool, late: bool) -> bool { failed || late }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (first_running == Some(false)),
+))]
+pub(crate) fn evict_due(first_running: Option<bool>) -> bool {
+    match first_running { None => false, Some(live) => !live }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 is None, out.1 <==> (users == 0),
+))]
+pub(crate) fn after_eviction<T>(users: usize) -> (Option<T>, bool) {
+    (None, users == 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == short(opening),
+))]
+pub(crate) fn needs_attempt(opening: Option<bool>) -> bool {
+    match opening { None => false, Some(enough) => !enough }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == reusable(short_term, attempted),
+))]
+pub(crate) fn can_reuse(short_term: bool, attempted: bool) -> bool {
+    !short_term || attempted
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == retryable(failed, late),
+))]
+pub(crate) fn unanswered(failed: bool, late: bool) -> bool {
+    failed || late
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if live is Some { Ok(live.unwrap()) } else { Err(refusal) },
+))]
+pub(crate) fn fallback<T, E>(live: Option<T>, refusal: E) -> Result<T, E> {
+    match live { Some(value) => Ok(value), None => Err(refusal) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if key is Some { Some((key.unwrap(), until)) } else { None },
+))]
+pub(crate) fn filled<V, D>(key: Option<V>, until: D) -> Option<(V, D)> {
+    match key { Some(value) => Some((value, until)), None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if lease is Some { Some(lease.unwrap().1) } else { None },
+))]
+pub(crate) fn cleared_deadline<V, D>(lease: Option<(V, D)>) -> Option<D> {
+    match lease { Some((_, until)) => Some(until), None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if kept { Some(remaining) } else { None },
+))]
+pub(crate) fn release_slot(remaining: usize, kept: bool) -> Option<usize> {
+    if kept { Some(remaining) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if present is None { absent } else if present == Some(true) { live } else { destroyed },
+))]
+pub(crate) fn take_state<S>(present: Option<bool>, absent: S, destroyed: S, live: S) -> S {
+    match present {
+        None => absent,
+        Some(false) => destroyed,
+        Some(true) => live,
+    }
+}

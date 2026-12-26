@@ -10,7 +10,7 @@ use arrow_array::{
     UInt64Array,
 };
 use arrow_ipc::reader::StreamReader;
-use arrow_schema::DataType;
+use arrow_schema::{DataType, Fields};
 use rtdb_history::{
     audit::{
         AuditScope, CanonicalRowEncoder, CatalogPathProof, IndexedRowAuditProof, LiveRowProof, PageRowProof, QuorumAnchor,
@@ -29,6 +29,9 @@ use crate::{
     typed::rows::ORIGIN,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod audit_step;
+
 fn take32(bytes: &[u8]) -> Result<[u8; 32]> {
     bytes.try_into().map_err(|_| Invalid::Malformed.anomaly())
 }
@@ -43,9 +46,7 @@ fn decode_sealed_frame(wire: &proto::owner_frame::Sealed) -> Result<SealedFrame>
 
 fn decode_tree_root(wire: &proto::AuditTreeRoot) -> Result<TreeRoot> {
     let root = take32(&wire.root)?;
-    if wire.size > rtdb_history::merkle::MAX_LEAVES
-        || (wire.size == 0 && root != rtdb_history::merkle::empty_root())
-    {
+    if !audit_step::is_tree(wire.size, rtdb_history::merkle::MAX_LEAVES, root == rtdb_history::merkle::empty_root()) {
         return Err(Invalid::Malformed.anomaly());
     }
     Ok(TreeRoot { root, size: wire.size })
@@ -167,6 +168,11 @@ fn encode_typed_value(encoder: &mut CanonicalRowEncoder, value: &Value) {
     }
 }
 
+/// Whether `name` is a column of the system.
+fn is_reserved(name: &str) -> bool {
+    audit_step::is_reserved(name.as_bytes().first().copied())
+}
+
 /// The canonical bytes of a typed [`Row`] and its `_origin` version, as [`canonical_arrow_row_bytes`] gives them for the row
 /// of an answer.
 pub fn canonical_row_bytes(row: &Row, origin: u64) -> Vec<u8> {
@@ -176,7 +182,7 @@ pub fn canonical_row_bytes(row: &Row, origin: u64) -> Vec<u8> {
     let non_null: Vec<(&String, &Value)> = row
         .columns
         .iter()
-        .filter(|(name, value)| !name.starts_with('_') && !value.is_null())
+        .filter(|(name, value)| audit_step::is_written(is_reserved(name), value.is_null()))
         .collect();
     encoder.write_column_count(non_null.len());
     for (name, value) in non_null {
@@ -186,155 +192,121 @@ pub fn canonical_row_bytes(row: &Row, origin: u64) -> Vec<u8> {
     encoder.finish()
 }
 
+/// The array behind a column, as the type that its schema tells.
+fn cells<T: 'static>(array: &dyn Array) -> Result<&T> {
+    array.as_any().downcast_ref::<T>().ok_or_else(|| Invalid::Malformed.anomaly())
+}
+
+/// The column `name` of a batch.
+fn column<'a, T: 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a T> {
+    let at = batch.schema_ref().index_of(name).map_err(|_| Invalid::Malformed.anomaly())?;
+    cells(batch.column(at).as_ref())
+}
+
+/// The time that the column `name` holds at `row`, after whether it holds none.
+fn time_cell(batch: &RecordBatch, name: &str, row: usize) -> Result<(bool, i64)> {
+    let times = column::<TimestampMicrosecondArray>(batch, name)?;
+    Ok((times.is_null(row), times.value(row)))
+}
+
 fn encode_arrow_cell(encoder: &mut CanonicalRowEncoder, array: &dyn Array, row: usize) -> Result<()> {
     if array.is_null(row) {
         encoder.write_null();
         return Ok(());
     }
     match array.data_type() {
-        DataType::Boolean => {
-            let arr = array.as_any().downcast_ref::<BooleanArray>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            encoder.write_bool(arr.value(row));
-        }
-        DataType::Int64 => {
-            let arr = array.as_any().downcast_ref::<Int64Array>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            encoder.write_i64(arr.value(row));
-        }
-        DataType::Float64 => {
-            let arr = array.as_any().downcast_ref::<Float64Array>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            encoder.write_f64(arr.value(row));
-        }
-        DataType::Float32 => {
-            let arr = array.as_any().downcast_ref::<Float32Array>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            encoder.write_f32(arr.value(row));
-        }
+        DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_) => encode_arrow_bytes(encoder, array, row),
+        DataType::FixedSizeList(_, _) => encode_arrow_items(encoder, cells::<FixedSizeListArray>(array)?.value(row).as_ref()),
+        DataType::List(_) => encode_arrow_items(encoder, cells::<ListArray>(array)?.value(row).as_ref()),
+        DataType::Struct(fields) => encode_arrow_struct(encoder, cells(array)?, fields, row),
+        _ => encode_arrow_number(encoder, array, row),
+    }
+}
+
+fn encode_arrow_number(encoder: &mut CanonicalRowEncoder, array: &dyn Array, row: usize) -> Result<()> {
+    match array.data_type() {
+        DataType::Boolean => encoder.write_bool(cells::<BooleanArray>(array)?.value(row)),
+        DataType::Int64 => encoder.write_i64(cells::<Int64Array>(array)?.value(row)),
+        DataType::Float64 => encoder.write_f64(cells::<Float64Array>(array)?.value(row)),
+        DataType::Float32 => encoder.write_f32(cells::<Float32Array>(array)?.value(row)),
         DataType::Decimal128(_, scale) => {
-            let arr = array.as_any().downcast_ref::<Decimal128Array>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            let scale = u8::try_from(*scale).map_err(|_| Invalid::Malformed.anomaly())?;
-            encoder.write_decimal(scale, arr.value(row));
+            let scale = audit_step::written_scale(*scale).ok_or_else(|| Invalid::Malformed.anomaly())?;
+            encoder.write_decimal(scale, cells::<Decimal128Array>(array)?.value(row));
         }
-        DataType::Utf8 => {
-            let arr = array.as_any().downcast_ref::<StringArray>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            encoder.write_utf8(arr.value(row));
-        }
-        DataType::Binary => {
-            let arr = array.as_any().downcast_ref::<BinaryArray>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            encoder.write_binary(arr.value(row));
-        }
-        DataType::FixedSizeBinary(_) => {
-            let arr = array.as_any().downcast_ref::<FixedSizeBinaryArray>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            encoder.write_binary(arr.value(row));
-        }
-        DataType::Timestamp(_, _) => {
-            let arr = array.as_any().downcast_ref::<TimestampMicrosecondArray>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            encoder.write_timestamp(arr.value(row));
-        }
-        DataType::FixedSizeList(_, _) => {
-            let arr = array.as_any().downcast_ref::<FixedSizeListArray>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            let slice = arr.value(row);
-            encoder.begin_list(slice.len());
-            for idx in 0..slice.len() {
-                encode_arrow_cell(encoder, slice.as_ref(), idx)?;
-            }
-        }
-        DataType::List(_) => {
-            let arr = array.as_any().downcast_ref::<ListArray>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            let slice = arr.value(row);
-            encoder.begin_list(slice.len());
-            for idx in 0..slice.len() {
-                encode_arrow_cell(encoder, slice.as_ref(), idx)?;
-            }
-        }
-        DataType::Struct(fields) => {
-            let arr = array.as_any().downcast_ref::<StructArray>().ok_or_else(|| Invalid::Malformed.anomaly())?;
-            let mut entries: Vec<(&str, &dyn Array)> = fields
-                .iter()
-                .enumerate()
-                .filter_map(|(idx, field)| {
-                    let col = arr.column(idx).as_ref();
-                    (!col.is_null(row)).then_some((field.name().as_str(), col))
-                })
-                .collect();
-            entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
-            encoder.begin_struct(entries.len());
-            for (name, col) in entries {
-                encoder.write_column_name(name);
-                encode_arrow_cell(encoder, col, row)?;
-            }
-        }
+        DataType::Timestamp(_, _) => encoder.write_timestamp(cells::<TimestampMicrosecondArray>(array)?.value(row)),
         _ => return Err(Invalid::Malformed.anomaly()),
     }
     Ok(())
 }
 
-/// Encodes one row of a wire `Rows.arrow_ipc` [`RecordBatch`] into `(origin_version, canonical_row_bytes)`.
-pub fn canonical_arrow_row_bytes(batch: &RecordBatch, row: usize) -> Result<(u64, Vec<u8>)> {
-    let schema = batch.schema();
-    let id = batch
-        .column(schema.index_of(ID).map_err(|_| Invalid::Malformed.anomaly())?)
-        .as_any()
-        .downcast_ref::<BinaryArray>()
-        .ok_or_else(|| Invalid::Malformed.anomaly())?
-        .value(row);
-    let place = batch
-        .column(schema.index_of(PLACE).map_err(|_| Invalid::Malformed.anomaly())?)
-        .as_any()
-        .downcast_ref::<BinaryArray>()
-        .ok_or_else(|| Invalid::Malformed.anomaly())?
-        .value(row);
-    let units_list = batch
-        .column(schema.index_of(UNITS).map_err(|_| Invalid::Malformed.anomaly())?)
-        .as_any()
-        .downcast_ref::<ListArray>()
-        .ok_or_else(|| Invalid::Malformed.anomaly())?;
-    let units_arr = units_list.value(row);
-    let units_bin = units_arr
-        .as_any()
-        .downcast_ref::<BinaryArray>()
-        .ok_or_else(|| Invalid::Malformed.anomaly())?;
-    let units: Vec<&[u8]> = (0..units_bin.len()).map(|i| units_bin.value(i)).collect();
-    let valid_from_arr = batch
-        .column(schema.index_of(VALID_FROM).map_err(|_| Invalid::Malformed.anomaly())?)
-        .as_any()
-        .downcast_ref::<TimestampMicrosecondArray>()
-        .ok_or_else(|| Invalid::Malformed.anomaly())?;
-    let valid_from = if valid_from_arr.is_null(row) { i64::MIN } else { valid_from_arr.value(row) };
-    let valid_to_arr = batch
-        .column(schema.index_of(VALID_TO).map_err(|_| Invalid::Malformed.anomaly())?)
-        .as_any()
-        .downcast_ref::<TimestampMicrosecondArray>()
-        .ok_or_else(|| Invalid::Malformed.anomaly())?;
-    let valid_to = (!valid_to_arr.is_null(row)).then(|| valid_to_arr.value(row));
-    let expires_arr = batch
-        .column(schema.index_of(EXPIRES).map_err(|_| Invalid::Malformed.anomaly())?)
-        .as_any()
-        .downcast_ref::<TimestampMicrosecondArray>()
-        .ok_or_else(|| Invalid::Malformed.anomaly())?;
-    let expires = (!expires_arr.is_null(row)).then(|| expires_arr.value(row));
-    let origin = batch
-        .column(schema.index_of(ORIGIN).map_err(|_| Invalid::Malformed.anomaly())?)
-        .as_any()
-        .downcast_ref::<UInt64Array>()
-        .ok_or_else(|| Invalid::Malformed.anomaly())?
-        .value(row);
+fn encode_arrow_bytes(encoder: &mut CanonicalRowEncoder, array: &dyn Array, row: usize) -> Result<()> {
+    match array.data_type() {
+        DataType::Utf8 => encoder.write_utf8(cells::<StringArray>(array)?.value(row)),
+        DataType::Binary => encoder.write_binary(cells::<BinaryArray>(array)?.value(row)),
+        DataType::FixedSizeBinary(_) => encoder.write_binary(cells::<FixedSizeBinaryArray>(array)?.value(row)),
+        _ => return Err(Invalid::Malformed.anomaly()),
+    }
+    Ok(())
+}
 
-    let mut encoder = CanonicalRowEncoder::new();
-    encoder.write_header(id, place, &units, valid_from, valid_to, expires, origin);
+fn encode_arrow_items(encoder: &mut CanonicalRowEncoder, items: &dyn Array) -> Result<()> {
+    encoder.begin_list(items.len());
+    for at in 0..items.len() {
+        encode_arrow_cell(encoder, items, at)?;
+    }
+    Ok(())
+}
 
-    let mut declared: Vec<(&str, &dyn Array)> = schema
+fn encode_arrow_struct(encoder: &mut CanonicalRowEncoder, array: &StructArray, fields: &Fields, row: usize) -> Result<()> {
+    let mut entries: Vec<(&str, &dyn Array)> = fields
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, field)| {
+            let col = array.column(idx).as_ref();
+            (!col.is_null(row)).then_some((field.name().as_str(), col))
+        })
+        .collect();
+    entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
+    encoder.begin_struct(entries.len());
+    for (name, col) in entries {
+        encoder.write_column_name(name);
+        encode_arrow_cell(encoder, col, row)?;
+    }
+    Ok(())
+}
+
+/// The declared columns of a batch that hold a value at `row`, by name.
+fn written_columns(batch: &RecordBatch, row: usize) -> Vec<(&str, &dyn Array)> {
+    let mut declared: Vec<(&str, &dyn Array)> = batch
+        .schema_ref()
         .fields()
         .iter()
         .enumerate()
         .filter_map(|(idx, field)| {
-            let name = field.name().as_str();
-            if name.starts_with('_') {
-                return None;
-            }
-            let col = batch.column(idx).as_ref();
-            (!col.is_null(row)).then_some((name, col))
+            let (name, col) = (field.name().as_str(), batch.column(idx).as_ref());
+            audit_step::is_written(is_reserved(name), col.is_null(row)).then_some((name, col))
         })
         .collect();
     declared.sort_unstable_by(|left, right| left.0.cmp(right.0));
+    declared
+}
+
+/// Encodes one row of a wire `Rows.arrow_ipc` [`RecordBatch`] into `(origin_version, canonical_row_bytes)`.
+pub fn canonical_arrow_row_bytes(batch: &RecordBatch, row: usize) -> Result<(u64, Vec<u8>)> {
+    let id = column::<BinaryArray>(batch, ID)?.value(row);
+    let place = column::<BinaryArray>(batch, PLACE)?.value(row);
+    let row_units = column::<ListArray>(batch, UNITS)?.value(row);
+    let row_units = cells::<BinaryArray>(row_units.as_ref())?;
+    let units: Vec<&[u8]> = (0..row_units.len()).map(|at| row_units.value(at)).collect();
+    let (always, from) = time_cell(batch, VALID_FROM, row)?;
+    let (endless, to) = time_cell(batch, VALID_TO, row)?;
+    let (kept, expires) = time_cell(batch, EXPIRES, row)?;
+    let origin = column::<UInt64Array>(batch, ORIGIN)?.value(row);
+
+    let mut encoder = CanonicalRowEncoder::new();
+    let (from, to) = (audit_step::begins_at(always, from), audit_step::stated_time(endless, to));
+    encoder.write_header(id, place, &units, from, to, audit_step::stated_time(kept, expires), origin);
+    let declared = written_columns(batch, row);
     encoder.write_column_count(declared.len());
     for (name, col) in declared {
         encoder.write_column_name(name);
@@ -386,9 +358,9 @@ pub fn verify_audited_read_page(page: &proto::ReadPage, scope: AuditScope<'_>) -
 
     let mut owned_rows: Vec<(u32, u32, u64, Vec<u8>)> = Vec::new();
     for (answer_idx, answer) in page.answers.iter().enumerate() {
-        let answer_index = u32::try_from(answer_idx).map_err(|_| Invalid::Malformed.anomaly())?;
+        let answer_index = audit_step::wire_number(answer_idx).ok_or_else(|| Invalid::Malformed.anomaly())?;
         for (ordinal, (origin, canonical)) in extract_ipc_rows(answer_rows(answer)?)?.into_iter().enumerate() {
-            let row_ordinal = u32::try_from(ordinal).map_err(|_| Invalid::Malformed.anomaly())?;
+            let row_ordinal = audit_step::wire_number(ordinal).ok_or_else(|| Invalid::Malformed.anomaly())?;
             owned_rows.push((answer_index, row_ordinal, origin, canonical));
         }
     }

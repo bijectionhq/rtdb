@@ -13,6 +13,10 @@ use crate::{
 use crate::key_walk::after_row;
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
 
+#[path = "series_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_step;
+
 pub mod range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
@@ -101,7 +105,9 @@ impl Seek for &IndexedTimeline {
 
 pub fn selects(query: &Query, place: &[u8], id: &[u8]) -> bool {
     let Shape::InstantSeries { ids, prefix, .. } = &query.shape else { return false };
-    query.predicate.admits_place(place) && prefix.as_ref().map_or_else(|| ids.contains(id), |p| id.starts_with(p))
+    let admitted = query.predicate.admits_place(place);
+    let prefix_match = prefix.as_ref().map(|p| id.starts_with(p));
+    series_step::selected_id(admitted, prefix_match, admitted && prefix.is_none() && ids.contains(id))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -135,12 +141,12 @@ fn candidate<'a, S: Seek>(
 
 fn visible(sample: &Sample, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
     place: &[u8], closed: impl Fn(&UnitDigest) -> bool) -> bool {
-    let label = visibility.map(|column| if column == PLACE { place } else { sample.label.as_slice() });
+    let label = visibility.map(|column| series_step::label(column == PLACE, place, sample.label.as_slice()));
     let admitted = access.admits(label);
     verdict::sees(verdict::Held {
         admitted,
         // The units of a withheld sample do not matter.
-        closed: admitted && sample.is_erased(closed),
+        closed: series_step::withheld_units(admitted.then(|| sample.is_erased(closed))),
         deadline: verdict::ends_at(sample.expires_micros, sample.expires_after_micros),
     }, time.0)
 }
@@ -298,27 +304,34 @@ pub fn select<S: Seek>(
 impl Selection {
     pub fn holds_at(&self, valid: ValidSelect, commit: Timestamp) -> bool {
         let ValidSelect::Present(t) = valid else { return true; };
-        !valid.before_present(commit.0)
-            && self.boundaries.values().all(|times| window::holds_until(t, window::around(times, t).1, commit.0))
+        let before = valid.before_present(commit.0);
+        series_step::holds(before, !before && self.boundaries.values().all(|times| {
+            window::holds_until(t, window::around(times, t).1, commit.0)
+        }))
     }
 
     /// On disagreement retain the first candidate for the refusal diagnostic.
     /// After equality, spans cannot add a transient winner and removing a
     /// committed winner cannot restore its version. Points may be purged puts.
     pub fn intersects(&self, query: &Query, edit: &crate::instant::Edit, agrees: bool) -> bool {
-        use crate::instant::{Edit, Op};
-        if edit.table != query.predicate.table || !selects(query, &edit.place, &edit.series_id) { return false; }
+        use crate::instant::Op;
+        if !series_step::edit_address(edit.table == query.predicate.table, selects(query, &edit.place, &edit.series_id)) { return false; }
         let Some((first, last)) = edit.op.extent() else { return false; };
-        if matches!(&edit.op, Op::Span { .. }) && agrees { return false; }
+        if !series_step::check_extent(matches!(&edit.op, Op::Span { .. }), agrees) { return false; }
+        let relevant = self.touches(query, edit, (first, last));
+        let masked = relevant && series_step::probe_mask(first, last)
+            && crate::instant::Edit::deciding(&query.staged.instant_series, &edit.table, &edit.place, &edit.series_id, first).is_some();
+        series_step::disturbs(relevant, first, last, masked)
+    }
+
+    fn touches(&self, query: &Query, edit: &crate::instant::Edit, extent: (i64, i64)) -> bool {
         // The dependency is contiguous before subtracting staged masks.
         let (back, ahead) = match query.predicate.valid {
             ValidSelect::All | ValidSelect::Overlaps(_) => (None, None),
             ValidSelect::At(t) | ValidSelect::Present(t) => self.boundaries.get(&(edit.place.clone(), edit.series_id.clone()))
                 .map_or((None, None), |times| window::around(times, t)),
         };
-        let relevant = window::dependency(query.predicate.valid, back, ahead).is_some_and(|depends| window::touches(depends, (first, last)));
-        relevant && (first != last
-            || Edit::deciding(&query.staged.instant_series, &edit.table, &edit.place, &edit.series_id, first).is_none())
+        window::dependency(query.predicate.valid, back, ahead).is_some_and(|depends| window::touches(depends, extent))
     }
 
     pub(super) fn page(self, query: &Query, cut: &SectionPageCut) -> Result<(Answer<AdapterRow>, AnswerErasure)> {
@@ -328,10 +341,10 @@ impl Selection {
         let mut writer = crate::Sha256Writer::new(Sha256::new());
         bincode::serialize_into(&mut writer, &binding).map_err(|_| cursor_error())?;
         let context = writer.finalize().to_vec();
-        if after.as_ref().is_some_and(|key| key.0.first() != Some(&Value::Binary(context.clone()))) {
+        if !series_step::cursor_matches(after.as_ref().map(|key| key.0.first() == Some(&Value::Binary(context.clone())))) {
             return Err(cursor_error());
         }
-        let resume = self.rows.last().filter(|_| self.more).map(|(row, _)| Keyset(vec![
+        let resume = series_step::resume_row(self.rows.last(), self.more).map(|(row, _)| Keyset(vec![
             Value::Binary(context), Value::Binary(row.place.clone()), Value::Binary(row.id.clone()), Value::Timestamp(row.valid.from),
         ]));
         Ok((Answer::Rows { rows: self.rows, resume }, self.erasure))

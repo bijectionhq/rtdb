@@ -29,6 +29,11 @@ use crate::common::{
     read_array,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ordered_step;
+
+use ordered_step::{Side, Undeclared};
+
 pub struct OrderedSpecCodec;
 
 impl IndexSpec for OrderedSpecCodec {
@@ -45,28 +50,33 @@ impl IndexSpec for OrderedSpecCodec {
         options: &BTreeMap<String, Value>,
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
-        if !(1..=16).contains(&columns.len())
-            || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
-            || columns
-                .iter()
-                .any(|col| col.is_empty() || (SystemColumn::is_reserved_name(col) && col != "_id"))
-        {
-            return Err(Anomaly::from_code(crate::errors::ordered::INVALID_COLUMNS, "An ordered index requires 1 to 16 distinct stored columns"));
+        let distinct = columns.iter().collect::<BTreeSet<_>>().len();
+        match ordered_step::undeclared(columns.len(), distinct, columns.iter().any(|name| is_not_stored(name)), partition_columns.len(), options.len()) {
+            None => Ok(ordered_step::current_spec()),
+            Some(refused) => Err(declaration_error(refused, options)),
         }
-        if !partition_columns.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::ordered::INVALID_PARTITION, "An ordered index does not support partition columns"));
-        }
-        if let Some((unknown, _)) = options.iter().next() {
-            return Err(Anomaly::from_code(crate::errors::ordered::UNKNOWN_OPTION, format!("Unknown ordered index option: {unknown}")));
-        }
-        Ok(vec![1])
     }
 
     fn render(&self, spec: &[u8]) -> Result<BTreeMap<String, String>> {
-        if spec != [1] {
+        if !ordered_step::is_current(spec) {
             return Err(Anomaly::from_code(crate::errors::ordered::INVALID_SPEC, "Malformed ordered index specification"));
         }
         Ok(BTreeMap::new())
+    }
+}
+
+fn is_not_stored(name: &str) -> bool {
+    ordered_step::is_not_stored(name.is_empty(), SystemColumn::is_reserved_name(name), name == "_id")
+}
+
+fn declaration_error(refused: Undeclared, options: &BTreeMap<String, Value>) -> Anomaly {
+    match refused {
+        Undeclared::Columns => Anomaly::from_code(crate::errors::ordered::INVALID_COLUMNS, "An ordered index requires 1 to 16 distinct stored columns"),
+        Undeclared::Partition => Anomaly::from_code(crate::errors::ordered::INVALID_PARTITION, "An ordered index does not support partition columns"),
+        Undeclared::Option => {
+            let unknown = options.keys().next().map_or("", String::as_str);
+            Anomaly::from_code(crate::errors::ordered::UNKNOWN_OPTION, format!("Unknown ordered index option: {unknown}"))
+        }
     }
 }
 
@@ -84,6 +94,26 @@ pub struct OrderedBound {
     bound: Fixed<Atom>,
 }
 
+impl OrderedBound {
+    fn decode(bytes: &mut &[u8]) -> Result<Self> {
+        let op = comparison_of(read_array(bytes)?)?;
+        let family = Family::of_code(read_array(bytes)?).ok_or_else(invalid_claim)?;
+        let bound = decode_fixed(bytes, KeyCodec::decode_atom)?;
+        Ok(Self { op, family, bound })
+    }
+}
+
+fn comparison_of(code: [u8; 1]) -> Result<Comparison> {
+    match code {
+        [0] => Ok(Comparison::Eq),
+        [1] => Ok(Comparison::Lt),
+        [2] => Ok(Comparison::LtEq),
+        [3] => Ok(Comparison::Gt),
+        [4] => Ok(Comparison::GtEq),
+        _ => Err(invalid_claim()),
+    }
+}
+
 impl OrderedClaimPayload {
     /// The number of comparisons takes one byte. A comparison left out narrows less, and the query checks it on every row.
     const MOST_BOUNDS: usize = u8::MAX as usize;
@@ -91,7 +121,7 @@ impl OrderedClaimPayload {
     fn of(bounds: impl Iterator<Item = OrderedBound>) -> Self { Self(bounds.take(Self::MOST_BOUNDS).collect()) }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = vec![self.0.len() as u8];
+        let mut out = vec![ordered_step::count_byte(self.0.len())];
         for OrderedBound { op, family, bound } in &self.0 {
             out.push(*op as u8);
             out.extend(family.code());
@@ -102,23 +132,8 @@ impl OrderedClaimPayload {
 
     pub fn decode(mut bytes: &[u8]) -> Result<Self> {
         let [count] = read_array::<1>(&mut bytes)?;
-        let bounds = (0..count).map(|_| {
-            let op = match read_array::<1>(&mut bytes)? {
-                [0] => Comparison::Eq,
-                [1] => Comparison::Lt,
-                [2] => Comparison::LtEq,
-                [3] => Comparison::Gt,
-                [4] => Comparison::GtEq,
-                _ => return Err(invalid_claim()),
-            };
-            let family = Family::of_code(read_array(&mut bytes)?).ok_or_else(invalid_claim)?;
-            let bound = decode_fixed(&mut bytes, KeyCodec::decode_atom)?;
-            Ok(OrderedBound { op, family, bound })
-        }).collect::<Result<_>>()?;
-        if !bytes.is_empty() {
-            return Err(invalid_claim());
-        }
-        Ok(Self(bounds))
+        let bounds = (0..count).map(|_| OrderedBound::decode(&mut bytes)).collect::<Result<_>>()?;
+        if ordered_step::ends_there(bytes.len()) { Ok(Self(bounds)) } else { Err(invalid_claim()) }
     }
 
     /// The comparisons whose ranges hold every row of the answer.
@@ -155,17 +170,32 @@ impl ClaimProvider for OrderedClaimProvider {
                 conjuncts(context.predicates).filter_map(|expr| extract_ordered_predicate(expr, lead, context)),
             );
             let payload = bounds.encode();
-            if let Some([first, ..]) = context.order_by
-                && let Expr::Column { id, .. } = &first.expr
-                && context.column_name(*id) == Some(lead.as_str())
-            {
+            let first = context.order_by.and_then(|order| order.first());
+            let (in_order, narrow) = ordered_step::claims(first.map(|first| is_column(&first.expr, lead, context)), bounds.0.len());
+            if in_order && let Some(first) = first {
                 claims.push(claim(declaration, ordered_shape(first), 12, payload.clone()));
             }
-            if !bounds.0.is_empty() {
+            if narrow {
                 claims.push(claim(declaration, ClaimShape::Narrow, 30, payload));
             }
         }
         claims
+    }
+}
+
+fn is_column(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> bool {
+    matches!(expr, Expr::Column { id, .. } if context.column_name(*id) == Some(column))
+}
+
+/// The comparison that one range of keys answers. No one range holds the values that differ from another.
+fn ranged(relation: Relation) -> Option<Comparison> {
+    match relation {
+        Relation::Eq => Some(Comparison::Eq),
+        Relation::Lt => Some(Comparison::Lt),
+        Relation::LtEq => Some(Comparison::LtEq),
+        Relation::Gt => Some(Comparison::Gt),
+        Relation::GtEq => Some(Comparison::GtEq),
+        Relation::NotEq => None,
     }
 }
 
@@ -174,37 +204,24 @@ fn extract_ordered_predicate(
     column: &str,
     context: &ClaimContext<'_>,
 ) -> Option<OrderedBound> {
-    match expr {
-        Expr::Binary { op, left, right } => {
-            // No one range holds the values that differ from another.
-            let compared = match op.relation()? {
-                Relation::Eq => Comparison::Eq,
-                Relation::Lt => Comparison::Lt,
-                Relation::LtEq => Comparison::LtEq,
-                Relation::Gt => Comparison::Gt,
-                Relation::GtEq => Comparison::GtEq,
-                Relation::NotEq => return None,
-            };
-            let (claim_op, data_type, rhs) = match (left.as_ref(), right.as_ref()) {
-                (Expr::Column { id, data_type }, other) if context.column_name(*id) == Some(column) => {
-                    (compared, data_type, other)
-                }
-                (other, Expr::Column { id, data_type }) if context.column_name(*id) == Some(column) => {
-                    (compared.mirrored(), data_type, other)
-                }
-                _ => return None,
-            };
-            let bound = fixed_operand(rhs, |value| Atom::of(value).filter(|atom| atom.borrowed().is_bound()))?;
-            // The codec orders families by tag, while SQL compares mixed numeric values.
-            let bound_family = match &bound {
-                Fixed::Literal(atom) => atom.family()?,
-                Fixed::Parameter(_) => family(&rhs.data_type())?,
-            };
-            (family(data_type)? == bound_family)
-                .then_some(OrderedBound { op: claim_op, family: bound_family, bound })
-        }
-        _ => None,
+    let Expr::Binary { op, left, right } = expr else { return None; };
+    let compared = ranged(op.relation()?)?;
+    match ordered_step::side(is_column(left, column, context), is_column(right, column, context)) {
+        Side::Left => ordered_bound(compared, left, right),
+        Side::Right => ordered_bound(compared.mirrored(), right, left),
+        Side::Neither => None,
     }
+}
+
+/// The bound that `other` puts on `column`, if both are of one family.
+fn ordered_bound(op: Comparison, column: &Expr, other: &Expr) -> Option<OrderedBound> {
+    let bound = fixed_operand(other, |value| Atom::of(value).filter(|atom| atom.borrowed().is_bound()))?;
+    // The codec orders families by tag, while SQL compares mixed numeric values.
+    let bound_family = match &bound {
+        Fixed::Literal(atom) => atom.family()?,
+        Fixed::Parameter(_) => family(&other.data_type())?,
+    };
+    (family(&column.data_type())? == bound_family).then_some(OrderedBound { op, family: bound_family, bound })
 }
 
 /// The stored keys at one place whose leading value answers every comparison.
@@ -263,7 +280,7 @@ fn ordered_answer<'a>(
     for entry in entries {
         check_cancellation()?;
         let key = section_lead(entry)?.to_order_key();
-        bounded &= key.is_some();
+        bounded = ordered_step::stays_ordered(bounded, key.is_some());
         candidates.insert(Iid(entry.version.iid), key.unwrap_or(OrderKey::Null), entry.key.len() as u64)?;
     }
     if bounded { Ok(candidates.finish()) } else { candidates.nominate() }

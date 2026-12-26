@@ -1,0 +1,94 @@
+//! Flight allocation bounds and ownership of the parameter schema.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn allocation(bytes: int) -> Option<usize> {
+    if 0 <= bytes <= usize::MAX { Some(bytes as usize) } else { None }
+}
+
+pub open spec fn field_charge(bytes: int) -> int { bytes * 64 + 4096 }
+
+pub open spec fn parameter_charge(bytes: int, schema: int) -> int { bytes * 4 + schema }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(left + right),
+))]
+pub(crate) fn sum(left: usize, right: usize) -> Option<usize> {
+    left.checked_add(right)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(value * factor),
+))]
+pub(crate) fn product(value: usize, factor: usize) -> Option<usize> {
+    value.checked_mul(factor)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(name + retained),
+))]
+pub(crate) fn field_size(name: usize, retained: usize) -> Option<usize> {
+    sum(name, retained)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(field_charge(field as int)),
+))]
+pub(crate) fn field_space(field: usize) -> Option<usize> {
+    match product(field, 64) {
+        Some(bytes) => sum(bytes, 4096),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(prior + field_charge(field as int)),
+))]
+pub(crate) fn schema_with_field(prior: usize, field: usize) -> Option<usize> {
+    match field_space(field) {
+        Some(space) => sum(prior, space),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == 8192,
+))]
+pub(crate) fn schema_base() -> usize {
+    8192
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(arrays * 4),
+))]
+pub(crate) fn array_space(arrays: usize) -> Option<usize> {
+    product(arrays, 4)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(expanded + schema),
+))]
+pub(crate) fn stream_space(expanded: usize, schema: usize) -> Option<usize> {
+    sum(expanded, schema)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (columns > 0),
+))]
+pub(crate) fn writes_parameters(columns: usize) -> bool {
+    columns != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!adapted && !owns),
+))]
+pub(crate) fn needs_schema_owner(adapted: bool, owns: bool) -> bool {
+    !adapted && !owns
+}

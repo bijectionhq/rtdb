@@ -6,6 +6,9 @@
 
 #![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod digest_step;
+
 pub mod algebra;
 pub mod bound;
 pub mod client_write;
@@ -103,9 +106,9 @@ impl Sha256Writer {
     #[allow(clippy::indexing_slicing, reason = "`len` counts bytes that `write` copied into `buf`.")]
     fn drain(&mut self) {
         use sha2::Digest as _;
-        if self.len != 0 {
-            self.digest.update(&self.buf[..self.len]);
-            self.len = 0;
+        if let Some(count) = digest_step::drain_prefix(self.len) {
+            self.digest.update(&self.buf[..count]);
+            self.len = digest_step::remaining(self.len, count);
         }
     }
 
@@ -124,17 +127,19 @@ impl Sha256Writer {
 
 impl std::io::Write for Sha256Writer {
     #[inline]
+    #[allow(clippy::indexing_slicing, reason = "The write plan bounds the copy range by the buffer capacity.")]
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         use sha2::Digest as _;
-        let avail = self.buf.len() - self.len;
-        if bytes.len() > avail { self.drain(); }
-        if let Some(free) = self.buf.get_mut(self.len..self.len + bytes.len()) {
-            free.copy_from_slice(bytes);
-            self.len += bytes.len();
+        let (drain, range) = digest_step::write_plan(self.len, bytes.len(), self.buf.len());
+        if drain { self.drain(); }
+        if let Some((start, end)) = range {
+            self.buf[start..end].copy_from_slice(bytes);
+            self.len = end;
+            Ok(digest_step::accepted(start, end))
         } else {
             self.digest.update(bytes);
+            Ok(bytes.len())
         }
-        Ok(bytes.len())
     }
 
     #[inline]

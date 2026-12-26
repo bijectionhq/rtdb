@@ -1,0 +1,96 @@
+//! Page admission, distinct spill pressure and UNNEST inventory accounting.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn estimates(seen: usize, rows: usize) -> bool {
+    seen > 0 || rows >= 128
+}
+
+pub open spec fn spills(batch: usize, keys: usize, limit: usize) -> bool {
+    limit < usize::MAX && batch as int + keys > limit
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> offset > 0,
+))]
+pub(crate) fn skip_pages(offset: u64) -> bool {
+    offset != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> rows > 0,
+))]
+pub(crate) fn nonempty(rows: usize) -> bool {
+    rows != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> estimates(seen, rows),
+))]
+pub(crate) fn estimate_needed(seen: usize, rows: usize) -> bool {
+    seen > 0 || rows >= 128
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if seen as int * 192 > usize::MAX { usize::MAX } else { (seen * 192) as usize },
+))]
+pub(crate) fn seen_bytes(seen: usize) -> usize {
+    if seen > usize::MAX / 192 { usize::MAX } else { seen * 192 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> spills(batch, keys, limit),
+))]
+pub(crate) fn spill_required(batch: usize, keys: usize, limit: usize) -> bool {
+    limit < usize::MAX && (batch > limit || keys > limit - batch)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == limit / 2,
+))]
+pub(crate) fn side_budget(limit: usize) -> usize {
+    limit / 2
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if size as int + 512 <= usize::MAX { Some((size + 512) as usize) } else { None },
+))]
+pub(crate) fn field_charge(size: usize) -> Option<usize> {
+    if size <= usize::MAX - 512 { Some(size + 512) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count < usize::MAX,
+    ensures out == count as int + 1,
+))]
+pub(crate) fn child_number(count: usize) -> usize {
+    count + 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count == capacity,
+))]
+pub(crate) fn full(count: usize, capacity: usize) -> bool {
+    count == capacity
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if capacity == 0 { Some(1usize) } else if capacity as int * 2 <= usize::MAX { Some((capacity * 2) as usize) } else { None },
+))]
+pub(crate) fn next_capacity(capacity: usize) -> Option<usize> {
+    if capacity == 0 { Some(1) } else if capacity <= usize::MAX / 2 { Some(capacity * 2) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if bytes as int + 256 <= usize::MAX { Some((bytes + 256) as usize) } else { None },
+))]
+pub(crate) fn inventory_charge(bytes: usize) -> Option<usize> {
+    if bytes <= usize::MAX - 256 { Some(bytes + 256) } else { None }
+}

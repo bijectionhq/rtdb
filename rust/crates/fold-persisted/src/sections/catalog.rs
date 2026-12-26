@@ -48,6 +48,8 @@ impl Schema for RootCovered {
 
 mod root_fields;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod catalog_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -66,7 +68,8 @@ pub struct CatalogPublish(pub PublishRecord);
 
 fn cold_commitment(wire: &catalog_pb::Publication) -> Option<Vec<u8>> {
     use sha2::{Digest as _, Sha256};
-    (wire.cold_replacement.is_some() || wire.cold_successor.is_some()).then(|| Sha256::digest(wire.encode_to_vec()).to_vec())
+    catalog_step::owes_commitment(wire.cold_replacement.is_some(), wire.cold_successor.is_some())
+        .then(|| Sha256::digest(wire.encode_to_vec()).to_vec())
 }
 
 impl Schema for CatalogPublish {
@@ -107,7 +110,7 @@ impl RootPublish {
         if !crate::catalog::readback::representable(self.0.through.0) {
             return Err(invalid("Root publish cut exceeds the top-page name space"));
         }
-        if self.0.writer_history_floor > self.0.frontier.0 {
+        if !catalog_step::covers_floor(self.0.writer_history_floor, self.0.frontier.0) {
             return Err(invalid("Root publish writer history floor exceeds its covered version"));
         }
         Ok(root_fields::root_message(RootRow {
@@ -160,7 +163,7 @@ impl TryFrom<proto::RootPublish> for RootPublish {
         // The floor is a version, as the frontier is. The versions of an imported or forked line run ahead of its positions.
         let frontier = root_fields::covered_version(through, frontier)
             .ok_or_else(|| invalid("Root publish repeats its covered position as its frontier"))?;
-        if writer_history_floor > frontier {
+        if !catalog_step::covers_floor(writer_history_floor, frontier) {
             return Err(invalid("Root publish writer history floor exceeds its covered version"));
         }
         Ok(Self(KernelRootPublish {
@@ -223,7 +226,7 @@ impl Schema for SketchesDropped {
     const ID: SchemaId = SKETCHES_DROPPED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        if self.tables.is_empty() {
+        if !catalog_step::drops_some(self.tables.len()) {
             return Err(invalid("A sketch drop names no table"));
         }
         let tables: Vec<_> = self.tables.iter().map(|table| (table.oid, table.through)).collect();
@@ -232,7 +235,7 @@ impl Schema for SketchesDropped {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let tables = read_many(bytes).map_err(unread)?;
-        if tables.is_empty() {
+        if !catalog_step::drops_some(tables.len()) {
             return Err(invalid("A sketch drop names no table"));
         }
         Ok(Self { tables: tables.into_iter().map(|(oid, through)| DroppedSketches { oid, through }).collect() })

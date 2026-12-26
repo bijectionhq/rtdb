@@ -1,0 +1,12 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/host/src/handle/handle_step.rs"]
+mod handle_step;
+#[path = "../../../rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs"]
+mod anomaly_step;
+#[path = "../../../rust/crates/erasure/src/passes/collector/collector_step.rs"]
+mod collector_step;
+
+mod laws;
+
+fn main() {}

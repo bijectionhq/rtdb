@@ -34,8 +34,17 @@ use super::Retention;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placing;
 use placing::{Placing, fenced_until, judge, latest_freed};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod register_step;
+use register_step::Receipt;
 
 impl DbHead {
+    /// The greater of the folded witnessed lower bound and `fetched`, one that the caller fetched itself.
+    fn furthest_lower(&self, fetched: Option<WitnessedLower>) -> Option<WitnessedLower> {
+        let folded = self.witnessed_lower();
+        if register_step::is_further(folded.map(WitnessedLower::as_micros), fetched.map(WitnessedLower::as_micros)) { fetched } else { folded }
+    }
+
     /// The pin `name`, while it holds.
     pub fn pin(&self, name: &str) -> Option<HistoryPinState> {
         self.index.retention.pins.get(name).copied().filter(|pin| pin.holds(self.witnessed_lower()))
@@ -43,7 +52,8 @@ impl DbHead {
 
     /// The lowest time any pin still holds, which the history floor and the compaction horizon stay at or below.
     pub fn oldest_pin(&self) -> Option<Timestamp> {
-        self.index.retention.pins.values().filter(|pin| pin.holds(self.witnessed_lower())).map(|pin| pin.time).min()
+        self.index.retention.pins.values().filter(|pin| pin.holds(self.witnessed_lower()))
+            .fold(None, |oldest, pin| Some(register_step::oldest_time(oldest, pin.time.0))).map(Timestamp)
     }
 
     /// The pins that still hold, by name.
@@ -54,7 +64,7 @@ impl DbHead {
     /// The pin register as an operator reads it (`ReadPinRegister`): each class's budget and its live members, and each
     /// asked quota account's, judged as [`Self::live_pins`] judges ([`PinRegister::read`]).
     pub fn pin_register(&self, asked: &[PinAccountAsked], witnessed: Option<WitnessedLower>) -> PinRegister {
-        PinRegister::read(self.index.limits.pins, &self.index.retention.pins, asked, self.witnessed_lower().max(witnessed))
+        PinRegister::read(self.index.limits.pins, &self.index.retention.pins, asked, self.furthest_lower(witnessed))
     }
 
     /// This head after the receipt of the transaction keyed `transaction_key` settled the pins it arms: a refusal frees
@@ -64,30 +74,34 @@ impl DbHead {
     /// of the log has both. The fence of a request whose refusal freed no placement is not kept, so that case is not seen here.
     pub fn settle_pins(&self, transaction_key: &[u8], committed: bool) -> Result<Self> {
         let request = settling_key(transaction_key);
-        if committed && self.request_refused(&request, None) {
-            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER,
-                "A transaction committed after the history pins armed on it were settled as its refusal"));
+        match register_step::receipt(committed, self.request_refused(&request, None), self.arms(&request)) {
+            Receipt::Contradicts => Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER,
+                "A transaction committed after the history pins armed on it were settled as its refusal")),
+            Receipt::Unchanged => Ok(self.clone()),
+            Receipt::Settles => {
+                let mut head = self.clone();
+                std::sync::Arc::make_mut(&mut head.index).retention.settle_pins(&request, committed);
+                Ok(head)
+            }
         }
-        if !self.index.retention.pins.values().any(|pin| pin.settling.is_some_and(|settling| settling.request == request)) {
-            return Ok(self.clone());
-        }
-        let mut head = self.clone();
-        std::sync::Arc::make_mut(&mut head.index).retention.settle_pins(&request, committed);
-        Ok(head)
+    }
+
+    /// Whether a pin is armed on `request`, on either receipt.
+    fn arms(&self, request: &[u8; 32]) -> bool {
+        self.index.retention.pins.values().any(|pin| register_step::is_armed(pin.settling.map(|arm| arm.names(request))))
     }
 
     /// Whether a pin arms a settlement on the transaction keyed `transaction_key`: what a definite refusal of that
     /// transaction with no receipt must settle by a logged `HistoryPinRequestRefused`.
     pub fn arms_pins(&self, transaction_key: &[u8]) -> bool {
-        let request = settling_key(transaction_key);
-        self.index.retention.pins.values().any(|pin| pin.settling.is_some_and(|settling| settling.request == request))
+        self.arms(&settling_key(transaction_key))
     }
 
     /// Whether a live placement is armed on the refusal of the transaction keyed `transaction_key`: what its definite
     /// refusal would free and fence.
     pub fn arms_placements(&self, transaction_key: &[u8]) -> bool {
         let request = settling_key(transaction_key);
-        self.pins().any(|(_, pin)| pin.settling.is_some_and(|settling| settling.places_for(&request)))
+        self.pins().any(|(_, pin)| register_step::is_armed(pin.settling.map(|arm| arm.places_for(&request))))
     }
 
     /// The earliest fence among the pins armed on the transaction keyed `transaction_key`: a fresh attempt under that key
@@ -96,7 +110,9 @@ impl DbHead {
     pub fn arm_fence(&self, transaction_key: &[u8]) -> Option<rtdb_history::history_pin::PinSettling> {
         let request = settling_key(transaction_key);
         self.index.retention.pins.values().filter_map(|pin| pin.settling).filter(|settling| settling.names(&request))
-            .min_by_key(|settling| settling.fence)
+            .fold(None, |first: Option<PinSettling>, arm| {
+                if register_step::is_earlier_fence(first.map(|first| first.fence.0), arm.fence.0) { Some(arm) } else { first }
+            })
     }
 
     /// The keeper witness below which a record that places or renews the pin `name` folds as this head judges it
@@ -105,7 +121,7 @@ impl DbHead {
         let held = self.pin(name);
         let own = settling.into_iter().chain(held.and_then(|held| held.settling));
         let siblings = self.pins().filter_map(|(_, pin)| pin.settling)
-            .filter(|arm| settling.is_some_and(|asked| arm.names(&asked.request)));
+            .filter(|arm| register_step::is_armed(settling.map(|asked| arm.names(&asked.request))));
         placement_stands_until(expires, held, own.chain(siblings).map(|arm| arm.fence))
     }
 
@@ -120,20 +136,20 @@ impl DbHead {
     /// Whether a settling request digest `request` is fenced by a definite refusal at the folded witnessed lower bound
     /// or `witnessed`.
     pub fn request_refused(&self, request: &[u8; 32], witnessed: Option<WitnessedLower>) -> bool {
-        self.index.retention.is_request_refused(request, self.witnessed_lower().max(witnessed))
+        self.index.retention.is_request_refused(request, self.furthest_lower(witnessed))
     }
 
     /// Whether `name` was closed before its acquire folded (`[close, acquire]`) and its tombstone still holds at the
     /// folded witnessed lower bound or `witnessed`.
     pub fn pin_closed(&self, name: &str, witnessed: Option<WitnessedLower>) -> bool {
-        self.index.retention.is_closed(name, self.witnessed_lower().max(witnessed))
+        self.index.retention.is_closed(name, self.furthest_lower(witnessed))
     }
 
     /// The pins that still hold by name, judged against the greater of the folded witnessed lower bound and `witnessed`,
     /// a keeper-witnessed lower bound on now the caller fetched itself (never a node's clock), though nothing folded it.
     /// Every decision on retention reads these.
     pub fn live_pins(&self, witnessed: Option<WitnessedLower>) -> impl Iterator<Item = (&String, HistoryPinState)> + '_ {
-        let lo = self.witnessed_lower().max(witnessed);
+        let lo = self.furthest_lower(witnessed);
         self.index.retention.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
     }
 }
@@ -144,7 +160,7 @@ impl Retention {
     }
 
     pub(crate) fn is_request_refused(&self, request: &[u8; 32], witnessed_lo: Option<WitnessedLower>) -> bool {
-        self.refused.get(request).is_some_and(|until| !rtdb_value::lapse::lapsed(*until, witnessed_lo))
+        register_step::stays_fenced(self.refused.get(request).map(|until| rtdb_value::lapse::lapsed(*until, witnessed_lo)))
     }
 
     pub(crate) fn apply_cursor_pin(
@@ -234,9 +250,9 @@ impl Retention {
     }
 
     pub(crate) fn release_pin(&mut self, name: &str, witnessed_lo: Option<WitnessedLower>) {
-        let was_live = self.pins.get(name).is_some_and(|pin| pin.holds(witnessed_lo));
+        let live = self.pins.get(name).map(|pin| pin.holds(witnessed_lo));
         self.pins.remove(name);
-        if !was_live {
+        if register_step::closes_name(live) {
             self.closed.close(name, witnessed_lo);
         }
         self.expire_pins(witnessed_lo);

@@ -17,6 +17,10 @@
 //! A re-expression maps each edge's positions and subdivides the edge until
 //! the target edge between mapped positions stays within the bound of the
 //! mapped source edge, sampled at its quarter points.
+#[path = "offset_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod offset_step;
+
 use serde_json::{
     json,
     Value,
@@ -62,8 +66,6 @@ fn refused(message: impl std::fmt::Display) -> GeometryRefusal {
 
 /// The most vertices a buffer spends on a full turn.
 const MAX_TURN: usize = 4096;
-/// The most stations a buffer spends along one edge.
-const MAX_STATIONS: usize = 1 << 16;
 
 /// The position `metres` from `p` at `azimuth` degrees (clockwise from
 /// north, or from +y): along the geodesic in WGS84 and on a sphere frame,
@@ -155,36 +157,7 @@ fn stadium(space: &GeometrySpace, piece: (Pos, Pos), radius: f64, turn: usize, s
             ring.push(offset(space, a, -(j as f64) * step, radius));
         }
     } else {
-        let half = turn.div_ceil(2);
-        work.charge(stations.saturating_mul(4).saturating_add(turn))?;
-        work.allocate(stations.saturating_add(half).saturating_mul(48))?;
-        let (_, start_azimuth, end_azimuth) = towards(space, a, b);
-        let stops: Vec<(Pos, f64)> = (0..=stations)
-            .map(|i| {
-                if i == 0 {
-                    (a, start_azimuth)
-                } else if i == stations {
-                    (b, end_azimuth)
-                } else {
-                    let p = crate::generator::along(space, piece, i as f64 / stations as f64);
-                    (p, towards(space, p, b).1)
-                }
-            })
-            .collect();
-        // Right side forward, the cap round b, the left side back, the cap
-        // round a: decreasing azimuth turns counterclockwise.
-        for &(p, azimuth) in &stops {
-            ring.push(offset(space, p, azimuth + 90.0, radius));
-        }
-        for j in 1..half {
-            ring.push(offset(space, b, end_azimuth + 90.0 - 180.0 * j as f64 / half as f64, radius));
-        }
-        for &(p, azimuth) in stops.iter().rev() {
-            ring.push(offset(space, p, azimuth - 90.0, radius));
-        }
-        for j in 1..half {
-            ring.push(offset(space, a, start_azimuth - 90.0 - 180.0 * j as f64 / half as f64, radius));
-        }
+        edge_stadium(space, piece, radius, turn, stations, work, &mut ring)?;
     }
     if !ring.iter().flatten().all(|x| x.is_finite()) {
         return Err(refused("a buffer leaves the numerical domain"));
@@ -192,6 +165,41 @@ fn stadium(space: &GeometrySpace, piece: (Pos, Pos), radius: f64, turn: usize, s
     ring.dedup_by(|x, y| overlay::key(&space.frame, *x) == overlay::key(&space.frame, *y));
     ring.extend(ring.first().copied());
     Ok(ring)
+}
+
+fn edge_stadium(
+    space: &GeometrySpace, piece: (Pos, Pos), radius: f64, turn: usize, stations: usize, work: &mut GeometryWork, ring: &mut Vec<Pos>,
+) -> Result<(), GeometryRefusal> {
+    let (a, b) = piece;
+    let half = offset_step::cap_steps(turn);
+    work.charge(offset_step::edge_work(stations, turn))?;
+    work.allocate(offset_step::edge_bytes(stations, half))?;
+    let (_, start_azimuth, end_azimuth) = towards(space, a, b);
+    let stops: Vec<(Pos, f64)> = (0..=stations)
+        .map(|i| match offset_step::station_end(i, stations) {
+            Some(false) => (a, start_azimuth),
+            Some(true) => (b, end_azimuth),
+            None => {
+                let p = crate::generator::along(space, piece, i as f64 / stations as f64);
+                (p, towards(space, p, b).1)
+            }
+        })
+        .collect();
+    // Right side forward, the cap round b, the left side back, the cap
+    // round a: decreasing azimuth turns counterclockwise.
+    for &(p, azimuth) in &stops {
+        ring.push(offset(space, p, azimuth + 90.0, radius));
+    }
+    for j in 1..half {
+        ring.push(offset(space, b, end_azimuth + 90.0 - 180.0 * j as f64 / half as f64, radius));
+    }
+    for &(p, azimuth) in stops.iter().rev() {
+        ring.push(offset(space, p, azimuth - 90.0, radius));
+    }
+    for j in 1..half {
+        ring.push(offset(space, a, start_azimuth - 90.0 - 180.0 * j as f64 / half as f64, radius));
+    }
+    Ok(())
 }
 
 /// The pieces of a value a buffer offsets: its points, and the edges of its
@@ -207,14 +215,12 @@ fn pieces(geometry: &Geometry) -> Vec<(Pos, Pos)> {
     }
     for line in geometry.lines() {
         out.extend(line.windows(2).map(|w| (w[0], w[1])));
-        if line.len() == 1 {
+        if offset_step::singleton(line.len()) {
             out.push((line[0], line[0]));
         }
     }
-    for polygon in geometry.polygons() {
-        for ring in polygon {
-            out.extend(ring.windows(2).map(|w| (w[0], w[1])));
-        }
+    for ring in geometry.polygons().into_iter().flatten() {
+        out.extend(ring.windows(2).map(|w| (w[0], w[1])));
     }
     out
 }
@@ -226,10 +232,10 @@ fn pieces(geometry: &Geometry) -> Vec<(Pos, Pos)> {
 /// exact stadia and the operand's areas is the exact buffer), so every chord
 /// is created, dissolved or not.
 pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: f64, side: Side, work: &mut GeometryWork) -> Result<(Geometry, f64, overlay::Created), GeometryRefusal> {
-    if !(metres.is_finite() && metres >= 0.0) {
+    if !offset_step::valid_distance(metres.is_finite(), metres >= 0.0) {
         return Err(refused("a buffer distance is finite and non-negative metres"));
     }
-    if metres == 0.0 || of.is_empty() {
+    if offset_step::unchanged(metres == 0.0, of.is_empty()) {
         // The closed value is its own zero buffer.
         return Ok((of.clone(), 0.0, overlay::Created::default()));
     }
@@ -239,64 +245,12 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
     if budget <= 0.0 {
         return Err(bound_refusal("a buffer of a positive distance is curved; it needs a positive deviation bound"));
     }
-    // Half the bound to the chords' sag; the rest to measurement.
-    let sag = (budget / 2.0).min(metres);
-    let turn = if sag >= metres {
-        8
-    } else {
-        let needed = core::f64::consts::PI / libm::acos(1.0 - sag / metres);
-        if !(needed.is_finite() && needed <= MAX_TURN as f64) {
-            return Err(bound_refusal(format!("a buffer of {metres} m within {budget} m needs more than {MAX_TURN} vertices a turn")));
-        }
-        (needed.ceil() as usize).max(8)
-    };
-    // The side holds by more than any crossing's rounding.
-    let margin = (1e-6_f64).min(metres * 1e-3).min(budget / 4.0);
-    let base = match side {
-        Side::Inner => metres - margin,
-        Side::Nearest => metres,
-        Side::Outer => metres / libm::cos(core::f64::consts::PI / turn as f64) + margin,
-    };
-    let earth = space.frame.sphere_radius_m().unwrap_or(crate::geodesy::SEMI_MAJOR_AXIS_METRES);
+    let sampling = Sampling::new(space, metres, budget, side)?;
     let mut components = Vec::new();
     let mut deviation = 0.0_f64;
     let mut created = overlay::Created::default();
     for piece in pieces(of) {
-        let (length, ..) = towards(space, piece.0, piece.1);
-        let reach = earth * libm::sqrt(8.0 * sag / base.max(sag));
-        let mut stations = ((length / reach).ceil() as usize).clamp(1, MAX_STATIONS);
-        let mut radius = base;
-        let mut settled = None;
-        for _ in 0..8 {
-            let ring = stadium(space, piece, radius, turn, stations, work)?;
-            let (least, most) = measure(space, &ring, piece, work)?;
-            let off = match side {
-                Side::Outer => most - metres,
-                Side::Inner => metres - least,
-                Side::Nearest => (most - metres).max(metres - least),
-            };
-            if off > budget {
-                if stations >= MAX_STATIONS {
-                    break;
-                }
-                stations = (stations * 4).min(MAX_STATIONS);
-                continue;
-            }
-            match side {
-                Side::Outer if least < metres + margin / 2.0 => radius += metres + margin - least,
-                Side::Inner if most > metres - margin / 2.0 => radius -= most - metres + margin,
-                _ => {
-                    settled = Some((ring, off));
-                    break;
-                },
-            }
-            if radius <= 0.0 {
-                break;
-            }
-        }
-        let Some((ring, off)) = settled else {
-            return Err(bound_refusal(format!("a buffer of {metres} m does not meet the bound of {budget} m on its side")));
-        };
+        let (ring, off) = sampling.settle(space, piece, work)?;
         deviation = deviation.max(off);
         work.allocate(ring.len().saturating_mul(std::mem::size_of::<(Pos, Pos)>()))?;
         created.pieces.extend(ring.windows(2).map(|w| (w[0], w[1])));
@@ -305,6 +259,94 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
     for polygon in of.polygons() {
         components.push(overlay::construct(space, json!({ "type": "Polygon", "coordinates": polygon }), work)?);
     }
+    dissolve(space, &components, side, sampling.margin, deviation, created, work)
+}
+
+fn buffer_turn(sag: f64, metres: f64, budget: f64) -> Result<usize, GeometryRefusal> {
+    let turn = if sag >= metres {
+        8
+    } else {
+        let needed = core::f64::consts::PI / libm::acos(1.0 - sag / metres);
+        if !(needed.is_finite() && needed <= MAX_TURN as f64) {
+            return Err(bound_refusal(format!("a buffer of {metres} m within {budget} m needs more than {MAX_TURN} vertices a turn")));
+        }
+        offset_step::turn_size(needed.ceil() as usize)
+    };
+    Ok(turn)
+}
+
+struct Sampling {
+    earth: f64,
+    sag: f64,
+    base: f64,
+    margin: f64,
+    side: Side,
+    metres: f64,
+    budget: f64,
+    turn: usize,
+}
+
+impl Sampling {
+    fn new(space: &GeometrySpace, metres: f64, budget: f64, side: Side) -> Result<Self, GeometryRefusal> {
+        // Half the bound to the chords' sag; the rest to measurement.
+        let sag = (budget / 2.0).min(metres);
+        let turn = buffer_turn(sag, metres, budget)?;
+        // The side holds by more than any crossing's rounding.
+        let margin = (1e-6_f64).min(metres * 1e-3).min(budget / 4.0);
+        let base = match side {
+            Side::Inner => metres - margin,
+            Side::Nearest => metres,
+            Side::Outer => metres / libm::cos(core::f64::consts::PI / turn as f64) + margin,
+        };
+        let earth = space.frame.sphere_radius_m().unwrap_or(crate::geodesy::SEMI_MAJOR_AXIS_METRES);
+        Ok(Self { earth, sag, base, margin, side, metres, budget, turn })
+    }
+
+    fn settle(&self, space: &GeometrySpace, piece: (Pos, Pos), work: &mut GeometryWork) -> Result<(Vec<Pos>, f64), GeometryRefusal> {
+        let Self { earth, sag, base, metres, budget, turn, .. } = *self;
+        let (length, ..) = towards(space, piece.0, piece.1);
+        let reach = earth * libm::sqrt(8.0 * sag / base.max(sag));
+        let mut stations = offset_step::station_count((length / reach).ceil() as usize);
+        let mut radius = base;
+        for _ in 0..8 {
+            let ring = stadium(space, piece, radius, turn, stations, work)?;
+            let (least, most) = measure(space, &ring, piece, work)?;
+            let off = self.deviation(least, most);
+            if off > budget {
+                let Some(next) = offset_step::refine(stations) else { break };
+                stations = next;
+                continue;
+            }
+            let Some(adjusted) = self.adjust(radius, least, most) else { return Ok((ring, off)) };
+            radius = adjusted;
+            if radius <= 0.0 {
+                break;
+            }
+        }
+        Err(bound_refusal(format!("a buffer of {metres} m does not meet the bound of {budget} m on its side")))
+    }
+
+    fn deviation(&self, least: f64, most: f64) -> f64 {
+        match self.side {
+            Side::Outer => most - self.metres,
+            Side::Inner => self.metres - least,
+            Side::Nearest => (most - self.metres).max(self.metres - least),
+        }
+    }
+
+    fn adjust(&self, radius: f64, least: f64, most: f64) -> Option<f64> {
+        let Self { side, metres, margin, .. } = *self;
+        match side {
+            Side::Outer if least < metres + margin / 2.0 => Some(radius + (metres + margin - least)),
+            Side::Inner if most > metres - margin / 2.0 => Some(radius - (most - metres + margin)),
+            _ => None,
+        }
+    }
+}
+
+fn dissolve(
+    space: &GeometrySpace, components: &[Geometry], side: Side, margin: f64, deviation: f64, created: overlay::Created, work: &mut GeometryWork,
+) -> Result<(Geometry, f64, overlay::Created), GeometryRefusal> {
     // Dissolve: the exposed boundary of the union, rings reassembled.
     let members: Vec<&Geometry> = components.iter().collect();
     let mut found = Vec::new();
@@ -330,7 +372,7 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
     // A dissolve that rounds a piece away stays within the stadia's chords.
     let mut collapsed = false;
     let rings = overlay::rings(&space.frame, found, &mut rounding, &mut collapsed, work)?;
-    if side != Side::Nearest && rounding > margin / 2.0 {
+    if offset_step::rounding_refused(side == Side::Nearest, rounding > margin / 2.0) {
         return Err(bound_refusal("the buffer's crossings round past its side's margin"));
     }
     let polygons = overlay::polygons(space, rings, &mut collapsed, work)?;
@@ -359,7 +401,7 @@ pub(crate) fn reexpress(
     numeric_m: f64,
     work: &mut GeometryWork,
 ) -> Result<(Geometry, f64), GeometryRefusal> {
-    if !source.is_ground() || !target.is_ground() {
+    if !offset_step::ground_map(source.is_ground(), target.is_ground()) {
         return Err(crate::unsupported_space("a re-expression is defined on XY positions"));
     }
     let json: Value = serde_json::from_str(&of.js_json()).map_err(crate::invalid)?;
@@ -384,48 +426,58 @@ fn position(value: &Value) -> Result<Pos, GeometryRefusal> {
 fn walk(source: &GeometrySpace, target: &GeometrySpace, value: &Value, map: &mut Map<'_>, budget: f64, deviation: &mut f64, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
     let kind = value.get("type").and_then(Value::as_str).unwrap_or_default();
     let coordinates = value.get("coordinates").cloned().unwrap_or(Value::Null);
-    let positions = |list: &Value| -> Result<Vec<Pos>, GeometryRefusal> {
-        list.as_array().map_or(Ok(Vec::new()), |items| items.iter().map(position).collect())
-    };
     Ok(match kind {
-        "GeometryCollection" => {
-            let members = value.get("geometries").and_then(Value::as_array).cloned().unwrap_or_default();
-            let mut out = Vec::with_capacity(members.len());
-            for member in &members {
-                out.push(walk(source, target, member, map, budget, deviation, work)?);
-            }
-            json!({ "type": kind, "geometries": out })
-        },
-        "Point" => {
-            if coordinates.as_array().is_none_or(Vec::is_empty) {
-                value.clone()
-            } else {
-                json!({ "type": kind, "coordinates": map(position(&coordinates)?, work)? })
-            }
-        },
-        "MultiPoint" => {
-            let mut out = Vec::new();
-            for p in positions(&coordinates)? {
-                out.push(map(p, work)?);
-            }
-            json!({ "type": kind, "coordinates": out })
-        },
-        "LineString" => json!({ "type": kind, "coordinates": line(source, target, &positions(&coordinates)?, map, budget, deviation, work)? }),
+        "GeometryCollection" => mapped_collection(source, target, value, map, budget, deviation, work)?,
+        "Point" | "MultiPoint" => mapped_points(kind, value, &coordinates, map, work)?,
+        _ => mapped_lines(kind, &coordinates, |part| line(source, target, &positions(part)?, map, budget, deviation, work))?,
+    })
+}
+
+fn mapped_collection(
+    source: &GeometrySpace, target: &GeometrySpace, value: &Value, map: &mut Map<'_>, budget: f64,
+    deviation: &mut f64, work: &mut GeometryWork,
+) -> Result<Value, GeometryRefusal> {
+    let members = value.get("geometries").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut out = Vec::with_capacity(members.len());
+    for member in &members {
+        out.push(walk(source, target, member, map, budget, deviation, work)?);
+    }
+    Ok(json!({ "type": "GeometryCollection", "geometries": out }))
+}
+
+fn positions(list: &Value) -> Result<Vec<Pos>, GeometryRefusal> {
+    list.as_array().map_or(Ok(Vec::new()), |items| items.iter().map(position).collect())
+}
+
+fn mapped_points(kind: &str, value: &Value, coordinates: &Value, map: &mut Map<'_>, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
+    if kind == "Point" {
+        if coordinates.as_array().is_none_or(Vec::is_empty) { return Ok(value.clone()); }
+        return Ok(json!({ "type": kind, "coordinates": map(position(coordinates)?, work)? }));
+    }
+    let mut out = Vec::new();
+    for p in positions(coordinates)? {
+        out.push(map(p, work)?);
+    }
+    Ok(json!({ "type": kind, "coordinates": out }))
+}
+
+fn parts(value: &Value) -> &[Value] {
+    value.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn mapped_lines(
+    kind: &str, coordinates: &Value, mut mapped: impl FnMut(&Value) -> Result<Vec<Pos>, GeometryRefusal>,
+) -> Result<Value, GeometryRefusal> {
+    Ok(match kind {
+        "LineString" => json!({ "type": kind, "coordinates": mapped(coordinates)? }),
         "MultiLineString" | "Polygon" => {
-            let mut out = Vec::new();
-            for part in coordinates.as_array().cloned().unwrap_or_default() {
-                out.push(line(source, target, &positions(&part)?, map, budget, deviation, work)?);
-            }
+            let out = parts(coordinates).iter().map(&mut mapped).collect::<Result<Vec<_>, _>>()?;
             json!({ "type": kind, "coordinates": out })
         },
         "MultiPolygon" => {
             let mut out = Vec::new();
-            for polygon in coordinates.as_array().cloned().unwrap_or_default() {
-                let mut rings = Vec::new();
-                for ring in polygon.as_array().cloned().unwrap_or_default() {
-                    rings.push(line(source, target, &positions(&ring)?, map, budget, deviation, work)?);
-                }
-                out.push(rings);
+            for polygon in parts(coordinates) {
+                out.push(parts(polygon).iter().map(&mut mapped).collect::<Result<Vec<_>, _>>()?);
             }
             json!({ "type": kind, "coordinates": out })
         },
@@ -447,32 +499,41 @@ fn line(source: &GeometrySpace, target: &GeometrySpace, positions: &[Pos], map: 
         let Some(&start) = out.last() else {
             return Err(refused("a line has no first position"));
         };
-        let mut stack = vec![(0.0_f64, start, 1.0_f64, end, 0u32)];
-        let mut emitted = Vec::new();
-        while let Some((t0, p0, t1, p1, depth)) = stack.pop() {
-            work.charge(8)?;
-            let mut worst = 0.0_f64;
-            let mut middle = p0;
-            for (i, t) in [0.25, 0.5, 0.75].into_iter().enumerate() {
-                let s = t0 + (t1 - t0) * t;
-                let image = map(crate::generator::along(source, edge, s), work)?;
-                if i == 1 {
-                    middle = image;
-                }
-                worst = worst.max(crate::predicates::space_segment_distance(target, (image, image), (p0, p1), f64::INFINITY, work)?);
-            }
-            if worst > budget / 2.0 && depth < 30 {
-                let tm = (t0 + t1) / 2.0;
-                // Later half first on the stack, so the earlier pops first.
-                stack.push((tm, middle, t1, p1, depth + 1));
-                stack.push((t0, p0, tm, middle, depth + 1));
-                continue;
-            }
-            *deviation = deviation.max(worst);
-            emitted.push(p1);
-        }
-        work.allocate(emitted.len().saturating_mul(16))?;
+        let emitted = mapped_edge(source, target, edge, (start, end), map, budget, deviation, work)?;
         out.extend(emitted);
     }
     Ok(out)
+}
+
+fn mapped_edge(
+    source: &GeometrySpace, target: &GeometrySpace, edge: (Pos, Pos), mapped: (Pos, Pos),
+    map: &mut Map<'_>, budget: f64, deviation: &mut f64, work: &mut GeometryWork,
+) -> Result<Vec<Pos>, GeometryRefusal> {
+    let (start, end) = mapped;
+    let mut stack = vec![(0.0_f64, start, 1.0_f64, end, 0u32)];
+    let mut emitted = Vec::new();
+    while let Some((t0, p0, t1, p1, depth)) = stack.pop() {
+        work.charge(8)?;
+        let mut worst = 0.0_f64;
+        let mut middle = p0;
+        for (i, t) in [0.25, 0.5, 0.75].into_iter().enumerate() {
+            let s = t0 + (t1 - t0) * t;
+            let image = map(crate::generator::along(source, edge, s), work)?;
+            if offset_step::middle_sample(i) {
+                middle = image;
+            }
+            worst = worst.max(crate::predicates::space_segment_distance(target, (image, image), (p0, p1), f64::INFINITY, work)?);
+        }
+        if let Some(next) = offset_step::next_depth(worst > budget / 2.0, depth) {
+            let tm = (t0 + t1) / 2.0;
+            // Later half first on the stack, so the earlier pops first.
+            stack.push((tm, middle, t1, p1, next));
+            stack.push((t0, p0, tm, middle, next));
+            continue;
+        }
+        *deviation = deviation.max(worst);
+        emitted.push(p1);
+    }
+    work.allocate(emitted.len().saturating_mul(16))?;
+    Ok(emitted)
 }

@@ -2,6 +2,11 @@
 //! before the seal that won its seat: while the database is suspended it commits nothing but an erase, and admits no
 //! call bound to a writer epoch; a call naming an epoch a resume retired is `Gone`.
 
+#[path = "suspension_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod suspension_step;
+use suspension_step as step;
+
 use logkeeper_contract::Lsn;
 use super::grant::WriterAdmission;
 use rtdb_format::log_record::ContinuingRecord as Record;
@@ -30,14 +35,18 @@ impl WriterCore {
         !LAPSES_COUNT_AS_ERASURE_EVERYWHERE && self.is_suspended()
     }
 
-    pub(super) fn is_suspended(&self) -> bool { self.admission().is_suspended() }
+    pub(super) fn is_suspended(&self) -> bool { step::is_suspended(self.suspension_state()) }
+
+    fn suspension_state(&self) -> step::Suspension<rtdb_value::coord::SuspensionFence> {
+        match self.admission() {
+            WriterAdmission::Suspended { fence, .. } => step::under_suspension(fence),
+            WriterAdmission::Serving { .. } => step::serving(),
+        }
+    }
 
     /// The fence of the suspension that this writer was seated under. A writer that a Resume seated has none any more.
     pub(super) fn suspension_fence(&self) -> Option<rtdb_value::coord::SuspensionFence> {
-        match self.admission() {
-            WriterAdmission::Suspended { fence, .. } => fence,
-            WriterAdmission::Serving { .. } => None,
-        }
+        step::fence(self.suspension_state())
     }
 
     /// Tells an operator that a root keeps a turn that lapsed. An erase from after that turn is not purged before the resume.
@@ -260,8 +269,8 @@ impl WriteView<'_> {
     /// the frame, as at a head the writer opened at and never wrote past, and while the seal is pending.
     pub async fn settled_frame(&self) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
         let prefix = self.database.require_prefix()?;
-        if prefix.head.0 == 0 || prefix.head < prefix.log_floor { return Ok(None); }
-        self.adapter_acknowledged_cut_evidence(prefix.stream.version(prefix.head)?.0).await
+        let Some(head) = step::frame_position(prefix.head.0, prefix.log_floor.0) else { return Ok(None); };
+        self.adapter_acknowledged_cut_evidence(prefix.stream.version(Lsn(head))?.0).await
     }
 }
 

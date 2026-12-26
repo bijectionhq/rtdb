@@ -3,6 +3,10 @@
 //! A new key counts only once this bucket holds it. While its region is out of reach no key is confirmed, and each writer stops
 //! at its next new key: the next segment, the next 4096 records, the next flush. So this file says early that it does not answer.
 
+#[path = "second_key_bucket_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod second_key_bucket_step;
+
 use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use bytes::Bytes;
@@ -14,9 +18,9 @@ use parking_lot::Mutex;
 type Reply<'a, T> = BoxFuture<'a, std::result::Result<T, RegisterError>>;
 
 /// How often [`probe`] asks. A quiet Cell makes no key for hours, so its own requests would show nothing.
-const PROBE_EVERY: Duration = Duration::from_secs(15);
+fn probe_every() -> Duration { Duration::from_secs(second_key_bucket_step::probe_interval_seconds()) }
 /// How long one question of [`probe`] may take.
-const PROBE_LIMIT: Duration = Duration::from_secs(10);
+fn probe_limit() -> Duration { Duration::from_secs(second_key_bucket_step::probe_limit_seconds()) }
 
 /// Passive Object: passes every request on to the bucket and keeps what its replies say about it.
 pub struct SecondKeyBucket {
@@ -37,30 +41,30 @@ pub(crate) struct SecondBucketReading {
 
 impl SecondKeyBucket {
     pub(crate) fn new(bucket: Arc<dyn Bucket>, monotonic: Arc<dyn Monotonic>) -> Self {
-        let answered = Mutex::new(monotonic.now());
-        Self { bucket, monotonic, failures: AtomicU64::new(0), answered }
+        let (failures, answered) = second_key_bucket_step::opened(monotonic.now());
+        Self { bucket, monotonic, failures: AtomicU64::new(failures), answered: Mutex::new(answered) }
     }
 
     pub(crate) fn reading(&self) -> SecondBucketReading {
         let answered = *self.answered.lock();
-        SecondBucketReading {
-            failures: self.failures.load(Ordering::Relaxed),
-            silent: self.monotonic.now().saturating_duration_since(answered),
-        }
+        let failures = self.failures.load(Ordering::Relaxed);
+        let nanos = self.monotonic.now().saturating_duration_since(answered).as_nanos();
+        let silent = Duration::new(second_key_bucket_step::seconds_part(nanos), second_key_bucket_step::nanos_part(nanos));
+        SecondBucketReading { failures, silent }
     }
 
-    fn note(&self, refused: Option<&RegisterError>) {
-        if answers(refused) {
-            *self.answered.lock() = self.monotonic.now();
-        } else {
-            self.failures.fetch_add(1, Ordering::Relaxed);
+    fn note(&self, observation: second_key_bucket_step::Observation) {
+        match observation {
+            second_key_bucket_step::Observation::Answered => *self.answered.lock() = self.monotonic.now(),
+            second_key_bucket_step::Observation::Failed(count) => { self.failures.fetch_add(count, Ordering::Relaxed); }
         }
     }
 
     fn noted<'a, T: Send + 'a>(&'a self, reply: Reply<'a, T>) -> Reply<'a, T> {
         Box::pin(async move {
             let reply = reply.await;
-            self.note(reply.as_ref().err());
+            let refused = second_key_bucket_step::refusal(reply.as_ref());
+            self.note(second_key_bucket_step::observation(answers(refused)));
             reply
         })
     }
@@ -68,13 +72,15 @@ impl SecondKeyBucket {
 
 /// Whether the bucket did what was asked. A failed condition is an answer: the bucket compared it.
 fn answers(refused: Option<&RegisterError>) -> bool {
-    match refused {
-        None | Some(RegisterError::Lost) => true,
+    let lost = match refused {
+        None => None,
+        Some(RegisterError::Lost) => Some(true),
         Some(
             RegisterError::Busy | RegisterError::Ambiguous | RegisterError::Failed(_) | RegisterError::Refused { .. }
             | RegisterError::Denied { .. } | RegisterError::Unprovisioned { .. },
-        ) => false,
-    }
+        ) => Some(false),
+    };
+    second_key_bucket_step::answers(lost)
 }
 
 /// Asks the bucket for its versioning at a steady pace until it is dropped. Each node may read that already, and it writes
@@ -84,9 +90,9 @@ pub(crate) async fn probe(second: Arc<SecondKeyBucket>) {
         tokio::select! {
             biased;
             _ = second.versioning() => {}
-            () = second.monotonic.sleep(PROBE_LIMIT) => second.note(Some(&RegisterError::Busy)),
+            () = second.monotonic.sleep(probe_limit()) => second.note(second_key_bucket_step::timeout_observation()),
         }
-        second.monotonic.sleep(PROBE_EVERY).await;
+        second.monotonic.sleep(probe_every()).await;
     }
 }
 
@@ -185,7 +191,7 @@ mod tests {
                 }
                 let reading = second.reading();
                 assert_eq!(reading.failures == 0, answers, "{reading:?}");
-                assert_eq!(reading.silent <= PROBE_EVERY, answers, "{reading:?}");
+                assert_eq!(reading.silent <= probe_every(), answers, "{reading:?}");
             }
         });
     }
