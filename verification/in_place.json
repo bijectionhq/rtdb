@@ -21314,6 +21314,7 @@
         "rtdb_columnar::row_window::repeated_rows": "rust/crates/columnar/src/row_window.rs",
         "rtdb_columnar::row_window::row_below": "rust/crates/columnar/src/row_window.rs",
         "rtdb_columnar::row_window::rows_below": "rust/crates/columnar/src/row_window.rs",
+        "rtdb_columnar::rows_only::rows_only_step::add_estimate": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::all_named": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::base_charge": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::begins_inside_byte": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
@@ -22799,6 +22800,12 @@
           "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
           "find": "        if !named[entry] { return false; }",
           "replace": "        if !named[entry] { return true; }"
+        },
+        "stored_copy_skips_a_cell": {
+          "function": "rtdb_columnar::rows_only::rows_only_step::add_estimate",
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "prior.checked_add(estimate)",
+          "replace": "prior.checked_add(0)"
         },
         "w14_c03_rows_only_base_charge": {
           "function": "rtdb_columnar::rows_only::rows_only_step::base_charge",

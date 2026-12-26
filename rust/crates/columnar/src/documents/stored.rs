@@ -34,7 +34,8 @@ pub fn stored_page(content: &StructArray, memory: &Arc<MemoryBudget>) -> Result<
 fn copied(field: &Field, column: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     let bound = crate::rows_only::base_charge(field.size(), column.len()).ok_or_else(overflow)?;
     let bound = (0..column.len()).try_fold(bound, |bytes, row| {
-        bytes.checked_add(crate::estimate_copy_cell_bytes(field, column.as_ref(), row)?).ok_or_else(overflow)
+        let estimate = crate::estimate_copy_cell_bytes(field, column.as_ref(), row)?;
+        crate::rows_only::add_estimate(bytes, estimate).ok_or_else(overflow)
     })?;
     let mut reservation = memory.reserve(bound)?;
     let cells = (0..column.len()).map(|row| Some((0, row))).collect::<Vec<_>>();

@@ -7499,6 +7499,8 @@ rust/crates/columnar/src/documents/shape.rs	value	shell	Document field and Arrow
 rust/crates/columnar/src/documents/shape.rs	widen_child	shell	Delegates to shape_step::widen_child
 rust/crates/columnar/src/documents/shape.rs	write_document_column	shell	Document field and Arrow cell assembly around shape_step layout rules
 rust/crates/columnar/src/documents/shape.rs	writer	shell	Document field and Arrow cell assembly around shape_step layout rules
+rust/crates/columnar/src/documents/stored.rs	copied	shell	folds add_estimate over copy estimates from base_charge, copies every source row in order and settles the copy's lease
+rust/crates/columnar/src/documents/stored.rs	stored_page	shell	validates each Arrow column, reuses only canonical_mutation_scalar buffers and delegates type decisions to stored_field
 rust/crates/columnar/src/documents/union.rs	invalid	shell	Wraps the supplied error text in the typed DOCUMENT_SCHEMA anomaly.
 rust/crates/columnar/src/entity_id.rs	borrow_id_scalar	shell	reads one raw cell and borrows what id_step::leg selects
 rust/crates/columnar/src/entity_id.rs	borrow_leg	shell	borrows the payload of the leg that id_step::leg selected

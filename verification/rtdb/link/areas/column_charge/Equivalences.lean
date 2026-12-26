@@ -5,6 +5,26 @@ namespace RTDB.Link.column_charge
 
 open RTDB.Read.ColumnCharge
 
+theorem link_base_charge_spec (field rows : Nat) :
+    base_charge_spec field rows = copyDescriptors field rows := by
+  unfold base_charge_spec copyDescriptors
+  omega
+
+theorem link_add_estimate_spec (prior estimate : Nat) :
+    add_estimate_spec prior estimate = estimatedBytes prior estimate := by
+  exact Nat.add_comm _ _
+
+theorem stored_copy_funding (field : Nat) (estimates : List Nat) :
+    estimates.foldl add_estimate_spec (base_charge_spec field estimates.length) =
+      copyDescriptors field estimates.length + estimates.sum := by
+  have same : add_estimate_spec = estimatedBytes := funext fun a => funext (link_add_estimate_spec a)
+  rw [same, link_base_charge_spec, all_estimates]
+
+#print axioms link_base_charge_spec
+#print axioms link_add_estimate_spec
+#print axioms stored_copy_funding
+#print axioms copy_funds_each_slot
+
 theorem link_lends_column (stop length : Nat) (same scalar bottom : Bool) :
     lends_column stop length same scalar bottom ↔ lendable stop length same scalar bottom := by
   cases bottom <;> simp [lends_column, lendable, and_assoc]

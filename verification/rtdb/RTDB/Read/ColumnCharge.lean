@@ -13,6 +13,26 @@ def within (base size start width : Nat) : Prop :=
 def funded (bytes reserved : Nat) : Prop :=
   ∀ index < bytes, index < reserved
 
+/-- A copy pays for a page of overhead, eight field copies and a 64-byte slot for each row. -/
+def copyDescriptors (field rows : Nat) : Nat := 4096 + 8 * field + 64 * rows
+
+def estimatedBytes (prior estimate : Nat) : Nat := estimate + prior
+
+theorem all_estimates (estimates : List Nat) (prior : Nat) :
+    estimates.foldl estimatedBytes prior = prior + estimates.sum := by
+  induction estimates generalizing prior with
+  | nil => simp
+  | cons head tail ih =>
+    rw [List.foldl_cons, ih, List.sum_cons]
+    unfold estimatedBytes
+    omega
+
+theorem copy_funds_each_slot {field rows row : Nat} (inside : row < rows) :
+    within 0 (copyDescriptors field rows) (4096 + 8 * field + 64 * row) 64 := by
+  intro offset bound
+  unfold copyDescriptors
+  omega
+
 /-- A join grows to at least sixteen slots or twice the old space, capped by its row limit. -/
 def joinCapacity (capacity limit : Nat) : Nat := min limit (max 16 (2 * capacity))
 

@@ -1,5 +1,19 @@
 [
   {
+    "name": "copy_charges_for_only_one_row",
+    "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+    "find": "field * 8 + rows * 64 + 4096",
+    "replace": "field * 8 + 64 + 4096",
+    "theorem": "link_base_charge_spec"
+  },
+  {
+    "name": "copy_loses_prior_estimates",
+    "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+    "find": "    prior + estimate\n}",
+    "replace": "    estimate\n}",
+    "theorem": "link_add_estimate_spec"
+  },
+  {
     "name": "join_doubling_overrides_the_position_limit",
     "file": "rust/crates/columnar/src/join_growth.rs",
     "find": "limit < 16 || limit < capacity + capacity",

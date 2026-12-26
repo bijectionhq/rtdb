@@ -24,7 +24,7 @@ use crate::{
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows_only_step;
-pub(crate) use rows_only_step::{base_charge, cell_charge};
+pub(crate) use rows_only_step::{add_estimate, base_charge, cell_charge};
 use rows_only_step::{self as step, ViewStep};
 
 /// The page with nothing in its buffers but its rows, and what its copies were charged. A writer keeps the charges as long as

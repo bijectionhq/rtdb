@@ -21,11 +21,13 @@
   ],
   "required_functions": {
     "proof::laws::two_cells_are_funded": "verification/verus/w14_c03_steps/laws.rs",
+    "proof::laws::stored_page_estimates": "verification/verus/w14_c03_steps/laws.rs",
     "proof::store_step::page_limit": "rust/crates/blob/src/store/store_step.rs",
     "proof::rows_only_step::hides_rows": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::rows_agree": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::begins_inside_byte": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::base_charge": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+    "proof::rows_only_step::add_estimate": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::cell_charge": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::scaled": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::cell_span": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
@@ -85,6 +87,32 @@
     "proof::recovery_step::is_fenced": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs"
   },
   "controls": {
+    "stored_copy_drops_the_field_charge": {
+      "defect": "The stored page charges for cells alone and loses its descriptors.",
+      "mutate": [{
+        "file": "verification/verus/w14_c03_steps/laws.rs",
+        "find": "rows_only_step::add_estimate(base, left)",
+        "replace": "rows_only_step::add_estimate(0, left)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w14_c03_steps/laws.rs",
+        "function": "stored_page_estimates",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "stored_copy_skips_a_cell": {
+      "defect": "The accumulator ignores the next estimated cell.",
+      "mutate": [{
+        "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+        "find": "prior.checked_add(estimate)",
+        "replace": "prior.checked_add(0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+        "function": "add_estimate",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "the_second_copy_discards_the_first_charge": {
       "defect": "The second cell is charged against the descriptor budget alone.",
       "mutate": [{

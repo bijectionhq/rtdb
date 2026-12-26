@@ -6,6 +6,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Stored pages accumulate each estimate once, including all descriptors in the first subtotal.
+fn stored_page_estimates(field: usize, rows: usize, left: usize, right: usize) -> (out: Option<usize>)
+    ensures
+        out is Some <==> 8 * field + 64 * rows + 4096 + left + right <= usize::MAX,
+        out matches Some(total) ==> total == 8 * field + 64 * rows + 4096 + left + right,
+{
+    let Some(base) = rows_only_step::base_charge(field, rows) else { return None };
+    let Some(first) = rows_only_step::add_estimate(base, left) else { return None };
+    rows_only_step::add_estimate(first, right)
+}
+
 /// Folding cell charges over a descriptor budget pays for both cells, or refuses exactly on overflow.
 fn two_cells_are_funded(field: usize, rows: usize, left: usize, right: usize) -> (out: Option<usize>)
     ensures
@@ -48,7 +59,7 @@ proof fn held_bytes_shorten_a_frame(end: usize, held: usize, more: usize)
 
 /// The fixed charge of a copied column pays for the least headroom of the output that the copy is written to.
 proof fn a_copy_pays_for_the_first_growth(field: usize, rows: usize)
-    ensures rows_only_step::descriptor_charge(field, rows) >= funded_step::headroom(0),
+    ensures rows_only_step::base_charge_spec(field as nat, rows as nat) >= funded_step::headroom(0),
 {
 }
 

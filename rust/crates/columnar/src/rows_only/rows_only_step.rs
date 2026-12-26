@@ -28,7 +28,15 @@ pub(crate) open spec fn placed(end: usize, length: usize) -> ViewStep {
 }
 
 /// What a copy is charged for its descriptors.
-pub(crate) open spec fn descriptor_charge(field: usize, rows: usize) -> int { field * 8 + rows * 64 + 4096 }
+// lean-link: column_charge = RTDB.Read.ColumnCharge.copyDescriptors
+pub open spec fn base_charge_spec(field: nat, rows: nat) -> nat {
+    field * 8 + rows * 64 + 4096
+}
+
+// lean-link: column_charge = RTDB.Read.ColumnCharge.estimatedBytes
+pub open spec fn add_estimate_spec(prior: nat, estimate: nat) -> nat {
+    prior + estimate
+}
 
 /// The hidden rows of a sparse union name its first leg.
 pub(crate) open spec fn hidden_well(seen: bool, named: bool, first: bool) -> bool { seen || named == first }
@@ -55,7 +63,8 @@ pub(crate) fn begins_inside_byte(offset: usize) -> bool { offset % 8 != 0 }
 
 /// The charge of the descriptors of a copy, before its cells.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    match out { Some(n) => n as int == descriptor_charge(field, rows), None => descriptor_charge(field, rows) > usize::MAX },
+    out is Some <==> base_charge_spec(field as nat, rows as nat) <= usize::MAX,
+    out matches Some(n) ==> n == base_charge_spec(field as nat, rows as nat),
 ))]
 pub(crate) fn base_charge(field: usize, rows: usize) -> Option<usize> {
     let Some(fields) = field.checked_mul(8) else { return None };
@@ -64,13 +73,22 @@ pub(crate) fn base_charge(field: usize, rows: usize) -> Option<usize> {
     bytes.checked_add(4096)
 }
 
+/// A stored page already supplies a per-cell allocation estimate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> add_estimate_spec(prior as nat, estimate as nat) <= usize::MAX,
+    out matches Some(n) ==> n == add_estimate_spec(prior as nat, estimate as nat),
+))]
+pub(crate) fn add_estimate(prior: usize, estimate: usize) -> Option<usize> {
+    prior.checked_add(estimate)
+}
+
 /// The charge once `held` bytes of cells are copied. A copy grows by doubling, and both allocations live for a while.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match out { Some(n) => n as int == charged + held * 4, None => charged + held * 4 > usize::MAX },
 ))]
 pub(crate) fn cell_charge(charged: usize, held: usize) -> Option<usize> {
     let Some(bytes) = held.checked_mul(4) else { return None };
-    charged.checked_add(bytes)
+    add_estimate(charged, bytes)
 }
 
 /// The place of `count` cells of one width.
