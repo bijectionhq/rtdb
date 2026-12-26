@@ -99,6 +99,9 @@ class ProtocolsShellTests(ShellCase):
         query = "The reservation route carries the exact parent cut and child and feed under the parent database"
         reply = "Fork reservation routing checks database and query identity, fallback generation, and pool name before delivery"
         for law, original, mutant in (
+            (query, "child_database_id: order.child_database_id.clone()", "child_database_id: order.feed_key.clone()"),
+            (query, "parent_cut: order.parent_cut.clone()", "parent_cut: None"),
+            (query, "feed_key: order.feed_key.clone()", "feed_key: order.child_database_id.clone()"),
             (query, "child_database_id: child.clone()", "child_database_id: feed.clone()"),
             (query, "parent_cut: Some(parent.clone())", "parent_cut: None"),
             (reply, "exact: route.query == asked.fork_reservation", "exact: true"),
