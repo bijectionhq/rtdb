@@ -1286,6 +1286,7 @@ rust/crates/effects/src/actor/tla.rs	rust/crates/effects	kernel+test	20	0	0	0	0	
 rust/crates/effects/src/actor/tla_step.rs	rust/crates/effects	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c15_steps
 rust/crates/effects/src/buggify.rs	rust/crates/effects	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
 rust/crates/effects/src/cancel.rs	rust/crates/effects	kernel+test	8	0	0	0	0	2	1	0	4	1	0	0	-
+rust/crates/effects/src/certificate_end_step.rs	rust/crates/effects	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/effects/src/core_dumps.rs	rust/crates/effects	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
 rust/crates/effects/src/cpu.rs	rust/crates/effects	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/effects/src/deterministic.rs	rust/crates/effects	kernel+test	146	0	0	48	0	0	1	70	18	9	0	0	-

@@ -214,6 +214,10 @@ mod tests {
             assert_eq!(instant.nanos(), micros.rem_euclid(1_000_000) as u32 * 1_000);
         }
         assert_eq!(certificate_cutoff(WallTime::MIN), WallTime::MIN);
+        for (expiry, cutoff) in [(0, -500_000), (i64::MIN + 499_999, i64::MIN),
+            (i64::MIN + 500_000, i64::MIN), (i64::MIN + 500_001, i64::MIN + 1)] {
+            assert_eq!(certificate_cutoff(WallTime::from_micros(expiry)).as_micros(), cutoff);
+        }
     }
 
     #[test]

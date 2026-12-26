@@ -5,6 +5,13 @@ namespace RTDB.Link.peer_expiry
 
 open RTDB.Trust.CertificateEnd
 
+theorem link_earlier_spec (expiry lag floor : Int) :
+    earlier_spec expiry lag floor = adjusted expiry lag floor := by
+  unfold earlier_spec adjusted
+  split <;> split <;> first | rfl | omega
+
+#print axioms link_earlier_spec
+
 theorem link_wall_usable (micros : Int) (representable : Bool) :
     wall_usable micros representable ↔ usableWall micros representable := by
   simp [wall_usable, usableWall, and_assoc]

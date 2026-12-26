@@ -17,6 +17,23 @@ def Live (reading notAfter behind : Nat) : Prop := reading < notAfter - behind
 /-- `HOST_WALL_BEHIND`, in microseconds. -/
 def hostWallBehind : Nat := 500000
 
+/-- A signed clock can represent the exact lower endpoint, including its first reading. -/
+def adjusted (expiry lag floor : Int) : Option Int :=
+  if floor ≤ expiry - lag then some (expiry - lag) else none
+
+/-- Substituting the earliest reading on underflow refuses every representable reading.
+The same strict comparison applies on either side of the Unix epoch. -/
+theorem before_adjusted_iff (expiry lag floor reading : Int) (representable : floor ≤ reading) :
+    reading < (adjusted expiry lag floor).getD floor ↔ reading + lag < expiry := by
+  unfold adjusted
+  split <;> simp only [Option.getD] <;> omega
+
+theorem signed_use_precedes_end {expiry lag floor reading time : Int}
+    (representable : floor ≤ reading) (skew : time ≤ reading + lag)
+    (live : reading < (adjusted expiry lag floor).getD floor) : time < expiry := by
+  have room := (before_adjusted_iff expiry lag floor reading representable).mp live
+  omega
+
 theorem no_use_follows_the_end {reading time notAfter behind : Nat} (skew : time ≤ reading + behind)
     (live : Live reading notAfter behind) : time < notAfter := by
   unfold Live at live
@@ -56,4 +73,5 @@ def beforeExpiry (elapsed lifetime : Nat) (usable : Bool) (wall endpoint : Int) 
 end RTDB.Trust.CertificateEnd
 
 #print axioms RTDB.Trust.CertificateEnd.no_use_follows_the_end
+#print axioms RTDB.Trust.CertificateEnd.signed_use_precedes_end
 #print axioms RTDB.Trust.CertificateEnd.without_the_margin_a_late_use_passes

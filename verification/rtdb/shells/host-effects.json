@@ -24,7 +24,8 @@
         "rust/crates/effects/src/lib.rs"
       ],
       "require": {
-        "certificate expiry uses the host lag and falls back to the earliest reading": "^pub fn certificate_cutoff\\(not_after: WallTime\\) -> WallTime \\{\\s*effects_step::expiry\\(not_after\\.checked_sub\\(HOST_WALL_BEHIND\\), WallTime::MIN\\)\\s*\\}",
+        "certificate expiry uses the host lag and falls back to the earliest reading": "^pub fn certificate_cutoff\\(not_after: WallTime\\) -> WallTime \\{\\s*let cutoff = certificate_end_step::earlier\\(not_after\\.as_micros\\(\\), rtdb_value::lapse::DEFAULT_MAX_BEHIND_US\\);\\s*WallTime::from_micros\\(effects_step::expiry\\(cutoff, i64::MIN\\)\\)\\s*\\}",
+        "the advertised host lag uses the same microsecond bound": "^pub const HOST_WALL_BEHIND: Duration = Duration::from_micros\\(rtdb_value::lapse::DEFAULT_MAX_BEHIND_US\\);",
         "a query instant uses both parts of the supplied wall reading": "^pub fn query_instant\\(wall: WallTime\\) -> QueryInstant \\{\\s*let \\(seconds, nanos\\) = effects_step::query_parts\\(wall\\.as_micros\\(\\)\\);\\s*QueryInstant::new\\(seconds, nanos\\)\\.expect\\(\"microsecond remainder is below one second\"\\)\\s*\\}",
         "entropy failure preserves the typed code and public message": "^pub fn entropy_failed\\(_: bijection_effects::EntropyFailed\\) -> rtdb_value::error::Anomaly \\{\\s*rtdb_value::error::Anomaly::from_code\\(errors::ENTROPY, effects_step::entropy_message\\(\\)\\)\\s*\\}",
         "the task refusal passes only the panic flag": "^pub fn task_stopped\\(error: &tokio::task::JoinError\\) -> &'static str \\{\\s*effects_step::stop_message\\(error\\.is_panic\\(\\)\\)\\s*\\}",

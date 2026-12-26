@@ -27347,6 +27347,7 @@
         "rtdb_effects::actor::tla::tla_step::room_for_state": "rust/crates/effects/src/actor/tla_step.rs",
         "rtdb_effects::actor::tla::tla_step::takes_answers": "rust/crates/effects/src/actor/tla_step.rs",
         "rtdb_effects::actor::tla::tla_step::within_limit": "rust/crates/effects/src/actor/tla_step.rs",
+        "rtdb_effects::certificate_end_step::earlier": "rust/crates/effects/src/certificate_end_step.rs",
         "rtdb_effects::effects_step::entropy_message": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::epoch_distance": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::expiry": "rust/crates/effects/src/effects_step.rs",
