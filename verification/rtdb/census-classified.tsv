@@ -15250,6 +15250,9 @@ rust/crates/keys/src/service.rs	for_provider	shell	shares the service with the r
 rust/crates/keys/src/service.rs	for_service	shell	passes the service and its destroy call to for_provider; open callees: destroy_key (keys/src/memory.rs)
 rust/crates/keys/src/service.rs	random_key	shell	fills a data key from the entropy port and propagates its failure
 rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
+rust/crates/lang/src/arrow_kernel.rs	filled_column	shell	Checks cancellation, lends credit to the supplied builder, flushes unused credit and charges the funded output
+rust/crates/lang/src/arrow_kernel.rs	primitive	shell	Specializes ArrowInput::new to PrimitiveArray and forwards the constant reader
+rust/crates/lang/src/arrow_kernel.rs	primitive_column	shell	Feeds the supplied cell evaluator to the primitive builder in row order with check_row cancellation checks
 rust/crates/lang/src/cast.rs	apply_cast_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	apply_decimal_default	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	apply_logical_or_sql_cast	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -15404,6 +15407,7 @@ rust/crates/lang/src/catalog.rs	volatility	shell	thin function catalog wrapper d
 rust/crates/lang/src/catalog.rs	window	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	with_builtins	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/context.rs	check_cancelled	shell	the cancellation's check decides; open callees: check (this file)
+rust/crates/lang/src/context.rs	observed	shell	Converts WallTime through query_instant and forwards the floor to observed_instant
 rust/crates/lang/src/context.rs	reserve	shell	the budget decides
 rust/crates/lang/src/functions/arithmetic.rs	abs_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	calendar_shift	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
@@ -17911,6 +17915,10 @@ rust/crates/pg-codec/src/text.rs	unsupported_text_type	shell	builds the refusal 
 rust/crates/pg-codec/src/text.rs	visit_array	shell	visits the members with the lenient rule
 rust/crates/pg-codec/src/text.rs	visit_array_elements	shell	gathers the inputs and acts on the result; text_step::unterminated decides
 rust/crates/pg-codec/src/text.rs	zoned_timestamp_micros	shell	parses a timestamp and refuses one without a zone
+rust/crates/plan/src/allocation.rs	add	shell	ByteSum::plus and bytes_or decide overflow and invoke the schema refusal
+rust/crates/plan/src/allocation.rs	expression_allocation_bound	shell	Grows the caller stack around expression_bound_at
+rust/crates/plan/src/allocation.rs	multiply	shell	ByteSum::times and bytes_or decide overflow and invoke the schema refusal
+rust/crates/plan/src/allocation.rs	oversized	shell	Constructs the fixed RUNTIME_SCHEMA_SIZE anomaly for ByteSum
 rust/crates/plan/src/can_fail.rs	aggregates_infallibly	shell	aggregate_answers decides over the kind of the aggregate
 rust/crates/plan/src/can_fail.rs	any	shell	asks the given predicate of each conjunct
 rust/crates/plan/src/can_fail.rs	any_open	shell	asks open of each expression
@@ -19273,6 +19281,16 @@ rust/crates/query-operators/src/reduction.rs	vector_double	shell	thin reduction 
 rust/crates/query-operators/src/reduction.rs	vector_float	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query-operators/src/reduction.rs	with_digits	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query-operators/src/reduction.rs	without_nullability	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
+rust/crates/query-operators/src/result.rs	cached_column_batch	shell	Forwards all columns to emit_columns with no deferred fields
+rust/crates/query-operators/src/result.rs	column_batch	shell	Checks width and builds the Arrow schema before forwarding to cached_column_batch
+rust/crates/query-operators/src/result.rs	funded_batch	shell	Attaches the retained schema reservation to the batch built by FundedBatch::from_columns
+rust/crates/query-operators/src/runtime_schema.rs	coalesce_type	shell	Maps expression_type over the arguments for try_coalesce_type to decide
+rust/crates/query-operators/src/runtime_schema.rs	derive	shell	Hands PhysicalNode::lower output to emit in execution mode
+rust/crates/query-operators/src/runtime_schema.rs	expression_type	shell	Grows the caller stack around expression_type_at
+rust/crates/query-operators/src/runtime_schema.rs	field_type	shell	Copies the field and installs the supplied type
+rust/crates/query-operators/src/runtime_schema.rs	fixed	shell	Reserves the plan schema bound and retains the schema clone with that reservation
+rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	Grows the caller stack around relation_types_at
+rust/crates/query-operators/src/runtime_schema.rs	scalar_result_type	shell	Projects the result type from both FunctionCatalog::select_scalar outcomes
 rust/crates/query-operators/src/sort/batches.rs	absent_row	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query-operators/src/sort/batches.rs	advance	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query-operators/src/sort/batches.rs	append	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
@@ -21707,6 +21725,9 @@ rust/crates/sql-indexes/src/spatial.rs	spatial_entries	shell	walks postings of t
 rust/crates/sql-indexes/src/spatial.rs	spatial_plugin	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	spatial_ranges	shell	walks postings of the kinds and covers that spatial_step names
 rust/crates/sql-indexes/src/spatial.rs	validate	shell	option and column checks of spatial_step with their typed refusals
+rust/crates/sql-syntax/src/budget.rs	charge_work	shell	Installs the parser_step::charge_work total or translates refusal into PARSE_WORK_LIMIT
+rust/crates/sql-syntax/src/budget.rs	enter	shell	Commits the advance_level result only after charge_work succeeds
+rust/crates/sql-syntax/src/budget.rs	grow_tree	shell	Installs the advance_level result or translates refusal into PARSE_DEPTH_LIMIT
 rust/crates/sql-syntax/src/lexer.rs	describe	shell	one text for each kind of token
 rust/crates/sql-syntax/src/lexer.rs	dollar_opened	shell	splits a tag that `is_tag` admits from the text behind it
 rust/crates/sql-syntax/src/lexer.rs	lex_dollar	shell	reads a parameter or a string as `lead` says, and refuses a dollar sign alone
@@ -22325,6 +22346,7 @@ rust/crates/sql/src/expression.rs	trunc_field	shell	thin SQL planner/AST shell d
 rust/crates/sql/src/expression.rs	uri_component	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	validate_in_list_item	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	window_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/json_access.rs	nonliteral	shell	Constructs the fixed NON_LITERAL_FIELD_ACCESS refusal
 rust/crates/sql/src/lib.rs	default	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/lib.rs	prepare_in	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/lib.rs	written_schema	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -22426,6 +22448,12 @@ rust/crates/sql/src/parse.rs	visit_window_spec	shell	thin SQL parser parameter-a
 rust/crates/sql/src/parse.rs	xtql	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/period.rs	instant_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/period.rs	overlaps	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/plan_ids.rs	compile_inline	shell	Hands the current binder and parameter counter to compile_query_in
+rust/crates/sql/src/plan_ids.rs	field	shell	Forwards the field declaration to Binder::field
+rust/crates/sql/src/plan_ids.rs	parameter	shell	Forwards index and type to Binder::parameter
+rust/crates/sql/src/plan_ids.rs	parameter_capture	shell	Pairs the internal parameter with the captured field expression at the same index
+rust/crates/sql/src/plan_ids.rs	parameter_types	shell	Borrows the parameter map from the binder
+rust/crates/sql/src/plan_ids.rs	symbol	shell	Formats the supplied name with the allocated symbol
 rust/crates/sql/src/planning_diagnostic.rs	aggregate_notices	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/planning_diagnostic.rs	check	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/planning_diagnostic.rs	column_count	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
