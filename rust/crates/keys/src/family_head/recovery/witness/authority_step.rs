@@ -43,6 +43,26 @@ pub(crate) fn regional_key(name: &[u8], held: (u128, u64), region: &[u8], asked:
     same_generation(held, asked) && same_name(name, region)
 }
 
+/// Keep the first matching entry, including when a malformed pair repeats a name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if left.0@ =~= region@ { Some(left.1) }
+        else if right.0@ =~= region@ { Some(right.1) } else { None },
+))]
+pub(crate) fn local_key<T>(region: &[u8], left: (&[u8], T), right: (&[u8], T)) -> Option<T> {
+    if same_name(left.0, region) { return Some(left.1); }
+    if same_name(right.0, region) { Some(right.1) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (((left.0@ =~= asked.0@) && left.1 == asked.1)
+        || ((right.0@ =~= asked.0@) && right.1 == asked.1)),
+))]
+pub(crate) fn regional_member(
+    left: (&[u8], (u128, u64)), right: (&[u8], (u128, u64)), asked: (&[u8], (u128, u64)),
+) -> bool {
+    regional_key(left.0, left.1, asked.0, asked.1) || regional_key(right.0, right.1, asked.0, asked.1)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_loss && held == expected)))]
 pub(crate) fn settled(same_loss: bool, held: u64, expected: u64) -> bool {
     held == expected && same_loss
@@ -83,6 +103,15 @@ pub(crate) fn still_current(tip: Option<(u64, &[u8])>, observed: (u64, &[u8])) -
 #[test]
 fn the_name_generation_fence_and_tip_must_each_be_exact() {
     assert!(!named_region(0));
+    let west = (b"west".as_slice(), (4, 8));
+    let east = (b"east".as_slice(), (4, 9));
+    assert_eq!(local_key(b"west", west, east), Some(west.1));
+    assert_eq!(local_key(b"east", west, east), Some(east.1));
+    assert_eq!(local_key(b"north", west, east), None);
+    assert_eq!(local_key(b"west", west, (west.0, east.1)), Some(west.1));
+    assert!(regional_member(west, east, west));
+    assert!(regional_member(west, east, east));
+    assert!(!regional_member(west, east, (west.0, east.1)));
     assert!(regional_key(b"west", (4, 8), b"west", (4, 8)));
     assert!(!regional_key(b"west", (4, 8), b"east", (4, 8)));
     assert!(!regional_key(b"west", (4, 8), b"west", (5, 8)));

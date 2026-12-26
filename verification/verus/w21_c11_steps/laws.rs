@@ -1,13 +1,22 @@
 //! Composition of the production decisions at their boundary cases.
 
 use crate::{
-    columnar_step, database_secret_step, domain_step, iid_step, partner_node_step, witness_authority_step,
+    authority_step, columnar_step, database_secret_step, domain_step, partner_node_step,
 };
 use vstd::prelude::*;
 
 verus! {
 
-
+fn a_region_is_selected_exactly_when_represented(
+    region: &[u8], left: (&[u8], (u128, u64)), right: (&[u8], (u128, u64)),
+) {
+    let chosen = authority_step::local_key(region, left, right);
+    assert((chosen is Some) == ((left.0@ =~= region@) || (right.0@ =~= region@)));
+    if let Some(key) = chosen {
+        let listed = authority_step::regional_member(left, right, (region, key));
+        assert(listed);
+    }
+}
 
 proof fn a_refusal_survives_read_back<T, E>(error: E, held: Option<T>)
     ensures

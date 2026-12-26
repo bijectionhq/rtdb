@@ -44118,6 +44118,8 @@
         "rust/crates/keys/src/keyrings/ggm/tiles.rs": 1
       },
       "required": {
+        "rtdb_keys::family_head::recovery::witness::authority_step::local_key": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+        "rtdb_keys::family_head::recovery::witness::authority_step::regional_member": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
         "rtdb_keys::family_head::recovery::witness::authority_step::still_current": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
         "rtdb_keys::family_head::recovery::witness::authority_step::same_head": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
         "rtdb_keys::family_head::recovery::witness::authority_step::fenced": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
@@ -44412,6 +44414,18 @@
         "rtdb_keys::lineage::lineage_step::same_lineage": "rust/crates/keys/src/lineage_step.rs"
       },
       "controls": {
+        "recovery_witness_local_key": {
+          "function": "rtdb_keys::family_head::recovery::witness::authority_step::local_key",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "if same_name(left.0, region) { return Some(left.1); }",
+          "replace": "if same_name(left.0, region) { return Some(right.1); }"
+        },
+        "recovery_witness_regional_member": {
+          "function": "rtdb_keys::family_head::recovery::witness::authority_step::regional_member",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "regional_key(right.0, right.1, asked.0, asked.1)",
+          "replace": "regional_key(right.0, left.1, asked.0, asked.1)"
+        },
         "recovery_witness_still_current": {
           "function": "rtdb_keys::family_head::recovery::witness::authority_step::still_current",
           "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",

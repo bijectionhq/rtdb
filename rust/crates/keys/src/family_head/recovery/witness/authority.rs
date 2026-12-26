@@ -146,9 +146,12 @@ fn bucket_key(domain: &StorageDomain, bucket: &Bucket, generation: Generation) -
 
 fn listed_region(bucket: &Bucket, region: &RegionalKey) -> bool {
     let coordinates = |key: Generation| (key.database.as_u128(), key.number);
-    bucket.regional_keys.iter().any(|key| authority_step::regional_key(
-        key.region.as_bytes(), coordinates(key.generation), region.region.as_bytes(), coordinates(region.generation),
-    ))
+    let [left, right] = &bucket.regional_keys;
+    authority_step::regional_member(
+        (left.region.as_bytes(), coordinates(left.generation)),
+        (right.region.as_bytes(), coordinates(right.generation)),
+        (region.region.as_bytes(), coordinates(region.generation)),
+    )
 }
 
 fn lineage_unavailable(error: keyhome::Error) -> Anomaly {
@@ -252,10 +255,11 @@ impl WitnessRecoveryAuthority {
 #[async_trait]
 impl RecoveryAuthority for WitnessRecoveryAuthority {
     async fn eligible_bucket(&self, bucket: &Bucket) -> Result<EligibleBucket> {
-        let regional = bucket.regional_keys.iter()
-            .find(|key| authority_step::same_name(key.region.as_bytes(), self.region.as_bytes()))
-            .ok_or_else(invalid_bucket)?;
-        self.open(bucket, regional.generation).await
+        let [left, right] = &bucket.regional_keys;
+        let generation = authority_step::local_key(
+            self.region.as_bytes(), (left.region.as_bytes(), left.generation), (right.region.as_bytes(), right.generation),
+        ).ok_or_else(invalid_bucket)?;
+        self.open(bucket, generation).await
     }
 
     async fn open_regional_bucket(&self, bucket: &Bucket, region: &RegionalKey) -> Result<EligibleBucket> {

@@ -16,14 +16,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::witness_authority_step::named_region": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
-    "proof::witness_authority_step::same_domain": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
-    "proof::witness_authority_step::generation": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
-    "proof::witness_authority_step::local_key": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
-    "proof::witness_authority_step::key_matches": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
-    "proof::witness_authority_step::regional_member": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
-    "proof::witness_authority_step::settled": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
-    "proof::witness_authority_step::unchanged": "rust/crates/keys/src/family_head/recovery/witness/witness_authority_step.rs",
+    "proof::authority_step::named_region": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::same_name": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::same_generation": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::local_key": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::regional_key": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::regional_member": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::settled": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::fenced": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::same_head": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::still_current": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
     "proof::iid_step::iid_width": "rust/crates/columnar/src/iid_step.rs",
     "proof::iid_step::valid_values": "rust/crates/columnar/src/iid_step.rs",
     "proof::iid_step::empty": "rust/crates/columnar/src/iid_step.rs",
@@ -76,6 +78,40 @@
     "proof::laws::the_default_ledger_also_fits_as_a_stated_budget": "verification/verus/w21_c11_steps/laws.rs"
   },
   "controls": {
+    "recovery_witness_local_key": {
+      "defect": "A first-region lookup returns the other region's generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "if same_name(left.0, region) { return Some(left.1); }",
+          "replace": "if same_name(left.0, region) { return Some(right.1); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "function": "local_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_witness_regional_member": {
+      "defect": "Accepts a name and a generation from different entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "regional_key(right.0, right.1, asked.0, asked.1)",
+          "replace": "regional_key(right.0, left.1, asked.0, asked.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "function": "regional_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w21_c11_database_secret_derivation_parts": {
       "defect": "Derives under the database before the purpose.",
       "mutate": [

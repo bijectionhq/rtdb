@@ -16829,11 +16829,11 @@ rust/crates/keys/src/family_head/recovery/witness.rs	writer_loss_state	shell	thi
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	bucket_key	shell	Passes the domain and generation through require_domain and regional_generation before encoding the binding.
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	closure_interval	shell	passes the call on
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	committed_state	shell	reads the state of the header or passes the call on; open callees: recovery_state (keys/src/family_head/recovery/family_state.rs)
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	eligible_bucket	shell	Looks up the regional entry with same_name and forwards its generation to open.
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	eligible_bucket	shell	Forwards the generation chosen by local_key or reports the absent region.
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	family_tip	shell	reads the index of the family of a bucket; open callees: read_index (keys/src/family_head/recovery/witness.rs)
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	inherited_lineage	shell	pairs the founder with what source_lineage returns; open callees: source_lineage (this file)
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	lineage_unavailable	shell	Formats a key-home anomaly with the lineage reader error.
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	listed_region	shell	Projects each regional name, database and generation together into regional_key.
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	listed_region	shell	Projects the two complete regional entries and the requested one into regional_member.
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	new	shell	Both key readers map named_region to the missing-region fault. The replica also applies same_name to the two storage domains before construction.
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	open	shell	asks for the key of a bucket, and for a live bucket asks the witness first; open callees: bucket_key (this file), live_bucket (keys/src/family_head/recovery/witness.rs)
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	open_regional_bucket	shell	Projects the listed_region verdict into the bucket error or passes the requested generation to open.
