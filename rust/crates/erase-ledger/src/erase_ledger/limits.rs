@@ -123,3 +123,29 @@ pub(super) fn suffix_reached_through(through: Option<u64>, newest: Option<u64>) 
 pub(super) fn ledger_lacks_runs(has_retired: bool, has_runs: bool) -> bool {
     has_retired && !has_runs
 }
+
+/// Retirement, confirmed marks and individual entries use the same exclusive
+/// lower bound. An empty capture precedes even position zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match candidate {
+        None => false,
+        Some(next) => match captured { None => true, Some(at) => next > at },
+    },
+))]
+pub(super) fn past_capture(candidate: Option<u64>, captured: Option<u64>) -> bool {
+    match (candidate, captured) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some(next), Some(at)) => at < next,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn remasking_reads_only_the_suffix_after_capture() {
+    for captured in [None, Some(0), Some(1), Some(u64::MAX)] {
+        for candidate in [None, Some(0), Some(1), Some(u64::MAX)] {
+            assert_eq!(past_capture(candidate, captured), candidate > captured);
+        }
+    }
+}

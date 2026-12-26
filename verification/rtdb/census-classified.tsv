@@ -7667,6 +7667,7 @@ rust/crates/erase-ledger/src/erase_ledger.rs	record_punctured	shell	writes creat
 rust/crates/erase-ledger/src/erase_ledger.rs	record_settled	shell	stores newly read settled markers for uncached ledgers under cache lock
 rust/crates/erase-ledger/src/erase_ledger.rs	refresh	shell	orchestrates chain mark reads, ledger advances, run opening, and cache settlement
 rust/crates/erase-ledger/src/erase_ledger.rs	refresh_chain	shell	refreshes each chain ledger, reusing cached entries via verified decision::is_held
+rust/crates/erase-ledger/src/erase_ledger.rs	remasked	shell	reads fresh ancestor marks and committed pages, gates retirement and suffix reads through limits::past_capture
 rust/crates/erase-ledger/src/erase_ledger.rs	removal_due	shell	computes deadline via verified limits::removal_due and lapse::arm
 rust/crates/erase-ledger/src/erase_ledger.rs	require_frontier	shell	verifies retirement frontier did not change across listing
 rust/crates/erase-ledger/src/erase_ledger.rs	require_reading	shell	returns cached Reading or ERASES_UNREAD error

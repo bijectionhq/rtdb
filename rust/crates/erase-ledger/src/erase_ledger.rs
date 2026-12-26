@@ -2341,13 +2341,13 @@ impl ErasureReader {
             let mut mark = marks.fresh(db).await?;
             if newest.is_some() { mark = marks.whole_over_a_told_erase(db, mark).await?; }
             let (retired, positions) = retained_positions(store, domain, db).await?;
-            if retirement::through(retired) > *newest {
+            if limits::past_capture(retirement::through(retired), *newest) {
                 return Err(retirement::erase_retired());
             }
             let (mark, positions) = marks.whole(store, db, mark, retired, positions).await?;
-            if mark.erase > *newest {
+            if limits::past_capture(mark.erase, *newest) {
                 moved = true;
-                for position in committed_prefix(positions, db, mark, retired)?.into_iter().filter(|position| Some(*position) > *newest) {
+                for position in committed_prefix(positions, db, mark, retired)?.into_iter().filter(|position| limits::past_capture(Some(*position), *newest)) {
                     let (entry, subjects) = subjects(store, domain, db, position).await?;
                     entry.read_into(&mut delta, db, position, &subjects)?;
                 }

@@ -17,7 +17,8 @@
     "proof::limits::suffix_reached_through": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::limits::ledger_lacks_runs": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::laws::a_growing_ledger_gains_no_room": "verification/verus/erase_limits/laws.rs",
-    "proof::laws::a_punctual_erase_keeps_its_deadline": "verification/verus/erase_limits/laws.rs"
+    "proof::laws::a_punctual_erase_keeps_its_deadline": "verification/verus/erase_limits/laws.rs",
+    "proof::limits::past_capture": "rust/crates/erase-ledger/src/erase_ledger/limits.rs"
   },
   "controls": {
     "a_full_ledger_has_room": {
@@ -186,6 +187,40 @@
         {
           "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
           "function": "ledger_lacks_runs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_capture": {
+      "defect": "Replay the captured position itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "(Some(next), Some(at)) => at < next,",
+          "replace": "(Some(next), Some(at)) => at <= next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "past_capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "miss_first_mark": {
+      "defect": "Skip the first retirement or erase after an empty capture.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "(Some(_), None) => true,",
+          "replace": "(Some(_), None) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "past_capture",
           "category": "postcondition not satisfied"
         }
       ]

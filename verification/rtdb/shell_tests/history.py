@@ -3446,8 +3446,9 @@ class HistoryShellTests(ShellCase):
         remask_law = "ancestor remasking reads each ancestor's fresh erase mark and loads only entries past its cached position"
         for original, replacement in (
             ("let mut mark = marks.fresh(db).await?;", "let mut mark = marks.leased(db).await?;"),
-            ("if retirement::through(retired) > *newest {", "if false {"),
-            ("if mark.erase > *newest {\n                moved = true;", "if false {\n                moved = true;"),
+            ("if limits::past_capture(retirement::through(retired), *newest) {", "if false {"),
+            ("if limits::past_capture(mark.erase, *newest) {\n                moved = true;", "if false {\n                moved = true;"),
+            ("limits::past_capture(Some(*position), *newest)", "true"),
             ("for position in committed_prefix(positions, db, mark, retired)?.into_iter()", "for position in positions.into_iter()"),
             ("if db == self.own { continue; }", "let _ = db;"),
         ):
