@@ -156,8 +156,17 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         children.push(runtime);
         Ok::<_, rtdb_value::error::Anomaly>(schema)
     };
-    let second = || physical.children().get(1)
-        .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"));
+    let dependent = |input: &Schema, arguments: &[(usize, Expr)]| -> Result<Arc<EmittedRelation>> {
+        let mut bound = emitter.parameters.clone();
+        rtdb_value::walks::each(&mut bound, arguments.iter(), |bound, (index, expr)| -> Result<()> {
+            bound.insert(*index, type_of(expr, input)?);
+            Ok(())
+        })?;
+        let scopes = schema_step::dependent_scopes(emitter.outer.to_vec(), input.clone());
+        let second = physical.children().get(1)
+            .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"))?;
+        relation_types(second, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })
+    };
     let schema = match physical.operator() {
         Op::ArrowLiteralPages { .. } => physical.schema().clone(),
         Op::Values { rows } => literal_schema(physical.schema(), std::slice::from_ref(rows), emitter)?,
@@ -167,11 +176,12 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             let input = child()?;
             let fields = expressions.iter().map(|expr| {
                 let ty = type_of(&expr.expr, &input)?;
-                Ok(if ty == expr.expr.data_type() { expr.field.clone() } else { field_type(&expr.field, ty) })
+                let mut field = expr.field.clone();
+                field.data_type = schema_step::output_type(ty == expr.expr.data_type(), field.data_type, || ty);
+                Ok(field)
             }).collect::<Result<Vec<_>>>()?;
-            if matches!(physical.operator(), Op::Extend { .. }) {
-                Schema::new(input.fields().iter().cloned().chain(fields).collect())?
-            } else { Schema::new(fields)? }
+            let extend = matches!(physical.operator(), Op::Extend { .. });
+            Schema::new(schema_step::projection_fields(extend, || input.fields().to_vec(), fields))?
         }
         Op::Let { .. } => { child()?; child()? }
         Op::Reference { binding } => relation_types(&PhysicalNode::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone(),
@@ -188,8 +198,9 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         Op::Limit { .. } | Op::Distinct => child()?,
         Op::PatchGaps { document, .. } => {
             let input = child()?;
-            Schema::new(input.fields().iter().map(|field| {
-                if field.id == document { field_type(field, field.data_type.clone().maybe()) } else { field.clone() }
+            Schema::new(input.fields().iter().cloned().map(|mut field| {
+                field.data_type = schema_step::null_extend(field.data_type, field.id == document, L::maybe);
+                field
             }).collect())?
         }
         Op::Join { kind, condition, .. } => {
@@ -238,16 +249,13 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             let input = child()?;
             let ty = rtdb_plan::unnest_element_type(&type_of(expr, &input)?);
             let mut fields = input.fields().to_vec();
-            fields.push(field_type(element, if nullable { ty.maybe() } else { ty }));
+            fields.push(field_type(element, schema_step::null_extend(ty, nullable, L::maybe)));
             fields.extend(ordinality.iter().cloned());
             Schema::new(fields)?
         }
         Op::Mark { arguments, condition, comparison, output } => {
             let input = child()?;
-            let mut bound = emitter.parameters.clone();
-            for (index, expr) in arguments { bound.insert(*index, type_of(expr, &input)?); }
-            let mut scopes = emitter.outer.to_vec(); scopes.push(input.clone());
-            let dependent_types = relation_types(second()?, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })?;
+            let dependent_types = dependent(&input, arguments)?;
             let comparison_schema = input.concat(dependent_types.schema())?;
             for predicate in condition.iter().chain([comparison]) { type_of(predicate, &comparison_schema)?; }
             children.push(dependent_types);
@@ -255,10 +263,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         }
         Op::Apply { arguments, kind, output } => {
             let input = child()?;
-            let mut bound = emitter.parameters.clone();
-            for (index, expr) in arguments { bound.insert(*index, type_of(expr, &input)?); }
-            let mut scopes = emitter.outer.to_vec(); scopes.push(input.clone());
-            let dependent_types = relation_types(second()?, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })?;
+            let dependent_types = dependent(&input, arguments)?;
             let dependent = dependent_types.schema().clone();
             children.push(dependent_types);
             kind.result_schema(&input,&dependent,output.as_ref())?
@@ -275,7 +280,10 @@ fn literal_schema(declared: &Schema, pages: &[Vec<Vec<Expr>>], emitter: &Emitter
         let cells = pages.iter().flatten().map(|row| row.get(index)
             .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "A literal row is shorter than its schema"))).collect::<Result<Vec<_>>>()?;
         let types = cells.iter().map(|cell| expression_type(cell, &Schema::default(), emitter)).collect::<Result<Vec<_>>>()?;
-        Ok(if cells.iter().map(|cell| cell.data_type()).eq(types.iter().cloned()) { field.clone() } else { field_type(field, L::join_all(&types)) })
+        let agrees = cells.iter().map(|cell| cell.data_type()).eq(types.iter().cloned());
+        let mut field = field.clone();
+        field.data_type = schema_step::output_type(agrees, field.data_type, || L::join_all(&types));
+        Ok(field)
     }).collect::<Result<_>>()?)
 }
 

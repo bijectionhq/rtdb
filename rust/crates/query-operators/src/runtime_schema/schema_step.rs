@@ -114,6 +114,65 @@ pub(super) fn outer_scope<T>(scopes: &[T], depth: usize) -> Option<&T> {
     if depth < scopes.len() { Some(&scopes[scopes.len() - 1 - depth]) } else { None }
 }
 
+/// A dependent relation sees its own input first and all enclosing scopes one level deeper.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == scopes@.push(input),
+))]
+pub(super) fn dependent_scopes<T>(mut scopes: Vec<T>, input: T) -> Vec<T> {
+    scopes.push(input);
+    scopes
+}
+
+/// A projected field may have a declared type wider than the expression in the plan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !agrees ==> call_requires(infer, ()),
+    ensures
+        agrees ==> out == declared,
+        !agrees ==> call_ensures(infer, (), out),
+))]
+pub(super) fn output_type<T, F: FnOnce() -> T>(agrees: bool, declared: T, infer: F) -> T {
+    if agrees { declared } else { infer() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires nullable ==> call_requires(widen, (ty,)),
+    ensures
+        nullable ==> call_ensures(widen, (ty,), out),
+        !nullable ==> out == ty,
+))]
+pub(super) fn null_extend<T, F: FnOnce(T) -> T>(ty: T, nullable: bool, widen: F) -> T {
+    if nullable { widen(ty) } else { ty }
+}
+
+/// EXTEND alone carries all existing columns before the new fields.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires extend ==> call_requires(input, ()),
+    ensures
+        !extend ==> out@ == fields@,
+        extend ==> exists|prefix: Vec<T>| #[trigger] call_ensures(input, (), prefix)
+            && out@ == prefix@ + fields@,
+))]
+pub(super) fn projection_fields<T, F: FnOnce() -> Vec<T>>(extend: bool, input: F, mut fields: Vec<T>) -> Vec<T> {
+    if !extend { return fields; }
+    let mut prefix = input();
+    prefix.append(&mut fields);
+    prefix
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn emitted_fields_and_scopes_preserve_their_order_and_declarations() {
+    let scopes = dependent_scopes(vec![1, 2], 3);
+    assert_eq!(outer_scope(&scopes, 0), Some(&3));
+    assert_eq!(outer_scope(&scopes, 2), Some(&1));
+    assert_eq!(projection_fields(true, || vec![1, 2], vec![3, 4]), [1, 2, 3, 4]);
+    assert_eq!(projection_fields(false, || panic!(), vec![3, 4]), [3, 4]);
+    assert_eq!(output_type(true, 7, || panic!()), 7);
+    assert_eq!(output_type(false, 7, || 8), 8);
+    assert_eq!(null_extend(7, false, |_| panic!()), 7);
+    assert_eq!(null_extend(7, true, |field| field + 1), 8);
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires left ==> call_requires(right, ()),
     ensures

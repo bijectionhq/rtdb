@@ -75589,6 +75589,10 @@
         "rtdb_query_operators::run_starts::place": "rust/crates/query-operators/src/run_starts.rs",
         "rtdb_query_operators::run_starts::reach": "rust/crates/query-operators/src/run_starts.rs",
         "rtdb_query_operators::run_starts::started": "rust/crates/query-operators/src/run_starts.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::output_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::null_extend": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::projection_fields": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::parameter_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::outer_scope": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::binary_plan": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -78571,6 +78575,30 @@
           "find": "    } else if utf8 && !extended {",
           "replace": "    } else if utf8 {",
           "defect": "Packs text of an extension type as plain text."
+        },
+        "dependent_scope_omits_input": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::dependent_scopes",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    scopes.push(input);\n    scopes",
+          "replace": "    scopes"
+        },
+        "projection_retains_stale_type": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::output_type",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if agrees { declared } else { infer() }",
+          "replace": "declared"
+        },
+        "runtime_omits_padding": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::null_extend",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if nullable { widen(ty) } else { ty }",
+          "replace": "ty"
+        },
+        "extend_discards_computed_fields": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::projection_fields",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    prefix.append(&mut fields);\n    prefix",
+          "replace": "    prefix"
         },
         "runtime_parameter_untyped_overrides_binding": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::parameter_type",

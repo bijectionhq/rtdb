@@ -16,6 +16,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::output_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::null_extend": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::projection_fields": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::parameter_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::outer_scope": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::binary_plan": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -72,6 +76,26 @@
     "proof::laws::a_shorter_period_can_be_counted": "verification/verus/w19_c06_steps/laws.rs"
   },
   "controls": {
+    "dependent_scope_omits_input": {
+      "defect": "A dependent query sees the parent of its own input at depth zero.",
+      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"    scopes.push(input);\n    scopes","replace":"    scopes"}],
+      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"dependent_scopes","category":"postcondition not satisfied"}]
+    },
+    "projection_retains_stale_type": {
+      "defect": "A changed expression keeps its declared type.",
+      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"if agrees { declared } else { infer() }","replace":"declared"}],
+      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"output_type","category":"postcondition not satisfied"}]
+    },
+    "runtime_omits_padding": {
+      "defect": "The field for a padded row cannot represent NULL.",
+      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"if nullable { widen(ty) } else { ty }","replace":"ty"}],
+      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"null_extend","category":"postcondition not satisfied"}]
+    },
+    "extend_discards_computed_fields": {
+      "defect": "EXTEND carries the input and drops every computed field.",
+      "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"    prefix.append(&mut fields);\n    prefix","replace":"    prefix"}],
+      "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"projection_fields","category":"postcondition not satisfied"}]
+    },
     "runtime_parameter_untyped_overrides_binding": {
       "defect": "An untyped use masks an actual parameter binding with NULL.",
       "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"Some(actual) => actual,","replace":"Some(actual) => null,"}],

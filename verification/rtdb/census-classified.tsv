@@ -24505,6 +24505,7 @@ rust/crates/query-operators/src/runtime_schema.rs	expression_type_at	shell	Walks
 rust/crates/query-operators/src/runtime_schema.rs	fixed	shell	Reserves the plan schema bound and retains the schema clone with that reservation
 rust/crates/query-operators/src/runtime_schema.rs	literal_schema	shell	types each cell of a column; the declared field stands where the types are the planned ones
 rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	Grows the caller stack around relation_types_at
+rust/crates/query-operators/src/runtime_schema.rs	relation_types_at	shell	Dispatches physical operators to their schema, expression and aggregate rules. output_type, projection_fields and null_extend decide field changes. MARK and APPLY bind arguments through walks::each over the enclosing input and push dependent_scopes. emitted_node checks child shape.
 rust/crates/query-operators/src/runtime_schema.rs	replacement_type	shell	source_rule of the verified schema_step decides; compiles a pattern that stands in the plan
 rust/crates/query-operators/src/runtime_schema.rs	runtime_scan_type	shell	scans_null of the verified schema_step decides
 rust/crates/query-operators/src/runtime_schema.rs	scalar_result_type	shell	Projects the result type from both FunctionCatalog::select_scalar outcomes
