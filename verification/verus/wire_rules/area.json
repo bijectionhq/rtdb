@@ -44,6 +44,7 @@
     "proof::admission_rule::read_position": "rust/crates/wire/src/admission_rule.rs",
     "proof::laws::position_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::laws::position_reencodes": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::permit_frames_preserve_distinct_identities": "verification/verus/wire_rules/laws.rs",
     "proof::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
     "proof::laws::unspecified_proof_is_always_refused": "verification/verus/wire_rules/laws.rs",
     "proof::laws::admission_proof_separation": "verification/verus/wire_rules/laws.rs",
@@ -83,6 +84,11 @@
     "proof::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
+    "source_replaces_grant_on_reissue": {
+      "defect": "The reader reissues the stream source as the authority identifier because both have the same width.",
+      "mutate": [{"file":"verification/verus/wire_rules/laws.rs","find":"let grant = authority_form(arm, &identifier);","replace":"let grant = authority_form(arm, &fields.source);"}],
+      "expect": [{"file":"verification/verus/wire_rules/laws.rs","function":"permit_frames_preserve_distinct_identities","category":"assertion failed"}]
+    },
     "development_rule_written_as_proved": {
       "defect": "The writer upgrades the proof level of a named local account.",
       "mutate": [
@@ -135,6 +141,11 @@
         {
           "file": "verification/verus/wire_rules/laws.rs",
           "function": "authority_reencodes",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "permit_frames_preserve_distinct_identities",
           "category": "assertion failed"
         }
       ]
@@ -467,7 +478,7 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "ensures out == authority_admits_spec(arm, wire_proof, is_local)",
+          "find": "ensures out == authority_admits_spec(arm, wire_proof as int, is_local)",
           "replace": "ensures wire_proof == 0 ==> !out"
         }
       ],

@@ -99,6 +99,21 @@ fn position_reencodes(form: PositionForm<'_>) {
     }
 }
 
+/// M59. Reopening the pair preserves both independent 32-byte identities.
+/// The authority cannot borrow the stream source even when their widths coincide.
+fn permit_frames_preserve_distinct_identities(auth: AuthorityForm<'_>, position: PositionForm<'_>, local: bool) {
+    if let Some(fields) = read_position(position) {
+        if let Some((arm, identifier)) = read_authority(auth, local) {
+            let grant = authority_form(arm, &identifier);
+            let stream = position_form(fields.epoch, &fields.source, &fields.incarnation, fields.version);
+            assert((grant.identifier@ == stream.source@) <==> auth.identifier@ == position.source@);
+            assert(grant.identifier@ + stream.source@ == auth.identifier@ + position.source@);
+            assert(stream.version == position.version);
+            assert(grant.proof == auth.proof && grant.arm == auth.arm);
+        }
+    }
+}
+
 /// Unspecified proof (0) is refused for every authority arm.
 pub proof fn unspecified_proof_is_always_refused(arm: AuthorityArm, is_local: bool)
     ensures !crate::admission_rule::authority_admits_spec(arm, 0, is_local),

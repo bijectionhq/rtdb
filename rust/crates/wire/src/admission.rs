@@ -277,16 +277,17 @@ mod tests {
             let mut wire = v1::WriteAdmission::from(&admission);
             assert_eq!(decode_write_admission(&wire.encode_to_vec()).unwrap(), wire);
             assert_eq!(open_write_admission(&wire, &realm).unwrap(), admission);
-            let provenance = wire.provenance.as_mut().unwrap();
-            let proof = provenance.actor.as_ref().unwrap().proof;
-            let kind = provenance.authority.as_mut().unwrap().kind.as_mut().unwrap();
-            use v1::authority::Kind;
-            match kind {
-                Kind::ConfiguredGrantId(id) | Kind::ChainMemberDigest(id) | Kind::DevelopmentRuleId(id) => {
-                    id.pop();
-                }
+            let proof = wire.provenance.as_ref().unwrap().actor.as_ref().unwrap().proof;
+            for malformed in [vec![7; 31], vec![7; 33], vec![0; 32]] {
+                let provenance = wire.provenance.as_mut().unwrap();
+                use v1::authority::Kind;
+                let id = match provenance.authority.as_mut().unwrap().kind.as_mut().unwrap() {
+                    Kind::ConfiguredGrantId(id) | Kind::ChainMemberDigest(id) | Kind::DevelopmentRuleId(id) => id,
+                };
+                *id = malformed;
+                assert!(decode_write_admission(&wire.encode_to_vec()).is_err());
+                assert!(open_write_admission(&wire, &realm).is_err());
             }
-            assert!(decode_write_admission(&wire.encode_to_vec()).is_err());
             for other in [0, 1, 2, i32::MAX] {
                 let mut changed = v1::WriteAdmission::from(&admission);
                 changed.provenance.as_mut().unwrap().actor.as_mut().unwrap().proof = other;

@@ -19,6 +19,7 @@ pub const PROOF_NAMED: i32 = 2;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: wire_permit
 pub enum AuthorityArm {
     ConfiguredGrant,
     ChainMember,
@@ -44,11 +45,23 @@ pub open spec fn proof_wire_spec(actor_proof: ActorProof) -> i32 {
     }
 }
 
-pub open spec fn authority_admits_spec(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {
+// lean-link: wire_permit = RTDB.Trust.WirePermit.proofFits
+pub open spec fn authority_admits_spec(arm: AuthorityArm, wire_proof: int, is_local: bool) -> bool {
     match arm {
-        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,
-        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED && is_local,
+        AuthorityArm::ConfiguredGrant => wire_proof == 1,
+        AuthorityArm::ChainMember => wire_proof == 1,
+        AuthorityArm::DevelopmentRule => wire_proof == 2 && is_local,
     }
+}
+
+// lean-link: wire_permit = RTDB.Trust.WirePermit.authorityFrame
+pub open spec fn read_authority_spec(arm: AuthorityArm, number: int, is_local: bool, width: nat) -> bool {
+    authority_admits_spec(arm, number, is_local) && width == 32
+}
+
+// lean-link: wire_permit = RTDB.Trust.WirePermit.positionFrame
+pub open spec fn read_position_spec(source: nat, incarnation: nat, version: Option<u64>) -> bool {
+    version is Some && source == 32 && incarnation == 16
 }
 
 }
@@ -85,7 +98,7 @@ pub fn read_proof(wire_proof: i32) -> Option<ActorProof> {
 }
 
 /// Whether `wire_proof` and `is_local` satisfy the admission requirements of `arm`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == authority_admits_spec(arm, wire_proof, is_local)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == authority_admits_spec(arm, wire_proof as int, is_local)))]
 pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {
     match arm {
         AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,
@@ -167,7 +180,7 @@ pub(crate) fn authority_form(arm: AuthorityArm, identifier: &[u8; 32]) -> Author
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> authority_admits_spec(form.arm, form.proof, is_local) && form.identifier@.len() == 32,
+    out is Some <==> read_authority_spec(form.arm, form.proof as int, is_local, form.identifier@.len()),
     out matches Some(pair) ==> pair.0 == form.arm && pair.1@ == form.identifier@,
 ))]
 pub(crate) fn read_authority(form: AuthorityForm<'_>, is_local: bool) -> Option<(AuthorityArm, [u8; 32])> {
@@ -211,7 +224,7 @@ pub(crate) fn position_form<'a>(
 
 /// A lost version must be refused even when the stream can start at zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> form.version is Some && form.source@.len() == 32 && form.incarnation@.len() == 16,
+    out is Some <==> read_position_spec(form.source@.len(), form.incarnation@.len(), form.version),
     out matches Some(fields) ==> fields.epoch == form.epoch && fields.source@ == form.source@
         && fields.incarnation@ == form.incarnation@ && Some(fields.version) == form.version,
 ))]

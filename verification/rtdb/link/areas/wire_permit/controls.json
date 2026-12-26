@@ -1,0 +1,37 @@
+[
+  {
+    "name": "named_remote_actor",
+    "file": "rust/crates/wire/src/admission_rule.rs",
+    "find": "AuthorityArm::DevelopmentRule => wire_proof == 2 && is_local,",
+    "replace": "AuthorityArm::DevelopmentRule => wire_proof == 2,",
+    "theorem": "link_authority_admits_spec"
+  },
+  {
+    "name": "named_chain_member",
+    "file": "rust/crates/wire/src/admission_rule.rs",
+    "find": "AuthorityArm::ChainMember => wire_proof == 1,",
+    "replace": "AuthorityArm::ChainMember => wire_proof == 2,",
+    "theorem": "link_authority_admits_spec"
+  },
+  {
+    "name": "grant_identifier_prefix",
+    "file": "rust/crates/wire/src/admission_rule.rs",
+    "find": "authority_admits_spec(arm, number, is_local) && width == 32",
+    "replace": "authority_admits_spec(arm, number, is_local) && width <= 32",
+    "theorem": "link_read_authority_spec"
+  },
+  {
+    "name": "lost_version_at_origin",
+    "file": "rust/crates/wire/src/admission_rule.rs",
+    "find": "version is Some && source == 32 && incarnation == 16",
+    "replace": "source == 32 && incarnation == 16",
+    "theorem": "link_read_position_spec"
+  },
+  {
+    "name": "swapped_coordinate_widths",
+    "file": "rust/crates/wire/src/admission_rule.rs",
+    "find": "version is Some && source == 32 && incarnation == 16",
+    "replace": "version is Some && source == 16 && incarnation == 32",
+    "theorem": "link_read_position_spec"
+  }
+]
