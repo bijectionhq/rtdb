@@ -4354,6 +4354,7 @@ rust/crates/lang/src/functions/temporal.rs	bin_start	verus	keep	r-w4-query	The b
 rust/crates/lang/src/functions/temporal.rs	calendar_fields	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
 rust/crates/lang/src/functions/temporal.rs	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
 rust/crates/lang/src/functions/temporal.rs	w11_ttqel_steps	verus	keep	r-w1-core	W11-TTQEL: pure Verus decision steps and state machines for query-operators (mark, sort/batches), lang (functions/string, functions/temporal), typed (changes, query/ranked), eval (run/column), and typed-memory (memory/predecessor) (w11_ttqel_steps)	inferred	active
+rust/crates/lang/src/functions/mod.rs	lang_kernel	verus	keep	r-w4-query	Argument selection and SQL INTEGER counts use the same checked bounds for each callable (lang_kernel).	design	active
 rust/crates/lang/src/functions/volatile_effects.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
 rust/crates/lang/src/integer_result.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 rust/crates/lang/src/integer_result.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
@@ -4361,8 +4362,9 @@ rust/crates/lang/src/interval_cast.rs	interval_cut	verus	keep	r-w4-query	One int
 rust/crates/lang/src/interval_cast.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
 rust/crates/lang/src/interval_fields.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
 rust/crates/lang/src/kernel.rs	lang_kernel	verus	keep	r-w4-query	Evaluation invokes the callback selected for the requested row or column (lang_kernel).	design	active
-rust/crates/lang/src/kernel_step.rs	lang_kernel	verus	keep	r-w4-query	Overload implementations determine lowering, native execution, totality and exact row or batch dispatch (lang_kernel).	design	active
+rust/crates/lang/src/kernel_step.rs	lang_kernel	verus	keep	r-w4-query	Dispatch selects the row or column implementation, bounds arguments and counts, and charges text expansion without wraparound (lang_kernel).	design	active
 rust/crates/lang/src/lift.rs	lang_kernel	verus	keep	r-w4-query	Lifted evaluators use the same constant absence and cancellation rules as native kernels (lang_kernel).	design	active
+rust/crates/lang/src/text_kernel.rs	lang_kernel	verus	keep	r-w4-query	Row and column readers preserve absent operands and the column builder reserves the text conversion charge (lang_kernel).	design	active
 rust/crates/lang/src/like.rs	like_runs	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
 rust/crates/lang/src/like.rs	w21_c14_steps	verus	keep	r-w1-core	W21-C14: EDN type forms, membership, LIKE matching, deadline sweeps, regional enrollment and spatial evaluation. (w21_c14_steps)	inferred	active
 rust/crates/lang/src/like.rs	w22_c12_steps	verus	keep	r-w1-core	W22-C12: Peer cache frames, lifecycle answers, LIKE runs, transaction reads, fence pages and staged bodies. (w22_c12_steps)	inferred	active

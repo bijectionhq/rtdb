@@ -18423,6 +18423,7 @@ rust/crates/lang/src/context.rs	resolve_regclass	shell	EmptyCatalogNames returns
 rust/crates/lang/src/context.rs	resolve_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	writes_relation	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	writes_schema	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
+rust/crates/lang/src/errors.rs	overflow	shell	Attaches the fixed overflow diagnostic to rtdb_value::errors::OVERFLOW_ERROR.
 rust/crates/lang/src/functions/arithmetic.rs	abs_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	calendar_shift	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	ceil_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
@@ -18643,6 +18644,10 @@ rust/crates/lang/src/functions/comparison.rs	truth_of	shell	thin comparison shel
 rust/crates/lang/src/functions/comparison.rs	truth_value	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/comparison.rs	try_compare_arrow	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/comparison.rs	unary_predicate_defs	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
+rust/crates/lang/src/functions/mod.rs	builtin_scalars	shell	Concatenates the eleven callable family tables in registration order.
+rust/crates/lang/src/functions/mod.rs	builtin_table_fns	shell	Constructs the three static table function definitions with their declared names and parameters.
+rust/crates/lang/src/functions/mod.rs	count	shell	Translates a missing kernel_step::integer_count to the typed SQL overflow.
+rust/crates/lang/src/functions/mod.rs	operand	shell	Translates a missing kernel_step::argument to INVALID_FUNCTION_ARITY.
 rust/crates/lang/src/functions/period.rs	bool_nullable	shell	a constant result type
 rust/crates/lang/src/functions/period.rs	bound_defs	shell	a table of function definitions
 rust/crates/lang/src/functions/period.rs	bound_micros	shell	answers none for the open end and else the instant
@@ -18872,6 +18877,7 @@ rust/crates/lang/src/functions/temporal.rs	truncation_zone	shell	thin temporal s
 rust/crates/lang/src/functions/temporal.rs	ts_local_ty	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	tstz_ty	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	unpack_interval	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/volatile_effects.rs	defs	shell	Registers the two volatile kernels and the fixed numeric, duration and interval sleep signatures.
 rust/crates/lang/src/functions/volatile_effects.rs	eval_gen_random_uuid	shell	Fills bytes from the entropy port and installs the version and variant from bits::uuid_v4_octets
 rust/crates/lang/src/interval_cast.rs	invalid	shell	Attaches the bound start and end field names to INVALID_INTERVAL_STRING.
 rust/crates/lang/src/kernel.rs	eval_column	shell	Invokes or lifts the selected callback and constructs a NULL array only for the length returned by null_array_len on a declared NULL output.
@@ -18903,6 +18909,8 @@ rust/crates/lang/src/series.rs	mismatch	shell	Attaches FUNCTION_TYPE_MISMATCH to
 rust/crates/lang/src/series.rs	nth	shell	Converts an integer operand to the subscript for IntegerSeries::lookup and wraps a missing cell as NULL. Open callee prepare.
 rust/crates/lang/src/series.rs	of	shell	Projects the fields of each interval value and uses millis_to_nanos for the day-time representation.
 rust/crates/lang/src/series.rs	timestamp	shell	Unpacks timestamp ticks or asks TimeUnit for midnight ticks, then delegates epoch splitting to date_shift::series_point.
+rust/crates/lang/src/text_kernel.rs	eval_column	shell	Passes the selected text operand to the funded text or integer builder, reserving text_scratch per present value. Unreadable operands use lift_elementwise_column, which remains open.
+rust/crates/lang/src/text_kernel.rs	eval_row	shell	Projects a single text or missing constant through constant_cell, invokes the declared callback and wraps counts through functions::count.
 rust/crates/lang/src/text_kernel.rs	text_input	shell	Passes a UTF-8 constant projection to ArrowInput::new.
 rust/crates/lang/src/types.rs	arithmetic_result	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	arithmetic_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step

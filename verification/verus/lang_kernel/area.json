@@ -2,11 +2,16 @@
   "summary": "A native column uses its row specialization only for single-row calls. A row-only kernel cannot lower. Only native column and text kernels avoid a generic lift and only text promises totality. Missing constants and NULL arrays collapse to NULL. Annotated non-null columns need a logical reader. Canonicalizing a declared NULL result preserves every row. Polling starts at row zero and repeats every 1024 rows. Callback implementations, Arrow counts, downcasts and metadata remain caller obligations.",
   "caller_sources": [
     "rust/crates/lang/src/arrow_kernel.rs",
+    "rust/crates/lang/src/functions/mod.rs",
+    "rust/crates/lang/src/text_kernel.rs",
     "rust/crates/lang/src/kernel.rs",
     "rust/crates/lang/src/lift.rs"
   ],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::kernel_step::argument": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::integer_count": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::text_scratch": "rust/crates/lang/src/kernel_step.rs",
     "proof::kernel_step::Source::call": "rust/crates/lang/src/kernel_step.rs",
     "proof::kernel_step::Source::column": "rust/crates/lang/src/kernel_step.rs",
     "proof::kernel_step::Source::is_columnar": "rust/crates/lang/src/kernel_step.rs",
@@ -18,6 +23,45 @@
     "proof::kernel_step::poll_due": "rust/crates/lang/src/kernel_step.rs"
   },
   "controls": {
+    "kernel_first_operand_repeated": {
+      "defect": "The second argument is typed as the first.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "Some(&args[index])",
+        "replace": "Some(&args[0])"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "argument",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_count_rejects_last_integer": {
+      "defect": "The largest positive INTEGER no longer fits.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "if length > i32::MAX as usize",
+        "replace": "if length >= i32::MAX as usize"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "integer_count",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_text_drops_minimum": {
+      "defect": "An empty string receives no scratch space.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "Some(if expanded < 8 { 8 } else { expanded })",
+        "replace": "Some(expanded)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "text_scratch",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "kernel_downcasts_annotated_array": {
       "defect": "A metadata-bearing non-null array bypasses its logical reader.",
       "mutate": [{

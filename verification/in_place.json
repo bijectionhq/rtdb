@@ -49159,10 +49159,13 @@
         "rtdb_lang::kernel_step::Source::is_columnar": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::Source::is_lowered": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::Source::is_total": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::argument": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::column_read": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::constant_cell": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::integer_count": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::null_array_len": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::poll_due": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::text_scratch": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::Place::fits_next": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::Place::literal": "rust/crates/lang/src/like_runs.rs",
@@ -49659,6 +49662,24 @@
           "file": "rust/crates/lang/src/kernel_step.rs",
           "find": "matches!(self, Self::Text(_))",
           "replace": "matches!(self, Self::Text(_) | Self::Column { .. })"
+        },
+        "kernel_ignores_first_argument": {
+          "function": "rtdb_lang::kernel_step::argument",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "if index < args.len() { Some(&args[index]) }",
+          "replace": "if index > 0 && index < args.len() { Some(&args[index]) }"
+        },
+        "kernel_count_wraps": {
+          "function": "rtdb_lang::kernel_step::integer_count",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "if length > i32::MAX as usize { None }",
+          "replace": "if length > i32::MAX as usize { Some(0) }"
+        },
+        "kernel_text_undercharges_expansion": {
+          "function": "rtdb_lang::kernel_step::text_scratch",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "match bytes.checked_mul(6)",
+          "replace": "match bytes.checked_mul(3)"
         },
         "kernel_downcasts_annotated_array": {
           "function": "rtdb_lang::kernel_step::column_read",

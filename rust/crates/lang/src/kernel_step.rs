@@ -123,11 +123,60 @@ pub(crate) fn poll_due(row: usize) -> bool {
     row % 1024 == 0
 }
 
+/// Type derivation must read the selected operand or report that it is absent.
+#[allow(clippy::indexing_slicing, reason = "The index is below the operand count.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> index < args@.len(),
+    out matches Some(arg) ==> *arg == args@[index as int],
+))]
+pub(crate) fn argument<T>(args: &[T], index: usize) -> Option<&T> {
+    if index < args.len() { Some(&args[index]) } else { None }
+}
+
+/// Lengths and positions use signed SQL INTEGER in both the row and column kernels.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> length <= i32::MAX,
+    out matches Some(count) ==> 0 <= count && count == length,
+))]
+pub(crate) fn integer_count(length: usize) -> Option<i32> {
+    if length > i32::MAX as usize { None } else { Some(length as i32) }
+}
+
+/// Reserve six bytes per input byte for case conversion, with an eight-byte minimum.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 6 * bytes <= usize::MAX,
+    out matches Some(charge) ==> charge == if 6 * bytes < 8 { 8 } else { 6 * bytes },
+))]
+pub(crate) fn text_scratch(bytes: usize) -> Option<usize> {
+    let expanded = match bytes.checked_mul(6) { Some(size) => size, None => return None };
+    Some(if expanded < 8 { 8 } else { expanded })
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
 
     type Example = Source<u8, u16, u32, char>;
+
+    #[test]
+    fn operand_positions_and_counts_stop_at_the_first_missing_value() {
+        assert_eq!(argument(&[3, 5], 1), Some(&5));
+        assert_eq!(argument(&[3, 5], 2), None);
+        assert_eq!(argument(&[3], usize::MAX), None);
+        assert_eq!(integer_count(0), Some(0));
+        assert_eq!(integer_count(i32::MAX as usize), Some(i32::MAX));
+        assert_eq!(integer_count(i32::MAX as usize + 1), None);
+    }
+
+    #[test]
+    fn text_conversion_charges_the_minimum_and_refuses_a_wrapped_size() {
+        assert_eq!(text_scratch(0), Some(8));
+        assert_eq!(text_scratch(1), Some(8));
+        assert_eq!(text_scratch(2), Some(12));
+        let last = usize::MAX / 6;
+        assert_eq!(text_scratch(last), Some(last * 6));
+        assert_eq!(text_scratch(last + 1), None);
+    }
 
     #[test]
     fn null_arrays_and_missing_constants_bypass_primitive_readers() {

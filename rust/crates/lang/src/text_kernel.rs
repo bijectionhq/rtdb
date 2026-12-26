@@ -11,6 +11,7 @@ use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 use crate::arrow_kernel::{ArrowInput, check_row, filled_column, primitive_column};
 use crate::context::EvalContext;
 use crate::kernel::Operand;
+use crate::kernel_step;
 
 #[derive(Clone, Copy)]
 pub enum TextFn {
@@ -22,18 +23,20 @@ pub enum TextFn {
 impl TextFn {
     /// NULL for NULL. The one error is for an argument that is no text, which the overload does not admit.
     pub fn eval_row(self, args: &[Value]) -> Result<Value> {
-        match args {
-            [Value::Null | Value::Undefined] => Ok(Value::Null),
-            [Value::Utf8(text)] => match self {
+        let mismatch = || Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "This function takes one text");
+        let [arg] = args else { return Err(mismatch()); };
+        match kernel_step::constant_cell(arg, arg.is_null(), matches!(arg, Value::Undefined)) {
+            None => Ok(Value::Null),
+            Some(Value::Utf8(text)) => match self {
                 Self::Text(convert) => Ok(Value::Utf8(convert(text))),
                 Self::Count(count) => crate::functions::count(count(text)).map(Value::I32),
             },
-            _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "This function takes one text")),
+            Some(_) => Err(mismatch()),
         }
     }
 
     pub fn eval_column(self, args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
-        let Some(input) = args.first().copied().and_then(text_input) else {
+        let Some(input) = kernel_step::argument(args, 0).copied().and_then(text_input) else {
             return crate::lift::lift_elementwise_column(|args, _| self.eval_row(args), args, len, ty, ctx);
         };
         match self {
@@ -44,8 +47,10 @@ impl TextFn {
                     match input.get(row, StringArray::value) {
                         Some(text) => {
                             // Unicode case mapping can expand one scalar into as many as three.
-                            let scratch = rtdb_budget::allocation::checked_mul(text.len(), 6)?;
-                            let _scratch = ctx.budget.reserve(scratch.max(8))?;
+                            let scratch = kernel_step::text_scratch(text.len()).ok_or_else(|| Anomaly::from_code(
+                                rtdb_budget::errors::ALLOCATION_SIZE, "Expression allocation exceeds addressable memory",
+                            ))?;
+                            let _scratch = ctx.budget.reserve(scratch)?;
                             output.append_value(convert(text))?;
                         }
                         None => output.append_null()?,
