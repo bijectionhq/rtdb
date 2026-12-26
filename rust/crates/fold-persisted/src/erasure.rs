@@ -7,6 +7,8 @@ use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::RowAcces
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_op;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod event_step;
 
 /// A redaction has no label that could authorize disclosure of the assertion.
 pub fn project_read_op(op: EventOp, access: RowAccess<'_>) -> EventOp {
@@ -24,7 +26,7 @@ pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {
 /// The additional put columns required to apply the captured family mask. A receipt's are always read: a withheld answer is
 /// closed from its own decision on, whatever the mask holds.
 pub fn unit_mask_columns(masks: &LineageErasures, table: &TableRef) -> &'static [&'static str] {
-    if is_receipts_table(table) || masks.has_closed_units() {
+    if event_step::needs_columns(is_receipts_table(table), masks.has_closed_units()) {
         unit_columns(table)
     } else {
         &[]
@@ -49,9 +51,10 @@ fn event_mask<E>(
 /// Whether `masks` close an attachment of the event at `header`: one of its units, or, for a receipt, anything its
 /// decision depended on.
 fn closes_any(masks: &LineageErasures, table: &TableRef, header: EventHeader, units: &[UnitDigest]) -> bool {
-    if !is_receipts_table(table) { return units.iter().any(|unit| masks.closes_in_memory(&unit.0)); }
-    let recorded = header.version().transaction_version().0;
-    units.iter().any(|unit| masks.closes_dependency(&unit.0, recorded))
+    match event_step::seen_of(is_receipts_table(table), header.version().transaction_version().0) {
+        Some(recorded) => units.iter().any(|unit| masks.closes_dependency(&unit.0, recorded)),
+        None => units.iter().any(|unit| masks.closes_in_memory(&unit.0)),
+    }
 }
 
 /// The operation to resolve or persist, with attachments opened only when the mask needs them.

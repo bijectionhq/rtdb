@@ -21959,6 +21959,9 @@
         "rtdb_fold_persisted::durable_roots::roots_step::root_depth_for": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
         "rtdb_fold_persisted::durable_roots::roots_step::root_position_valid": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
         "rtdb_fold_persisted::durable_roots::roots_step::unflushed_loss_custody": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+        "rtdb_fold_persisted::erasure::event_step::needs_columns": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+        "rtdb_fold_persisted::erasure::event_step::opens_delete": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+        "rtdb_fold_persisted::erasure::event_step::seen_of": "rust/crates/fold-persisted/src/erasure/event_step.rs",
         "rtdb_fold_persisted::erasure::read_op::attachments": "rust/crates/fold-persisted/src/erasure/read_op.rs",
         "rtdb_fold_persisted::erasure::read_op::operation": "rust/crates/fold-persisted/src/erasure/read_op.rs",
         "rtdb_fold_persisted::erasure::read_op::slot": "rust/crates/fold-persisted/src/erasure/read_op.rs",
@@ -25959,6 +25962,24 @@
           "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
           "find": "    previous < next",
           "replace": "    previous <= next"
+        },
+        "w19_c01_event_step_needs_columns": {
+          "function": "rtdb_fold_persisted::erasure::event_step::needs_columns",
+          "file": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+          "find": "    receipt || closures",
+          "replace": "    closures"
+        },
+        "w19_c01_event_step_opens_delete": {
+          "function": "rtdb_fold_persisted::erasure::event_step::opens_delete",
+          "file": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+          "find": "    !masked && closures",
+          "replace": "    closures"
+        },
+        "w19_c01_event_step_seen_of": {
+          "function": "rtdb_fold_persisted::erasure::event_step::seen_of",
+          "file": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+          "find": "    if receipt { Some(recorded) } else { None }",
+          "replace": "    None"
         },
         "w19_c10_spans_unbounded": {
           "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::unbounded",

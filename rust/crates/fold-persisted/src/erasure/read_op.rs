@@ -33,10 +33,9 @@ pub(super) enum Attachments { Skip, Columns, DeleteUnits }
     out is Skip <==> masked || (!(op is Put && columns) && !(op is Delete && closures)),
 ))]
 pub(super) fn attachments(op: EventOp, masked: bool, columns: bool, closures: bool) -> Attachments {
-    if masked { return Attachments::Skip; }
     match op {
-        EventOp::Put => if columns { Attachments::Columns } else { Attachments::Skip },
-        EventOp::Delete => if closures { Attachments::DeleteUnits } else { Attachments::Skip },
+        EventOp::Put => if !masked && columns { Attachments::Columns } else { Attachments::Skip },
+        EventOp::Delete => if super::event_step::opens_delete(masked, closures) { Attachments::DeleteUnits } else { Attachments::Skip },
         EventOp::Erase | EventOp::Redacted => Attachments::Skip,
     }
 }

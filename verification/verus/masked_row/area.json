@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::event_step::opens_delete": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::masked_row::masked_row": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
     "proof::laws::the_live_index_holds_what_the_mask_leaves": "verification/verus/masked_row/laws.rs",
     "proof::read_op::told": "rust/crates/fold-persisted/src/erasure/read_op.rs",
@@ -73,8 +74,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
-          "find": "if closures { Attachments::DeleteUnits }",
-          "replace": "if closures && columns { Attachments::DeleteUnits }"
+          "find": "if super::event_step::opens_delete(masked, closures) { Attachments::DeleteUnits }",
+          "replace": "if super::event_step::opens_delete(masked, closures) && columns { Attachments::DeleteUnits }"
         }
       ],
       "expect": [
@@ -90,8 +91,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
-          "find": "if masked { return Attachments::Skip; }",
-          "replace": "if masked && !columns { return Attachments::Skip; }"
+          "find": "if !masked && columns { Attachments::Columns }",
+          "replace": "if columns { Attachments::Columns }"
         }
       ],
       "expect": [

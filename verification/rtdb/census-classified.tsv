@@ -10321,6 +10321,15 @@ rust/crates/fold-persisted/src/durable_roots/retained.rs	require_fork_pin	shell	
 rust/crates/fold-persisted/src/durable_roots/retained.rs	require_image	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	require_published	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	unregistered	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/erasure.rs	captured_mask	shell	supplies the attachment loader to event_mask and checks opened units through closes_any
+rust/crates/fold-persisted/src/erasure.rs	closes_any	shell	uses seen_of to select receipt dependencies or in-memory closure lookups for the attached units
+rust/crates/fold-persisted/src/erasure.rs	event_mask	shell	loads only the attachments selected by read_op::attachments and passes the result to EventMask::of
+rust/crates/fold-persisted/src/erasure.rs	hides_stored_event	shell	tests for a masking slot selected by stored_event_slot
+rust/crates/fold-persisted/src/erasure.rs	masked_event_op	shell	passes the captured mask to read_op::operation
+rust/crates/fold-persisted/src/erasure.rs	page_event_mask	shell	supplies the catalog unit reader to captured_mask and treats absent units as an empty list
+rust/crates/fold-persisted/src/erasure.rs	project_read_op	shell	projects all-row access into read_op::told
+rust/crates/fold-persisted/src/erasure.rs	stored_event_slot	shell	maps the decoded event mask through read_op::slot
+rust/crates/fold-persisted/src/erasure.rs	unit_mask_columns	shell	projects the table columns selected by needs_columns
 rust/crates/fold-persisted/src/head.rs	absorbed	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	admit_lineage_erasures	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	apply_instant_series_delta	shell	makes the same change on a copy: `apply_instant_series_delta`, `with_meta` with its own arguments

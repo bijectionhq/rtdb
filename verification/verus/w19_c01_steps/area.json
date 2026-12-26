@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
     "rust/crates/fold-persisted/src/erasure.rs",
+    "rust/crates/fold-persisted/src/erasure/read_op.rs",
     "rust/crates/writer/src/flush_cut.rs",
     "rust/crates/writer/src/image_export.rs"
   ],
@@ -21,6 +22,7 @@
     "proof::codec_step::rises": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
     "proof::codec_step::repeats": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
     "proof::codec_step::is_counted": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+    "proof::event_step::needs_columns": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::event_step::seen_of": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::event_step::opens_delete": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::cut_step::cut_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
@@ -162,6 +164,57 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
           "function": "rises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_event_step_needs_columns": {
+      "defect": "Skips receipt dependencies when no units have been closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+          "find": "    receipt || closures",
+          "replace": "    closures"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+          "function": "needs_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_event_step_opens_delete": {
+      "defect": "Reopens the units of a masked delete.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+          "find": "    !masked && closures",
+          "replace": "    closures"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+          "function": "opens_delete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_event_step_seen_of": {
+      "defect": "Loses the recorded decision version for a receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+          "find": "    if receipt { Some(recorded) } else { None }",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/event_step.rs",
+          "function": "seen_of",
           "category": "postcondition not satisfied"
         }
       ]

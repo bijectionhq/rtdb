@@ -6,6 +6,9 @@ mod cut_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs"]
 mod codec_step;
 
+#[path = "../../../rust/crates/fold-persisted/src/erasure/event_step.rs"]
+mod event_step;
+
 mod laws;
 
 fn main() {}

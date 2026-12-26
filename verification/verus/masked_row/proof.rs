@@ -20,6 +20,9 @@ mod masked_row;
 #[path = "../../../rust/crates/fold-persisted/src/erasure/read_op.rs"]
 mod read_op;
 
+#[path = "../../../rust/crates/fold-persisted/src/erasure/event_step.rs"]
+mod event_step;
+
 mod laws;
 
 fn main() {}
