@@ -32,6 +32,40 @@
     "proof::restore_step::refused_for_good": "rust/crates/cell-records/src/records/restore_step.rs"
   },
   "controls": {
+    "another_database_supplies_a_suspension": {
+      "defect": "A matching epoch, retry key and fence authorize restore under a different database's suspension.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "if held != database { return Err(Refusal::OtherStanding); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_head_is_told_as_a_changed_standing": {
+      "defect": "A stale operator decision loses the head-moved refusal and its remedy.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "                Err(Refusal::OtherCommit)\n",
+          "replace": "                Err(Refusal::OtherStanding)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "delayed_order_undoes_later_commits": {
       "defect": "An order that names a suspension runs after a resume and undoes what was committed since.",
       "mutate": [

@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Cell.HostedSuspension
 import RTDB.Cell.Membership
 import RTDB.Cell.PrincipalRevocations
 import RTDB.Cell.Settlement
@@ -7,6 +8,23 @@ import RTDB.Cell.StoreAdmission
 namespace RTDB.Link.control_words
 
 open RTDB.Cell
+
+/-- The order already names the held epoch and retry key.
+Only a resume needs equality of the two caller identities. -/
+theorem link_lift_allowed (c : HostedSuspension.Caller) (s : HostedSuspension.Suspension) :
+    lift_allowed c.operator s.byCell s.reliedOn (decide (c.principal = s.beganBy)) ↔
+      HostedSuspension.lifts c s.epoch s.retryKey s = true := by
+  cases op : c.operator <;> cases cell : s.byCell <;> cases held : s.reliedOn <;>
+    simp [lift_allowed, HostedSuspension.lifts, op, cell, held]
+
+theorem link_undo_allowed (c : HostedSuspension.Caller) (s : HostedSuspension.Suspension) :
+    undo_allowed c.operator s.byCell s.reliedOn ↔
+      HostedSuspension.undoes c s.epoch s.retryKey s = true := by
+  cases op : c.operator <;> cases cell : s.byCell <;> cases held : s.reliedOn <;>
+    simp [undo_allowed, HostedSuspension.undoes, op, cell, held]
+
+#print axioms link_lift_allowed
+#print axioms link_undo_allowed
 
 theorem link_is_own (compared : Option Bool) : is_own compared ↔ Settlement.ownsDrain compared := by
   simp [is_own, Settlement.ownsDrain]

@@ -4599,6 +4599,9 @@ rust/crates/cell-records/src/records/reservation_limits.rs	charges	shell	project
 rust/crates/cell-records/src/records/reservation_limits.rs	key	shell	builds the reservation limit key from the cell and database
 rust/crates/cell-records/src/records/reservation_limits.rs	read	shell	limit_read selects the register read and effective_limits combines its result with the birth
 rust/crates/cell-records/src/records/reservation_limits.rs	set_reservation_limits	shell	requires the dedicated provision, dispatches admit_edit, then passes repeats_edit to edit_numbered and maps the answer
+rust/crates/cell-records/src/records/restore.rs	later_commit	shell	Builds the typed head-moved refusal and remedy for a commit mismatch selected by admit_restore.
+rust/crates/cell-records/src/records/restore.rs	marker_lsn	shell	Delegates the source checkpoint successor to segment_log::next and converts the LSN.
+rust/crates/cell-records/src/records/restore.rs	refused_for_good	shell	Projects whether the order names a suspension and passes the refusal to restore_step::refused_for_good.
 rust/crates/cell-records/src/records/routes.rs	append_route_page	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	armed_timer	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	attach_in_pool	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step

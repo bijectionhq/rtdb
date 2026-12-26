@@ -52,7 +52,7 @@ pub(super) enum Ground<'a> {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Stand<'a> {
     Serving { last_commit: u64 },
-    Suspended { standing: Frozen<'a>, began_by: Party<'a>, relied_on: bool },
+    Suspended { database: u128, standing: Frozen<'a>, began_by: Party<'a>, relied_on: bool },
     /// A suspension or a resume is under way, or the database has ended.
     Changing,
 }
@@ -149,10 +149,10 @@ pub(super) open spec fn same_suspension(a: Frozen, b: Frozen) -> bool {
     &&& a.time_micros == b.time_micros
 }
 
-pub(super) open spec fn holds_good(ground: Ground, stand: Stand) -> bool {
+pub(super) open spec fn holds_good(database: u128, ground: Ground, stand: Stand) -> bool {
     match (ground, stand) {
-        (Ground::Suspension { named, by }, Stand::Suspended { standing, began_by, relied_on }) => {
-            same_suspension(named, standing) && may_undo(by, began_by, relied_on)
+        (Ground::Suspension { named, by }, Stand::Suspended { database: held, standing, began_by, relied_on }) => {
+            held == database && same_suspension(named, standing) && may_undo(by, began_by, relied_on)
         },
         (Ground::Operator { last_commit: seen }, Stand::Serving { last_commit }) => seen == last_commit,
         _ => false,
@@ -163,6 +163,16 @@ pub(crate) open spec fn same_order(a: Named, b: Named) -> bool {
     &&& a.database == b.database
     &&& a.epoch == b.epoch
     &&& a.retry_key@ == b.retry_key@
+}
+
+// lean-link: control_words = RTDB.Cell.HostedSuspension.lifts
+pub(crate) open spec fn lift_allowed(by_cell: bool, cell_freeze: bool, relied: bool, same_caller: bool) -> bool {
+    by_cell || (!cell_freeze && !relied && same_caller)
+}
+
+// lean-link: control_words = RTDB.Cell.HostedSuspension.undoes
+pub(crate) open spec fn undo_allowed(by_cell: bool, cell_freeze: bool, relied: bool) -> bool {
+    by_cell || (!cell_freeze && !relied)
 }
 
 /// A hosted caller resumes only what its own order froze.
@@ -262,7 +272,13 @@ fn same(a: Frozen<'_>, b: Frozen<'_>) -> bool {
         && same_bytes(a.retry_key, b.retry_key)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_lift(by, began_by, relied_on)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == may_lift(by, began_by, relied_on),
+    out == lift_allowed(by is Cell, began_by is Cell, relied_on, match (by, began_by) {
+        (Party::Caller(asks), Party::Caller(began)) => asks@ == began@,
+        _ => false,
+    }),
+))]
 fn lifts(by: Party<'_>, began_by: Party<'_>, relied_on: bool) -> bool {
     match (by, began_by) {
         (Party::Cell, _) => true,
@@ -271,7 +287,10 @@ fn lifts(by: Party<'_>, began_by: Party<'_>, relied_on: bool) -> bool {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_undo(by, began_by, relied_on)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == may_undo(by, began_by, relied_on),
+    out == undo_allowed(by is Cell, began_by is Cell, relied_on),
+))]
 fn undoes(by: Party<'_>, began_by: Party<'_>, relied_on: bool) -> bool {
     match (by, began_by) {
         (Party::Cell, _) => true,
@@ -307,13 +326,17 @@ pub(crate) fn relies(order: SuspensionOrder) -> bool {
 /// `restored` is the database that the order's hold decision names, and `database` the one whose head is `stand`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Ok <==> restored == database && holds_good(ground, stand),
+        out is Ok <==> restored == database && holds_good(database, ground, stand),
         out matches Ok(admitted) ==> admitted.of() == database && admitted.ends() == (ground is Suspension),
         out matches Ok(admitted) ==> admitted.through() == match ground {
             Ground::Operator { last_commit } => Some(last_commit),
             Ground::Suspension { .. } => None,
         },
         out matches Err(refusal) ==> (refusal is OtherDatabase <==> restored != database),
+        out == Err(Refusal::OtherCommit) <==> restored == database && match (ground, stand) {
+            (Ground::Operator { last_commit: seen }, Stand::Serving { last_commit }) => seen != last_commit,
+            _ => false,
+        },
 ))]
 pub(super) fn admit_restore(
     restored: u128, database: u128, ground: Ground<'_>, stand: Stand<'_>,
@@ -322,7 +345,8 @@ pub(super) fn admit_restore(
         return Err(Refusal::OtherDatabase);
     }
     match (ground, stand) {
-        (Ground::Suspension { named, by }, Stand::Suspended { standing, began_by, relied_on }) => {
+        (Ground::Suspension { named, by }, Stand::Suspended { database: held, standing, began_by, relied_on }) => {
+            if held != database { return Err(Refusal::OtherStanding); }
             if same(named, standing) && undoes(by, began_by, relied_on) {
                 Ok(AdmittedRestore { database, ends_suspension: true, last_commit: None })
             } else {

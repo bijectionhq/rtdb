@@ -93,8 +93,9 @@ impl RestoreStatement {
         };
         let stand = match standing {
             Standing::Live { service: Service::Serving { .. }, .. } => Stand::Serving { last_commit: last_commit.0 },
-            Standing::Live { service: Service::Suspended { identity, fence, relied_on, .. }, .. } if identity.database_id == id.0 => {
+            Standing::Live { service: Service::Suspended { identity, fence, relied_on, .. }, .. } => {
                 Stand::Suspended {
+                    database: identity.database_id.as_u128(),
                     standing: Frozen {
                         epoch: identity.writer_epoch, retry_key: &identity.retry_key,
                         position: fence.cut_version.0, time_micros: fence.time_micros,
@@ -255,6 +256,16 @@ mod tests {
             assert!(order.admit(Custody::Standalone, &head(5), &held, AT, &owner()).unwrap_err().is(&Kind::Conflict(ConflictKind::Suspended)));
             assert!(order.admit(Custody::Standalone, &head(5), &held, AT, &SuspensionParty::operator("operator")).unwrap().ends_suspension());
         }
+    }
+
+    #[test]
+    fn a_matching_fence_from_another_database_never_ends_its_suspension() {
+        let order = named(5, b"first", TerminalCut { position: 40, time_micros: Some(700) });
+        let mut held = suspended(5, b"first", 40);
+        let Standing::Live { service: Service::Suspended { identity, .. }, .. } = &mut held else { unreachable!() };
+        identity.database_id = Uuid::from_u128(2);
+        let refused = order.admit(Custody::Standalone, &head(5), &held, AT, &owner()).unwrap_err();
+        assert!(refused.is(&Kind::Conflict(ConflictKind::Suspended)));
     }
 
     #[test]

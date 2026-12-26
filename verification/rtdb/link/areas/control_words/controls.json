@@ -1,5 +1,19 @@
 [
   {
+    "name": "another_caller_lifts_a_freeze",
+    "file": "rust/crates/cell-records/src/records/restore_step.rs",
+    "find": "by_cell || (!cell_freeze && !relied && same_caller)",
+    "replace": "by_cell || (!cell_freeze && !relied)",
+    "theorem": "link_lift_allowed"
+  },
+  {
+    "name": "a_hosted_restore_ends_a_relied_on_freeze",
+    "file": "rust/crates/cell-records/src/records/restore_step.rs",
+    "find": "by_cell || (!cell_freeze && !relied)\n",
+    "replace": "by_cell || !cell_freeze\n",
+    "theorem": "link_undo_allowed"
+  },
+  {
     "name": "a_failed_birth_read_names_a_feed",
     "file": "rust/crates/cell-records/src/feed_keys/step.rs",
     "find": "None => false,\n        Some(present) => !present,",

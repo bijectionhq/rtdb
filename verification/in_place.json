@@ -19460,6 +19460,30 @@
           "find": "        _ => Err(Refusal::OtherStanding),",
           "replace": "        _ => Ok(AdmittedRestore { database, ends_suspension: false, last_commit: None }),"
         },
+        "another_database_supplies_a_suspension": {
+          "function": "rtdb_cell_records::records::restore_step::admit_restore",
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "if held != database { return Err(Refusal::OtherStanding); }",
+          "replace": ""
+        },
+        "a_moved_head_is_told_as_a_changed_standing": {
+          "function": "rtdb_cell_records::records::restore_step::admit_restore",
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "                Err(Refusal::OtherCommit)\n",
+          "replace": "                Err(Refusal::OtherStanding)\n"
+        },
+        "another_caller_resumes": {
+          "function": "rtdb_cell_records::records::restore_step::lifts",
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "=> !relied_on && same_bytes(asks, began),",
+          "replace": "=> !relied_on,"
+        },
+        "a_restore_overrides_a_drop": {
+          "function": "rtdb_cell_records::records::restore_step::undoes",
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "(Party::Caller(_), Party::Caller(_)) => !relied_on,",
+          "replace": "(Party::Caller(_), Party::Caller(_)) => true,"
+        },
         "expiry_does_not_free_the_seat": {
           "function": "rtdb_cell_records::records::roster_step::seating",
           "file": "rust/crates/cell-records/src/records/roster_step.rs",
