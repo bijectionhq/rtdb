@@ -1,4 +1,4 @@
-//! Composition laws for the decisions used by the five production callers.
+//! Composition laws for the production decisions mounted here.
 
 use crate::{
     revocation_carry_step as carry, stability_step::{self as stability, Boxing},
@@ -37,14 +37,6 @@ proof fn a_recorded_revision_has_both_fields<D, V>(digest: Option<D>, version: O
 /// A revision that was written is read back.
 proof fn a_written_revision_reads_back<D, V>(digest: D, version: V)
     ensures retirement::paired(Some(digest), Some(version)) == Revision::Recorded(digest, version),
-{
-}
-
-/// An erase of a bound unit frees its point, and nothing else does.
-proof fn only_an_erase_frees_a_point(erased: bool)
-    ensures
-        binding::stands(binding::closed_by(erased)) is Vacant <==> erased,
-        binding::stands(binding::closed_by(erased)) != Standing::Freezing,
 {
 }
 

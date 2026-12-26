@@ -22,6 +22,14 @@ pub(crate) fn an_admitted_probe_has_one_member(descendant: Option<u128>, first: 
     assert(left && right ==> writable && first == second && descendant == Some(first));
 }
 
+/// A conclusive read has exactly the live unit or a vacant point.
+pub(crate) fn only_an_erase_frees_a_point(erased: bool, unit: u64) {
+    let status = binding_status::<u8>(Ok(erased));
+    let incumbent = binding_evidence(status, Some(unit), None);
+    assert((incumbent == Ok::<Option<u64>, u8>(None)) <==> erased);
+    assert((incumbent == Ok::<Option<u64>, u8>(Some(unit))) <==> !erased);
+}
+
 pub(crate) fn a_closed_incumbent_is_vacant_but_a_closed_proposal_is_refused(unit: u64) {
     let incumbent = binding_evidence(binding_status::<u8>(Ok(true)), Some(unit), None);
     let proposal = binding_evidence(binding_status::<u8>(Ok(true)), false, true);

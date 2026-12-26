@@ -1,5 +1,6 @@
 //! Composition of the decisions as their production callers chain them.
 
+use crate::{fold_step, text_erase_step, visit_step};
 use vstd::prelude::*;
 
 verus! {
@@ -39,9 +40,6 @@ proof fn a_condition_keeps_every_node(operands: Seq<bool>)
     ensures !fold_step::all_known(false, operands),
 {
 }
-
-
-
 
 /// A place that a checkpoint holds keeps its correction, whatever its partials say.
 proof fn a_checkpoint_keeps_its_correction(partials: Option<bool>)

@@ -7,6 +7,34 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_stored_refusals_reject_partial_disclosure_and_oversized_owners(self):
+        bound = "the stored capacity disclosure validates both contributor lists and withholds only the empty message"
+        stage = "a held stage checks the stored owner against the lease limit before returning the refusal"
+        for law, original, mutant in (
+            (bound, "indices_rise(&capacity.contributing_mutation_indices)", "true"),
+            (bound, "indices_rise(&capacity.contributing_condition_add_indices)", "true"),
+            (bound, "ordered, capacity == proto::adapter_refusal::CapacityExceeded::default()", "ordered, true"),
+            (bound, 'Disclosure::Malformed => Err(invalid("Invalid capacity disclosure"))', "Disclosure::Malformed => Ok(None)"),
+            (stage, "owner_fits(owner.len(), StageLease::MAX_OWNER_BYTES)", "owner_fits(owner.len(), usize::MAX)"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("bound-judge", law, original, (mutant,))
+
+    def test_erase_corrections_bind_the_held_place_and_every_source_history(self):
+        held = "text erase corrections use the held checkpoint or the partials at the same place"
+        sources = "the erase selects only the owner's retired sources and requires every checkpoint history"
+        for law, original, mutant in (
+            (held, "meta.text_epochs(key, place)", "meta.text_epochs(key, &[])"),
+            (held, "step::asks_partials(epochs)", "false"),
+            (held, "meta.holds_text_partials(key, place)", "meta.holds_text_partials(key, &[])"),
+            (sources, "own.contains_source(*version)", "true"),
+            (sources, "step::corrects(retired.len())", "true"),
+            (sources, "step::still_live(before, epochs.has_live_source_history())", "epochs.has_live_source_history()"),
+            (sources, "if !live { return; }", ""),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("text-statistics-epoch", law, original, (mutant,))
+
     def test_descendant_binding_evidence_is_bounded_at_the_read_cut(self):
         law = "AD2 each live answer uses the admitted cut and only its own ledger mark"
         for original, mutant in (
@@ -1984,7 +2012,10 @@ class TransactionShellTests(ShellCase):
              "Self::Freezing => Err(BindingRefusal::Park),", "Self::Freezing => Err(BindingRefusal::Closed),"),
             ("a frozen incumbent parks before a different proposal can disclose it",
              "BindingState::Freezing => BindingEvidence::Freezing,",
-             "BindingState::Freezing => BindingEvidence::Live { point, unit: proposed },"),
+             "BindingState::Freezing => BindingEvidence::Live { point, unit: rtdb_typed::erase::binding::BoundUnit::new_dated(point.cell, 0, [0; 10]).unwrap() },"),
+            ("a frozen incumbent parks before a different proposal can disclose it",
+             "BindingState::Freezing => BindingEvidence::Freezing,",
+             "BindingState::Freezing => BindingEvidence::Vacant { point },"),
             ("a frozen incumbent parks before a different proposal can disclose it",
              "matches!(state, BindingState::Vacant | BindingState::Live(_))",
              "matches!(state, BindingState::Vacant | BindingState::Live(_) | BindingState::Freezing)"),

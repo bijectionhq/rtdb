@@ -11,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::only_an_erase_frees_a_point": "verification/verus/predecessor_step/laws.rs",
     "proof::predecessor_step::live_probe": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::laws::a_live_probe_has_one_ceiling": "verification/verus/predecessor_step/laws.rs",
     "proof::predecessor_step::binding_evidence": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
@@ -39,6 +40,26 @@
     "proof::laws::a_governed_guard_seeks_every_row_of_its_places": "verification/verus/predecessor_step/laws.rs"
   },
   "controls": {
+    "w25_c02_tx_unit_status": {
+      "defect": "Keeps an erased unit open.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Ok(true) => Ok(BindingUnitStatus::Closed),","replace":"Ok(true) => Ok(BindingUnitStatus::Open),"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"binding_status","category":"postcondition not satisfied"}]
+    },
+    "w25_c02_tx_standing": {
+      "defect": "A point is freed even when its incumbent remains live.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Ok(BindingUnitStatus::Open) => Ok(available),","replace":"Ok(BindingUnitStatus::Open) => Ok(closed),"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"binding_evidence","category":"postcondition not satisfied"}]
+    },
+    "w25_c02_tx_answered_unread": {
+      "defect": "Answers for a table that has rows to read.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"if !defined { Some(asked) } else { None }","replace":"Some(asked)"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"missing_probes","category":"postcondition not satisfied"}]
+    },
+    "an_erase_discards_the_issuance_identity": {
+      "defect": "The caller replaces the incumbent with a different unit.",
+      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"binding_evidence(status, Some(unit), None)","replace":"binding_evidence(status, Some(0u64), None)"}],
+      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"only_an_erase_frees_a_point","category":"assertion failed"}]
+    },
     "a_live_answer_outruns_the_member": {
       "defect": "The binding was issued after the member head used to read it.",
       "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"if issued <= birth || issued > ceiling { return false; }","replace":"if issued <= birth { return false; }"}],

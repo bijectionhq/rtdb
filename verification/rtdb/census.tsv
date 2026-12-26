@@ -4113,7 +4113,8 @@ rust/crates/tx/src/family/family_step.rs	rust/crates/tx	kernel+test	15	12	0	0	0	
 rust/crates/tx/src/family/fences.rs	rust/crates/tx	kernel	10	0	0	0	0	0	0	10	0	0	0	0	-
 rust/crates/tx/src/family/kept_fields.rs	rust/crates/tx	kernel	28	28	0	0	0	0	0	0	0	0	28	0	told
 rust/crates/tx/src/family/nesting.rs	rust/crates/tx	kernel	2	2	0	0	0	0	0	0	0	0	2	0	record_nesting
-rust/crates/tx/src/family/refusal.rs	rust/crates/tx	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
+rust/crates/tx/src/family/refusal.rs	rust/crates/tx	kernel	8	0	0	0	0	2	0	6	0	0	0	0	-
+rust/crates/tx/src/family/refusal/refusal_step.rs	rust/crates/tx	kernel	6	5	0	0	0	0	0	0	0	1	5	0	w25_c04_steps
 rust/crates/tx/src/family/request.rs	rust/crates/tx	kernel+test	45	0	0	4	0	3	0	35	3	0	0	0	-
 rust/crates/tx/src/family/request/canonical.rs	rust/crates/tx	kernel	3	2	0	1	0	0	0	0	0	0	2	0	retained_watch_ack
 rust/crates/tx/src/family/request/kept_arm.rs	rust/crates/tx	kernel	7	3	1	0	0	0	0	0	0	3	4	0	kept_arm
@@ -4194,7 +4195,8 @@ rust/crates/tx/src/restore_proof/basis.rs	rust/crates/tx	kernel	2	1	0	0	0	0	0	0	
 rust/crates/tx/src/scheduled_operation.rs	rust/crates/tx	kernel+test	4	0	0	2	0	1	0	0	1	0	0	0	-
 rust/crates/tx/src/system_time.rs	rust/crates/tx	kernel+test	12	5	1	0	0	1	0	0	3	2	6	0	decided_once;head_choice;system_time
 rust/crates/tx/src/system_time/trace_tests.rs	rust/crates/tx	test	1	0	0	0	0	0	0	0	1	0	0	0	-
-rust/crates/tx/src/text_erase.rs	rust/crates/tx	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
+rust/crates/tx/src/text_erase.rs	rust/crates/tx	kernel	12	0	0	0	0	0	0	11	0	1	0	0	-
+rust/crates/tx/src/text_erase_step.rs	rust/crates/tx	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w25_c03_steps
 rust/crates/tx/src/text_name_step.rs	rust/crates/tx	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	text_name_step
 rust/crates/tx/src/text_place_step.rs	rust/crates/tx	kernel+test	11	4	0	0	0	0	0	0	3	4	4	0	text_place_step
 rust/crates/tx/src/text_room.rs	rust/crates/tx	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
