@@ -26,17 +26,15 @@ use crate::spatial_key::{
     joined,
     key,
     KeyRange,
-    CELL_LEVELS,
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sought;
 use sought::{sought_ranges, SHAPE_CLASS};
-pub use sought::MAX_SHAPE_CELLS;
+pub use sought::{MAX_QUERY_CELLS, MAX_SHAPE_CELLS};
 
 pub const ENCODING: &str = "wgs84-aux-cube27-hilbert-v4";
-pub const MAX_QUERY_CELLS: usize = 128;
 
 // Four category bits and 58 cell bits fit a nonnegative signed int64.
 pub const ACCURACY_BOUNDS: [f64; 8] = [
@@ -63,6 +61,7 @@ impl std::error::Error for AccuracyRefusal {}
 
 const _: () = assert!(SHAPE_CLASS < 16 && ACCURACY_BOUNDS.len() < SHAPE_CLASS as usize && UNKNOWN_CLASS as usize == ACCURACY_BOUNDS.len());
 const _: () = assert!(cells::ID_BITS + 4 < 64);
+const _: () = assert!(std::mem::size_of::<KeyRange>() == 16);
 
 pub fn point_key(point: &Pos, accuracy: Option<f64>) -> Result<i64, AccuracyRefusal> {
     let reading = accuracy.map(|metres| (metres, metres.to_bits()));
@@ -119,9 +118,8 @@ pub fn candidate_ranges(
             work.allocate(std::mem::size_of::<KeyRange>())?;
             return Ok(vec![empty_range()]);
         }
-        let max_ranges =
-            2 * MAX_QUERY_CELLS * (ACCURACY_BOUNDS.len() + 1 + CELL_LEVELS as usize + 1);
-        work.allocate(2 * max_ranges * std::mem::size_of::<KeyRange>())?;
+        let (max_ranges, bytes) = sought::query_reservation(ACCURACY_BOUNDS.len());
+        work.allocate(bytes)?;
         let reaches = ACCURACY_BOUNDS.map(|accuracy| predicate.reach(accuracy));
         let exact_reach = predicate.reach(0.0);
         let unknown = predicate.seeks_unknown_accuracy();
@@ -157,6 +155,22 @@ pub(crate) fn merge(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_leaf_covers_fit_the_reservation_before_merging_even_when_every_ancestor_repeats() {
+        let leaf = cells::leaf_of([12.0, 60.0]);
+        let exact = vec![leaf; MAX_QUERY_CELLS];
+        let wider = vec![Some(exact.clone()); ACCURACY_BOUNDS.len()];
+        let (room, bytes) = sought::query_reservation(ACCURACY_BOUNDS.len());
+        let ranges = sought_ranges(&exact, &ACCURACY_BOUNDS, 0.0, &wider, true, SHAPE_CLASS, room);
+        assert_eq!(ranges.len(), MAX_QUERY_CELLS * (ACCURACY_BOUNDS.len() + 1 + 1 + leaf.level() as usize));
+        assert_eq!(room, 2 * ranges.len());
+        assert_eq!(bytes, 2 * room * std::mem::size_of::<KeyRange>());
+        let merged = merge(ranges);
+        for level in 0..=leaf.level() {
+            assert!(crate::holds_key(&merged, key(SHAPE_CLASS, leaf.parent(level))));
+        }
+    }
 
     #[test]
     fn only_an_absent_accuracy_uses_the_class_after_the_last_bound() -> Result<(), AccuracyRefusal> {

@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{cells::CellId, float::at_most, predicates::valid_measure, spatial_key::{KeyRange, append_cover_ranges, descendants, empty_key, key}};
+use crate::{cells::CellId, float::at_most, predicates::valid_measure, spatial_key::{CELL_LEVELS, KeyRange, append_cover_ranges, descendants, empty_key, key}};
 
 #[cfg(verus_keep_ghost)]
 use crate::{float::ieee, predicates::valid_measure_spec, cells::{all_cells, cell, covered, is_leaf, over}, spatial_key::{common_cells_meet, extends, meets, place, sought, still_sought}};
@@ -25,6 +25,15 @@ pub open spec fn cover_for(exact: Seq<CellId>, reach: f64, exact_reach: f64, wid
             Some(cover) => cover@,
             None => Seq::empty(),
         }
+    }
+}
+
+/// The exact cover and each wider cover respect the per-query cell budget.
+pub open spec fn bounded_covers(exact: Seq<CellId>, wider: Seq<Option<Vec<CellId>>>) -> bool {
+    &&& exact.len() <= MAX_QUERY_CELLS
+    &&& forall|i: int| 0 <= i < wider.len() ==> match #[trigger] wider[i] {
+        Some(cover) => cover@.len() <= MAX_QUERY_CELLS,
+        None => true,
     }
 }
 
@@ -47,7 +56,20 @@ proof fn class_stays_sought(before: Seq<KeyRange>, after: Seq<KeyRange>, class: 
 #[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const MAX_SHAPE_CELLS: usize = 32;
 #[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const MAX_QUERY_CELLS: usize = 128;
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub(crate) const SHAPE_CLASS: u8 = 9;
+
+/// One range per point class, including the unknown class, plus a shape range and all its ancestors.
+/// Keep the established double capacity and reserve both the unsorted and the joined arrays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires known < 16,
+    ensures out.0 == 2 * 128 * (known + 1 + 28), out.1 == 2 * out.0 * 16,
+))]
+pub(crate) fn query_reservation(known: usize) -> (usize, usize) {
+    let room = 2 * MAX_QUERY_CELLS * (known + 1 + CELL_LEVELS as usize + 1);
+    (room, 2 * room * 16)
+}
 
 /// Only an empty shape is indexed without preparing a cover.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -149,6 +171,7 @@ pub(super) fn point_class(bounds: &[f64], reading: Option<(f64, u64)>) -> Option
     requires class < 16, all_cells(cover@),
     ensures
         extends(old(ranges)@, final(ranges)@),
+        final(ranges)@.len() == old(ranges)@.len() + cover@.len(),
         forall|leaf: u64| #[trigger] covered(cover@, leaf) ==> sought(final(ranges)@, place(class, leaf)),
 ))]
 fn append_below(ranges: &mut Vec<KeyRange>, class: u8, cover: &[CellId]) {
@@ -191,6 +214,7 @@ fn append_below(ranges: &mut Vec<KeyRange>, class: u8, cover: &[CellId]) {
             None => reaches@[c].ieee_le(exact_reach),
         },
     ensures
+        bounded_covers(exact@, wider@) ==> out@.len() <= 128 * (reaches@.len() + 1 + 28),
         forall|class: int| 0 <= class < reaches@.len() ==>
             #[trigger] class_sought(out@, class as u8, cover_for(exact@, reaches@[class], exact_reach, wider@[class])),
         unknown ==> class_sought(out@, reaches@.len() as u8, exact@),
@@ -205,6 +229,7 @@ pub(crate) fn sought_ranges(
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             ieee(),
+            bounded_covers(exact@, wider@) ==> ranges@.len() <= 128 * class,
             class <= reaches@.len(), reaches@.len() == wider@.len(), reaches@.len() < shapes, shapes < 16, all_cells(exact@),
             forall|c: int| 0 <= c < reaches@.len() ==> match #[trigger] wider@[c] {
                 Some(cover) => all_cells(cover@),
@@ -231,6 +256,7 @@ pub(crate) fn sought_ranges(
                     append_below(&mut ranges, class as u8, cover.as_slice());
                     #[cfg(verus_keep_ghost)]
                     proof! {
+                        assert(bounded_covers(exact@, wider@) ==> cover@.len() <= MAX_QUERY_CELLS);
                         assert(cover_for(exact@, reach, exact_reach, wider@[class as int]) =~= cover@);
                         assert(class_sought(ranges@, class as u8, cover_for(exact@, reaches@[class as int], exact_reach, wider@[class as int])));
                     }

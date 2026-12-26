@@ -15,6 +15,7 @@ use crate::cells::{cell, held_through, low, lowest, nested, next_level, one_of_a
 use vstd::prelude::*;
 
 /// Quadtree levels of a leaf cell.
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const CELL_LEVELS: u32 = cells::MAX_LEVEL;
 
 /// Inclusive bounds on private spatial keys. These are candidate supersets;
@@ -112,6 +113,23 @@ pub proof fn common_cells_meet(left: u64, right: u64, common: u64)
     if low(left) <= low(right) { nested(left, right, common); } else { nested(right, left, common); }
 }
 
+/// Each step to an ancestor moves its sentinel two bits toward the face.
+/// Even a leaf therefore contributes at most 27 singleton ranges after its descendant range.
+proof fn another_ancestor(used: int, bit: u64, next: u64)
+    requires
+        0 <= used <= 27,
+        1u64 << ((2 * used) as u64) <= bit,
+        bit < next <= 0x0040_0000_0000_0000, next == bit << 2,
+    ensures used < 27, 1u64 << ((2 * (used + 1)) as u64) <= next,
+{
+    let shift = (2 * used) as u64;
+    let following = (2 * (used + 1)) as u64;
+    assert(shift < 54 && 1u64 << following <= next) by (bit_vector)
+        requires
+            shift <= 54, following == add(shift, 2),
+            1u64 << shift <= bit, bit < next, next <= 0x0040_0000_0000_0000u64, next == bit << 2;
+}
+
 }
 
 /// The key ranges that find every multi-cell cover meeting `cover`: each
@@ -120,6 +138,7 @@ pub proof fn common_cells_meet(left: u64, right: u64, common: u64)
     requires class < 16, forall|q: int| 0 <= q < cover@.len() ==> cell((#[trigger] cover@[q]).id()),
     ensures
         extends(old(ranges)@, final(ranges)@),
+        final(ranges)@.len() <= old(ranges)@.len() + 28 * cover@.len(),
         forall|q: int, raw: u64| 0 <= q < cover@.len() && #[trigger] meets(cover@[q].id(), raw)
             ==> sought(final(ranges)@, place(class, raw)),
 ))]
@@ -129,6 +148,7 @@ pub(crate) fn append_cover_ranges(ranges: &mut Vec<KeyRange>, class: u8, cover: 
         invariant
             class < 16, at <= cover@.len(), forall|q: int| 0 <= q < cover@.len() ==> cell((#[trigger] cover@[q]).id()),
             extends(old(ranges)@, ranges@),
+            ranges@.len() <= old(ranges)@.len() + 28 * at,
             forall|q: int, raw: u64| 0 <= q < at && #[trigger] meets(cover@[q].id(), raw) ==> sought(ranges@, place(class, raw)),
         decreases cover@.len() - at,
     ))]
@@ -151,6 +171,7 @@ pub(crate) fn append_cover_ranges(ranges: &mut Vec<KeyRange>, class: u8, cover: 
     requires class < 16, cell(held.id()),
     ensures
         extends(old(ranges)@, final(ranges)@),
+        final(ranges)@.len() <= old(ranges)@.len() + 28,
         forall|raw: u64| #[trigger] meets(held.id(), raw) ==> sought(final(ranges)@, place(class, raw)),
 ))]
 fn append_cell_ranges(ranges: &mut Vec<KeyRange>, class: u8, held: CellId) {
@@ -160,6 +181,7 @@ fn append_cell_ranges(ranges: &mut Vec<KeyRange>, class: u8, held: CellId) {
     #[cfg(verus_keep_ghost)]
     proof! {
         lowest(held.id());
+        assert(1u64 << 0 == 1u64) by (bit_vector);
         assert forall|raw: u64| cell(raw) && #[trigger] over(raw, held.id()) && low(raw) <= low(held.id())
             implies sought(ranges@, place(class, raw)) by {
             nested(raw, held.id(), held.id());
@@ -170,12 +192,13 @@ fn append_cell_ranges(ranges: &mut Vec<KeyRange>, class: u8, held: CellId) {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             class < 16, cell(held.id()), cell(below.id()), over(below.id(), held.id()),
-            first == old(ranges)@.len(), first < ranges@.len(), extends(old(ranges)@, ranges@),
+            first == old(ranges)@.len(), first < ranges@.len() <= first + 28, extends(old(ranges)@, ranges@),
+            1u64 << ((2 * (ranges@.len() - first - 1)) as u64) <= low(below.id()),
             ranges@[first].start == place(class, held.id()) - (low(held.id()) - 1),
             ranges@[first].end == place(class, held.id()) + (low(held.id()) - 1),
             forall|raw: u64| cell(raw) && #[trigger] over(raw, held.id()) && low(raw) <= low(below.id())
                 ==> sought(ranges@, place(class, raw)),
-        ensures low(below.id()) == 0x0040_0000_0000_0000,
+        ensures low(below.id()) == 0x0040_0000_0000_0000, ranges@.len() <= first + 28,
         decreases 0x0040_0000_0000_0000 - low(below.id()),
     ))]
     loop {
@@ -187,6 +210,7 @@ fn append_cell_ranges(ranges: &mut Vec<KeyRange>, class: u8, held: CellId) {
         #[cfg(verus_keep_ghost)]
         proof! {
             lowest(above.id());
+            another_ancestor(before.len() - first - 1, low(below.id()), low(above.id()));
             held_through(above.id(), below.id(), held.id());
             assert forall|raw: u64| cell(raw) && #[trigger] over(raw, held.id()) && low(raw) <= low(above.id())
                 implies sought(ranges@, place(class, raw)) by {

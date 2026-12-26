@@ -35,7 +35,7 @@ rust/crates/fold-core	kernel	624	180	28	60	0	0	0	174	157	25	60.63	208	47.06	0
 rust/crates/fold-persisted	kernel	7374	1636	89	595	0	103	7	3189	1496	259	41.29	1719	30.59	0
 rust/crates/format	kernel	4422	1161	103	268	0	34	8	1801	868	179	45.39	1264	37.45	0
 rust/crates/gcs	out-of-scope	120	0	0	0	0	0	0	0	120	0	-	0	-	0
-rust/crates/geometry	kernel	1953	568	16	37	0	186	0	762	287	97	39.58	575	36.65	0
+rust/crates/geometry	kernel	1955	569	16	37	0	186	0	762	288	97	39.62	576	36.69	0
 rust/crates/grpc	kernel	287	1	0	26	0	99	16	13	128	4	17.42	1	0.65	0
 rust/crates/head-look	kernel	62	14	0	0	0	0	0	20	7	21	41.18	14	41.18	0
 rust/crates/history	kernel	1205	341	29	64	0	92	1	351	254	73	49.43	363	41.34	0

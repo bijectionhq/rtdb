@@ -192,6 +192,17 @@ class GeometryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
 
+    def test_query_accounts_for_the_complete_cover_before_writing_ranges(self):
+        law = "the query pays for both range arrays before covering and forwards the reserved room"
+        for original, mutant in (
+            ("let (max_ranges, bytes) = sought::query_reservation(ACCURACY_BOUNDS.len());",
+             "let (max_ranges, bytes) = sought::query_reservation(0);"),
+            ("work.allocate(bytes)?;", "work.allocate(0)?;"),
+            ("let unknown = predicate.seeks_unknown_accuracy();", "let unknown = false;"),
+            ("            max_ranges,", "            0,"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_point_class_uses_one_reading_and_the_actual_leaf(self):
         law = "the point key uses the reading and its own word before keying the original leaf"
         for original, mutant in (

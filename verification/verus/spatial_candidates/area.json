@@ -13,6 +13,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::spatial_sought::query_reservation": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::empty_shape_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::shape_bytes": "rust/crates/geometry/src/spatial_index/sought.rs",
@@ -26,6 +27,21 @@
     "proof::laws::an_accepted_shape_is_sought": "verification/verus/spatial_candidates/laws.rs"
   },
   "controls": {
+    "query_reservation_drops_unknown_points": {
+      "defect": "The reserved ranges omit the class of points with no accuracy.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"(known + 1 + CELL_LEVELS as usize + 1)","replace":"(known + CELL_LEVELS as usize + 1)"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"query_reservation","category":"postcondition not satisfied"}]
+    },
+    "a_cover_has_an_extra_range": {
+      "defect": "The first cell adds a second range without a corresponding reservation.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"ranges.push(descendants(class, cover[at]));","replace":"ranges.push(descendants(class, cover[at])); ranges.push(descendants(class, cover[at]));"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"append_below","category":"invariant not satisfied at end of loop body"}]
+    },
+    "the_query_reserves_for_no_known_classes": {
+      "defect": "A full wider cover has no room in the charged arrays.",
+      "mutate": [{"file":"verification/verus/spatial_candidates/laws.rs","find":"let (room, bytes) = query_reservation(bounds.len());","replace":"let (room, bytes) = query_reservation(0);"}],
+      "expect": [{"file":"verification/verus/spatial_candidates/laws.rs","function":"an_accepted_position_is_sought","category":"assertion failed"}]
+    },
     "unknown_accuracy_means_exact": {
       "defect": "An absent accuracy is stored in the first known class.",
       "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"None => Some(bounds.len() as u8),","replace":"None => Some(0),"}],

@@ -47742,9 +47742,11 @@
         "rtdb_geometry::spatial_index::sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::empty_shape_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::point_class": "rust/crates/geometry/src/spatial_index/sought.rs",
+        "rtdb_geometry::spatial_index::sought::query_reservation": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::shape_bytes": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::stored_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::sought_ranges": "rust/crates/geometry/src/spatial_index/sought.rs",
+        "rtdb_geometry::spatial_key::another_ancestor": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::append_cell_ranges": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::append_cover_ranges": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::appended": "rust/crates/geometry/src/spatial_key.rs",
@@ -47994,6 +47996,12 @@
         "rtdb_geometry::wkb::wkb_step::wire_code": "rust/crates/geometry/src/wkb_step.rs"
       },
       "controls": {
+        "the_joined_array_is_unfunded": {
+          "function": "rtdb_geometry::spatial_index::sought::query_reservation",
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "(room, 2 * room * 16)",
+          "replace": "(room, room * 16)"
+        },
         "points_use_the_first_class_regardless_of_radius": {
           "function": "rtdb_geometry::spatial_index::sought::point_class",
           "file": "rust/crates/geometry/src/spatial_index/sought.rs",

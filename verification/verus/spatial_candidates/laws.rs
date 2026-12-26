@@ -2,7 +2,10 @@ use crate::cell_cover::{CellRelation, CoverOps, cover_ops, refine};
 use crate::float::ieee;
 use crate::cells::{CellId, all_cells, covered, is_leaf, over};
 use crate::spatial_key::{KeyRange, place, sought};
-use crate::spatial_sought::{class_of, class_sought, cover_for, point_class, sought_ranges, stored_keys, shape_bytes, MAX_SHAPE_CELLS};
+use crate::spatial_sought::{
+    bounded_covers, class_of, class_sought, cover_for, point_class, query_reservation, sought_ranges, stored_keys, shape_bytes,
+    MAX_SHAPE_CELLS,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -33,8 +36,13 @@ fn an_accepted_position_is_sought(
     let class = class_of(bounds, accuracy);
     let known = point_class(bounds, Some((accuracy, word)));
     let absent = point_class(bounds, None);
-    let ranges = sought_ranges(exact, reaches, exact_reach, wider, unknown, 9, 0);
+    let (room, bytes) = query_reservation(bounds.len());
+    let ranges = sought_ranges(exact, reaches, exact_reach, wider, unknown, 9, room);
     proof {
+        if bounded_covers(exact@, wider@) {
+            assert(2 * ranges@.len() <= room);
+            assert(2 * room * 16 == bytes);
+        }
         if accuracy.ieee_le(bounds@[class as int]) {
             assert(needed@.ieee_le(reaches@[class as int]));
         }

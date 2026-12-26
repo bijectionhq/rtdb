@@ -26,6 +26,7 @@
     "proof::cell_id::CellId::children": "rust/crates/geometry/src/cells/id.rs",
     "proof::spatial_key::still_sought": "rust/crates/geometry/src/spatial_key.rs",
     "proof::spatial_key::common_cells_meet": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::spatial_key::another_ancestor": "rust/crates/geometry/src/spatial_key.rs",
     "proof::spatial_key::append_cover_ranges": "rust/crates/geometry/src/spatial_key.rs",
     "proof::spatial_key::append_cell_ranges": "rust/crates/geometry/src/spatial_key.rs",
     "proof::spatial_key::key": "rust/crates/geometry/src/spatial_key.rs",
@@ -50,6 +51,11 @@
     "proof::cell_cover::children_are_last": "rust/crates/geometry/src/cells/cover.rs"
   },
   "controls": {
+    "ancestors_are_recorded_twice": {
+      "defect": "Each ancestor emits a second singleton beyond the depth budget.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_key.rs","find":"ranges.push(KeyRange { start: place_key, end: place_key });","replace":"ranges.push(KeyRange { start: place_key, end: place_key }); ranges.push(KeyRange { start: place_key, end: place_key });"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_key.rs","function":"append_cell_ranges","category":"invariant not satisfied at end of loop body"}]
+    },
     "empty_shape_uses_the_wrong_class": {
       "defect": "The stored empty shape uses the ordinary shape class.",
       "mutate": [
