@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::bits::bit_pair": "rust/crates/lang/src/bits.rs",
+    "proof::bits::shift_count": "rust/crates/lang/src/bits.rs",
     "proof::bits::combined": "rust/crates/lang/src/bits.rs",
     "proof::bits::complemented": "rust/crates/lang/src/bits.rs",
     "proof::bits::shifted": "rust/crates/lang/src/bits.rs",
@@ -15,6 +17,40 @@
     "proof::bits::uuid_v4_octets": "rust/crates/lang/src/bits.rs"
   },
   "controls": {
+    "right_null_loses_to_mismatch": {
+      "defect": "A missing right operand reports a type error.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "(BitInput::Null, _) | (_, BitInput::Null) => BitPair::Null,",
+          "replace": "(BitInput::Null, _) => BitPair::Null,\n        (_, BitInput::Null) => BitPair::Mismatch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "function": "bit_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shift_refuses_largest_count": {
+      "defect": "The greatest signed BIGINT cannot count a shift.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "n > i64::MAX as i128 { ShiftCount::Overflow }",
+          "replace": "n >= i64::MAX as i128 { ShiftCount::Overflow }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "function": "shift_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "not_preserves_input": {
       "defect": "NOT leaves each bit unchanged.",
       "mutate": [

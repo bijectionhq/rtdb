@@ -17443,12 +17443,18 @@ rust/crates/lang/src/functions/arithmetic.rs	whole_number	shell	thin arithmetic/
 rust/crates/lang/src/functions/arithmetic.rs	whole_overload	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	whole_type	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	with_float	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/bitwise.rs	binary_bit	shell	Unpacks two operands for bit_pair, obtains the promoted scalar from ResultRule and wraps combined at that type.
+rust/crates/lang/src/functions/bitwise.rs	bit_binary_def	shell	Registers a fixed pair of signed parameters with the supplied result rule and row function.
 rust/crates/lang/src/functions/bitwise.rs	bit_err	shell	constructs the typed function mismatch anomaly
+rust/crates/lang/src/functions/bitwise.rs	bit_input	shell	Projects NULL and Undefined to BitInput::Null and delegates integer extraction to numeric::integer.
+rust/crates/lang/src/functions/bitwise.rs	defs	shell	Wires the six fixed bitwise names to the corresponding signed kernels and result rules.
 rust/crates/lang/src/functions/bitwise.rs	eval_bit_and	shell	binds a fixed bitwise operator to its row adapter without inspecting operands
+rust/crates/lang/src/functions/bitwise.rs	eval_bit_not	shell	Preserves the signed Value variant around complemented, whose contract retains every input width.
 rust/crates/lang/src/functions/bitwise.rs	eval_bit_or	shell	binds a fixed bitwise operator to its row adapter without inspecting operands
 rust/crates/lang/src/functions/bitwise.rs	eval_bit_shl	shell	binds a fixed bitwise operator to its row adapter without inspecting operands
 rust/crates/lang/src/functions/bitwise.rs	eval_bit_shr	shell	binds a fixed bitwise operator to its row adapter without inspecting operands
 rust/crates/lang/src/functions/bitwise.rs	eval_bit_xor	shell	binds a fixed bitwise operator to its row adapter without inspecting operands
+rust/crates/lang/src/functions/bitwise.rs	shift_bit	shell	Translates shift_count refusals and passes each signed variant with its own width to shifted before wrapping the result.
 rust/crates/lang/src/functions/collection.rs	array_bound	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	array_bound_value	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	classify_nth_index	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step

@@ -2717,7 +2717,7 @@ rust/crates/lang/src/aggregate_inputs.rs	rust/crates/lang	kernel+test	4	2	0	0	0	
 rust/crates/lang/src/aggregate_step.rs	rust/crates/lang	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w20_c17_steps
 rust/crates/lang/src/arithmetic_step.rs	rust/crates/lang	kernel	17	13	0	0	0	0	0	0	0	4	13	0	w7_query_plan_steps
 rust/crates/lang/src/arrow_kernel.rs	rust/crates/lang	kernel	14	0	0	0	0	6	0	5	0	3	0	0	-
-rust/crates/lang/src/bits.rs	rust/crates/lang	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	bits
+rust/crates/lang/src/bits.rs	rust/crates/lang	kernel+test	14	7	0	0	0	0	0	0	3	4	7	0	bits
 rust/crates/lang/src/calendar_fields.rs	rust/crates/lang	kernel+test	14	8	0	0	0	1	0	0	4	1	8	0	calendar_fields
 rust/crates/lang/src/cast.rs	rust/crates/lang	kernel+test	99	0	0	2	0	0	0	90	7	0	0	0	-
 rust/crates/lang/src/cast_step.rs	rust/crates/lang	kernel	18	16	0	0	0	0	0	0	0	2	16	0	w10_plsx_steps
@@ -2738,7 +2738,7 @@ rust/crates/lang/src/env.rs	rust/crates/lang	kernel	15	0	0	11	0	4	0	0	0	0	0	0	-
 rust/crates/lang/src/env/version.rs	rust/crates/lang	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
 rust/crates/lang/src/errors.rs	rust/crates/lang	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/lang/src/functions/arithmetic.rs	rust/crates/lang	kernel+test	108	0	0	2	0	0	0	100	6	0	0	0	-
-rust/crates/lang/src/functions/bitwise.rs	rust/crates/lang	kernel	12	0	0	1	0	5	0	6	0	0	0	0	-
+rust/crates/lang/src/functions/bitwise.rs	rust/crates/lang	kernel	12	0	0	1	0	0	0	11	0	0	0	0	-
 rust/crates/lang/src/functions/collection.rs	rust/crates/lang	kernel	53	0	0	2	0	0	0	51	0	0	0	0	-
 rust/crates/lang/src/functions/comparison.rs	rust/crates/lang	kernel	60	0	0	3	0	0	0	57	0	0	0	0	-
 rust/crates/lang/src/functions/mod.rs	rust/crates/lang	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-

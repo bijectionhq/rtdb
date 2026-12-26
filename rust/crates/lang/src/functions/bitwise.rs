@@ -8,14 +8,17 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::bits::{self, BitOp};
+use crate::bits::{self, BitInput, BitOp, BitPair, ShiftCount};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
 use crate::kernel::Kernel;
 use crate::volatility::Volatility;
 
-fn is_null(v: &Value) -> bool {
-    matches!(v, Value::Null | Value::Undefined)
+fn bit_input(value: &Value) -> BitInput {
+    match value {
+        Value::Null | Value::Undefined => BitInput::Null,
+        value => integer(value).map_or(BitInput::Other, BitInput::Integer),
+    }
 }
 
 fn bit_err(msg: &str) -> Anomaly {
@@ -26,11 +29,10 @@ fn binary_bit(args: &[Value], op: BitOp) -> Result<Value> {
     let [a, b] = args else {
         return Err(bit_err("Bitwise operator expects 2 arguments"));
     };
-    if is_null(a) || is_null(b) {
-        return Ok(Value::Null);
-    }
-    let (Some(left), Some(right)) = (integer(a), integer(b)) else {
-        return Err(bit_err("Bitwise operator requires integer operands"));
+    let (left, right) = match bits::bit_pair(bit_input(a), bit_input(b)) {
+        BitPair::Null => return Ok(Value::Null),
+        BitPair::Mismatch => return Err(bit_err("Bitwise operator requires integer operands")),
+        BitPair::Integers(left, right) => (left, right),
     };
     let result = ResultRule::PromoteArgs.derive(&[a.logical_type(), b.logical_type()])?;
     let LogicalType::Scalar(result) = result else {
@@ -49,10 +51,8 @@ fn eval_bit_not(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a] = args else {
         return Err(bit_err("Bitwise NOT expects 1 argument"));
     };
-    if is_null(a) {
-        return Ok(Value::Null);
-    }
     match a {
+        Value::Null | Value::Undefined => Ok(Value::Null),
         Value::I8(v) => Ok(Value::I8(bits::complemented(i64::from(*v)) as i8)),
         Value::I16(v) => Ok(Value::I16(bits::complemented(i64::from(*v)) as i16)),
         Value::I32(v) => Ok(Value::I32(bits::complemented(i64::from(*v)) as i32)),
@@ -65,11 +65,12 @@ fn shift_bit(args: &[Value], left: bool) -> Result<Value> {
     let [operand, count] = args else {
         return Err(bit_err("Bitwise shift expects 2 arguments"));
     };
-    if is_null(operand) || is_null(count) {
-        return Ok(Value::Null);
-    }
-    let count = integer(count).ok_or_else(|| bit_err("Bitwise shift requires integer operands"))?;
-    let count = i64::try_from(count).map_err(|_| crate::errors::overflow())?;
+    let count = match bits::shift_count(matches!(operand, Value::Null | Value::Undefined), bit_input(count)) {
+        ShiftCount::Null => return Ok(Value::Null),
+        ShiftCount::Mismatch => return Err(bit_err("Bitwise shift requires integer operands")),
+        ShiftCount::Overflow => return Err(crate::errors::overflow()),
+        ShiftCount::Count(count) => count,
+    };
     let shifted = |value, width| bits::shifted(left, value, width, count).ok_or_else(crate::errors::overflow);
     match operand {
         Value::I8(v) => Ok(Value::I8(shifted(i64::from(*v), Width::W8)? as i8)),

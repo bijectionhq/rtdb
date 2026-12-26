@@ -22,6 +22,73 @@ pub enum BitOp {
     Xor,
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum BitInput { Null, Integer(i128), Other }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum BitPair { Null, Integers(i128, i128), Mismatch }
+
+/// A missing operand suppresses a type error on the other side.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Null <==> (left is Null || right is Null),
+    out is Mismatch <==> (!(left is Null) && !(right is Null) && (left is Other || right is Other)),
+    out matches BitPair::Integers(a, b) ==> left == BitInput::Integer(a) && right == BitInput::Integer(b),
+))]
+pub(crate) fn bit_pair(left: BitInput, right: BitInput) -> BitPair {
+    match (left, right) {
+        (BitInput::Null, _) | (_, BitInput::Null) => BitPair::Null,
+        (BitInput::Integer(a), BitInput::Integer(b)) => BitPair::Integers(a, b),
+        (BitInput::Other, _) | (_, BitInput::Other) => BitPair::Mismatch,
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ShiftCount { Null, Count(i64), Mismatch, Overflow }
+
+/// The count is checked before interpreting the left operand, unless either is NULL.
+/// The narrower INTEGER check depends on the left width and belongs to `shifted`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Null <==> (left_null || count is Null),
+    out is Mismatch <==> (!left_null && count is Other),
+    out is Overflow <==> (!left_null && (count matches BitInput::Integer(n) && !(i64::MIN <= n <= i64::MAX))),
+    out matches ShiftCount::Count(n) ==> count == BitInput::Integer(n as i128),
+))]
+pub(crate) fn shift_count(left_null: bool, count: BitInput) -> ShiftCount {
+    if left_null { return ShiftCount::Null; }
+    match count {
+        BitInput::Null => ShiftCount::Null,
+        BitInput::Other => ShiftCount::Mismatch,
+        BitInput::Integer(n) => {
+            if n < i64::MIN as i128 || n > i64::MAX as i128 { ShiftCount::Overflow }
+            else { ShiftCount::Count(n as i64) }
+        }
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn missing_bits_suppress_mismatches_and_out_of_range_counts() {
+    use BitInput::{Integer, Null, Other};
+    assert_eq!(bit_pair(Null, Other), BitPair::Null);
+    assert_eq!(bit_pair(Other, Null), BitPair::Null);
+    assert_eq!(bit_pair(Other, Integer(7)), BitPair::Mismatch);
+    assert_eq!(bit_pair(Integer(9), Integer(-7)), BitPair::Integers(9, -7));
+    let high = Integer(i128::from(i64::MAX) + 1);
+    assert_eq!(shift_count(true, high), ShiftCount::Null);
+    assert_eq!(shift_count(false, high), ShiftCount::Overflow);
+    assert_eq!(shift_count(false, Null), ShiftCount::Null);
+    assert_eq!(shift_count(false, Other), ShiftCount::Mismatch);
+    for n in [i64::MIN, -1, 0, i64::MAX] {
+        assert_eq!(shift_count(false, Integer(n.into())), ShiftCount::Count(n));
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

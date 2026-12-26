@@ -46278,9 +46278,11 @@
         "rtdb_lang::arithmetic_step::shift_direction_sign": "rust/crates/lang/src/arithmetic_step.rs",
         "rtdb_lang::arithmetic_step::sql_power_zero_neg_domain_error": "rust/crates/lang/src/arithmetic_step.rs",
         "rtdb_lang::arithmetic_step::timestamp_shift_uses_fixed_day": "rust/crates/lang/src/arithmetic_step.rs",
+        "rtdb_lang::bits::bit_pair": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::combined": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::complemented": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::random_significand": "rust/crates/lang/src/bits.rs",
+        "rtdb_lang::bits::shift_count": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::shifted": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::uuid_v4_octets": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::calendar_fields::age_of": "rust/crates/lang/src/calendar_fields.rs",
@@ -46833,6 +46835,18 @@
           "file": "rust/crates/lang/src/arithmetic_step.rs",
           "find": "    result_is_zero && all_args_finite && !zero_base\n}",
           "replace": "    result_is_zero && all_args_finite\n}"
+        },
+        "bits_pair_swapped": {
+          "function": "rtdb_lang::bits::bit_pair",
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "=> BitPair::Integers(a, b),",
+          "replace": "=> BitPair::Integers(b, a),"
+        },
+        "bits_shift_missing_left": {
+          "function": "rtdb_lang::bits::shift_count",
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "if left_null { return ShiftCount::Null; }",
+          "replace": "if left_null { return ShiftCount::Mismatch; }"
         },
         "bits_complemented": {
           "function": "rtdb_lang::bits::complemented",
