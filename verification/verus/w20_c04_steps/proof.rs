@@ -9,6 +9,11 @@ mod lease_step;
 #[path = "../../../rust/crates/row-deadlines/src/member/member_step.rs"]
 mod member_step;
 
+#[path = "../../../rust/crates/database/src/feeds/line_point.rs"]
+mod line_point;
+#[path = "../../../rust/crates/database/src/retained_batches/batch_step.rs"]
+mod batch_step;
+
 mod laws;
 
 fn main() {}

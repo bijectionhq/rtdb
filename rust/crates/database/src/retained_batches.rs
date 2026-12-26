@@ -1,5 +1,8 @@
 //! The applied batches a change feed reads (bounded-writer-cutover §2.8): each batch's cut, from `rtdb$batches`, and the rows it wrote, read from the live index and the files of the head's catalog and its offloaded cold runs under a stated byte budget.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batch_step;
+
 use rtdb_fold_persisted::history::restore::{FeedBound, feed_restored};
 use rtdb_typed::changes::Interval;
 use super::feeds::line_point::{LinePoint, recorded_version, retained_upper};
@@ -71,7 +74,7 @@ impl<'a> FeedHistory<'a> {
         after: u64, until: Option<u64>, head: u64, read: u64, descending: bool, bound: &FeedBound,
     ) -> Result<Interval> {
         Interval::new(after, until, head, read, descending)
-            .ok_or_else(|| bound.stop.or(bound.restored).map_or_else(crate::feeds::cursor_expired, feed_restored))
+            .ok_or_else(|| batch_step::told_restore(bound.stop, bound.restored).map_or_else(crate::feeds::cursor_expired, feed_restored))
     }
 }
 
@@ -102,9 +105,9 @@ pub async fn read_applied_batches(
     let window = Window {
         after,
         upper,
-        from: if after == 0 { Timestamp::MIN } else { storage.batch_time(head, after).await? },
+        from: if batch_step::starts_at_birth(after) { Timestamp::MIN } else { storage.batch_time(head, after).await? },
         through: match storage.recorded_time(head, upper).await? {
-            None if upper == current.basis.position() => Timestamp::MIN,
+            None if !batch_step::reads_batch_time(upper, current.basis.position()) => Timestamp::MIN,
             Some(time) => time,
             None => storage.batch_time(head, upper).await?,
         },
@@ -192,7 +195,7 @@ async fn batch_cuts(
     let mut found = BTreeMap::new();
     if positions.is_empty() { return Ok(found); }
     let keys = positions.iter()
-        .flat_map(|&position| [position, position.saturating_sub(1)])
+        .flat_map(|&position| [position, batch_step::position_before(position)])
         .map(|pos| ReadKey::BatchTime { pos })
         .collect::<BTreeSet<_>>();
     let times = storage.read_under(head, &keys, admission).await?;
@@ -201,7 +204,7 @@ async fn batch_cuts(
         Ok(Cut { basis: Basis::new(database_id, position), system_time: times.batch_time(position)?.unwrap_or(Timestamp::MIN) })
     };
     for position in positions {
-        found.insert(position, (cut(position)?, cut(position.saturating_sub(1))?));
+        found.insert(position, (cut(position)?, cut(batch_step::position_before(position))?));
     }
     Ok(found)
 }
@@ -252,8 +255,6 @@ pub(crate) fn recorded_position(event: &StoredEvent) -> Option<u64> {
     recorded_version(written_basis(event).map(Basis::position), event.position.map(|position| position.transaction.0))
 }
 
-const EVENT_OVERHEAD: u64 = 128;
-
 fn event_bytes(event: &StoredEvent) -> Result<u64> {
     let document = match &event.operation {
         StoredOperation::Put(cells) => Value::document_retained_bytes(cells)?,
@@ -261,7 +262,7 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
         StoredOperation::Erase | StoredOperation::Redacted => 0,
     };
     let key = event.entity_key.as_ref().map_or(0, |key| key.len());
-    Ok((document.saturating_add(key) as u64).saturating_add(EVENT_OVERHEAD))
+    Ok(batch_step::event_charge(document, key))
 }
 
 #[test]

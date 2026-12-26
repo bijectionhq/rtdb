@@ -42,11 +42,11 @@
     "proof::lease_step::window_end": "rust/crates/blob/src/read_lease/lease_step.rs",
     "proof::lease_step::counted_end": "rust/crates/blob/src/read_lease/lease_step.rs",
     "proof::lease_step::ends_sooner": "rust/crates/blob/src/read_lease/lease_step.rs",
-    "proof::batch_step::is_empty_window": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::line_point::retained_upper": "rust/crates/database/src/feeds/line_point.rs",
     "proof::batch_step::starts_at_birth": "rust/crates/database/src/retained_batches/batch_step.rs",
     "proof::batch_step::reads_batch_time": "rust/crates/database/src/retained_batches/batch_step.rs",
     "proof::batch_step::position_before": "rust/crates/database/src/retained_batches/batch_step.rs",
-    "proof::batch_step::position_of": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::line_point::recorded_version": "rust/crates/database/src/feeds/line_point.rs",
     "proof::batch_step::told_restore": "rust/crates/database/src/retained_batches/batch_step.rs",
     "proof::batch_step::event_charge": "rust/crates/database/src/retained_batches/batch_step.rs",
     "proof::member_step::guards_layout": "rust/crates/row-deadlines/src/member/member_step.rs",
@@ -71,6 +71,142 @@
     "proof::laws::a_keyed_enrollment_takes_no_bare_consume": "verification/verus/w20_c04_steps/laws.rs"
   },
   "controls": {
+    "ignores_protected_version": {
+      "defect": "A protected written basis is ignored, making ties depend on time.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "(Some(position), _) => Some(position),",
+          "replace": "(Some(_), _) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "function": "recorded_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reads_beyond_the_captured_head": {
+      "defect": "A retained scan reaches the requested end beyond the captured head.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "let end = if head < requested { head } else { requested };",
+          "replace": "let end = requested;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "function": "retained_upper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retains_empty_interval": {
+      "defect": "An empty scan asks for a batch at the cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "if end <= cursor { None } else { Some(end) }",
+          "replace": "if end < cursor { None } else { Some(end) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "function": "retained_upper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_read_event_charge": {
+      "defect": "The entity key is left uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "document.saturating_add(key)",
+          "replace": "document.saturating_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "function": "event_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_read_told_restore": {
+      "defect": "A stop is replaced by the marker already crossed.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "Some(mark) => Some(mark),",
+          "replace": "Some(mark) => crossed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "function": "told_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_read_position_before": {
+      "defect": "A before image reads the batch itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "position.saturating_sub(1)",
+          "replace": "position.saturating_sub(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "function": "position_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_read_reads_batch_time": {
+      "defect": "A missing historical timestamp is treated as the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "    upper != head",
+          "replace": "    upper == head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "function": "reads_batch_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_read_starts_at_birth": {
+      "defect": "A nonzero cursor skips its batch time.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "    after == 0",
+          "replace": "    after <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "function": "starts_at_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sql_fraction_misses_order": {
       "defect": "Admit a percentile with argument ordering.",
       "mutate": [

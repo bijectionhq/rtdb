@@ -1,9 +1,29 @@
 //! Composition laws for the decisions used by the five production callers.
 
-use crate::{expression_step as step, lease_step, lowering_step, member_step};
+use crate::{batch_step, expression_step as step, lease_step, line_point, lowering_step, member_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// A batch read through the captured head follows its before image even at the last possible position.
+fn a_batch_lies_after_the_position_before_it(cursor: u64, requested: u64, head: u64, tx: Option<i64>) {
+    if let Some(position) = line_point::retained_upper(cursor, requested, head) {
+        let written = line_point::recorded_version(Some(position), tx);
+        let prior = batch_step::position_before(position);
+        let read = batch_step::reads_batch_time(position, head);
+        assert(written == Some(position));
+        assert(cursor <= prior < position && position <= head);
+        assert(read == (position < head));
+    }
+}
+
+fn a_larger_document_is_charged_no_less(small: usize, large: usize, key: usize)
+    requires small <= large,
+{
+    let less = batch_step::event_charge(small, key);
+    let more = batch_step::event_charge(large, key);
+    assert(128 <= less <= more);
+}
 
 /// A reachable NULLIF value or FORMAT operand restores the projection suspended by COALESCE.
 fn a_passed_projection_comes_back(usage: step::ArgumentUse, index: usize) {

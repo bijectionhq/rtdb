@@ -16644,6 +16644,10 @@
     },
     "rust/crates/database": {
       "required": {
+        "rtdb_database::retained_batches::batch_step::event_charge": "rust/crates/database/src/retained_batches/batch_step.rs",
+        "rtdb_database::retained_batches::batch_step::told_restore": "rust/crates/database/src/retained_batches/batch_step.rs",
+        "rtdb_database::retained_batches::batch_step::position_before": "rust/crates/database/src/retained_batches/batch_step.rs",
+        "rtdb_database::retained_batches::batch_step::reads_batch_time": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::adapter::adapter_step::answers_ordinal": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::teller": "rust/crates/database/src/adapter/adapter_step.rs",
@@ -16720,6 +16724,7 @@
         "rtdb_database::feeds::line_point::LinePoint::in_window": "rust/crates/database/src/feeds/line_point.rs",
         "rtdb_database::feeds::line_point::LinePoint::is_before": "rust/crates/database/src/feeds/line_point.rs",
         "rtdb_database::feeds::line_point::LinePoint::is_through": "rust/crates/database/src/feeds/line_point.rs",
+        "rtdb_database::retained_batches::batch_step::starts_at_birth": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::feeds::line_point::recorded_version": "rust/crates/database/src/feeds/line_point.rs",
         "rtdb_database::feeds::line_point::retained_upper": "rust/crates/database/src/feeds/line_point.rs",
         "rtdb_database::feeds::noted_erases::NotedErase::with": "rust/crates/database/src/feeds/noted_erases.rs",
@@ -16904,6 +16909,36 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "batch_read_event_charge": {
+          "function": "rtdb_database::retained_batches::batch_step::event_charge",
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "document.saturating_add(key)",
+          "replace": "document.saturating_add(0)"
+        },
+        "batch_read_told_restore": {
+          "function": "rtdb_database::retained_batches::batch_step::told_restore",
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "Some(mark) => Some(mark),",
+          "replace": "Some(mark) => crossed,"
+        },
+        "batch_read_position_before": {
+          "function": "rtdb_database::retained_batches::batch_step::position_before",
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "position.saturating_sub(1)",
+          "replace": "position.saturating_sub(0)"
+        },
+        "batch_read_reads_batch_time": {
+          "function": "rtdb_database::retained_batches::batch_step::reads_batch_time",
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "    upper != head",
+          "replace": "    upper == head"
+        },
+        "batch_read_starts_at_birth": {
+          "function": "rtdb_database::retained_batches::batch_step::starts_at_birth",
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "    after == 0",
+          "replace": "    after <= 1"
+        },
         "a_later_image_tells_of_the_erase": {
           "function": "rtdb_database::feeds::line_point::LinePoint::is_before",
           "file": "rust/crates/database/src/feeds/line_point.rs",
