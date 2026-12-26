@@ -144,8 +144,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/txn/basis.rs",
-          "find": "        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,\n    }\n}\n\n/// Whether a basis",
-          "replace": "        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::Begins,\n    }\n}\n\n/// Whether a basis"
+          "find": "fn stage(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened { .. } | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,",
+          "replace": "fn stage(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened { .. } | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::Begins,"
         }
       ],
       "expect": [

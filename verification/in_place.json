@@ -72788,6 +72788,12 @@
           "find": "stopped: detached || request_cancelled || cancelled",
           "replace": "stopped: request_cancelled || cancelled"
         },
+        "a_read_only_transaction_writes": {
+          "function": "rtdb_session::txn::basis::stage",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "fn stage(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened { .. } | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,",
+          "replace": "fn stage(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened { .. } | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::Begins,"
+        },
         "a_release_without_a_user": {
           "function": "rtdb_session::node_runtime::registry::lease_step::released",
           "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
