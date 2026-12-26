@@ -10,13 +10,32 @@
     "proof::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
     "proof::listen_step::waiting": "rust/crates/net/src/listen/listen_step.rs",
     "proof::listen_step::overdue": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::listen_step::permits_alpn": "rust/crates/net/src/listen/listen_step.rs",
     "proof::laws::places_are_never_exceeded": "verification/verus/listen_step/laws.rs",
     "proof::laws::a_free_place_serves": "verification/verus/listen_step/laws.rs",
     "proof::laws::a_wait_keeps_its_start": "verification/verus/listen_step/laws.rs",
     "proof::laws::a_peer_that_does_nothing_ends": "verification/verus/listen_step/laws.rs",
-    "proof::laws::a_peer_that_goes_on_stays": "verification/verus/listen_step/laws.rs"
+    "proof::laws::a_peer_that_goes_on_stays": "verification/verus/listen_step/laws.rs",
+    "proof::listen_step::same_protocol": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
+    "missing_negotiated_protocol": {
+      "defect": "A listener with a nonempty protocol list serves a peer without a negotiated protocol.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "        None => return false,",
+          "replace": "        None => return true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "permits_alpn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "one_place_too_many": {
       "defect": "One connection more than there are places is served.",
       "mutate": [
@@ -98,6 +117,23 @@
         {
           "file": "rust/crates/net/src/listen/listen_step.rs",
           "function": "overdue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "alpn_accepts_different_widths": {
+      "defect": "Different protocol lengths suffice to negotiate.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "if left.len() != right.len() {\n        return false;",
+          "replace": "if left.len() != right.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "same_protocol",
           "category": "postcondition not satisfied"
         }
       ]

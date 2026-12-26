@@ -27,6 +27,14 @@ theorem without_the_margin_a_late_use_passes :
     ∃ reading time notAfter, time ≤ reading + hostWallBehind ∧ Live reading notAfter 0 ∧ notAfter < time :=
   ⟨0, 2, 1, by decide, by unfold Live; decide, by decide⟩
 
+/-- A monotonic sample brackets the wall read without going backwards or reaching the deadline. -/
+def orderedSample (regressed reversed due : Bool) : Prop :=
+  regressed = false ∧ reversed = false ∧ due = false
+
+/-- Elapsed time includes suspension. The signed wall reading must independently precede the cutoff. -/
+def beforeExpiry (elapsed lifetime : Nat) (usable : Bool) (wall endpoint : Int) : Prop :=
+  elapsed < lifetime ∧ wall < endpoint ∧ usable = true
+
 end RTDB.Trust.CertificateEnd
 
 #print axioms RTDB.Trust.CertificateEnd.no_use_follows_the_end

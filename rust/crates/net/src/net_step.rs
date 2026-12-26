@@ -10,6 +10,7 @@ use vstd::prelude::*;
 verus! {
 
 /// A certificate with a usable end stands until that end, and not at it.
+// lean-link: peer_expiry
 pub open spec fn stands(usable: bool, now: i64, end: i64) -> bool {
     now < end && usable
 }
@@ -53,16 +54,18 @@ pub(crate) fn stands_at(usable: bool, now: i64, end: i64) -> bool {
 
 /// Both sides of the wall sample must follow the previous poll and precede the deadline.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !(regressed || reversed || due),
+    ensures out == (!(regressed || reversed || due)),
 ))]
+// lean-link: peer_expiry = RTDB.Trust.CertificateEnd.orderedSample
 pub(crate) fn tick_window(regressed: bool, reversed: bool, due: bool) -> bool {
     !regressed && !reversed && !due
 }
 
 /// A suspension can exhaust the lifetime while the monotonic timer still has time left.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> elapsed < lifetime && stands(usable, wall, endpoint),
+    ensures out == (elapsed < lifetime && stands(usable, wall, endpoint)),
 ))]
+// lean-link: peer_expiry = RTDB.Trust.CertificateEnd.beforeExpiry
 pub(crate) fn peer_window(elapsed: u128, lifetime: u128, usable: bool, wall: i64, endpoint: i64) -> bool {
     elapsed < lifetime && stands_at(usable, wall, endpoint)
 }

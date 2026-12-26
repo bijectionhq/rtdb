@@ -37735,6 +37735,8 @@
       "required": {
         "rtdb_net::listen::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::overdue": "rust/crates/net/src/listen/listen_step.rs",
+        "rtdb_net::listen::listen_step::permits_alpn": "rust/crates/net/src/listen/listen_step.rs",
+        "rtdb_net::listen::listen_step::same_protocol": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::waiting": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::net_step::can_bind": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::tick_window": "rust/crates/net/src/net_step.rs",
@@ -37754,6 +37756,12 @@
           "file": "rust/crates/net/src/listen/listen_step.rs",
           "find": "        Some(start) => Some(start),",
           "replace": "        Some(_) => Some(now),"
+        },
+        "missing_negotiated_protocol": {
+          "function": "rtdb_net::listen::listen_step::permits_alpn",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "        None => return false,",
+          "replace": "        None => return true,"
         },
         "one_place_too_many": {
           "function": "rtdb_net::listen::listen_step::admit",

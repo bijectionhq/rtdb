@@ -1,0 +1,23 @@
+[
+  {
+    "name": "tick_window_drops_boundary",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (!(regressed || reversed || due)),",
+    "replace": "ensures out == (!(reversed || due)),",
+    "theorem": "link_tick_window"
+  },
+  {
+    "name": "peer_window_drops_boundary",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (elapsed < lifetime && stands(usable, wall, endpoint)),",
+    "replace": "ensures out == (elapsed <= lifetime && stands(usable, wall, endpoint)),",
+    "theorem": "link_peer_window"
+  },
+  {
+    "name": "wall_accepts_endpoint",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "    now < end && usable",
+    "replace": "    now <= end && usable",
+    "theorem": "link_peer_window"
+  }
+]

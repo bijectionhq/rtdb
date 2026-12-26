@@ -304,9 +304,7 @@ impl Listening {
                                     return;
                                 }
                             };
-                            if !alpn_protocols.is_empty()
-                                && !alpn_protocols.iter().any(|alpn| stream.alpn_protocol() == Some(alpn.as_slice()))
-                            {
+                            if !listen_step::permits_alpn(alpn_protocols, stream.alpn_protocol()) {
                                 metrics.alpn_mismatches.fetch_add(1, Ordering::Relaxed);
                                 tracing::warn!(%peer, got = ?stream.alpn_protocol(), "TLS ALPN mismatch");
                                 return;
@@ -330,6 +328,19 @@ impl Listening {
         while tasks.join_next().await.is_some() {}
         Ok(())
     }
+}
+
+#[test]
+fn configured_alpn_requires_an_exact_negotiated_protocol() {
+    use listen_step::permits_alpn;
+
+    assert!(permits_alpn(&[], None));
+    assert!(permits_alpn(&[], Some(b"other")));
+    let allowed = [b"h2".to_vec(), b"postgresql".to_vec()];
+    assert!(permits_alpn(&allowed, Some(b"postgresql")));
+    assert!(!permits_alpn(&allowed, None));
+    assert!(!permits_alpn(&allowed, Some(b"postgres")));
+    assert!(!permits_alpn(&allowed, Some(b"H2")));
 }
 
 #[cfg(test)]

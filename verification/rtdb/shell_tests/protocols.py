@@ -2759,6 +2759,8 @@ class ProtocolsShellTests(ShellCase):
 
     def test_one_listener_mutants(self):
         for law, original, mutant in (
+            ("TLS admission checks the negotiated protocol before serving",
+             "listen_step::permits_alpn(alpn_protocols, stream.alpn_protocol())", "listen_step::permits_alpn(&[], stream.alpn_protocol())"),
             ("the listener gives a place as its step says",
              "Arrival::Refuse | Arrival::Close => None,", "Arrival::Refuse | Arrival::Close => self.permits.clone().try_acquire_owned().ok(),"),
             ("every accepted stream has its limits before it is served",

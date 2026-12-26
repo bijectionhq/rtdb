@@ -3,6 +3,7 @@
     {
       "paths": ["rust/crates/net/src/listen.rs"],
       "require": {
+        "TLS admission checks the negotiated protocol before serving": "(?s)ListenerMode::Tls \\{ acceptance, alpn_protocols \\} => \\{.*?let stream = match stream\\.secure_server\\(acceptance, within\\)\\.await \\{.*?if !listen_step::permits_alpn\\(alpn_protocols, stream\\.alpn_protocol\\(\\)\\) \\{\\s*metrics\\.alpn_mismatches\\.fetch_add\\(1, Ordering::Relaxed\\);[^{}]*?return;\\s*\\}\\s*stream\\s*\\}\\s*\\};\\s*serve\\(stream\\)\\.await;",
         "the listener gives a place as its step says": "(?s)let arrival = listen_step::admit\\(held\\(&self\\.permits\\), held\\(&refusals\\), places as u64\\);\\s*let permit = match arrival \\{\\s*Arrival::Serve => self\\.permits\\.clone\\(\\)\\.try_acquire_owned\\(\\)\\.ok\\(\\),\\s*Arrival::Refuse \\| Arrival::Close => None,",
         "every accepted stream has its limits before it is served": "(?s)stream\\.inner = Box::new\\(Patient::new\\(stream\\.inner, &self\\.config, self\\.metrics\\.clone\\(\\), self\\.monotonic\\.clone\\(\\)\\)\\);.*?serve\\(stream\\)\\.await;",
         "a wait is counted and ended by the step": "(?s)self\\.since = listen_step::waiting\\(self\\.since, waits, now\\);.*?if listen_step::overdue\\(self\\.since, now, nanos\\(self\\.limit\\)\\) \\{ return true; \\}"

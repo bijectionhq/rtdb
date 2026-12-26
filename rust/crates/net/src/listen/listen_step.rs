@@ -71,3 +71,64 @@ pub(super) fn overdue(since: Option<u64>, now: u64, limit: u64) -> bool {
         None => false,
     }
 }
+
+/// An unrestricted listener needs no ALPN. Otherwise one configured protocol must match byte for byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> allowed@.len() == 0 || match negotiated {
+        None => false,
+        Some(protocol) => exists|i: int| 0 <= i < allowed@.len() && (#[trigger] allowed@[i])@ == protocol@,
+    },
+))]
+#[allow(clippy::indexing_slicing, reason = "The loop stays below the protocol count.")]
+pub(super) fn permits_alpn(allowed: &[Vec<u8>], negotiated: Option<&[u8]>) -> bool {
+    if allowed.is_empty() {
+        return true;
+    }
+    let protocol = match negotiated {
+        Some(protocol) => protocol,
+        None => return false,
+    };
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            negotiated == Some(protocol),
+            0 < allowed@.len(),
+            at <= allowed@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] allowed@[i])@ != protocol@,
+        decreases allowed@.len() - at,
+    ))]
+    while at < allowed.len() {
+        if same_protocol(allowed[at].as_slice(), protocol) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(allowed@[at as int]@ == protocol@); }
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left@ == right@)))]
+#[allow(clippy::indexing_slicing, reason = "Both protocols have the same length and the index stays below it.")]
+fn same_protocol(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= left@.len(),
+            left@.len() == right@.len(),
+            forall|k: int| 0 <= k < i ==> left@[k] == right@[k],
+        decreases left@.len() - i,
+    ))]
+    while i < left.len() {
+        if left[i] != right[i] {
+            return false;
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(left@ =~= right@); }
+    true
+}
