@@ -131,6 +131,9 @@
     "proof::control_basis": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control::ControlKind::wire": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::decode": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control::valid_flags": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control::valid_order": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control::complete": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::admitted": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::next_version": "rust/crates/log/src/head_annex/control.rs",
     "proof::control_roundtrip": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -2552,6 +2555,74 @@
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "control_basis",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "trailing_annex_byte": {
+      "defect": "Consume an annex despite an extra byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "remaining == 0 && (position != 0",
+          "replace": "remaining <= 1 && (position != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_with_time": {
+      "defect": "Permit an incomplete restore point at genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "(!lsn && !time)",
+          "replace": "(!lsn || !time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_with_slots": {
+      "defect": "Allow the end order and the slots to occupy the same budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "matches!(kind, ControlKind::Terminal) && !slots",
+          "replace": "matches!(kind, ControlKind::Terminal) || !slots"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "valid_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "orphan_pending_append": {
+      "defect": "Permit a pending append without a neutral digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "(!pending || neutral)",
+          "replace": "(!pending || neutral || control)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "valid_flags",
+          "category": "postcondition not satisfied"
         }
       ]
     },

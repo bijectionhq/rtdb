@@ -50,6 +50,30 @@ pub(super) fn decode(value: u8) -> Option<ControlKind> {
     }
 }
 
+/// Pending appends are carried by a neutral digest, never by control alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!unknown && control && (pending ==> neutral)),
+))]
+pub(super) fn valid_flags(unknown: bool, control: bool, pending: bool, neutral: bool) -> bool {
+    !unknown && control && (!pending || neutral)
+}
+
+/// An end order replaces the slots digest in a terminal annex.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (ordered ==> kind == ControlKind::Terminal && !slots),
+))]
+pub(super) fn valid_order(kind: ControlKind, ordered: bool, slots: bool) -> bool {
+    !ordered || (matches!(kind, ControlKind::Terminal) && !slots)
+}
+
+/// The genesis position cannot carry either coordinate of a restore point.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (remaining == 0 && ((lsn || time) ==> position > 0)),
+))]
+pub(super) fn complete(remaining: usize, position: u64, lsn: bool, time: bool) -> bool {
+    remaining == 0 && (position != 0 || (!lsn && !time))
+}
+
 /// A birth or direct write has no preparation. A seal may carry
 /// only the reserved control that its own admission established.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

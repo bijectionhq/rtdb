@@ -39,7 +39,9 @@ pub(super) fn body(bytes: &[u8]) -> Option<&[u8]> { bytes.strip_prefix(TAG) }
 
 pub(super) fn decode(mut input: &[u8]) -> Option<HeadAnnex> {
     let flags = u16::from_be_bytes(take(&mut input)?);
-    if flags & !KNOWN != 0 || flags & CONTROL == 0 || flags & PENDING_APPEND != 0 && flags & NEUTRAL == 0 {
+    if !control::valid_flags(
+        flags & !KNOWN != 0, flags & CONTROL != 0, flags & PENDING_APPEND != 0, flags & NEUTRAL != 0,
+    ) {
         return None;
     }
     let position = u64::from_be_bytes(take(&mut input)?);
@@ -59,8 +61,10 @@ pub(super) fn decode(mut input: &[u8]) -> Option<HeadAnnex> {
     let [kind] = take(&mut input)?;
     let kind = control::decode(kind)?;
     let control_digest = Some(ControlDigest { kind, digest: take(&mut input)? });
-    if end_order.is_some() && (kind != ControlKind::Terminal || row_deadlines.slots.is_some()) { return None; }
-    if !input.is_empty() || position == 0 && (floor_lsn.is_some() || time_micros.is_some()) {
+    if !control::valid_order(kind, end_order.is_some(), row_deadlines.slots.is_some()) {
+        return None;
+    }
+    if !control::complete(input.len(), position, floor_lsn.is_some(), time_micros.is_some()) {
         return None;
     }
     Some(HeadAnnex {
