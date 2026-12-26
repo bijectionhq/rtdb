@@ -8207,6 +8207,7 @@ rust/crates/value/src/zone/offsets.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 
 rust/crates/value/src/zone/zone_step.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	design	active
 rust/crates/wire/data.rs	wire_rules	verus	keep	r-w11-adapter	Shared answer witness and delivery limit admission (wire_rules)	design	active
 rust/crates/wire/limit.rs	wire_rules	verus	keep	r-w11-adapter	Shared answer witness and delivery limit admission (wire_rules)	design	active
+rust/crates/wire/src/admission.rs	codec	verus	keep	r-w11-adapter	Caller of codec: require exact canonical bytes for wire admissions and served revision requirements	inferred	active
 rust/crates/wire/src/admission.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of admission_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/admission_rule.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: admission proof-arm matching and fixed-width extraction (Verus wire_rules)	design	active
 rust/crates/wire/src/error_codec.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
@@ -8215,6 +8216,7 @@ rust/crates/wire/src/fields.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: c
 rust/crates/wire/src/fields_rule.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: protobuf field memory and traversal bounds (Verus wire_rules)	design	active
 rust/crates/wire/src/grpc/pool.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of pool_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/pool_rule.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: sole pool-target header cardinality (Verus wire_rules)	design	active
+rust/crates/wire/src/requirement.rs	codec	verus	keep	r-w11-adapter	Caller of codec: require exact canonical bytes for wire admissions and served revision requirements	inferred	active
 rust/crates/wire/src/told/cut.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/wire/src/told/holds.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/wire/src/told/reach.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active

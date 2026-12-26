@@ -1,6 +1,8 @@
 {
   "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused. Cold manifests, unit sets, unit segment indexes and publication file descriptors end with the same decision. A sealed record leaves the writer only when its bytes decode to the frame it was sealed from. The fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded, through the record envelope, the sections and the raw or compressed frame. A birth statement is refused when it is all zero. A fork is born for the audience whose digest its caller sent, or for its parent's; for its parent's audience it keeps its parent's statement, and for another its caller sent one. Attach binds only an audience with the digest the birth signed.",
   "caller_sources": [
+    "rust/crates/wire/src/admission.rs",
+    "rust/crates/wire/src/requirement.rs",
     "rust/crates/history/src/writer_evidence.rs",
     "rust/crates/history/src/certificate.rs",
     "rust/crates/history/src/frame_facts.rs",
