@@ -14,9 +14,27 @@
     "proof::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
     "proof::batch_key::decode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
     "proof::laws::rows_lie_in_the_order_of_positions": "verification/verus/batch_key/laws.rs",
+    "proof::laws::accepted_rows_are_canonical": "verification/verus/batch_key/laws.rs",
     "proof::laws::a_row_gives_back_its_position": "verification/verus/batch_key/laws.rs"
   },
   "controls": {
+    "canonicalization_changes_the_decoded_position": {
+      "defect": "Re-encoding an accepted IID flips the low bit of its decoded position.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_key/laws.rs",
+          "find": "let canonical = encode(position);",
+          "replace": "let canonical = encode(position ^ 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_key/laws.rs",
+          "function": "accepted_rows_are_canonical",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_row_ends_in_a_one": {
       "defect": "The last byte of a row is not zero.",
       "mutate": [

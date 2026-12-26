@@ -38,4 +38,16 @@ fn a_row_gives_back_its_position(position: u64)
     assert(read == Some(position));
 }
 
+/// M59: every accepted IID re-encodes byte for byte, and a refusal excludes every batch position.
+fn accepted_rows_are_canonical(id: &[u8])
+{
+    if let Some(position) = decode(id) {
+        let canonical = encode(position);
+        assert(id@ == row(position));
+        assert(canonical@ == id@);
+    } else {
+        assert(forall|position: u64| id@ != #[trigger] row(position));
+    }
+}
+
 }
