@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/keys/src/family_head/recovery/witness/authority.rs"
+      ],
+      "require": {
+        "only the settled loss and generation supply the exposure reader": "(?s)let witnessed = view\\.grant\\(\\)\\.map\\(\\|grant\\| \\(grant, grant\\.fence\\.loss == fence\\.loss, grant\\.fence\\.generation\\.get\\(\\)\\)\\);\\s*let grant = authority_step::fenced\\(witnessed, fence\\.generation\\.get\\(\\)\\)\\s*\\.ok_or_else\\([^;]+\\)\\?;\\s*grant\\.admit_reader\\(now\\)\\?;",
+        "the exact observed tip brackets exposure registration": "(?s)let observed = \\(observed_family\\.revision, observed_family\\.digest\\.as_slice\\(\\)\\);\\s*let before = self\\.family_tip\\(&cut\\.bucket\\)\\.await\\?;\\s*if !authority_step::still_current\\(before\\.as_ref\\(\\)\\.map\\(\\|tip\\| \\(tip\\.revision, tip\\.digest\\.as_slice\\(\\)\\)\\), observed\\) \\{\\s*return Ok\\(Exposure::HeadChanged\\);\\s*\\}\\s*self\\.witness\\.register_exposure_record\\(ExposureRecord \\{\\s*cut: cut\\.clone\\(\\),\\s*region: region\\.region\\.clone\\(\\),\\s*fence: fence\\.clone\\(\\),\\s*observed_family,\\s*replacement,\\s*\\}\\)\\.await\\?;\\s*let after = self\\.family_tip\\(&cut\\.bucket\\)\\.await\\?;\\s*if !authority_step::still_current\\(after\\.as_ref\\(\\)\\.map\\(\\|tip\\| \\(tip\\.revision, tip\\.digest\\.as_slice\\(\\)\\)\\), observed\\) \\{\\s*return Ok\\(Exposure::HeadChanged\\);\\s*\\}\\s*Ok\\(Exposure::Registered\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-api/src/evidence/recovery_certificate.rs"
       ],
       "require": {

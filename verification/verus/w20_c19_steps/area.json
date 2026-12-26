@@ -77,6 +77,142 @@
     "proof::laws::exposure_needs_both_observations": "verification/verus/w20_c19_steps/laws.rs"
   },
   "controls": {
+    "recovery_witness_still_current": {
+      "defect": "An absent tip authorizes exposure.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "Some(head) => same_head(head, observed),\n        None => false,",
+          "replace": "Some(head) => same_head(head, observed),\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "function": "still_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_witness_same_head": {
+      "defect": "A digest from another revision is current.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "actual.0 == observed.0 && same_name(actual.1, observed.1)",
+          "replace": "same_name(actual.1, observed.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "function": "same_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_witness_fenced": {
+      "defect": "A settled grant from another generation is handed out.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "if settled(loss, generation, expected) => Some(reader)",
+          "replace": "if settled(loss, generation, generation) => Some(reader)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "function": "fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_witness_settled": {
+      "defect": "A different loss with the same generation admits a reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "held == expected && same_loss",
+          "replace": "held == expected || same_loss"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_witness_regional_key": {
+      "defect": "The partner region supplies a matching generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "same_generation(held, asked) && same_name(name, region)",
+          "replace": "same_generation(held, asked) || same_name(name, region)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "function": "regional_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_witness_same_generation": {
+      "defect": "Another database supplies the same generation number.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "held.0 == asked.0 && held.1 == asked.1",
+          "replace": "held.1 == asked.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "function": "same_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_witness_same_name": {
+      "defect": "A prefix is accepted as the entire name.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "if left.len() != right.len() { return false; }",
+          "replace": "if left.len() != right.len() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_witness_named_region": {
+      "defect": "An empty region is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "    bytes != 0",
+          "replace": "    bytes == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "function": "named_region",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c19_fork_filter_at_or_above_start": {
       "defect": "Drops the inclusive start and accepts earlier ids.",
       "mutate": [

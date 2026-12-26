@@ -57,6 +57,8 @@ use crate::{
 };
 
 pub mod authority;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod authority_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exposure_slot;

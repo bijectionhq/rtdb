@@ -2573,7 +2573,8 @@ rust/crates/keys/src/family_head/recovery/succession_step.rs	rust/crates/keys	ke
 rust/crates/keys/src/family_head/recovery/tests.rs	rust/crates/keys	test	71	0	0	0	0	0	0	0	71	0	0	0	-
 rust/crates/keys/src/family_head/recovery/verified.rs	rust/crates/keys	kernel	21	0	0	11	0	4	0	6	0	0	0	0	-
 rust/crates/keys/src/family_head/recovery/witness.rs	rust/crates/keys	kernel	89	0	0	17	0	3	0	63	0	6	0	0	-
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	rust/crates/keys	kernel	25	0	0	3	0	11	0	11	0	0	0	0	-
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	rust/crates/keys	kernel	26	0	0	3	0	4	0	19	0	0	0	0	-
+rust/crates/keys/src/family_head/recovery/witness/authority_step.rs	rust/crates/keys	kernel+test	9	8	0	0	0	0	0	0	1	0	8	0	w20_c19_steps
 rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs	rust/crates/keys	kernel	3	2	0	0	0	0	0	0	0	1	2	0	exposure_slot
 rust/crates/keys/src/family_head/recovery/witness/key.rs	rust/crates/keys	kernel	1	1	0	0	0	0	0	0	0	0	1	0	witness_record
 rust/crates/keys/src/family_head/recovery/witness/memory.rs	rust/crates/keys	out-of-scope	8	0	0	0	0	0	0	0	8	0	0	0	-

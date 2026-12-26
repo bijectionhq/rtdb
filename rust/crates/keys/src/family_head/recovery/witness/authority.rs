@@ -10,7 +10,7 @@ use logkeeper_contract::OnlineBounds;
 use rtdb_value::error::{Anomaly, Result};
 use super::super::cell::cell_step;
 
-use super::{ExposureRecord, RecoveryWitness};
+use super::{ExposureRecord, RecoveryWitness, authority_step};
 use keyhome::Key32;
 
 use crate::{
@@ -58,7 +58,7 @@ pub struct KeyHomeRecoveryKeys {
 
 impl KeyHomeRecoveryKeys {
     pub fn new(region: String, generations: Arc<BucketKeyService>, lineages: Arc<LineageSecrets>) -> Result<Self> {
-        if region.is_empty() {
+        if !authority_step::named_region(region.len()) {
             return Err(fault("Recovery keys need their region"));
         }
         Ok(Self { region, generations, lineages })
@@ -98,10 +98,10 @@ impl ReplicaRecoveryKeys {
     pub fn new(
         region: String, generations: Arc<RegionalGenerations>, lineages: Arc<ReplicaLineageKeys>,
     ) -> Result<Self> {
-        if region.is_empty() {
+        if !authority_step::named_region(region.len()) {
             return Err(fault("Recovery keys need their region"));
         }
-        if lineages.domain() != generations.domain().as_str() {
+        if !authority_step::same_name(lineages.domain().as_bytes(), generations.domain().as_str().as_bytes()) {
             return Err(fault("Recovery keys read one storage domain's generations and lineage keys"));
         }
         Ok(Self { region, generations, lineages })
@@ -127,7 +127,7 @@ impl RecoveryKeys for ReplicaRecoveryKeys {
 }
 
 fn require_domain(domain: &StorageDomain, bucket: &Bucket) -> Result<()> {
-    if bucket.domain != domain.as_str() {
+    if !authority_step::same_name(bucket.domain.as_bytes(), domain.as_str().as_bytes()) {
         return Err(fault("Recovery keys open only their own storage domain's buckets"));
     }
     Ok(())
@@ -142,6 +142,13 @@ fn bucket_key(domain: &StorageDomain, bucket: &Bucket, generation: Generation) -
         return Err(invalid_bucket());
     }
     Ok((super::super::buckets::generation_name(generation), canonical(BUCKET_KEY, bucket)?))
+}
+
+fn listed_region(bucket: &Bucket, region: &RegionalKey) -> bool {
+    let coordinates = |key: Generation| (key.database.as_u128(), key.number);
+    bucket.regional_keys.iter().any(|key| authority_step::regional_key(
+        key.region.as_bytes(), coordinates(key.generation), region.region.as_bytes(), coordinates(region.generation),
+    ))
 }
 
 fn lineage_unavailable(error: keyhome::Error) -> Anomaly {
@@ -245,12 +252,14 @@ impl WitnessRecoveryAuthority {
 #[async_trait]
 impl RecoveryAuthority for WitnessRecoveryAuthority {
     async fn eligible_bucket(&self, bucket: &Bucket) -> Result<EligibleBucket> {
-        let regional = bucket.regional_keys.iter().find(|key| key.region == self.region).ok_or_else(invalid_bucket)?;
+        let regional = bucket.regional_keys.iter()
+            .find(|key| authority_step::same_name(key.region.as_bytes(), self.region.as_bytes()))
+            .ok_or_else(invalid_bucket)?;
         self.open(bucket, regional.generation).await
     }
 
     async fn open_regional_bucket(&self, bucket: &Bucket, region: &RegionalKey) -> Result<EligibleBucket> {
-        if !bucket.regional_keys.contains(region) {
+        if !listed_region(bucket, region) {
             return Err(invalid_bucket());
         }
         self.open(bucket, region.generation).await
@@ -277,12 +286,13 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
     async fn register_exposure(&self, exposure: RecoveryExposure<'_>) -> Result<Exposure> {
         let RecoveryExposure { cut, region, fence, observed_family, replacement, now } = exposure;
         if !cell_step::exposure_bound(
-            fence.loss.source_cell == self.cell, replacement.as_u128(), cut.bucket.regional_keys.contains(region),
+            fence.loss.source_cell == self.cell, replacement.as_u128(), listed_region(&cut.bucket, region),
         ) {
             return Err(fault("Recovery exposure names another Cell, region or replacement"));
         }
         let view = self.witness.view(&self.cell, &[cut.bucket.database]).await?;
-        let grant = view.grant().filter(|grant| grant.fence == *fence)
+        let witnessed = view.grant().map(|grant| (grant, grant.fence.loss == fence.loss, grant.fence.generation.get()));
+        let grant = authority_step::fenced(witnessed, fence.generation.get())
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "Recovery exposure needs the settled writer fence"))?;
         grant.admit_reader(now)?;
         let live = view.live_buckets.iter().find(|live| live.bucket == cut.bucket).ok_or_else(|| Anomaly::from_code(
@@ -296,7 +306,9 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
                 "Recovery exposure precedes the restorable floor",
             ));
         }
-        if self.family_tip(&cut.bucket).await? != Some(observed_family) {
+        let observed = (observed_family.revision, observed_family.digest.as_slice());
+        let before = self.family_tip(&cut.bucket).await?;
+        if !authority_step::still_current(before.as_ref().map(|tip| (tip.revision, tip.digest.as_slice())), observed) {
             return Ok(Exposure::HeadChanged);
         }
         self.witness.register_exposure_record(ExposureRecord {
@@ -306,7 +318,8 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
             observed_family,
             replacement,
         }).await?;
-        if self.family_tip(&cut.bucket).await? != Some(observed_family) {
+        let after = self.family_tip(&cut.bucket).await?;
+        if !authority_step::still_current(after.as_ref().map(|tip| (tip.revision, tip.digest.as_slice())), observed) {
             return Ok(Exposure::HeadChanged);
         }
         Ok(Exposure::Registered)
