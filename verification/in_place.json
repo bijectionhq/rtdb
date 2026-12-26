@@ -121599,6 +121599,8 @@
         "rtdb_writer::pipeline::writer::leave::leave_step::pending": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
         "rtdb_writer::pipeline::writer::leave::leave_step::remaining": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
         "rtdb_writer::pipeline::writer::member_start::start_step::member_start": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+        "rtdb_writer::pipeline::writer::member_start::start_step::prior_progress": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+        "rtdb_writer::pipeline::writer::member_start::start_step::quiet_checkpoint": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
         "rtdb_writer::pipeline::writer::park_step::next_round": "rust/crates/writer/src/pipeline/writer/park_step.rs",
         "rtdb_writer::pipeline::writer::park_step::park_room": "rust/crates/writer/src/pipeline/writer/park_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::adaptive_burst_capacity": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -122055,6 +122057,18 @@
           "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
           "find": "Ok(Some(_)) | Err(_) => false,",
           "replace": "Ok(Some(_)) => false, Err(_) => true,"
+        },
+        "an_unread_slot_opens_progress": {
+          "function": "rtdb_writer::pipeline::writer::member_start::start_step::quiet_checkpoint",
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(_) => Ok(Some(root)),"
+        },
+        "a_progress_read_failure_restarts_the_cursor": {
+          "function": "rtdb_writer::pipeline::writer::member_start::start_step::prior_progress",
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "find": "Err(failure) => Err(failure),",
+          "replace": "Err(_) => Ok(initial),"
         },
         "a_check_starts_before_enrollment": {
           "function": "rtdb_writer::pipeline::writer::member_start::start_step::member_start",

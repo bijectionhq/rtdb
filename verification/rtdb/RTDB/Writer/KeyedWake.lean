@@ -30,6 +30,25 @@ theorem witnessed_generation_is_enrolled {id generation observed frame : Nat}
   simp [enrolled]
   exact Nat.le_trans seen.2.2 later
 
+/-- An occupied slot could have been armed by an earlier commit.
+Only the exact root with a confirmed empty slot can supply progress. -/
+def quietCheckpoint {R E : Type} (root : R) : Except E Bool → Except E (Option R)
+  | .error reason => .error reason
+  | .ok true => .ok none
+  | .ok false => .ok (some root)
+
+theorem quiet_iff {R E : Type} (root chosen : R) (occupied : Except E Bool) :
+    quietCheckpoint root occupied = .ok (some chosen) ↔ occupied = .ok false ∧ root = chosen := by
+  cases occupied with
+  | error reason => simp [quietCheckpoint]
+  | ok pending => cases pending <;> simp [quietCheckpoint]
+
+def priorProgress {T E : Type} (progress : Except E (Option T)) (initial : T) : Except E T :=
+  match progress with
+  | .error reason => .error reason
+  | .ok none => .ok initial
+  | .ok (some consumed) => .ok consumed
+
 /-- An unkeyed member keeps its own cursor.
 Only a wake still in history lets the writer check continuity on its behalf. -/
 inductive Start where
@@ -61,6 +80,18 @@ theorem checked_history_is_enrolled {retained : Bool} {consumed complete enrolle
     retained = true ∧ consumed ≤ complete ∧ complete ≤ after ∧ enrolled enrolledAt after = true := by
   obtain ⟨kept, caught, rfl⟩ := (check_after_iff _ _ _ _ _).mp checked
   exact ⟨kept, caught, Nat.le_max_left _ _, decide_eq_true (Nat.le_max_right _ _)⟩
+
+theorem checked_history_covers_recorded_progress {E : Type} {retained : Bool}
+    {progress : Except E (Option Nat)} {recorded consumed initial complete enrolledAt after : Nat}
+    (known : progress = .ok (some recorded))
+    (found : priorProgress progress initial = .ok consumed)
+    (checked : memberStart retained consumed complete enrolledAt = .checkAfter after) :
+    recorded ≤ complete ∧ recorded ≤ after := by
+  subst progress
+  have same : recorded = consumed := by simpa [priorProgress] using found
+  rw [same]
+  obtain ⟨_, caught, covered, _⟩ := checked_history_is_enrolled checked
+  exact ⟨caught, Nat.le_trans caught covered⟩
 
 def addressed (coordinate : Option Nat) (erase : Bool) : Option Wake :=
   match coordinate with

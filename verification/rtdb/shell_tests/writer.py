@@ -10,6 +10,20 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_quiet_checkpoint_uses_the_wake_predecessor_and_its_own_progress(self):
+        found = "only the requested wake names the predecessor checkpoint"
+        progress = "member progress comes from the same root whose reaction slot was quiet"
+        for law, original, mutant in (
+            (found, "address.wake_event(*at) == event", "true"),
+            (found, "at.and_then(Version::previous)", "at"),
+            (found, "index.reaction_cut(roots, quiet_through)", "index.reaction_cut(roots, through)"),
+            (progress, "index.slots(before, address.row())", "index.slots(roots, address.row())"),
+            (progress, "start_step::quiet_checkpoint(before, occupied)", "Ok(Some(before))"),
+            (progress, "index.member_progress(quiet, address)", "index.member_progress(roots, address)"),
+            (progress, "consumed: consumed.after()", "consumed: Version(0)"),
+        ):
+            self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
+
     def test_only_a_keeper_lapse_or_erase_decision_opens_the_held_path(self):
         lapse = "only a keeper lapse opens the dated hold and the unbounded hold stays closed"
         seen = "a stamp refusal arms the hold and other observations pass through the member decision"

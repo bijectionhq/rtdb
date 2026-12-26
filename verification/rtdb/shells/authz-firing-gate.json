@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer/member_start.rs"
+      ],
+      "require": {
+        "only the requested wake names the predecessor checkpoint": "let armed = \\|at: &Version\\| address\\.wake_event\\(\\*at\\) == event;\\s*let series = head\\.instant_series\\(\\);\\s*let at = if series\\.is_instant_series_table\\(table\\) \\{\\s*series_commits\\(series, keys, table, place, range, after, through\\)\\.map\\(\\|\\(at, _\\)\\| at\\)\\.take\\(CANDIDATES\\)\\.find\\(armed\\)\\s*\\} else \\{\\s*place_commits\\(head\\.index\\(\\), table, keys\\.change_place\\(table, place\\), range, after, through\\)\\.take\\(CANDIDATES\\)\\.find\\(armed\\)\\s*\\};\\s*let Some\\(quiet_through\\) = at\\.and_then\\(Version::previous\\) else \\{ return Ok\\(None\\); \\};\\s*let Some\\(\\(_, before\\)\\) = index\\.reaction_cut\\(roots, quiet_through\\)\\.await\\? else \\{ return Ok\\(None\\); \\};",
+        "member progress comes from the same root whose reaction slot was quiet": "let occupied = index\\.slots\\(before, address\\.row\\(\\)\\)\\.await\\.map\\(\\|slots\\| slots\\.get\\(REACTION_PURPOSE\\)\\.is_some\\(\\)\\);\\s*let Some\\(quiet\\) = start_step::quiet_checkpoint\\(before, occupied\\)\\? else \\{ return Ok\\(None\\); \\};\\s*let consumed = start_step::prior_progress\\(\\s*index\\.member_progress\\(quiet, address\\)\\.await, MemberProgress::existing\\(entry\\.enrolled_at, Version\\(0\\)\\),\\s*\\)\\?;\\s*Ok\\(Some\\(Woken \\{ quiet_through, consumed: consumed\\.after\\(\\) \\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/firing_sources.rs"
       ],
       "require": {

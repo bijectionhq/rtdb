@@ -14,6 +14,20 @@ def startOf : Start → KeyedWake.Start
   | .OwesEarlier through => .owesEarlier through
   | .CheckAfter after => .checkAfter after
 
+theorem link_quiet_checkpoint_spec {R E : Type} [Nonempty R] [Nonempty E]
+    (root : R) (occupied : Except E Bool) :
+    quiet_checkpoint_spec root occupied = KeyedWake.quietCheckpoint root occupied := by
+  cases occupied with
+  | error reason => rfl
+  | ok pending => cases pending <;> rfl
+
+theorem link_prior_progress_spec {T E : Type} [Nonempty T] [Nonempty E]
+    (progress : Except E (Option T)) (initial : T) :
+    prior_progress_spec progress initial = KeyedWake.priorProgress progress initial := by
+  cases progress with
+  | error reason => rfl
+  | ok prior => cases prior <;> rfl
+
 theorem link_member_start_spec (retained : Bool) (consumed complete enrolledAt : Nat) :
     startOf (member_start_spec retained consumed complete enrolledAt) =
       KeyedWake.memberStart retained consumed complete enrolledAt := by
@@ -45,6 +59,10 @@ theorem link_combined {H : Type} [Nonempty H] (held : Option H) (wake : Wake) :
   cases held <;> cases wake <;> rfl
 
 #print axioms link_enrolled
+#print axioms link_quiet_checkpoint_spec
+#print axioms link_prior_progress_spec
+#print axioms KeyedWake.quiet_iff
+#print axioms KeyedWake.checked_history_covers_recorded_progress
 #print axioms link_member_start_spec
 #print axioms KeyedWake.checked_history_is_enrolled
 #print axioms link_visible_layout

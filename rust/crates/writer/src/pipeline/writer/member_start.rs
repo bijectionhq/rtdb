@@ -56,9 +56,11 @@ pub(super) async fn woken(
     };
     let Some(quiet_through) = at.and_then(Version::previous) else { return Ok(None); };
     let Some((_, before)) = index.reaction_cut(roots, quiet_through).await? else { return Ok(None); };
-    if index.slots(before, address.row()).await?.get(REACTION_PURPOSE).is_some() { return Ok(None); }
-    let consumed = index.member_progress(before, address).await?
-        .unwrap_or_else(|| MemberProgress::existing(entry.enrolled_at, Version(0)));
+    let occupied = index.slots(before, address.row()).await.map(|slots| slots.get(REACTION_PURPOSE).is_some());
+    let Some(quiet) = start_step::quiet_checkpoint(before, occupied)? else { return Ok(None); };
+    let consumed = start_step::prior_progress(
+        index.member_progress(quiet, address).await, MemberProgress::existing(entry.enrolled_at, Version(0)),
+    )?;
     Ok(Some(Woken { quiet_through, consumed: consumed.after() }))
 }
 
@@ -110,6 +112,19 @@ impl WriterCore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_read_empty_slot_permits_a_jump_and_only_a_read_miss_uses_enrollment() {
+        let checkpoint = |slot: Result<bool>| start_step::quiet_checkpoint(12, slot);
+        assert_eq!(checkpoint(Ok(false)).unwrap(), Some(12));
+        assert_eq!(checkpoint(Ok(true)).unwrap(), None);
+        assert!(checkpoint(Err(unbound())).is_err());
+        let consumed = |prior: Result<Option<u64>>| start_step::prior_progress(prior, 4);
+        assert_eq!(consumed(Ok(None)).unwrap(), 4);
+        assert_eq!(consumed(Ok(Some(0))).unwrap(), 0);
+        assert_eq!(consumed(Ok(Some(11))).unwrap(), 11);
+        assert!(consumed(Err(unbound())).is_err());
+    }
 
     #[test]
     fn a_host_starts_before_the_commit_that_woke_it_only_if_it_owes_nothing_earlier() {

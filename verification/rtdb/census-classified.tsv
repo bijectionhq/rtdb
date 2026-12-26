@@ -38628,6 +38628,7 @@ rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	page_key	shell	R
 rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	require_public_submit	shell	passes the four typed operation lookups to public_submit_allowed and maps rejection to maintenance_required
 rust/crates/writer/src/pipeline/writer/member_start.rs	member_start	shell	Binds a gated member or enrollment loss to the requested address and forwards the retained wake, host cursor and enrollment to start. The wake evidence search remains in woken
 rust/crates/writer/src/pipeline/writer/member_start.rs	start	shell	Maps start_step::member_start and invokes the history continuity check only at its CheckAfter bound
+rust/crates/writer/src/pipeline/writer/member_start.rs	woken	shell	Looks up the matching wake's predecessor and reads its reaction slot. Only quiet_checkpoint supplies the prior_progress read root and both read errors propagate.
 rust/crates/writer/src/pipeline/writer/ports.rs	abandon_publication	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	accept_job	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	adapter_cut_evidence	shell	sends one request to the writer and waits for its answer

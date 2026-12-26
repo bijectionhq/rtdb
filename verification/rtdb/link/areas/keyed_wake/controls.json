@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_pending_slot_claims_the_checkpoint_was_quiet",
+    "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+    "find": "if pending { Ok(None) } else { Ok(Some(root)) }",
+    "replace": "if pending { Ok(Some(root)) } else { Ok(None) }",
+    "theorem": "link_quiet_checkpoint_spec"
+  },
+  {
+    "name": "recorded_progress_is_reset_to_enrollment",
+    "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+    "find": "Some(consumed) => Ok(consumed),",
+    "replace": "Some(consumed) => Ok(initial),",
+    "theorem": "link_prior_progress_spec"
+  },
+  {
     "name": "a_retired_wake_asks_for_continuity",
     "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
     "find": "if !retained { Start::OwnCursor }",

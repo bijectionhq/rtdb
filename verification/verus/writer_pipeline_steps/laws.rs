@@ -2,11 +2,21 @@
 
 use crate::flush_plan;
 use crate::restore_plan;
-use crate::start_step::{Start, member_start};
+use crate::start_step::{Start, member_start, prior_progress, quiet_checkpoint};
 use crate::writer_plan;
 use vstd::prelude::*;
 
 verus! {
+
+/// A pending slot cannot prove quiet history, and a failure of either read remains a failure.
+fn unread_history_never_justifies_a_jump(root: u64, reason: u64, initial: u64) {
+    let pending = quiet_checkpoint::<u64, u64>(root, Ok(true));
+    let unread = quiet_checkpoint(root, Err(reason));
+    let progress = prior_progress(Err(reason), initial);
+    assert(pending == Ok(None));
+    assert(unread == Err(reason));
+    assert(progress == Err(reason));
+}
 
 /// Checking the idle interval starts at the least position covering both enrollment and the host cursor.
 /// A retired wake can never justify such a check, even if the host has caught up.

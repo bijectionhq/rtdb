@@ -11,6 +11,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::start_step::quiet_checkpoint": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+    "proof::start_step::prior_progress": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+    "proof::laws::unread_history_never_justifies_a_jump": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::start_step::member_start": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
     "proof::laws::the_host_owes_nothing_before_a_continuity_check": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::writer_plan::allows_append_witness": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -74,6 +77,40 @@
     "proof::laws::maintenance_requires_the_original_target_and_epoch": "verification/verus/writer_pipeline_steps/laws.rs"
   },
   "controls": {
+    "an_occupied_slot_proves_a_quiet_interval": {
+      "defect": "An already armed wake is used as evidence that its place owed nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "find": "Ok(true) => Ok(None),",
+          "replace": "Ok(true) => Ok(Some(root)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "function": "quiet_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "failed_progress_is_absent": {
+      "defect": "A failed checkpoint read silently sets the host's debt back to enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "find": "Err(failure) => Err(failure),",
+          "replace": "Err(_) => Ok(initial),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
+          "function": "prior_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_retired_wake_promises_a_page": {
       "defect": "A wake below the floor permits a continuity check over a page the host cannot read.",
       "mutate": [
