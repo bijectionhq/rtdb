@@ -41,6 +41,21 @@ fn an_uncovered_full_segment_waits_for_its_root(
     assert(step == Some(Relief::Cut));
 }
 
+/// A cached count cannot hide the roll threshold by counting bytes before a drop or after a roll.
+fn watched_after_cache_hit(
+    saved_floor: u64, saved_base: u64, bytes: u64, floor: u64, base: u64,
+    retained: u64, limit: u64, noted: bool,
+)
+    requires limit > 0,
+{
+    if let Some(below) = crate::relief_step::cached_below(saved_floor, saved_base, bytes, floor, base) {
+        assert(saved_floor == floor && saved_base == base);
+        let segment = crate::relief_step::segment_bytes(retained, below);
+        let watched = crate::relief_step::watches_segment(noted, segment, Some(limit));
+        assert(watched == (noted || bytes + limit <= retained));
+    }
+}
+
 /// A pending cut is never superseded.
 proof fn a_pending_cut_is_published_first(load: LoadFacts)
     requires load.cut,

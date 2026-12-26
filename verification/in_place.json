@@ -86631,6 +86631,7 @@
         "rtdb_writer::pipeline::log_budget::LogBudget::taking": "rust/crates/writer/src/pipeline/log_budget.rs",
         "rtdb_writer::pipeline::log_headroom::limit": "rust/crates/writer/src/pipeline/log_headroom.rs",
         "rtdb_writer::pipeline::log_headroom::stock": "rust/crates/writer/src/pipeline/log_headroom.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::cached_below": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::exhausted": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::has_share": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::pressure_flushed": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
@@ -86640,6 +86641,7 @@
         "rtdb_writer::pipeline::log_pressure::relief_step::relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::relieved": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::segment_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::watches_segment": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::pipeline_step::durable_uses_writer": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::exact_mirror_eligible": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::follower_assign_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
@@ -87523,6 +87525,12 @@
           "find": "Some(limit) => bytes >= limit,",
           "replace": "Some(limit) => bytes > limit,"
         },
+        "log_relief_drop_reuses_old_floor": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::cached_below",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "if floor != saved_floor || base != saved_base { None }",
+          "replace": "if base != saved_base { None }"
+        },
         "log_relief_has_share_boundary": {
           "function": "rtdb_writer::pipeline::log_pressure::relief_step::has_share",
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
@@ -87535,11 +87543,23 @@
           "find": "relief(LoadFacts { cut: false, ..load })",
           "replace": "relief(LoadFacts { cut: false, flushed: true, ..load })"
         },
+        "log_relief_roll_reuses_old_base": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::cached_below",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "if floor != saved_floor || base != saved_base { None }",
+          "replace": "if floor != saved_floor { None }"
+        },
         "log_relief_sealed_bytes_force_a_roll": {
           "function": "rtdb_writer::pipeline::log_pressure::relief_step::segment_bytes",
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
           "find": "{ retained - below }",
           "replace": "{ retained }"
+        },
+        "log_relief_work_under_pressure_is_not_inspected": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::watches_segment",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "noted || reaches_roll(segment, threshold)",
+          "replace": "reaches_roll(segment, threshold)"
         },
         "receipt_evidence_reads_log_strict": {
           "function": "rtdb_writer::pipeline::receipt_evidence::reads_log",

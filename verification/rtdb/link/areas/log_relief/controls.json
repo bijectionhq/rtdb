@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_drop_keeps_the_old_count",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "if saved_floor == floor && saved_base == base { Some(bytes) }",
+    "replace": "if saved_base == base { Some(bytes) }",
+    "theorem": "link_cached_below"
+  },
+  {
+    "name": "a_roll_keeps_the_old_count",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "if saved_floor == floor && saved_base == base { Some(bytes) }",
+    "replace": "if saved_floor == floor { Some(bytes) }",
+    "theorem": "link_cached_below"
+  },
+  {
+    "name": "the_work_scan_waits_past_the_threshold",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "threshold matches Some(limit) && segment >= limit",
+    "replace": "threshold matches Some(limit) && segment > limit",
+    "theorem": "link_watches_segment"
+  },
+  {
     "name": "a_missing_root_covers_pressure",
     "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "find": "Some(head) => published matches Some(at) && head <= at,",

@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::watched_after_cache_hit": "verification/verus/log_relief/laws.rs",
+    "proof::relief_step::cached_below": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::watches_segment": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::laws::the_share_boundary_preserves_both_cuts": "verification/verus/log_relief/laws.rs",
     "proof::relief_step::relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::relief_step::exhausted": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
@@ -25,6 +28,57 @@
     "proof::laws::an_uncovered_full_segment_waits_for_its_root": "verification/verus/log_relief/laws.rs"
   },
   "controls": {
+    "drop_reuses_old_floor": {
+      "defect": "A drop subtracts bytes no longer retained and hides an active segment due to roll.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "if floor != saved_floor || base != saved_base { None }",
+          "replace": "if base != saved_base { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "cached_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roll_reuses_old_base": {
+      "defect": "A roll lets the active segment inherit bytes of its sealed predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "if floor != saved_floor || base != saved_base { None }",
+          "replace": "if floor != saved_floor { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "cached_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "work_under_pressure_is_not_inspected": {
+      "defect": "Pressure below the roll threshold misses work that an early roll could release.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "noted || reaches_roll(segment, threshold)",
+          "replace": "reaches_roll(segment, threshold)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "watches_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_roll_skips_the_early_cut": {
       "defect": "A roll under pressure leaves rows that no root holds, so it frees nothing.",
       "mutate": [

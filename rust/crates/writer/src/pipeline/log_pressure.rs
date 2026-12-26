@@ -146,16 +146,16 @@ impl super::WriterCore {
         let state = self.seat.phase.prefix()?;
         let pressure = &mut self.seat.log_pressure;
         let retained = state.retained_bytes();
-        let below = match pressure.sealed {
-            Some((floor, at, below)) if (floor, at) == (state.floor, base) => below,
-            _ => {
-                let below = state.retained_below(base);
-                pressure.sealed = Some((state.floor, base, below));
-                below
-            }
-        };
+        let cached = pressure.sealed.and_then(|(floor, at, below)| {
+            relief_step::cached_below(floor.0, at.0, below, state.floor.0, base.0)
+        });
+        let below = cached.unwrap_or_else(|| {
+            let below = state.retained_below(base);
+            pressure.sealed = Some((state.floor, base, below));
+            below
+        });
         let segment = relief_step::segment_bytes(retained, below);
-        let watched = pressure.noted.is_some() || reaches_roll(segment, quota.map(roll_bytes));
+        let watched = relief_step::watches_segment(pressure.noted.is_some(), segment, quota.map(roll_bytes));
         let mut load = LogLoad {
             quota, retained, segment,
             work: watched && state.holds_work_from(base),
@@ -245,6 +245,20 @@ mod tests {
         assert!(!relief_step::has_share(0, Some(1)));
         assert!(relief_step::has_share(1, Some(1)));
         assert!(relief_step::has_share(0, None));
+    }
+
+    #[test]
+    fn a_roll_or_drop_invalidates_the_sealed_count_before_watching_the_active_segment() {
+        let saved = |floor, base| relief_step::cached_below(1, 5, 40, floor, base);
+        assert_eq!(saved(1, 5), Some(40));
+        assert_eq!(saved(2, 5), None);
+        assert_eq!(saved(1, 6), None);
+        assert_eq!(relief_step::cached_below(5, 5, 0, 5, 5), Some(0));
+        let segment = relief_step::segment_bytes(50, saved(1, 5).unwrap());
+        assert!(!relief_step::watches_segment(false, segment, Some(11)));
+        assert!(relief_step::watches_segment(false, segment, Some(10)));
+        assert!(!relief_step::watches_segment(false, segment, None));
+        assert!(relief_step::watches_segment(true, segment, None));
     }
 
     #[test]

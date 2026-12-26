@@ -161,6 +161,15 @@ pub fn projected_relief(load: LoadFacts, after_cut: bool) -> Option<Relief> {
     }
 }
 
+/// A drop changes the lower endpoint of the count and a roll changes its upper endpoint.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if saved_floor == floor && saved_base == base { Some(bytes) } else { None }),
+))]
+// lean-link: log_relief = RTDB.Writer.LogRelief.cachedBelow
+pub fn cached_below(saved_floor: u64, saved_base: u64, bytes: u64, floor: u64, base: u64) -> Option<u64> {
+    if floor != saved_floor || base != saved_base { None } else { Some(bytes) }
+}
+
 /// Retained bytes below the active base cannot make the active segment due.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -181,6 +190,15 @@ pub fn reaches_roll(bytes: u64, threshold: Option<u64>) -> bool {
         Some(limit) => bytes >= limit,
         None => false,
     }
+}
+
+/// Inspect the active segment for work whenever pressure or its own size can call for a roll.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (noted || (threshold matches Some(limit) && segment >= limit)),
+))]
+// lean-link: log_relief = RTDB.Writer.LogRelief.watchesSegment
+pub fn watches_segment(noted: bool, segment: u64, threshold: Option<u64>) -> bool {
+    noted || reaches_roll(segment, threshold)
 }
 
 /// Pressure remains uncovered until a published root reaches the noted head.

@@ -1372,7 +1372,7 @@ The table says what is registered. A run record says what passed.
 | [`live_verdict`](../verus/live_verdict/area.json) | 6 | 10 | `rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs` |
 | [`log_extent`](../verus/log_extent/area.json) | 7 | 13 | `rust/crates/erasure/src/passes/erasure/extent.rs` |
 | [`log_headroom`](../verus/log_headroom/area.json) | 10 | 9 | `rust/crates/writer/src/pipeline/log_budget.rs`, `rust/crates/writer/src/pipeline/log_headroom.rs` |
-| [`log_relief`](../verus/log_relief/area.json) | 9 | 7 | `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
+| [`log_relief`](../verus/log_relief/area.json) | 19 | 15 | `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
 | [`login_rules`](../verus/login_rules/area.json) | 14 | 11 | `rust/crates/auth/src/login_step.rs` |
 | [`lose_run`](../verus/lose_run/area.json) | 11 | 12 | `rust/crates/cell/src/lifecycle/seats/lose_run.rs`, `rust/crates/lineage/src/lineage/hold_fence/drain_step.rs` |
 | [`loss_accounting`](../verus/loss_accounting/area.json) | 12 | 8 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/descent.rs` |

@@ -8,6 +8,18 @@ namespace RTDB.Link.log_relief
 
 open RTDB.Writer
 
+theorem link_cached_below (savedFloor savedBase bytes floor base : Nat) :
+    cached_below savedFloor savedBase bytes floor base =
+      LogRelief.cachedBelow savedFloor savedBase bytes floor base := by
+  simp [cached_below, LogRelief.cachedBelow]
+
+theorem link_watches_segment (noted : Bool) (segment : Nat) (threshold : Option Nat) :
+    watches_segment noted segment threshold ↔ LogRelief.watchesSegment noted segment threshold = true := by
+  cases threshold <;> simp [watches_segment, LogRelief.watchesSegment, LogRelief.reachesRoll]
+
+#print axioms link_cached_below
+#print axioms link_watches_segment
+
 theorem link_has_share (segment : Nat) (quota : Option Nat) :
     has_share segment quota ↔ LogRelief.hasShare segment quota = true := by
   cases quota <;> simp [has_share, LogRelief.hasShare, Nat.max_le] <;> omega

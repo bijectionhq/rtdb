@@ -5058,8 +5058,8 @@ rust/crates/writer/src/pipeline/lineage_masks.rs	rust/crates/writer	kernel+test	
 rust/crates/writer/src/pipeline/lineage_masks_step.rs	rust/crates/writer	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w20_c07_steps
 rust/crates/writer/src/pipeline/log_budget.rs	rust/crates/writer	kernel	7	4	1	0	0	0	0	0	0	2	5	0	log_headroom
 rust/crates/writer/src/pipeline/log_headroom.rs	rust/crates/writer	kernel	3	0	2	0	0	0	0	0	0	1	2	0	-
-rust/crates/writer/src/pipeline/log_pressure.rs	rust/crates/writer	kernel+test	21	0	0	0	0	8	0	5	8	0	0	0	-
-rust/crates/writer/src/pipeline/log_pressure/relief_step.rs	rust/crates/writer	kernel	10	2	7	0	0	0	0	0	0	1	9	0	log_relief
+rust/crates/writer/src/pipeline/log_pressure.rs	rust/crates/writer	kernel+test	22	0	0	0	0	8	0	5	9	0	0	0	-
+rust/crates/writer/src/pipeline/log_pressure/relief_step.rs	rust/crates/writer	kernel	12	2	9	0	0	0	0	0	0	1	11	0	log_relief
 rust/crates/writer/src/pipeline/outgrown_text.rs	rust/crates/writer	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/writer/src/pipeline/park.rs	rust/crates/writer	kernel	19	0	0	4	0	7	0	5	0	3	0	0	-
 rust/crates/writer/src/pipeline/park_step.rs	rust/crates/writer	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w21_c01_steps

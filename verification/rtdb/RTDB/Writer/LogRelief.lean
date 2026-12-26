@@ -42,6 +42,26 @@ def reachesRoll (bytes : Nat) (threshold : Option Nat) : Bool :=
   | none => false
   | some limit => decide (limit ≤ bytes)
 
+/-- Reuse a measurement only for the exact interval of sealed records it counted. -/
+def cachedBelow (savedFloor savedBase bytes floor base : Nat) : Option Nat :=
+  if savedFloor = floor ∧ savedBase = base then some bytes else none
+
+def watchesSegment (noted : Bool) (segment : Nat) (threshold : Option Nat) : Bool :=
+  noted || reachesRoll segment threshold
+
+/-- For a fixed history of record charges, reusing a count has the same watch decision as recounting. -/
+theorem watched_after_cache_hit (count : Nat → Nat → Nat) (savedFloor savedBase floor base below retained : Nat)
+    (noted : Bool) (threshold : Option Nat)
+    (hit : cachedBelow savedFloor savedBase (count savedFloor savedBase) floor base = some below) :
+    watchesSegment noted (retained - below) threshold =
+      watchesSegment noted (retained - count floor base) threshold := by
+  unfold cachedBelow at hit
+  split at hit
+  · rename_i same
+    rcases same with ⟨rfl, rfl⟩
+    rw [Option.some.inj hit]
+  · contradiction
+
 /-- A noted head needs a covering published root, even when its position is zero. -/
 def pressureFlushed (noted published : Option Nat) : Bool :=
   match noted with
@@ -180,6 +200,14 @@ theorem held_roll_reaches_threshold (l : Load) (segment : Nat) (threshold : Opti
   | some limit =>
     simp [Load.due, measured, reachesRoll] at due
     exact ⟨limit, rfl, due.2⟩
+
+/-- A roll with a retained sealed segment always inspects the active segment for work. -/
+theorem held_roll_is_watched (l : Load) (segment : Nat) (threshold : Option Nat)
+    (measured : l.full = reachesRoll segment threshold)
+    (held : l.below = true) (rolls : relief l = some .roll) :
+    watchesSegment l.noted segment threshold = true := by
+  obtain ⟨limit, rfl, enough⟩ := held_roll_reaches_threshold l segment threshold measured held rolls
+  simp [watchesSegment, reachesRoll, enough]
 
 /-- No roll follows a roll before new work arrives. -/
 theorem no_roll_without_work (l : Load) (idle : l.work = false) : relief l ≠ some .roll := by
