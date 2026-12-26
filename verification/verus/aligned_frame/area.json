@@ -1,5 +1,5 @@
 {
-  "summary": "RTDBAF01 admits each directory entry at the prior row's end, checks all three fields and their padding in order, and requires a complete epoch. The reader and writer share checked host and wire bounds.",
+  "summary": "RTDBAF01 reads the header and four little-endian offsets per entry from the original frame. Every directory prefix starts at the end of the full directory, carries each row's epoch end into the next row and preserves the first failed check. Successful admission consumes exactly the supplied frame.",
   "caller_sources": [
     "rust/crates/value/src/aligned.rs"
   ],
@@ -12,6 +12,8 @@
     "proof::layout::word": "rust/crates/value/src/aligned/layout.rs",
     "proof::layout::offsets": "rust/crates/value/src/aligned/layout.rs",
     "proof::layout::header_count": "rust/crates/value/src/aligned/layout.rs",
+    "proof::layout::first_failure": "rust/crates/value/src/aligned/layout.rs",
+    "proof::layout::check_directory": "rust/crates/value/src/aligned/layout.rs",
     "proof::aligned_step::starts_at": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::field_end": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::zero_padding": "rust/crates/value/src/aligned_step.rs",
@@ -23,6 +25,21 @@
     "proof::layout::capacity": "rust/crates/value/src/aligned/layout.rs"
   },
   "controls": {
+    "a_later_entry_reuses_the_previous_start": {
+      "defect": "The reader ignores the end of the row it just accepted.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "Ok(end) => end,", "replace": "Ok(_end) => cursor,"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "check_directory", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "trailing_bytes_are_ignored": {
+      "defect": "The last row can end before the end of the supplied frame.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "aligned_step::consumed(cursor, bytes.len())", "replace": "aligned_step::consumed(cursor, cursor)"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "check_directory", "category": "postcondition not satisfied"}]
+    },
+    "a_bad_prefix_is_reported_as_truncation": {
+      "defect": "An invalid field or nonzero padding loses its original refusal.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "                return Err(error);", "replace": "                return Err(FrameError::Bounds);"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "check_directory", "category": "postcondition not satisfied"}]
+    },
     "a_word_is_big_endian": {
       "defect": "The reader reverses the four original bytes before decoding a directory word.",
       "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "u32::from_le_bytes(field)", "replace": "u32::from_le_bytes([field[3], field[2], field[1], field[0]])"}],

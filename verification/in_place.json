@@ -115135,7 +115135,9 @@
         "rtdb_value::aligned::aligned_step::zero_padding": "rust/crates/value/src/aligned_step.rs",
         "rtdb_value::aligned::layout::aligned": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::capacity": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::aligned::layout::check_directory": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::epoch_end": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::aligned::layout::first_failure": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::header_count": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::offsets": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::payload": "rust/crates/value/src/aligned/layout.rs",
@@ -120780,6 +120782,12 @@
           "file": "rust/crates/value/src/time_step.rs",
           "find": "    (read_iid(iid), time, order, source, row, page)\n",
           "replace": "    (read_iid(iid), time, order, source, page, row)\n"
+        },
+        "aligned_directory_accepts_a_trailer": {
+          "function": "rtdb_value::aligned::layout::check_directory",
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "find": "aligned_step::consumed(cursor, bytes.len())",
+          "replace": "aligned_step::consumed(cursor, cursor)"
         },
         "aligned_word_reuses_the_low_byte": {
           "function": "rtdb_value::aligned::layout::word",

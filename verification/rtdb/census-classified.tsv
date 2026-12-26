@@ -36405,6 +36405,7 @@ rust/crates/value/src/admission.rs	from_versioned	shell	authz-client-admission c
 rust/crates/value/src/aligned.rs	build	shell	aligned-directory checks that the adapter lifts infallible rows into the checked builder
 rust/crates/value/src/aligned.rs	fmt	shell	aligned-directory checks that the adapter formats the typed frame error
 rust/crates/value/src/aligned.rs	is_empty	shell	aligned-directory checks that the adapter reports whether the stored directory count is zero
+rust/crates/value/src/aligned.rs	parse	shell	aligned-directory binds the base alignment and magic to header_count and returns the original borrow only after check_directory consumes the frame
 rust/crates/value/src/aligned.rs	rows	shell	aligned-directory checks that the adapter iterates validated directory indices and borrows their rows
 rust/crates/value/src/aligned.rs	write_entry	shell	aligned-directory checks that the adapter copies the four wire offsets to the selected directory entry
 rust/crates/value/src/calendar.rs	clock_fraction	shell	iso-clocks checks the optional point and passes all digits to read_fraction

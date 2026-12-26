@@ -91,6 +91,39 @@ pub open spec fn entry_result(bytes: Seq<u8>, cursor: usize, offsets: [usize; 4]
         }
     }
 }
+
+/// The payload starts after the entire directory, even when only its first entry has been checked.
+pub open spec fn directory_prefix(bytes: Seq<u8>, count: usize, rows: int) -> Result<usize, FrameError>
+    decreases rows,
+{
+    let start = 16 + 16 * count as int;
+    if start > u32::MAX || start > bytes.len() || rows < 0 || rows > count {
+        Err(FrameError::Bounds)
+    } else if rows == 0 {
+        Ok(start as usize)
+    } else {
+        match directory_prefix(bytes, count, rows - 1) {
+            Err(error) => Err(error),
+            Ok(cursor) => {
+                let at = 16 * rows;
+                entry_result(bytes, cursor, wire_offsets(bytes.subrange(at, at + 16)))
+            },
+        }
+    }
+}
+
+proof fn first_failure(bytes: Seq<u8>, count: usize, rows: int, error: FrameError)
+    requires
+        0 <= rows <= count, 16 + 16 * count <= u32::MAX, 16 + 16 * count <= bytes.len(),
+        directory_prefix(bytes, count, rows) == Err(error),
+    ensures directory_prefix(bytes, count, count as int) == Err(error),
+    decreases count - rows,
+{
+    if rows < count {
+        assert(directory_prefix(bytes, count, rows + 1) == Err(error));
+        first_failure(bytes, count, rows + 1, error);
+    }
+}
 }
 
 #[allow(clippy::indexing_slicing, reason = "The remaining length covers all four bytes.")]
@@ -216,6 +249,51 @@ pub(super) fn read_entry(bytes: &[u8], cursor: usize, offsets: [usize; 4]) -> Re
         Some(next) => Ok(next),
         None => Err(FrameError::Bounds),
     }
+}
+
+/// No row is exposed before the last epoch exhausts the original frame.
+#[allow(clippy::indexing_slicing, reason = "The checked directory length covers every complete entry.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match directory_prefix(bytes@, count, count as int) {
+        Err(error) => Err(error),
+        Ok(end) => if end == bytes@.len() { Ok(()) } else { Err(FrameError::Bounds) },
+    },
+))]
+pub(super) fn check_directory(bytes: &[u8], count: usize) -> Result<(), FrameError> {
+    let mut cursor = match payload(count) {
+        Some(start) if start <= bytes.len() => start,
+        _ => return Err(FrameError::Bounds),
+    };
+    let mut index = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            index <= count,
+            16 + 16 * count <= u32::MAX,
+            16 + 16 * count <= bytes@.len(),
+            directory_prefix(bytes@, count, index as int) == Ok(cursor),
+        decreases count - index,
+    ))]
+    while index < count {
+        let at = HEADER + index * ENTRY;
+        let entry = &bytes[at..at + ENTRY];
+        let fields = offsets(entry)?;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(entry@ =~= bytes@.subrange(at as int, at + 16));
+            assert(directory_prefix(bytes@, count, index + 1) == entry_result(bytes@, cursor, fields));
+        }
+        cursor = match read_entry(bytes, cursor, fields) {
+            Ok(end) => end,
+            Err(error) => {
+                #[cfg(verus_keep_ghost)]
+                proof! { first_failure(bytes@, count, index + 1, error); }
+                return Err(error);
+            }
+        };
+        index += 1;
+    }
+    if !aligned_step::consumed(cursor, bytes.len()) { return Err(FrameError::Bounds); }
+    Ok(())
 }
 
 /// Alignment slack consumes allocation space but is outside the wire frame.

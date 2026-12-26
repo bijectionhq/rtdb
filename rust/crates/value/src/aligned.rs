@@ -40,14 +40,7 @@ pub struct AlignedFrameRef<'a> {
 impl<'a> AlignedFrameRef<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self, FrameError> {
         let count = layout::header_count(bytes, bytes.as_ptr().align_offset(8), bytes.first_chunk::<8>() == Some(MAGIC))?;
-        let mut cursor = payload(count).ok_or(FrameError::Bounds)?;
-        let directory = bytes.get(HEADER..cursor).ok_or(FrameError::Bounds)?;
-        for entry in directory.chunks_exact(ENTRY) {
-            cursor = layout::read_entry(bytes, cursor, offsets(entry)?)?;
-        }
-        if !aligned_step::consumed(cursor, bytes.len()) {
-            return Err(FrameError::Bounds);
-        }
+        layout::check_directory(bytes, count)?;
         Ok(Self { bytes, count })
     }
 
@@ -329,6 +322,15 @@ mod tests {
         let frame = builder.build([sample(0), sample(1)].into_iter()).unwrap();
         let bytes = frame.as_bytes();
         let mut block = Block([0; 136]);
+        assert_eq!(layout::check_directory(&block.0[..16], 0), Ok(()));
+        assert_eq!(layout::check_directory(&block.0[..17], 0), Err(FrameError::Bounds));
+        assert_eq!(layout::check_directory(&block.0, usize::MAX), Err(FrameError::Bounds));
+        block.0[..128].copy_from_slice(bytes);
+        block.0[49] = 1;
+        block.0[32..36].copy_from_slice(&48u32.to_le_bytes());
+        assert_eq!(layout::check_directory(&block.0, 2), Err(FrameError::Padding));
+        block.0[49] = 0;
+        assert_eq!(layout::check_directory(&block.0, 2), Err(FrameError::Directory));
         block.0[1..129].copy_from_slice(bytes);
         assert!(matches!(
             AlignedFrameRef::parse(&block.0[1..129]),
