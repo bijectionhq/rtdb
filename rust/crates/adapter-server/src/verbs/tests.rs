@@ -3699,6 +3699,7 @@ async fn watch_session_admits_the_largest_emitted_database_resume_cursor_with_cr
     let from = request.from.as_mut().unwrap();
     from.position = Some(u64::MAX);
     from.time_micros = Some(i64::MIN);
+    assert_eq!(command.encoded_len(), WATCH_FRAME_BYTES);
     let mut replies = watch(
         stream::iter([Ok(command)]).chain(stream::pending()),
         rtdb_budget::memory::MemoryBudget::new(1 << 20),

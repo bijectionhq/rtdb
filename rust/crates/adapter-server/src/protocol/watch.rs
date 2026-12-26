@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 
-use super::proto;
+use super::{interests::admission_step::cursor_room, proto};
 
 const WATCH_SESSION_BYTES: usize = 64 * 1024 * 1024;
 pub const WATCH_FRAME_BYTES: usize = 80 * 1024;
@@ -24,8 +24,9 @@ pub fn watch_resume_bytes() -> usize {
         };
         // The command wraps Subscribe at field 2 and the resume bytes are Subscribe field 3.
         let delimiter = length_delimiter_len(WATCH_FRAME_BYTES);
-        WATCH_FRAME_BYTES - (uint64::encoded_len(1, &u64::MAX) + key_len(2) + delimiter
-            + subscribe.encoded_len() + key_len(3) + delimiter)
+        cursor_room(
+            WATCH_FRAME_BYTES, uint64::encoded_len(1, &u64::MAX), key_len(2), subscribe.encoded_len(), key_len(3), delimiter,
+        )
     });
     *MAX
 }

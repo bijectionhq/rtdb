@@ -2038,6 +2038,10 @@ class ProtocolsShellTests(ShellCase):
         register = "route and deadline continuations include register key bytes and protobuf framing (R83)"
         for expression in ("ROUTE_SNAPSHOT_CURSOR_BYTES", "ARMED_DEADLINES_CURSOR_BYTES", "FIRED_DEADLINES_CURSOR_BYTES"):
             self.check_rejected_replacements("resumable-tokens", register, f"request.continuation.as_ref(), *{expression},", ("request.continuation.as_ref(), 1024,",))
+        ceiling = "the database watch cursor ceiling includes the full frame and credentials (R83)"
+        self.check_rejected_replacements("resumable-tokens", ceiling, "subscribe.encoded_len(), key_len(3), delimiter,",
+                                         ("0, key_len(3), delimiter,", "subscribe.encoded_len(), key_len(3), 1,"))
+        self.check_rejected_replacements("resumable-tokens", ceiling, "time_micros: Some(i64::MIN)", ("time_micros: None",))
         admission = "database watch admission derives its cursor ceiling from the full frame and credentials (R83)"
         self.check_rejected_replacements("resumable-tokens", admission, "request.resume_cursor.len(), watch_resume_bytes())",
                                          ("request.resume_cursor.len(), 64 << 10)",))

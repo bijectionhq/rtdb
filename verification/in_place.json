@@ -3151,6 +3151,7 @@
         "rtdb_adapter_server::protocol::fields::shape_step::one_to": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
         "rtdb_adapter_server::protocol::fields::shape_step::pair": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
         "rtdb_adapter_server::protocol::fields::shape_step::token": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+        "rtdb_adapter_server::protocol::interests::admission_step::cursor_room": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
         "rtdb_adapter_server::protocol::interests::admission_step::names_authority": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
         "rtdb_adapter_server::protocol::interests::admission_step::registers": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
         "rtdb_adapter_server::protocol::interests::admission_step::subscribes": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
@@ -3539,6 +3540,12 @@
           "file": "rust/crates/adapter-server/src/data/publication_step.rs",
           "find": "    prior_use_unknown && cut_retired",
           "replace": "    cut_retired"
+        },
+        "watch_cursor_omits_inner_charge": {
+          "function": "rtdb_adapter_server::protocol::interests::admission_step::cursor_room",
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "find": ".saturating_sub(cursor_key)\n        .saturating_sub(delimiter)",
+          "replace": ".saturating_sub(cursor_key)"
         },
         "a_lane_on_a_feed_of_whole_commits": {
           "function": "rtdb_adapter_server::protocol::interests::admission_step::registers",

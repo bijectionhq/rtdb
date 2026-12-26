@@ -57,6 +57,25 @@ pub(crate) fn registers(form: FeedForm, kind: InterestKind, live: bool) -> bool 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held == renews)))]
 pub(crate) fn names_authority(held: bool, renews: bool) -> bool { held == renews }
 
+/// The outer command and the nested cursor each carry a length delimiter.
+/// Subtract each charge before the next, so even unrepresentable overhead cannot wrap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ({
+        let overhead = id as int + subscribe_key + base + cursor_key + delimiter + delimiter;
+        if overhead <= frame { out as int + overhead == frame } else { out == 0 }
+    }),
+))]
+pub(crate) fn cursor_room(
+    frame: usize, id: usize, subscribe_key: usize, base: usize, cursor_key: usize, delimiter: usize,
+) -> usize {
+    frame.saturating_sub(id)
+        .saturating_sub(subscribe_key)
+        .saturating_sub(delimiter)
+        .saturating_sub(base)
+        .saturating_sub(cursor_key)
+        .saturating_sub(delimiter)
+}
+
 /// Whether a subscription to one database is formed. `id` and `cursor` are sizes, and `cut_is_its_own` says that the starting
 /// cut names the same database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -69,6 +88,14 @@ pub(crate) fn subscribes(id: usize, cut_is_its_own: bool, cursor: usize, most_cu
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_message_lengths_and_the_full_subscribe_payload_consume_the_frame() {
+        assert_eq!(cursor_room(96, 11, 1, 60, 1, 3), 17);
+        assert_eq!(cursor_room(79, 11, 1, 60, 1, 3), 0);
+        assert_eq!(cursor_room(78, 11, 1, 60, 1, 3), 0);
+        assert_eq!(cursor_room(usize::MAX, 1, 1, usize::MAX, 1, usize::MAX), 0);
+    }
 
     #[test]
     fn a_feed_of_an_owner_serves_no_lane_and_no_answer() {

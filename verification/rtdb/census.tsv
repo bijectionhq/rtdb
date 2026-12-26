@@ -230,7 +230,7 @@ rust/crates/adapter-server/src/ingress/family.rs	rust/crates/adapter-server	kern
 rust/crates/adapter-server/src/lib.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/change_feed.rs	rust/crates/adapter-server	kernel+test	16	0	0	2	0	0	0	10	2	2	0	0	-
 rust/crates/adapter-server/src/protocol/change_feed_step.rs	rust/crates/adapter-server	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w21_c15_steps
-rust/crates/adapter-server/src/protocol/charge.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
+rust/crates/adapter-server/src/protocol/charge.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/charge/size_step.rs	rust/crates/adapter-server	kernel	1	1	0	0	0	0	0	0	0	0	1	0	request_charge
 rust/crates/adapter-server/src/protocol/continuation.rs	rust/crates/adapter-server	kernel+test	5	0	0	0	0	4	0	0	1	0	0	0	-
 rust/crates/adapter-server/src/protocol/database.rs	rust/crates/adapter-server	kernel+test	5	0	0	1	0	3	0	0	1	0	0	0	-
@@ -246,7 +246,7 @@ rust/crates/adapter-server/src/protocol/fields.rs	rust/crates/adapter-server	ker
 rust/crates/adapter-server/src/protocol/fields/fields_step.rs	rust/crates/adapter-server	kernel	16	14	0	0	0	0	0	0	0	2	14	0	w15_c08_steps
 rust/crates/adapter-server/src/protocol/fields/shape_step.rs	rust/crates/adapter-server	kernel	5	4	0	0	0	0	0	0	0	1	4	0	field_shape
 rust/crates/adapter-server/src/protocol/interests.rs	rust/crates/adapter-server	kernel+test	89	0	0	10	0	0	0	51	26	2	0	0	-
-rust/crates/adapter-server/src/protocol/interests/admission_step.rs	rust/crates/adapter-server	kernel+test	5	3	0	0	0	0	0	0	1	1	3	0	feed_admission
+rust/crates/adapter-server/src/protocol/interests/admission_step.rs	rust/crates/adapter-server	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	feed_admission
 rust/crates/adapter-server/src/protocol/interests/held_keys.rs	rust/crates/adapter-server	kernel	15	4	0	5	0	6	0	0	0	0	4	0	interest_keys
 rust/crates/adapter-server/src/protocol/interests/interests_step.rs	rust/crates/adapter-server	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w11_awmhc_steps
 rust/crates/adapter-server/src/protocol/interests/interval_step.rs	rust/crates/adapter-server	kernel+test	9	4	0	0	0	0	0	0	3	2	4	0	interest_postings;interest_reach;interval_tree;witness_recheck
@@ -290,7 +290,7 @@ rust/crates/adapter-server/src/protocol/status/write/write_step.rs	rust/crates/a
 rust/crates/adapter-server/src/protocol/verb.rs	rust/crates/adapter-server	kernel+test	8	0	0	5	0	2	0	0	1	0	0	0	-
 rust/crates/adapter-server/src/protocol/verb/ingress_step.rs	rust/crates/adapter-server	kernel+test	30	14	1	0	0	0	0	0	8	7	15	0	ingress_route;w19_c06_steps
 rust/crates/adapter-server/src/protocol/verb/table.rs	rust/crates/adapter-server	kernel	8	6	0	0	0	0	0	0	0	2	6	0	ingress_route;refusal_effect;w19_c06_steps;writer_access
-rust/crates/adapter-server/src/protocol/watch.rs	rust/crates/adapter-server	kernel	4	0	0	1	0	3	0	0	0	0	0	0	-
+rust/crates/adapter-server/src/protocol/watch.rs	rust/crates/adapter-server	kernel	4	0	0	1	0	1	0	2	0	0	0	0	-
 rust/crates/adapter-server/src/status_tests.rs	rust/crates/adapter-server	test	3	0	0	0	0	0	0	0	3	0	0	0	-
 rust/crates/adapter-server/src/verbs.rs	rust/crates/adapter-server	kernel	89	0	0	2	0	0	2	79	0	6	0	0	-
 rust/crates/adapter-server/src/verbs/acknowledge_step.rs	rust/crates/adapter-server	kernel	4	2	0	0	0	0	0	0	0	2	2	0	answer_fit;cursor_acknowledgement;w20_c05_steps

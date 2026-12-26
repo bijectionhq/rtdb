@@ -1822,6 +1822,7 @@ rust/crates/adapter-server/src/protocol/change_feed.rs	feed_read_refusal	shell	p
 rust/crates/adapter-server/src/protocol/change_feed.rs	lapsed	shell	wraps each existing interest id and reason as a Changes refusal without filtering the list
 rust/crates/adapter-server/src/protocol/change_feed.rs	pin_asked	shell	projects only the open cursor_pin_id into requested_pin for the relay claim
 rust/crates/adapter-server/src/protocol/change_feed.rs	require_feed_visibility	shell	projects the reader scope into raw_feed and reports the row visibility feature on refusal
+rust/crates/adapter-server/src/protocol/charge.rs	charge	shell	passes request_charge to the memory budget and renders a pre-admission reservation failure
 rust/crates/adapter-server/src/protocol/decode/cell.rs	census_register	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	decode	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	decode_attach_audience	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
@@ -2173,6 +2174,8 @@ rust/crates/adapter-server/src/protocol/status/write.rs	settled	shell	decides no
 rust/crates/adapter-server/src/protocol/status/write.rs	told	shell	decides nothing: passes its values to effect
 rust/crates/adapter-server/src/protocol/status/write.rs	unappended	shell	decides nothing: builds, reads or hands on what it holds
 rust/crates/adapter-server/src/protocol/status/write.rs	unsettled	shell	decides nothing: builds, reads or hands on what it holds
+rust/crates/adapter-server/src/protocol/watch.rs	watch_bytes_refusal	shell	renders the WatchSessionBytes overload dimension in a wire refusal
+rust/crates/adapter-server/src/protocol/watch.rs	watch_resume_bytes	shell	measures a full Subscribe with prost and passes both field keys, the id and delimiter width to cursor_room
 rust/crates/adapter-server/src/verbs.rs	acknowledges	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	admit_interest_form	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	advertises_home_unit_prefix	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step

@@ -2,6 +2,7 @@
   "summary": "Which commands of a feed or a watch session are formed. A feed of one owner and a reader that holds nothing register rows alone, a lane and the latest rows need a feed that splits commits, no id and no authority is replaced unseen, and a subscription starts at a cut of its own database.",
   "caller_sources": [
     "rust/crates/adapter-server/src/protocol/interests.rs",
+    "rust/crates/adapter-server/src/protocol/watch.rs",
     "rust/crates/adapter-server/src/verbs.rs"
   ],
   "flags": [
@@ -10,6 +11,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::admission_step::cursor_room": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+    "proof::laws::database_cursor_fits_exactly": "verification/verus/feed_admission/laws.rs",
     "proof::admission_step::registers": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
     "proof::admission_step::names_authority": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
     "proof::admission_step::subscribes": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
@@ -18,6 +21,21 @@
     "proof::laws::a_handle_is_registered_or_renewed": "verification/verus/feed_admission/laws.rs"
   },
   "controls": {
+    "cursor_loses_outer_length": {
+      "defect": "The reserved length omits the Subscribe message delimiter.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/interests/admission_step.rs","find":".saturating_sub(subscribe_key)\n        .saturating_sub(delimiter)","replace":".saturating_sub(subscribe_key)"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/interests/admission_step.rs","function":"cursor_room","category":"postcondition not satisfied"}]
+    },
+    "cursor_loses_base": {
+      "defect": "The cursor spends bytes belonging to the full credential chain and cut.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/interests/admission_step.rs","find":".saturating_sub(base)","replace":""}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/interests/admission_step.rs","function":"cursor_room","category":"postcondition not satisfied"}]
+    },
+    "cursor_uses_an_unframed_limit": {
+      "defect": "Admission uses the entire frame as cursor space.",
+      "mutate": [{"file":"verification/verus/feed_admission/laws.rs","find":"subscribes(16, true, cursor, room)","replace":"subscribes(16, true, cursor, frame)"}],
+      "expect": [{"file":"verification/verus/feed_admission/laws.rs","function":"database_cursor_fits_exactly","category":"assertion failed"}]
+    },
     "a_lane_on_a_feed_of_whole_commits": {
       "defect": "A lane is registered on a feed that cannot say where in a commit it stands.",
       "mutate": [

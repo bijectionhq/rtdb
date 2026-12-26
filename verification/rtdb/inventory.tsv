@@ -384,6 +384,7 @@ rust/crates/adapter-server/src/protocol/verb/table.rs	ingress_route	verus	keep	r
 rust/crates/adapter-server/src/protocol/verb/table.rs	refusal_effect	verus	keep	r-w11-adapter	RTDB.Core.PinSettlement refuse: a refusal answers NOT_APPLIED only when no attempt under its request can have applied (may_have_applied)	design	active
 rust/crates/adapter-server/src/protocol/verb/table.rs	w19_c06_steps	verus	keep	r-w1-core	W19-C06: Pure decisions for runtime schema types, kept database ends, certificate admission, live unit bindings, ingress relays and declared-loss reads. (w19_c06_steps)	design	active
 rust/crates/adapter-server/src/protocol/verb/table.rs	writer_access	verus	keep	r-w11-adapter	RTDB.Core.PinSettlement refuse: a refusal answers NOT_APPLIED only when no attempt under its request can have applied (may_have_applied)	design	active
+rust/crates/adapter-server/src/protocol/watch.rs	feed_admission	verus	keep	r-w11-adapter	The full credential chain and maximal cut leave exactly cursor_room for Subscribe (feed_admission)	inferred	active
 rust/crates/adapter-server/src/verbs.rs	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/verbs.rs	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	inferred	active
 rust/crates/adapter-server/src/verbs.rs	feed_admission	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
