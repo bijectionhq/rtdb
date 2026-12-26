@@ -3,7 +3,7 @@
 use crate::{
     id::Iid,
     keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Shown, Stored, set_enter, set_leave, set_probe, stored_key, stored_pair},
-    keyed_index::{Noted, _VERUS_VERIFIED_relist, asked_by, least_times, listed, no_empty_list, notes, reaches, relist, renote, requested, supplied},
+    keyed_index::{Noted, _VERUS_VERIFIED_relist, asked_by, least_times, list_under, listed, no_empty_list, notes, reaches, relist, renote, requested, supplied},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, obeys_clone_eq}, prelude::*, std_specs::btree::*};
@@ -272,6 +272,69 @@ fn a_change_of_one_entry_keeps_the_index<A: Copy, K: Copy, Times: Members<(A, K)
                 }
                 assert(after.1.has(other) == before.1.has(other));
                 assert(marks.has(other) == old(marks).has(other));
+            }
+        }
+    }
+}
+
+/// Removing the last member and repopulating its group obeys the same order as edits of a surviving group.
+fn two_memberships<G: Copy, T: Copy, S: Grouped<T>, M: Rows<G, S>>(
+    map: &mut M, first: (G, T, bool), second: (G, T, bool),
+)
+    requires no_empty_list::<G, T, S, M>(*old(map)),
+    ensures
+        no_empty_list::<G, T, S, M>(*final(map)),
+        forall|group: G, item: T| #[trigger] listed(*final(map), group, item) ==
+            if group == second.0 && item == second.1 { second.2 }
+            else if group == first.0 && item == first.1 { first.2 }
+            else { listed(*old(map), group, item) },
+        forall|group: G| group != first.0 && group != second.0 ==>
+            #[trigger] final(map).held(group) == old(map).held(group),
+{
+    list_under::<G, T, S, M>(map, first.0, first.1, first.2);
+    list_under::<G, T, S, M>(map, second.0, second.1, second.2);
+}
+
+/// Every group that survives the edits has a witness.
+proof fn group_witness<G, T, S: Contained<T>, M: Shown<G, S>>(map: M, group: G) -> (item: T)
+    requires no_empty_list::<G, T, S, M>(map), map.held(group) is Some,
+    ensures listed(map, group, item),
+{
+    let list = map.held(group)->Some_0;
+    assert(exists|one: T| list.has(one));
+    choose|one: T| list.has(one)
+}
+
+/// Two distinct membership decisions commute, including when both touch the same group.
+/// Only their membership and group presence must agree.
+fn independent_memberships_commute<G: Copy, T: Copy, S: Grouped<T>, M: Rows<G, S>>(
+    left: &mut M, right: &mut M, first: (G, T, bool), second: (G, T, bool),
+)
+    requires
+        first.0 != second.0 || first.1 != second.1,
+        no_empty_list::<G, T, S, M>(*old(left)),
+        no_empty_list::<G, T, S, M>(*old(right)),
+        forall|group: G, item: T| #[trigger] listed(*old(left), group, item) == listed(*old(right), group, item),
+    ensures
+        no_empty_list::<G, T, S, M>(*final(left)),
+        no_empty_list::<G, T, S, M>(*final(right)),
+        forall|group: G, item: T| #[trigger] listed(*final(left), group, item) == listed(*final(right), group, item),
+        forall|group: G| (#[trigger] final(left).held(group)) is Some <==> (final(right).held(group) is Some),
+{
+    two_memberships::<G, T, S, M>(left, first, second);
+    two_memberships::<G, T, S, M>(right, second, first);
+    proof {
+        assert forall|group: G, item: T| #[trigger] listed(*left, group, item) == listed(*right, group, item) by {
+            assert(listed(*old(left), group, item) == listed(*old(right), group, item));
+        }
+        assert forall|group: G| (#[trigger] left.held(group)) is Some <==> (right.held(group) is Some) by {
+            if left.held(group) is Some {
+                let item = group_witness::<G, T, S, M>(*left, group);
+                assert(listed(*right, group, item));
+            }
+            if right.held(group) is Some {
+                let item = group_witness::<G, T, S, M>(*right, group);
+                assert(listed(*left, group, item));
             }
         }
     }

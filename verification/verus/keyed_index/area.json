@@ -1,5 +1,5 @@
 {
-  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. Standard membership follows from vstd for a valid set, an order whose ties mean identity and a faithful clone of the borrowed component. The adapters and imbl operations remain premises. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
+  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The last decision for a membership wins. Distinct decisions commute on both the members and the surviving groups. Standard membership follows from vstd for a valid set, an order whose ties mean identity and a faithful clone of the borrowed component. The adapters and imbl operations remain premises. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/fold-persisted/src/history/text_epochs.rs",
@@ -37,6 +37,9 @@
     "proof::iid_order::iids_are_ordered": "rust/crates/value/src/iid_order.rs",
     "proof::iid::Iid::cmp": "rust/crates/value/src/iid_order.rs",
     "proof::laws::a_change_of_one_entry_keeps_the_index": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::two_memberships": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::group_witness": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::independent_memberships_commute": "verification/verus/keyed_index/laws.rs",
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
@@ -611,6 +614,40 @@
           "file": "rust/crates/value/src/keyed_index.rs",
           "function": "least_times",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_later_decision_uses_the_previous_item": {
+      "defect": "The second edit changes the first member even when the group has two different members.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "list_under::<G, T, S, M>(map, second.0, second.1, second.2);",
+          "replace": "list_under::<G, T, S, M>(map, second.0, first.1, second.2);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "two_memberships",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_membership_overwrites_the_last": {
+      "defect": "Reversing the writes loses a removal or reinsertion of the same item in the same group.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "list_under::<G, T, S, M>(map, first.0, first.1, first.2);\n    list_under::<G, T, S, M>(map, second.0, second.1, second.2);",
+          "replace": "list_under::<G, T, S, M>(map, second.0, second.1, second.2);\n    list_under::<G, T, S, M>(map, first.0, first.1, first.2);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "two_memberships",
+          "category": "postcondition not satisfied"
         }
       ]
     },
