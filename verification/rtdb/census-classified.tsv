@@ -29739,7 +29739,10 @@ rust/crates/typed/src/query/fuse.rs	query	shell	projects ranked query operands, 
 rust/crates/typed/src/query/fuse.rs	shares_fuse_selection	shell	passes component bounds, selection equality and continuation membership to fusion rules
 rust/crates/typed/src/query/fuse.rs	valid_weights	shell	Folds include_weight over binary64 words, accepting only the positive terminal state of FusionAdmission.accepts.
 rust/crates/typed/src/query/group_page.rs	admit_group_page_plan	shell	Passes group_page_properties to refine_eligible and propagates both refusals.
+rust/crates/typed/src/query/group_page.rs	checked_group_bytes	shell	Folds key and measure storage over the group slot through workspace::checked_add_bytes, propagating conversion and addition errors.
 rust/crates/typed/src/query/group_page.rs	invalid	shell	Builds the typed predicate anomaly with the caller's detail.
+rust/crates/typed/src/query/group_page.rs	order_groups	shell	Checks window_page_size_valid, sorts, looks up the sealed key and applies the range and cursor from positioned_page.
+rust/crates/typed/src/query/group_page.rs	term	shell	Projects the column selected by GroupTerm after first_invalid and matches_width checked both vectors.
 rust/crates/typed/src/query/join_chain.rs	base	shell	charges the window before it is built
 rust/crates/typed/src/query/join_chain.rs	charge_key	shell	checked_add_bytes and the budget decide; the count moves only after both
 rust/crates/typed/src/query/join_chain.rs	charged_keys	shell	lacks_required decides which tuple has no key; charge_key charges each
@@ -30128,8 +30131,8 @@ rust/crates/typed/src/query/window.rs	invalid	shell	thin partitioned window wrap
 rust/crates/typed/src/query/window.rs	is_descending	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
 rust/crates/typed/src/query/window.rs	new	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
 rust/crates/typed/src/query/window.rs	overflow	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
-rust/crates/typed/src/query/window.rs	page	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
-rust/crates/typed/src/query/window.rs	page_start_index	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
+rust/crates/typed/src/query/window.rs	page	shell	Checks window_page_size_valid and projects the entry range and resume key returned by positioned_page.
+rust/crates/typed/src/query/window.rs	page_position	shell	Passes the width check and exact binary search match to positioned_page, where an absent key differs from an absent cursor.
 rust/crates/typed/src/query/window.rs	partial_cmp	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
 rust/crates/typed/src/query/window.rs	partition_charge_bytes	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
 rust/crates/typed/src/query/window.rs	permute_tie_row	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step

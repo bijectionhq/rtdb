@@ -71646,6 +71646,7 @@
         "rtdb_typed::query::whole_answer::full": "rust/crates/typed/src/query/whole_answer.rs",
         "rtdb_typed::query::whole_answer::last_is_past": "rust/crates/typed/src/query/whole_answer.rs",
         "rtdb_typed::query::whole_answer::page": "rust/crates/typed/src/query/whole_answer.rs",
+        "rtdb_typed::query::whole_answer::positioned_page": "rust/crates/typed/src/query/whole_answer.rs",
         "rtdb_typed::query::whole_answer::ranked": "rust/crates/typed/src/query/whole_answer.rs",
         "rtdb_typed::query::whole_answer::some_are_ahead": "rust/crates/typed/src/query/whole_answer.rs",
         "rtdb_typed::query::window::recharge::recharge": "rust/crates/typed/src/query/window/recharge.rs",
@@ -72500,6 +72501,12 @@
           "file": "rust/crates/typed/src/read/row_page.rs",
           "find": "(self.rows, self.last)",
           "replace": "(self.rows, None)"
+        },
+        "unknown_group_key_restarts_the_page": {
+          "function": "rtdb_typed::query::whole_answer::positioned_page",
+          "file": "rust/crates/typed/src/query/whole_answer.rs",
+          "find": "Position::After(None) => return None,",
+          "replace": "Position::After(None) => 0,"
         },
         "a_count_page_erases_its_prefix": {
           "function": "rtdb_typed::query::group_limits::merge_count",

@@ -12,7 +12,7 @@ use super::{
     group_limits,
     tuple_expr::{NoOrder, compare_key, in_order},
     whole_answer,
-    window::window_nulls_last as nulls_last,
+    window::{window_nulls_last as nulls_last, window_page_size_valid},
 };
 use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
@@ -91,21 +91,22 @@ pub fn sort_complete_groups(
 /// mean the input is not one complete fold and refuse. An `after` key absent
 /// from the groups refuses: the caller restarts at an admitted snapshot. The
 /// caller already holds every group, so `size` needs no bound of its own.
+#[allow(clippy::indexing_slicing, reason = "positioned_page proves the cursor index is in the delivered range.")]
 pub fn order_groups(
     groups: Vec<Group>, width: (usize, usize), order: &[GroupOrder], after: Option<&[Value]>, size: usize,
 ) -> Result<GroupPage> {
-    if size == 0 {
+    if !window_page_size_valid(size) {
         return Err(invalid("A group page holds at least one group"));
     }
     let mut groups = sort_complete_groups(groups, width, order)?;
-    let start = match after {
-        None => 0,
-        Some(after) => 1 + rtdb_value::rows::first(groups.len(),
-            |at| groups.get(at).is_some_and(|group| compare_key(&group.key, after).is_eq()))
-            .ok_or_else(|| invalid("Stale group continuation"))?,
+    let from = match after {
+        None => whole_answer::Position::First,
+        Some(after) => whole_answer::Position::After(rtdb_value::rows::first(groups.len(),
+            |at| groups.get(at).is_some_and(|group| compare_key(&group.key, after).is_eq()))),
     };
-    let (end, more) = whole_answer::page(groups.len(), start, size);
-    let resume = if more { groups.iter().take(end).next_back().map(|group| group.key.clone()) } else { None };
+    let (start, end, cursor) = whole_answer::positioned_page(groups.len(), from, size)
+        .ok_or_else(|| invalid("Stale group continuation"))?;
+    let resume = cursor.map(|at| groups[at].key.clone());
     groups.truncate(end);
     groups.drain(..start);
     Ok(GroupPage { groups, resume })

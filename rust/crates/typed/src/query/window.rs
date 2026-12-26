@@ -31,6 +31,7 @@
 mod recharge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window_step;
+pub(super) use window_step::window_page_size_valid;
 
 use super::{
     equijoin::Fold,
@@ -465,31 +466,31 @@ impl WindowedRows {
     /// Slice up to `size` distinct entries strictly after `after` (or from the
     /// start when `after` is `None`). An `after` cursor absent from the ordered
     /// entries refuses cleanly as a stale continuation.
+    #[allow(clippy::indexing_slicing, reason = "positioned_page proves the range and the cursor index in bounds.")]
     pub fn page(&self, after: Option<&WindowCursor>, size: usize) -> Result<WindowSlice<'_>> {
-        if !window_step::window_page_size_valid(size) {
+        if !window_page_size_valid(size) {
             return Err(invalid("A window page holds at least one entry"));
         }
-        let start = self.page_start_index(after)?;
-        let (end, more) = whole_answer::page(self.entries.len(), start, size);
-        let entries = self.entries.get(start..end).unwrap_or_default();
-        let resume = if more { entries.last().map(WindowEntry::cursor) } else { None };
+        let from = self.page_position(after);
+        let (start, end, cursor) = whole_answer::positioned_page(self.entries.len(), from, size)
+            .ok_or_else(|| invalid("Stale window continuation"))?;
+        let entries = &self.entries[start..end];
+        let resume = cursor.map(|at| self.entries[at].cursor());
         Ok(WindowSlice { entries, resume })
     }
 
-    fn page_start_index(&self, after: Option<&WindowCursor>) -> Result<usize> {
-        let Some(cursor) = after else { return Ok(0); };
+    fn page_position(&self, after: Option<&WindowCursor>) -> whole_answer::Position {
+        use whole_answer::Position;
+        let Some(cursor) = after else { return Position::First; };
         if !window_step::window_cursor_widths_match(
             cursor.partition_key.len(), self.partition_arity,
             cursor.order_key.len(), self.order_descending.len(),
             cursor.row.len(), self.tie_break_order.len(),
         ) {
-            return Err(invalid("Stale window continuation"));
+            return Position::After(None);
         }
-        let idx = self
-            .entries
-            .binary_search_by(|entry| self.compare_entry_to_cursor(entry, cursor))
-            .map_err(|_| invalid("Stale window continuation"))?;
-        Ok(idx + 1)
+        let found = self.entries.binary_search_by(|entry| self.compare_entry_to_cursor(entry, cursor));
+        Position::After(found.ok())
     }
 }
 

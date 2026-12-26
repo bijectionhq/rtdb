@@ -4380,7 +4380,7 @@ rust/crates/typed/src/query/equijoin/key_reach.rs	rust/crates/typed	kernel+test	
 rust/crates/typed/src/query/fuse.rs	rust/crates/typed	kernel+test	38	0	0	0	0	3	0	10	24	1	0	0	-
 rust/crates/typed/src/query/fuse_step.rs	rust/crates/typed	kernel	11	10	1	0	0	0	0	0	0	0	11	0	w20_c10_steps
 rust/crates/typed/src/query/group_limits.rs	rust/crates/typed	kernel+test	12	6	1	0	0	0	0	0	3	2	7	0	whole_answer
-rust/crates/typed/src/query/group_page.rs	rust/crates/typed	kernel+test	17	0	0	0	0	7	0	2	8	0	0	0	-
+rust/crates/typed/src/query/group_page.rs	rust/crates/typed	kernel+test	17	0	0	0	0	4	0	5	8	0	0	0	-
 rust/crates/typed/src/query/join_chain.rs	rust/crates/typed	kernel+test	50	0	0	2	0	0	0	31	17	0	0	0	-
 rust/crates/typed/src/query/join_chain/run_order.rs	rust/crates/typed	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	run_order
 rust/crates/typed/src/query/join_chain/stage.rs	rust/crates/typed	kernel	1	1	0	0	0	0	0	0	0	0	1	0	typed_steps
@@ -4423,7 +4423,7 @@ rust/crates/typed/src/query/tuple_expr/written_value.rs	rust/crates/typed	kernel
 rust/crates/typed/src/query/tuple_predicate.rs	rust/crates/typed	kernel+test	20	0	0	0	0	10	0	0	8	2	0	0	-
 rust/crates/typed/src/query/vector.rs	rust/crates/typed	kernel+test	29	0	0	3	0	0	0	24	1	1	0	0	-
 rust/crates/typed/src/query/vector/vector_step.rs	rust/crates/typed	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w15_c09_steps
-rust/crates/typed/src/query/whole_answer.rs	rust/crates/typed	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	whole_answer
+rust/crates/typed/src/query/whole_answer.rs	rust/crates/typed	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	whole_answer
 rust/crates/typed/src/query/window.rs	rust/crates/typed	kernel+test	95	0	0	11	0	0	0	63	17	4	0	0	-
 rust/crates/typed/src/query/window/recharge.rs	rust/crates/typed	kernel	1	1	0	0	0	0	0	0	0	0	1	0	typed_steps
 rust/crates/typed/src/query/window/window_step.rs	rust/crates/typed	kernel	17	13	0	0	0	0	0	0	0	4	13	0	w12_qtqtls_steps

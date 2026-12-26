@@ -9,6 +9,7 @@
     "rust/crates/sql/src/bind.rs",
     "rust/crates/query-operators/src/expression_execution.rs",
     "rust/crates/typed/src/maintained/fused_top_k.rs",
+    "rust/crates/typed/src/query/group_page.rs",
     "rust/crates/typed/src/query/window.rs"
   ],
   "flags": [

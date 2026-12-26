@@ -33,6 +33,18 @@ fn a_commit_retains_the_new_slots_once(pending: u64, replaced: u64, added: u64)
     assert(returned + added == pending + replaced);
 }
 
+/// Seeking the last delivered key resumes exactly at the exclusive end, with no repeat or gap.
+fn resuming_uses_the_last_key(len: usize, from: Position, size: usize, next_size: usize)
+    requires size > 0, next_size > 0,
+{
+    if let Some((_, end, Some(last))) = positioned_page(len, from, size) {
+        let next = positioned_page(len, Position::After(Some(last)), next_size);
+        assert(next.is_some());
+        let (start, stop, _) = next.unwrap();
+        assert(start == end && stop > start);
+    }
+}
+
 /// WHOLE-ANSWER-1: the page behind a page starts where that one ended, and it has a row.
 fn the_next_page_goes_on(len: usize, start: usize, size: usize)
     requires start <= len, size > 0,

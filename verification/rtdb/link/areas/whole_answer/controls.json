@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_resumed_page_forgets_its_start",
+    "file": "rust/crates/typed/src/query/whole_answer.rs",
+    "find": "if start + size < len { start + size }",
+    "replace": "if start + size < len { size }",
+    "theorem": "link_page_end"
+  },
+  {
     "name": "a_present_subtotal_is_subtracted",
     "file": "rust/crates/typed/src/query/group_limits.rs",
     "find": "Some(b) => Some(a + b)",

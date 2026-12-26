@@ -24,6 +24,8 @@
     "proof::laws::accepted_terms_address_each_group": "verification/verus/whole_answer/laws.rs",
     "proof::laws::a_commit_retains_the_new_slots_once": "verification/verus/whole_answer/laws.rs",
     "proof::whole_answer::page": "rust/crates/typed/src/query/whole_answer.rs",
+    "proof::whole_answer::positioned_page": "rust/crates/typed/src/query/whole_answer.rs",
+    "proof::laws::resuming_uses_the_last_key": "verification/verus/whole_answer/laws.rs",
     "proof::whole_answer::full": "rust/crates/typed/src/query/whole_answer.rs",
     "proof::whole_answer::last_is_past": "rust/crates/typed/src/query/whole_answer.rs",
     "proof::whole_answer::ranked": "rust/crates/typed/src/query/whole_answer.rs",
@@ -33,6 +35,16 @@
     "proof::laws::a_dropped_row_changes_no_rank": "verification/verus/whole_answer/laws.rs"
   },
   "controls": {
+    "an_unknown_key_restarts_the_order": {
+      "defect": "A stale key repeats the first page.",
+      "mutate": [{"file": "rust/crates/typed/src/query/whole_answer.rs", "find": "Position::After(None) => return None,", "replace": "Position::After(None) => 0,"}],
+      "expect": [{"file": "rust/crates/typed/src/query/whole_answer.rs", "function": "positioned_page", "category": "postcondition not satisfied"}]
+    },
+    "a_resume_key_skips_the_next_row": {
+      "defect": "The page seals the first undelivered key instead of the last delivered one.",
+      "mutate": [{"file": "rust/crates/typed/src/query/whole_answer.rs", "find": "if more { Some(end - 1) }", "replace": "if more { Some(end) }"}],
+      "expect": [{"file": "rust/crates/typed/src/query/whole_answer.rs", "function": "positioned_page", "category": "postcondition not satisfied"}]
+    },
     "a_late_count_replaces_the_prior_pages": {
       "defect": "A later page forgets the earlier count even when the sum fits.",
       "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "    held.checked_add(incoming)\n", "replace": "    Some(incoming)\n"}],
