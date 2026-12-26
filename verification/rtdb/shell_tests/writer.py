@@ -3399,6 +3399,28 @@ class WriterShellTests(ShellCase):
             ("retry_key: Vec::new(),\n            fingerprint,\n            outcome,",),
         )
 
+    def test_floor_raise_carries_the_clamp_through_publication_and_collection(self):
+        admission = "the request is checked before clamping and the folded position rules out a second append"
+        collection = "collection and answer retirement follow the observed effective floor"
+        completion = "completion reads the first surviving batch and both independent floor witnesses"
+        holds = "every source contributes to the same minimum including reactions and linked births"
+        for law, original, mutant in (
+            (admission, "if !raise_step::within_head(requested,", "if !raise_step::within_head(0,"),
+            (admission, "raise_end(requested, clamp.map(|clamp| clamp.at))", "requested"),
+            (admission, "if needs_record(raised_to, in_force,", "if needs_record(requested, in_force,"),
+            (admission, "HistoryFloorRaised { position: Version(raised_to)", "HistoryFloorRaised { position: Version(requested)"),
+            (admission, "finish_ordered_raise(writer_epoch, raised_to)", "finish_ordered_raise(writer_epoch, requested)"),
+            (collection, "self.end_passed_answers(floor.position)", "self.end_passed_answers(raised_to)"),
+            (collection, "history.collected_before, raised_to, floor.position", "history.collected_before, raised_to, raised_to"),
+            (completion, "raised.time).await?", "raised.time).await.unwrap_or(None)"),
+            (completion, "unfinished(expected, in_force, recorded)", "unfinished(expected, in_force, Some(in_force))"),
+            ("the retention snapshot receives the observed reaction hold and window",
+             "held_lane(after, through, window)", "held_lane(None, through, window)"),
+            (holds, "hold(FloorHolder::Hold, after.0)", "hold(FloorHolder::Hold, u64::MAX)"),
+            (holds, "hold(FloorHolder::ForkBirth, at);", "continue;"),
+        ):
+            self.check_rejected_replacements("floor-raise", law, original, (mutant,))
+
     def test_pending_fork_retention_uses_the_admitted_catalog_version(self):
         for law, original, mutants in (
             ("a pending fork clamps the version floor at its exact registered catalog's frontier",

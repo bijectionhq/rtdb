@@ -35443,7 +35443,12 @@ rust/crates/writer/src/pipeline/fences.rs	stamps_lineage	shell	gathers the three
 rust/crates/writer/src/pipeline/fences.rs	start_fence_open	shell	stores the state that enrollment_step::opening names
 rust/crates/writer/src/pipeline/fences.rs	unbound_lineage	shell	builds one refusal
 rust/crates/writer/src/pipeline/fences.rs	with_local_fence_gate	shell	attaches the gate that enrollment_step::needs_gate and waits judge
-rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp	shell	passes the call on with its own arguments; open callees: floor_clamp_with_pin (this file)
+rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp	shell	supplies the current pinned read time to floor_clamp_with_pin
+rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp_with_pin	shell	folds each reaction, hold, read and registered fork frontier through clamps_further and propagates missing registration or read errors
+rust/crates/writer/src/pipeline/floor_raise.rs	floor_raise_pending	shell	reads the projected version, annex and optional newest root for unfinished and propagates history errors
+rust/crates/writer/src/pipeline/floor_raise.rs	held_at	shell	reads the pin cursor directly or resolves its time through retention_version_at under the floor-raise law
+rust/crates/writer/src/pipeline/floor_raise.rs	history_lane	shell	forwards the reaction hold and window to the retention snapshot and propagates both reads
+rust/crates/writer/src/pipeline/floor_raise.rs	raise_floor	shell	binds within_head, limits_raise, raise_end and needs_record to the held head and appends the checked section before finishing even a repeated raise
 rust/crates/writer/src/pipeline/flush.rs	accept_job	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	advance_history_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	advance_restorable_floor	shell	thin async I/O orchestration shell
@@ -36801,7 +36806,7 @@ rust/crates/writer/src/runtime.rs	fork_image	shell	Dispatches the fork request a
 rust/crates/writer/src/runtime.rs	from_head	shell	puts each value in the field that names it; open callees: placed (writer/src/opener.rs)
 rust/crates/writer/src/runtime.rs	open	shell	Installs the admitted pipelines and selects the runtime reader
 rust/crates/writer/src/runtime.rs	park	shell	passes the call to the handle; open callees: park (writer/src/pipeline/flush/cut_root.rs)
-rust/crates/writer/src/runtime.rs	raise_floor	shell	passes the call on with its own arguments; open callees: raise_floor (writer/src/pipeline/floor_raise.rs)
+rust/crates/writer/src/runtime.rs	raise_floor	shell	passes the requested position to the writer that owns the raise
 rust/crates/writer/src/runtime.rs	require_home	shell	Installs the admitted pipelines and selects the runtime reader
 rust/crates/writer/src/runtime.rs	restore	shell	passes the call on with its own arguments
 rust/crates/writer/src/runtime.rs	root_line	shell	Maps coordinate decoding failures to the typed stream refusal

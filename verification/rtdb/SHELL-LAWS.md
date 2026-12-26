@@ -142,7 +142,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`fixed-table-profile`](shells/fixed-table-profile.json) | 11 | 0 | - | `bench/scripts`, `host` |
 | [`flight-upload-fixtures`](shells/flight-upload-fixtures.json) | 2 | 0 | - | `grpc` |
 | [`floor-evidence`](shells/floor-evidence.json) | 7 | 0 | - | `cell-records`, `reclaim-ledger`, `writer` |
-| [`floor-raise`](shells/floor-raise.json) | 12 | 1 | - | `fold-persisted`, `history`, `writer` |
+| [`floor-raise`](shells/floor-raise.json) | 17 | 1 | - | `fold-persisted`, `history`, `writer` |
 | [`floor-reads`](shells/floor-reads.json) | 5 | 0 | - | `fold-persisted` |
 | [`floor-receipt-names-xact-and-tie-clamps`](shells/floor-receipt-names-xact-and-tie-clamps.json) | 1 | 0 | - | `adapter-server` |
 | [`fold-meta`](shells/fold-meta.json) | 25 | 0 | - | `fold-persisted`, `history`, `tx`, `value` |
