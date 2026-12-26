@@ -287,6 +287,14 @@ mod tests {
         ] {
             let wire = encode_anomaly(&refusal.clone().with_remedy(remedy));
             assert_eq!(decode_anomaly(&wire).remedy(), Some(remedy));
+            let canonical = wire_remedy(remedy);
+            let padded = WireRemedy {
+                repeat: 0,
+                least_position: canonical.least_position.or(Some(u64::MAX)),
+                greatest_retain_seconds: canonical.greatest_retain_seconds.or(Some(0)),
+                ..canonical.clone()
+            };
+            assert_eq!(native_remedy(&padded).map(wire_remedy), Some(canonical));
             let newer = Error { remedy: wire.remedy.map(|remedy| WireRemedy { cause: 99, ..remedy }), ..wire };
             assert_eq!(decode_anomaly(&newer).remedy(), None);
         }

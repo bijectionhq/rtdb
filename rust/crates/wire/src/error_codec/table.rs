@@ -294,6 +294,15 @@ pub struct RemedyForm {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// A writer must leave every payload slot unrelated to the cause empty.
+pub open spec fn no_spare_values(form: RemedyForm) -> bool {
+    &&& (form.cause != 1 ==> form.earliest_until_micros is None)
+    &&& (form.cause != 4 && form.cause != 5 ==> form.greatest_position is None)
+    &&& (form.cause != 6 ==> form.least_position is None)
+    &&& (form.cause != 10 ==> form.greatest_retain_seconds is None)
+    &&& (form.cause != 13 ==> form.restore_id is None)
+}
+
 /// `row` is the row of `kind`.
 pub open spec fn names(row: Row, kind: Kind) -> bool {
     match row {
@@ -899,6 +908,7 @@ pub fn kind_of(form: KindForm) -> Option<Kind> {
 /// How an error and a refusal say `remedy`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.repeat == (if remedy.cured_as_it_is() { 1i32 } else { 2i32 }),
+    no_spare_values(out),
     remedy_told(out) == Some(remedy),
 ))]
 pub fn remedy_form(remedy: Remedy) -> RemedyForm {

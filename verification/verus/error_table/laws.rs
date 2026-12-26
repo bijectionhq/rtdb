@@ -4,7 +4,7 @@ use crate::error::{FaultKind, InterruptedKind, Kind, LimitKind, OutcomeEffect, R
 use crate::table::{
     decoded_kind, duration_from_wire, duration_to_wire, effect_number, effect_told, grpc_code_number, kind_form, kind_number, kind_of,
     limit_of, move_cause_of, one_kind, overload_of, refused_limit_number, refused_limit_of, remedy_form, remedy_told, row_of,
-    stock_of, tellable, KindForm,
+    no_spare_values, stock_of, tellable, KindForm, RemedyForm,
 };
 use vstd::prelude::*;
 
@@ -39,6 +39,27 @@ fn a_remedy_crosses(remedy: Remedy) -> (read: Option<Remedy>)
     ensures read == Some(remedy),
 {
     remedy_told(remedy_form(remedy))
+}
+
+/// M59. Re-encoding a readable remedy preserves the cause and every relevant value.
+/// Repeat is derived locally, and unrelated payloads are discarded.
+fn remedy_reencodes(form: RemedyForm) -> (encoded: Option<RemedyForm>)
+    ensures
+        encoded is Some <==> remedy_told(form) is Some,
+        encoded matches Some(out) ==> {
+            &&& out.cause == form.cause
+            &&& no_spare_values(out)
+            &&& (form.cause == 1 ==> out.earliest_until_micros == form.earliest_until_micros)
+            &&& (form.cause == 4 || form.cause == 5 ==> out.greatest_position == form.greatest_position)
+            &&& (form.cause == 6 ==> out.least_position == form.least_position)
+            &&& (form.cause == 10 ==> out.greatest_retain_seconds == form.greatest_retain_seconds)
+            &&& (form.cause == 13 ==> out.restore_id == form.restore_id)
+        },
+{
+    match remedy_told(form) {
+        Some(remedy) => Some(remedy_form(remedy)),
+        None => None,
+    }
 }
 
 /// One number names one kind, but for the values that the other fields carry.
