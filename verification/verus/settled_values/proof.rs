@@ -58,6 +58,10 @@ mod versions;
 mod counted_batches;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs"]
 mod distinct;
+#[path = "../../../rust/crates/value/src/walks.rs"]
+mod walks;
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs"]
+mod restored;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/numbered.rs"]
 mod numbered;
 

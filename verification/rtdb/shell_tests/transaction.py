@@ -2326,6 +2326,19 @@ class TransactionShellTests(ShellCase):
             "stage.owner.as_slice() == selected.lease_owner.as_ref()",
             ("(selected.lease_owner.is_empty() || stage.owner.as_slice() == selected.lease_owner.as_ref())",))
 
+    def test_seek_duplicate_history_order_and_charge(self):
+        law = "a projected seek restores the exact charged histories in reverse probe order"
+        for original, mutant in (
+            ("restored::restored(iids, order, histories, |a, b| a == b,", "restored::restored(iids, order, histories, |_, _| false,"),
+            ("order.iter().rev().zip(restored)", "order.iter().zip(restored)"),
+            ("output[place] = history;", "output[0] = history;"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("index-prefetch", law, original, (mutant,))
+        self.check_rejected_replacements(
+            "index-prefetch", "a duplicate history charges every event before copying",
+            "history.iter().try_for_each(charge)?;", ("history.iter().skip(1).try_for_each(charge)?;",))
+
     def test_index_activation_reads_coverage_at_the_guarded_basis(self):
         shell = "index-prefetch"
         self.check_rejected_replacements(

@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/persisted/read_set/seek.rs"],
+      "require": {
+        "a projected seek restores the exact charged histories in reverse probe order": "let copied = \\|charge: &mut _, history: &Vec<T>\\| copy_charged\\(charge, history\\);\\s*let restored = restored::restored\\(iids, order, histories, \\|a, b\\| a == b, &mut charge, copied, missing_history\\)\\?;\\s*let mut output = vec!\\[Vec::new\\(\\); iids\\.len\\(\\)\\];\\s*for \\(&place, history\\) in order\\.iter\\(\\)\\.rev\\(\\)\\.zip\\(restored\\) \\{ output\\[place\\] = history; \\}\\s*Ok\\(output\\)",
+        "a duplicate history charges every event before copying": "fn copy_charged<T: Clone>\\([^{}]+\\{\\s*history\\.iter\\(\\)\\.try_for_each\\(charge\\)\\?;\\s*Ok\\(history\\.to_vec\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",

@@ -32,8 +32,9 @@ pub(super) open spec fn stands_for<S, T, E, F: Fn(&mut S, &T) -> Result<T, E>>(c
         forall|state: &mut S, value: &T| #[trigger] call_requires(copy, (state, value)),
         call_requires(miss, ()),
     ensures
-        found@.len() == runs(items@, order@) ==> match out {
-            Ok(out) => out@.len() == order@.len() && forall|k: int| 0 <= k < out@.len()
+        match out {
+            Ok(out) => found@.len() == runs(items@, order@)
+                && out@.len() == order@.len() && forall|k: int| 0 <= k < out@.len()
                 ==> stands_for(copy, found@[run(items@, order@, order@.len() - 1 - k) as int], #[trigger] out@[k]),
             Err(_) => true,
         },
@@ -57,12 +58,15 @@ where Same: Fn(&I, &I) -> bool, Copied: Fn(&mut S, &T) -> Result<T, E>, Miss: Fn
         invariant
             equates(same),
             last == order@.len() - 1,
-            fits ==> all.len() == runs(items@, order@),
+            fits == (all.len() == runs(items@, order@)),
             forall|i: int| 0 <= i < order@.len() ==> (#[trigger] order@[i]) < items@.len(),
             forall|state: &mut S, value: &T| #[trigger] call_requires(copy, (state, value)),
             call_requires(miss, ()),
             at <= order@.len(),
             out@.len() == order@.len() - at,
+            held.is_some() ==> at > 0,
+            rest@.len() + (if held.is_some() { 1 } else { 0 }) + runs(items@, order@)
+                == all.len() + (if at == 0 { 0 } else { run(items@, order@, at - 1) + 1 }),
             rest@.len() <= all.len(),
             rest@ == all.take(rest@.len() as int),
             fits ==> match held {
@@ -95,6 +99,14 @@ where Same: Fn(&I, &I) -> bool, Copied: Fn(&mut S, &T) -> Result<T, E>, Miss: Fn
             if fits { assert(rest@.len() == number && value == all[number]); }
         }
         let more = at > 0 && same(&items[order[at - 1]], &item);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if at == 0 {
+                assert(number == 0);
+            } else {
+                assert(number == run(items@, order@, at - 1) + (if more { 0 } else { 1 }));
+            }
+        }
         if more {
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost before = *state; }
@@ -137,6 +149,8 @@ mod tests {
         };
         assert_eq!(given(&[1, 0, 2, 3], vec!['a', 'b', 'c']), (Ok(vec!['c', 'b', 'b', 'a']), 1));
         assert_eq!(given(&[], vec![]), (Ok(vec![]), 0));
+        assert_eq!(given(&[], vec!['x']), (Err("missing"), 0));
+        assert_eq!(given(&[0, 2, 0], vec!['a', 'b']), (Err("missing"), 2));
         assert_eq!(given(&[1, 0, 2, 3], vec!['a', 'b']).0, Err("missing"));
         assert_eq!(given(&[1, 0, 2, 3], vec!['a', 'b', 'c', 'd']).0, Err("missing"));
     }

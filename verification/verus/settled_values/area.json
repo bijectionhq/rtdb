@@ -1,5 +1,5 @@
 {
-  "summary": "The small values that a fold decides with, each with its contract on the function that production calls. A rewritten file drops the caps at or below its version, and the caps of restores stay before those of births. A placed range holds exactly the cells between its edges. A filtered place entry is taken at each version that names a selected row and at the oldest that stands for one. A row of a dropped table is hidden by the version of its commit.",
+  "summary": "The small values that a fold decides with, each with its contract on the function that production calls. A rewritten file drops the caps at or below its version, and the caps of restores stay before those of births. A placed range holds exactly the cells between its edges. A filtered place entry is taken at each version that names a selected row and at the oldest that stands for one. A row of a dropped table is hidden by the version of its commit. A successful seek restores exactly one history per distinct run to every requested place in reverse probe order.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/lineage.rs",
     "rust/crates/fold-persisted/src/history/fork_child.rs",
@@ -24,6 +24,7 @@
     "proof::versions::PlaceVersions::takes": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
     "proof::counted_batches::CountedBatches::add": "rust/crates/fold-persisted/src/persisted/read_set/seek/counted.rs",
     "proof::distinct::distinct": "rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs",
+    "proof::restored::restored": "rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs",
     "proof::numbered::numbered": "rust/crates/fold-persisted/src/persisted/read_set/numbered.rs",
     "proof::range::PlacedRange::bounds": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
     "proof::range::PlacedRange::holds": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
@@ -125,6 +126,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_surplus_history_goes_unnoticed": {
+      "defect": "A seek with one extra history silently associates the remaining histories with the wrong runs.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs",
+        "find": "if rest.len() != 0 { return Err(miss()); }",
+        "replace": "if rest.len() > 1 { return Err(miss()); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs",
+        "function": "restored",
+        "category": "postcondition not satisfied"
+      }]
     },
     "a_repeat_is_kept": {
       "defect": "a repeated item is kept",
