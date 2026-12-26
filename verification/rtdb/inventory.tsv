@@ -4847,8 +4847,9 @@ rust/crates/lang/src/decimal_shape.rs	decimal_row	verus	keep	r-w4-query	The four
 rust/crates/lang/src/decimal_shape.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
 rust/crates/lang/src/decimal_shape.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/lang/src/decimal_shape.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
-rust/crates/lang/src/env.rs	w25_c17_steps	verus	keep	r-w1-core	W25-C17: Provider diagnostics, move seals, session identity, history builds, lineage projection and literal decoding. (w25_c17_steps)	inferred	active
-rust/crates/lang/src/env_step.rs	w25_c17_steps	verus	keep	r-w1-core	W25-C17: Provider diagnostics, move seals, session identity, history builds, lineage projection and literal decoding. (w25_c17_steps)	design	active
+rust/crates/lang/src/env.rs	w25_c17_steps	verus	keep	r-w4-query	The session gives the statement its principal, ordered search path, database and server version (w25_c17_steps).	design	active
+rust/crates/lang/src/env/version.rs	w25_c17_steps	verus	keep	r-w4-query	The build revision contributes up to seven Unicode scalars after trimming and admission (w25_c17_steps).	design	active
+rust/crates/lang/src/env_step.rs	w25_c17_steps	verus	keep	r-w4-query	Locale defaults and lookup identity are explicit. PostgreSQL heading and number agree and neither empty nor unknown revisions are exposed (w25_c17_steps).	design	active
 rust/crates/lang/src/functions/arithmetic.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/lang/src/functions/arithmetic.rs	date_shift	verus	keep	r-w4-query	A date moved by days is the exact day, or refused (date_shift)	design	active
 rust/crates/lang/src/functions/arithmetic.rs	division	verus	keep	r-w4-query	Caller of division quotient and remainder: RTDB.Query.Arithmetic truncates, quotient_truncates, truncates_unique, remainder_truncates, quotient_within, Controls.floored_differs, Controls.min_by_minus_one (link division)	design	active

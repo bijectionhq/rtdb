@@ -58989,6 +58989,16 @@
         "rtdb_lang::decimal_shape::arithmetic_shape": "rust/crates/lang/src/decimal_shape.rs",
         "rtdb_lang::decimal_shape::remainder_shape": "rust/crates/lang/src/decimal_shape.rs",
         "rtdb_lang::decimal_shape::rounded_shape": "rust/crates/lang/src/decimal_shape.rs",
+        "rtdb_lang::env::env_step::anonymous": "rust/crates/lang/src/env_step.rs",
+        "rtdb_lang::env::env_step::change_path": "rust/crates/lang/src/env_step.rs",
+        "rtdb_lang::env::env_step::default_schema": "rust/crates/lang/src/env_step.rs",
+        "rtdb_lang::env::env_step::locale_fields": "rust/crates/lang/src/env_step.rs",
+        "rtdb_lang::env::env_step::postgres_version": "rust/crates/lang/src/env_step.rs",
+        "rtdb_lang::env::env_step::public_lookup": "rust/crates/lang/src/env_step.rs",
+        "rtdb_lang::env::env_step::revision_limit": "rust/crates/lang/src/env_step.rs",
+        "rtdb_lang::env::env_step::root_language": "rust/crates/lang/src/env_step.rs",
+        "rtdb_lang::env::env_step::root_region": "rust/crates/lang/src/env_step.rs",
+        "rtdb_lang::env::env_step::statement_identity": "rust/crates/lang/src/env_step.rs",
         "rtdb_lang::functions::period::period_step::bound_passes": "rust/crates/lang/src/functions/period/period_step.rs",
         "rtdb_lang::functions::period::period_step::containment": "rust/crates/lang/src/functions/period/period_step.rs",
         "rtdb_lang::functions::period::period_step::end_of": "rust/crates/lang/src/functions/period/period_step.rs",
@@ -61440,11 +61450,23 @@
           "find": "    \"US\"\n",
           "replace": "    \"GB\"\n"
         },
+        "w25_c17_env_postgres_version": {
+          "function": "rtdb_lang::env::env_step::postgres_version",
+          "file": "rust/crates/lang/src/env_step.rs",
+          "find": "(\"PostgreSQL 16\", \"160000\")",
+          "replace": "(\"PostgreSQL 16\", \"150000\")"
+        },
+        "w25_c17_env_revision_limit": {
+          "function": "rtdb_lang::env::env_step::revision_limit",
+          "file": "rust/crates/lang/src/env_step.rs",
+          "find": "trimmed == \"\" || trimmed == \"unknown\"",
+          "replace": "trimmed == \"\""
+        },
         "w25_c17_env_statement_identity": {
           "function": "rtdb_lang::env::env_step::statement_identity",
           "file": "rust/crates/lang/src/env_step.rs",
-          "find": "    (principal, database, version)\n",
-          "replace": "    (principal, version, database)\n"
+          "find": "    (principal, path, database, version)\n",
+          "replace": "    (principal, path, version, database)\n"
         }
       }
     },

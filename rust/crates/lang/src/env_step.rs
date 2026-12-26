@@ -69,8 +69,40 @@ pub(crate) fn anonymous() -> (Option<String>, Vec<String>) {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (principal, database, version),
+    ensures out == (principal, path, database, version),
 ))]
-pub(crate) fn statement_identity<'a>(principal: Option<&'a str>, database: &'a str, version: &'a str) -> (Option<&'a str>, &'a str, &'a str) {
-    (principal, database, version)
+pub(crate) fn statement_identity<'a>(
+    principal: Option<&'a str>, path: &'a [String], database: &'a str, version: &'a str,
+) -> (Option<&'a str>, &'a [String], &'a str, &'a str) {
+    (principal, path, database, version)
+}
+
+/// The server heading and the numeric setting describe the same PostgreSQL release.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0@ == "PostgreSQL 16"@, out.1@ == "160000"@,
+))]
+pub(crate) fn postgres_version() -> (&'static str, &'static str) {
+    ("PostgreSQL 16", "160000")
+}
+
+/// A caller takes at most this many Unicode scalars from the trimmed revision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (trimmed@ != ""@ && trimmed@ != "unknown"@),
+    out matches Some(limit) ==> limit == 7,
+))]
+pub(crate) fn revision_limit(trimmed: &str) -> Option<usize> {
+    if trimmed == "" || trimmed == "unknown" { None } else { Some(7) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn replacing_a_search_path_preserves_the_complete_statement_identity() {
+    let (user, path) = public_lookup(Some("sam".to_owned()), default_schema().to_owned());
+    let replacement = vec!["a".to_owned(), "b".to_owned(), "a".to_owned()];
+    let (user, path) = change_path(user, path, replacement.clone());
+    let identity = statement_identity(user.as_deref(), &path, "tenant", "server");
+    assert_eq!(identity, (Some("sam"), replacement.as_slice(), "tenant", "server"));
+    let (user, path) = anonymous();
+    let identity = statement_identity(user.as_deref(), &path, "tenant", "server");
+    assert_eq!(identity, (None, &[] as &[String], "tenant", "server"));
 }

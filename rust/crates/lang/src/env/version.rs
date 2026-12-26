@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 
-use super::ServerIdentity;
+use super::{ServerIdentity, env_step};
 
 pub(crate) const XTDB_VERSION_SETTING: &str = "xtdb.version";
 
@@ -14,24 +14,26 @@ pub fn runtime_version() -> &'static str { XTDB_COMPATIBLE_VERSION }
 /// Returns up to seven characters of the build revision, when it identifies a revision.
 pub fn runtime_revision() -> Option<&'static str> {
     static REVISION: OnceLock<Option<String>> = OnceLock::new();
-    REVISION.get_or_init(|| {
-        option_env!("RTDB_REVISION")
-            .map(str::trim)
-            .filter(|revision| !revision.is_empty() && *revision != "unknown")
-            .map(|revision| revision.chars().take(7).collect())
-    }).as_deref()
+    REVISION.get_or_init(|| option_env!("RTDB_REVISION").and_then(revision_text)).as_deref()
+}
+
+fn revision_text(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let limit = env_step::revision_limit(trimmed)?;
+    Some(trimmed.chars().take(limit).collect())
 }
 
 impl ServerIdentity {
     pub fn current() -> Self {
         let raw = runtime_version();
+        let (heading, number) = env_step::postgres_version();
         let engine_version = match runtime_revision() {
             Some(revision) => format!("XTDB @ {raw} [{revision}]"),
             None => format!("XTDB @ {raw}"),
         };
         Self {
-            version: format!("PostgreSQL 16 (XTDB {raw})"),
-            version_num: "160000".into(),
+            version: format!("{heading} (XTDB {raw})"),
+            version_num: number.into(),
             engine_version,
             raw_version: raw.into(),
         }
@@ -41,6 +43,15 @@ impl ServerIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revision_trims_before_admission_and_truncates_on_a_character_boundary() {
+        assert_eq!(revision_text("  "), None);
+        assert_eq!(revision_text(" unknown "), None);
+        assert_eq!(revision_text("unknown!").as_deref(), Some("unknown"));
+        assert_eq!(revision_text(" a🦀bcdéfg ").as_deref(), Some("a🦀bcdéf"));
+        assert_eq!(revision_text("abc").as_deref(), Some("abc"));
+    }
 
     #[test]
     fn server_identity_matches_runtime_version() {

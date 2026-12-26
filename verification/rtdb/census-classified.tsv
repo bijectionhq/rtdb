@@ -38497,6 +38497,10 @@ rust/crates/index/src/zone_map.rs	section_label_bit	shell	hashes the domain, sal
 rust/crates/index/src/zone_map.rs	section_label_mask	shell	folds the verified bit union over salted labels
 rust/crates/lang/src/env.rs	new	shell	materialize locale, principal, path or session fields from caller inputs
 rust/crates/lang/src/env.rs	with_timezone	shell	clone unchanged session fields for a new timezone
+rust/crates/lang/src/env/version.rs	current	shell	Formats the server heading and numeric setting from postgres_version with the runtime version and optional cached revision.
+rust/crates/lang/src/env/version.rs	revision_text	shell	Trims build text and collects the scalar prefix admitted by revision_limit.
+rust/crates/lang/src/env/version.rs	runtime_revision	shell	Reads the optional revision at build time and caches revision_text in a OnceLock.
+rust/crates/lang/src/env/version.rs	runtime_version	shell	Returns the XTDB_COMPATIBLE_VERSION constant.
 rust/crates/lineage/src/lineage/lost_mark.rs	incident_key	shell	Builds the register key from the database UUID.
 rust/crates/lineage/src/lineage/lost_mark.rs	of	shell	Reads an incident and checks the stored database against the request.
 rust/crates/lineage/src/lineage/lost_mark.rs	record	shell	Consults the previous unresolved record before writing a reportable incident.

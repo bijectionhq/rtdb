@@ -13,8 +13,7 @@ use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use bijection_effects::Entropy;
 use rtdb_value::{error::Result, zone::ZoneId};
 
-use crate::{
-    Cancellation, CatalogNamePort, EvalContext, StatementInstant, };
+use crate::{Cancellation, CatalogNamePort, EvalContext, StatementInstant};
 
 /// Declared locale carried in [`SessionEnv`]; never read from the host OS.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,8 +159,8 @@ impl SessionEnv {
         names: &'a dyn CatalogNamePort,
         entropy: Option<&'a dyn Entropy>,
     ) -> EvalContext<'a> {
-        let (principal, database, server_version) = env_step::statement_identity(
-            self.asker.user.as_deref(), &self.database, &self.server_identity.version,
+        let (principal, search_path, database, server_version) = env_step::statement_identity(
+            self.asker.user.as_deref(), &self.asker.search_path, &self.database, &self.server_identity.version,
         );
         EvalContext {
             timezone: self.timezone.clone(),
@@ -175,7 +174,7 @@ impl SessionEnv {
             snapshot_token: None,
             principal,
             database,
-            search_path: &self.asker.search_path,
+            search_path,
             server_version,
         }
     }

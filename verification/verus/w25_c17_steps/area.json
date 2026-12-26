@@ -4,6 +4,7 @@
     "rust/crates/blob/src/profile.rs",
     "rust/crates/cell/src/lifecycle/acts/movement.rs",
     "rust/crates/lang/src/env.rs",
+    "rust/crates/lang/src/env/version.rs",
     "rust/crates/maintenance/src/derived_lane.rs",
     "rust/crates/writer/src/pipeline/erasure/adoption.rs",
     "rust/crates/xtql/src/literal.rs"
@@ -39,6 +40,8 @@
     "proof::env_step::public_lookup": "rust/crates/lang/src/env_step.rs",
     "proof::env_step::change_path": "rust/crates/lang/src/env_step.rs",
     "proof::env_step::anonymous": "rust/crates/lang/src/env_step.rs",
+    "proof::env_step::postgres_version": "rust/crates/lang/src/env_step.rs",
+    "proof::env_step::revision_limit": "rust/crates/lang/src/env_step.rs",
     "proof::env_step::statement_identity": "rust/crates/lang/src/env_step.rs",
     "proof::derived_lane_step::needs_build": "rust/crates/maintenance/src/derived_lane_step.rs",
     "proof::derived_lane_step::retire_history": "rust/crates/maintenance/src/derived_lane_step.rs",
@@ -471,13 +474,39 @@
         }
       ]
     },
+    "w25_c17_env_postgres_version": {
+      "defect": "The server advertises PostgreSQL 16 and returns the numeric setting for version 15.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/env_step.rs",
+        "find": "(\"PostgreSQL 16\", \"160000\")",
+        "replace": "(\"PostgreSQL 16\", \"150000\")"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/env_step.rs",
+        "function": "postgres_version",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w25_c17_env_revision_limit": {
+      "defect": "The unknown revision placeholder is included in the server identity.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/env_step.rs",
+        "find": "trimmed == \"\" || trimmed == \"unknown\"",
+        "replace": "trimmed == \"\""
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/env_step.rs",
+        "function": "revision_limit",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w25_c17_env_statement_identity": {
       "defect": "Reports the server version as the database name.",
       "mutate": [
         {
           "file": "rust/crates/lang/src/env_step.rs",
-          "find": "    (principal, database, version)\n",
-          "replace": "    (principal, version, database)\n"
+          "find": "    (principal, path, database, version)\n",
+          "replace": "    (principal, path, version, database)\n"
         }
       ],
       "expect": [
