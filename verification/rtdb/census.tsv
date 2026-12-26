@@ -4761,8 +4761,8 @@ rust/crates/typed/src/query/resumable.rs	rust/crates/typed	kernel+test	53	0	0	10
 rust/crates/typed/src/query/resumable/equality.rs	rust/crates/typed	kernel+test	35	0	0	2	0	0	0	24	6	3	0	0	-
 rust/crates/typed/src/query/resumable/equality/equality_step.rs	rust/crates/typed	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w20_c09_steps
 rust/crates/typed/src/query/resumable/resumable_step.rs	rust/crates/typed	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w17_c05_steps
-rust/crates/typed/src/query/row_admission.rs	rust/crates/typed	kernel+test	18	0	0	0	0	2	0	8	7	1	0	0	-
-rust/crates/typed/src/query/row_admission_step.rs	rust/crates/typed	kernel	11	7	4	0	0	0	0	0	0	0	11	0	w14_c01_steps
+rust/crates/typed/src/query/row_admission.rs	rust/crates/typed	kernel+test	19	0	0	0	0	0	0	10	8	1	0	0	-
+rust/crates/typed/src/query/row_admission_step.rs	rust/crates/typed	kernel	14	8	5	0	0	0	0	0	0	1	13	0	w14_c01_steps
 rust/crates/typed/src/query/section.rs	rust/crates/typed	kernel+test	9	0	0	1	0	0	0	6	1	1	0	0	-
 rust/crates/typed/src/query/section_step.rs	rust/crates/typed	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c20_steps
 rust/crates/typed/src/query/series_admission.rs	rust/crates/typed	kernel+test	10	0	0	0	0	0	0	8	2	0	0	0	-

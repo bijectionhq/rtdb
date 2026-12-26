@@ -5,8 +5,27 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Only the identity count up to the page bound is observable.
+/// More rows after an excess can never make the page fit again.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum UnitCount {
+    Within(usize),
+    Exceeded,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: served_page = RTDB.Read.PageLaws.orderedWidth
+pub open spec fn ordered_width_spec(width: usize, columns: usize, selected: bool) -> bool {
+    selected && width == columns + 1
+}
+
+// lean-link: served_page = RTDB.Read.PageLaws.unitRoom
+pub open spec fn unit_room(count: usize, limit: usize, repeated: bool) -> bool {
+    count < limit || (count == limit && repeated)
+}
+
 // lean-link: served_page = RTDB.Read.PageLaws.rowBoundary
 pub open spec fn row_boundary_spec(valid: bool, advanced: Option<bool>, covered: Option<bool>) -> bool {
     valid && advanced != Some(false) && covered != Some(false)
@@ -26,6 +45,14 @@ pub open spec fn unit_end_spec(identities: usize, limit: usize, resume: Option<O
 pub open spec fn ordered_end_spec(selected: bool, precise: bool, advanced: Option<bool>, covered: Option<bool>) -> bool {
     selected && precise && advanced != Some(false) && covered != Some(false)
 }
+}
+
+/// The projected ordering key ends with one id. Place and time are added by the validator.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ordered_width_spec(width, columns, selected),
+))]
+pub(crate) fn ordered_width(width: usize, columns: usize, selected: bool) -> bool {
+    match columns.checked_add(1) { Some(expected) => selected && width == expected, None => false }
 }
 
 /// An authored order bound may omit its place. An encoded empty place is never an omission.
@@ -102,11 +129,38 @@ pub const fn unit_rows_limit_valid(identities: usize, limit: usize) -> bool {
     identities <= limit
 }
 
+/// Consecutive valid-time slices of one key consume one place, including the last place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    before is Exceeded ==> out is Exceeded,
+    before matches UnitCount::Within(n) ==> (
+        (out is Within) == unit_room(n, limit, repeated)
+    ),
+    out matches UnitCount::Within(next) ==> next <= limit && (before matches UnitCount::Within(n)
+        && next == if repeated { n as int } else { n + 1 }),
+))]
+pub(crate) fn unit_next(before: UnitCount, limit: usize, repeated: bool) -> UnitCount {
+    let n = match before {
+        UnitCount::Within(n) => n,
+        UnitCount::Exceeded => return UnitCount::Exceeded,
+    };
+    if repeated && unit_rows_limit_valid(n, limit) {
+        UnitCount::Within(n)
+    } else if n < limit {
+        UnitCount::Within(n + 1)
+    } else {
+        UnitCount::Exceeded
+    }
+}
+
 /// The outer option denotes the continuation, the inner one a last identity to compare with it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == unit_end_spec(identities, limit, resume),
+    out == (count matches UnitCount::Within(n) && unit_end_spec(n, limit, resume)),
 ))]
-pub(crate) fn unit_end(identities: usize, limit: usize, resume: Option<Option<bool>>) -> bool {
+pub(crate) fn unit_end(count: UnitCount, limit: usize, resume: Option<Option<bool>>) -> bool {
+    let identities = match count {
+        UnitCount::Within(n) => n,
+        UnitCount::Exceeded => return false,
+    };
     unit_rows_limit_valid(identities, limit) && matches!(resume, None | Some(Some(true)))
 }
 

@@ -72,6 +72,22 @@ theorem ranked_cursor_progress {valid cut generation : Bool} {before after : Nat
     cut = true ∧ generation = true ∧ before < after :=
   ⟨step.2.1, step.2.2.1, of_decide_eq_true step.2.2.2⟩
 
+/-- Before adding place and valid time the row must carry just the order columns and one id. -/
+def orderedWidth (width columns : Nat) (selected : Bool) : Prop :=
+  selected = true ∧ width = columns + 1
+
+theorem an_ordered_key_has_an_id {width columns : Nat} {selected : Bool}
+    (valid : orderedWidth width columns selected) : selected = true ∧ columns < width :=
+  ⟨valid.1, by rw [valid.2]; omega⟩
+
+/-- A new identity costs one place. A later slice of the last one costs nothing. -/
+def unitRoom (count limit : Nat) (repeated : Bool) : Prop :=
+  count + (if repeated then 0 else 1) ≤ limit
+
+theorem a_full_page_only_extends_its_last_key (limit : Nat) (repeated : Bool) :
+    unitRoom limit limit repeated ↔ repeated = true := by
+  cases repeated <;> simp [unitRoom]
+
 def samePrecision (lower upper : Option Bool) : Prop :=
   lower = none ∨ upper = none ∨ lower = upper
 

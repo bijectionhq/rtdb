@@ -96926,11 +96926,13 @@
         "rtdb_typed::query::row_admission_step::instant_series_selector_valid": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::ordered_cursor": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::ordered_end": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::ordered_width": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::primary_bounds": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::primary_cursor_presence_valid": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::row_address": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::total_answer_valid": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::unit_end": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::unit_next": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::unit_rows_limit_valid": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::section::section_step::codec_limit": "rust/crates/typed/src/query/section_step.rs",
         "rtdb_typed::query::section::section_step::domain": "rust/crates/typed/src/query/section_step.rs",
@@ -99174,6 +99176,24 @@
           "file": "rust/crates/typed/src/query/answer_admission.rs",
           "find": "    skip == 0 && !has_right",
           "replace": "    skip == 0"
+        },
+        "a_pretied_order_key_passes": {
+          "function": "rtdb_typed::query::row_admission_step::ordered_width",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "Some(expected) => selected && width == expected,",
+          "replace": "Some(expected) => selected && width >= expected,"
+        },
+        "a_later_slice_counts_as_a_new_key": {
+          "function": "rtdb_typed::query::row_admission_step::unit_next",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "if repeated && unit_rows_limit_valid(n, limit) {",
+          "replace": "if repeated && n < limit {"
+        },
+        "extra_unit_keys_restore_the_budget": {
+          "function": "rtdb_typed::query::row_admission_step::unit_next",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "UnitCount::Exceeded => return UnitCount::Exceeded,",
+          "replace": "UnitCount::Exceeded => return UnitCount::Within(0),"
         },
         "ordered_bound_empty_place": {
           "function": "rtdb_typed::query::row_admission_step::row_address",

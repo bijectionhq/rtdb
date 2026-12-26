@@ -45,14 +45,16 @@ impl<'a> OrderedPage<'a> {
     #[must_use]
     pub fn push(&mut self, key: Keyset, place: &[u8], start: i64) -> bool {
         let Some(Value::Id(id)) = key.0.get(self.order.len()) else { return false };
-        if key.0.len() != self.order.len() + 1 || !selected(self.predicate, place, id) { return false; }
+        if !step::ordered_width(key.0.len(), self.order.len(), selected(self.predicate, place, id)) {
+            return false;
+        }
         let position = key.with_ties(place, start, true, true);
-        let follows = self.last.as_ref().map_or_else(
-            || self.after.is_none_or(|bound| bound.precedes_position(self.order, &position)),
-            |prev| Keyset::compare(self.order, prev, &position).is_lt(),
-        );
+        let advanced = match &self.last {
+            Some(prev) => Some(Keyset::compare(self.order, prev, &position).is_lt()),
+            None => self.after.map(|bound| bound.precedes_position(self.order, &position)),
+        };
         self.last = Some(position);
-        follows
+        step::admits_row_boundary(true, advanced, None)
     }
 
     #[must_use]
@@ -72,7 +74,7 @@ type Position<'a> = (&'a [u8], Option<i64>);
 
 enum Mode<'a> {
     Primary { reverse: bool, boundary: Option<Position<'a>> },
-    Unit { limit: usize, identities: usize, boundary: Option<&'a [u8]> },
+    Unit { limit: usize, identities: step::UnitCount, boundary: Option<&'a [u8]> },
 }
 
 /// A primary or unit page. Both walk physical identities, with valid starts
@@ -111,7 +113,7 @@ impl<'a> StoragePage<'a> {
             Some(cursor) => Some(unit_page_key(cursor)?),
             None => None,
         };
-        let mode = Mode::Unit { limit: effective_limit(limit), identities: 0, boundary };
+        let mode = Mode::Unit { limit: effective_limit(limit), identities: step::UnitCount::Within(0), boundary };
         Some(Self { predicate, lower, last: None, mode })
     }
 
@@ -121,9 +123,11 @@ impl<'a> StoragePage<'a> {
         let key = rtdb_value::place::row_key(place, id);
         let bound = self.last.as_ref().map(|(key, start)| (key.as_slice(), Some(*start))).or(self.lower);
         let reverse = matches!(self.mode, Mode::Primary { reverse: true, .. });
-        if bound.is_some_and(|bound| !primary_cmp(reverse, &key, from, bound).is_gt()) { return false; }
-        if let Mode::Unit { identities, .. } = &mut self.mode {
-            if self.last.as_ref().is_none_or(|(previous, _)| previous != &key) { *identities += 1; }
+        let advanced = bound.map(|bound| primary_cmp(reverse, &key, from, bound).is_gt());
+        if !step::admits_row_boundary(true, advanced, None) { return false; }
+        if let Mode::Unit { identities, limit, .. } = &mut self.mode {
+            let repeated = self.last.as_ref().is_some_and(|(previous, _)| previous == &key);
+            *identities = step::unit_next(*identities, *limit, repeated);
         }
         self.last = Some((key, from));
         true
@@ -223,6 +227,25 @@ mod tests {
         let mut repeated = StoragePage::unit(&p, 1, Some(&a), None).unwrap();
         assert!(!repeated.push(b"public", b"a", 1));
         assert!(!StoragePage::unit(&p, 1, None, Some(&b)).unwrap().finish());
+    }
+
+    #[test]
+    fn extra_order_ties_and_over_budget_units_cannot_pass_as_whole_pages() {
+        let p = predicate();
+        let mut ordered = OrderedPage::new(&p, &[], None).unwrap();
+        let extra = Keyset(vec![Value::Id(vec![1]), Value::Timestamp(1)]);
+        assert!(!ordered.push(extra, b"public", 1));
+        assert!(!step::ordered_width(0, usize::MAX, true));
+
+        let mut page = StoragePage::unit(&p, 1, None, None).unwrap();
+        assert!(page.push(b"public", b"a", 1));
+        assert!(page.push(b"public", b"b", 1));
+        assert!(page.push(b"public", b"b", 2));
+        assert!(!page.finish());
+
+        let full = step::UnitCount::Within(usize::MAX);
+        assert!(matches!(step::unit_next(full, usize::MAX, false), step::UnitCount::Exceeded));
+        assert!(matches!(step::unit_next(full, usize::MAX, true), step::UnitCount::Within(usize::MAX)));
     }
 
     #[test]

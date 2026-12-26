@@ -84,13 +84,27 @@ fn ordered_continuation_needs_precision(selected: bool, advanced: Option<bool>, 
     assert(!coarse && precise == progress);
 }
 
+/// At the bound only further slices of the last key fit, regardless of the resume evidence.
+fn unit_limit_counts_keys(limit: usize, resume: Option<Option<bool>>) {
+    let full = rows::UnitCount::Within(limit);
+    let slice = rows::unit_next(full, limit, true);
+    let excess = rows::unit_next(full, limit, false);
+    let more = rows::unit_next(excess, limit, true);
+    assert(slice == full && excess is Exceeded && more is Exceeded);
+    let before = rows::unit_end(full, limit, resume);
+    let same = rows::unit_end(slice, limit, resume);
+    let refused = rows::unit_end(more, limit, resume);
+    assert(before == same && !refused);
+}
+
 /// A unit page may omit a continuation at any size within budget. A supplied one needs a row.
-fn unit_page_needs_a_last_identity(count: usize, limit: usize) {
+fn unit_page_needs_a_last_identity(identities: usize, limit: usize) {
+    let count = rows::UnitCount::Within(identities);
     let absent = rows::unit_end(count, limit, None);
     let empty = rows::unit_end(count, limit, Some(None));
     let matched = rows::unit_end(count, limit, Some(Some(true)));
     let other = rows::unit_end(count, limit, Some(Some(false)));
-    assert(!empty && !other && absent == matched && matched == (count <= limit));
+    assert(!empty && !other && absent == matched && matched == (identities <= limit));
 }
 
 fn primary_page_cannot_switch_precision(timed: bool, selected: bool) {

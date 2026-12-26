@@ -53,6 +53,19 @@ theorem link_ranked_successor (valid cut generation later : Bool) :
 #print axioms PageLaws.ranked_cell_has_zero_score
 #print axioms PageLaws.ranked_cursor_progress
 
+theorem link_ordered_width_spec (width columns : Nat) (selected : Bool) :
+    ordered_width_spec width columns selected ↔ PageLaws.orderedWidth width columns selected := by
+  rfl
+
+theorem link_unit_room (count limit : Nat) (repeated : Bool) :
+    unit_room count limit repeated ↔ PageLaws.unitRoom count limit repeated := by
+  cases repeated <;> simp [unit_room, PageLaws.unitRoom] <;> omega
+
+#print axioms link_ordered_width_spec
+#print axioms link_unit_room
+#print axioms PageLaws.an_ordered_key_has_an_id
+#print axioms PageLaws.a_full_page_only_extends_its_last_key
+
 theorem link_ordered_end_spec (selected precise : Bool) (advanced covered : Option Bool) :
     ordered_end_spec selected precise advanced covered ↔ PageLaws.orderedEnd selected precise advanced covered := by
   cases selected <;> cases precise <;>

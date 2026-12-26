@@ -27,6 +27,9 @@
     "proof::answer_step::system_column": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::laws::section_evidence_routing": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::system_time_column_crosses": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::row_admission_step::ordered_width": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::row_admission_step::unit_next": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::laws::unit_limit_counts_keys": "verification/verus/w14_c01_steps/laws.rs",
     "proof::row_admission_step::row_address": "rust/crates/typed/src/query/row_admission_step.rs",
     "proof::row_admission_step::ordered_cursor": "rust/crates/typed/src/query/row_admission_step.rs",
     "proof::row_admission_step::ordered_end": "rust/crates/typed/src/query/row_admission_step.rs",
@@ -203,6 +206,21 @@
       "defect": "An independent scorer may advertise full recall on an inexact page.",
       "mutate": [{"file":"rust/crates/typed/src/query/answer_admission.rs","find":"&& (!full || exact)","replace":"&& (!full || exact || !observed)"}],
       "expect": [{"file":"rust/crates/typed/src/query/answer_admission.rs","function":"vector_consistent","category":"postcondition not satisfied"}]
+    },
+    "a_pretied_order_key_passes": {
+      "defect": "An ordered key includes extra values after its id.",
+      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "Some(expected) => selected && width == expected,", "replace": "Some(expected) => selected && width >= expected,"}],
+      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "ordered_width", "category": "postcondition not satisfied"}]
+    },
+    "a_later_slice_counts_as_a_new_key": {
+      "defect": "Another slice of the identity at the page limit exceeds the budget.",
+      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "if repeated && unit_rows_limit_valid(n, limit) {", "replace": "if repeated && n < limit {"}],
+      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "unit_next", "category": "postcondition not satisfied"}]
+    },
+    "extra_unit_keys_restore_the_budget": {
+      "defect": "An already exceeded page recovers when a later row arrives.",
+      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "UnitCount::Exceeded => return UnitCount::Exceeded,", "replace": "UnitCount::Exceeded => return UnitCount::Within(0),"}],
+      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "unit_next", "category": "postcondition not satisfied"}]
     },
     "ordered_bound_empty_place": {
       "defect": "An explicitly empty place has the same authority as an omitted one.",

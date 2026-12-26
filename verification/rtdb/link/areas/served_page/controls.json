@@ -49,6 +49,20 @@
     "theorem": "link_ranked_successor"
   },
   {
+    "name": "extra_order_ties_reach_the_validator",
+    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "find": "selected && width == columns + 1",
+    "replace": "selected && width >= columns + 1",
+    "theorem": "link_ordered_width_spec"
+  },
+  {
+    "name": "a_new_unit_key_fits_a_full_page",
+    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "find": "count < limit || (count == limit && repeated)",
+    "replace": "count <= limit || (count == limit && repeated)",
+    "theorem": "link_unit_room"
+  },
+  {
     "name": "ordered_cursor_loses_its_ties",
     "file": "rust/crates/typed/src/query/row_admission_step.rs",
     "find": "selected && precise && advanced != Some(false)",
