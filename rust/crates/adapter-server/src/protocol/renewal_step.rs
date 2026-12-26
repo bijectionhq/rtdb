@@ -8,6 +8,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Elapsed time and patience share the same horizon. A wait beyond it cannot wrap back to zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if micros as int > u64::MAX as int { u64::MAX as int } else { micros as int },
+))]
+#[allow(clippy::cast_possible_truncation, reason = "The larger durations take the saturating branch.")]
+pub(crate) fn retry_micros(micros: u128) -> u64 {
+    if micros > u64::MAX as u128 { u64::MAX } else { micros as u64 }
+}
+
 /// What follows an asked account.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

@@ -2,9 +2,20 @@ use vstd::prelude::*;
 
 use crate::authority_step::{attributed, change, describes, guard, lineage_swap, part_guards, reads_every_place, renews, submits, Guard, Held};
 use crate::lapse_step::micros_until_lapse;
-use crate::renewal_step::{after_asking, AfterAsking};
+use crate::renewal_step::{after_asking, retry_micros, AfterAsking};
 
 verus! {
+
+/// Saturating the two durations can end a wait at the clock horizon, but can never reopen a spent wait.
+pub fn retry_before_both_limits(waited: u128, patience: u128, unjudged: bool, error: u64) {
+    let elapsed = retry_micros(waited);
+    let limit = retry_micros(patience);
+    let failure = after_asking(Err(error), unjudged, elapsed, limit);
+    assert((failure is AskAgain) == (unjudged && waited < patience && (waited as int) < u64::MAX as int));
+    assert(!(failure is AskAgain) ==> failure == AfterAsking::End(error));
+    let success = after_asking(Ok::<(), u64>(()), false, elapsed, limit);
+    assert(success is Release);
+}
 
 /// Without the writer epoch, no caller that some label hides a row from reads every place.
 pub(crate) fn a_hidden_row_hides_every_place(held: Held)

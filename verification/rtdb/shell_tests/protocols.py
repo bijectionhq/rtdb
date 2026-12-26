@@ -4,6 +4,19 @@ from shell_tests.base import ShellCase
 
 
 class ProtocolsShellTests(ShellCase):
+    def test_renewal_uses_both_clocks_and_requires_the_live_account(self):
+        for law, original, mutant in (
+            ("a renewal samples the capability and account again before releasing a page",
+             "principal.revalidate(Timestamp(now.as_micros())).await?;", ""),
+            ("a renewal samples the capability and account again before releasing a page",
+             "capability.check(wall.now())?;", ""),
+            ("a renewal retries only the unjudged account until its original deadline",
+             "retry_micros(waited.as_micros()), patience_us", "0, patience_us"),
+            ("a renewal retries only the unjudged account until its original deadline",
+             "AfterAsking::AskAgain => monotonic.sleep(ASKING_PERIOD).await,", "AfterAsking::AskAgain => return Ok(Self { principal }),"),
+        ):
+            self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
+
     def test_flight_upload_fixture_mutants(self):
         for law, original, mutant in (
             ("the LZ4 fixture reads the wire length independently",

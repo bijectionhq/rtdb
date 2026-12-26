@@ -8,7 +8,7 @@ use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::error::Result;
 use rtdb_value::timestamp::Timestamp;
 
-use super::renewal_step::{AfterAsking, after_asking};
+use super::renewal_step::{AfterAsking, after_asking, retry_micros};
 
 /// How long a watch keeps a page back while the provider of the caller's account gives no answer.
 pub(crate) const RENEWAL_PATIENCE: Duration = Duration::from_secs(120);
@@ -31,7 +31,7 @@ impl<'a> Renewed<'a> {
     pub(crate) async fn within(
         principal: &'a Principal, patience: Duration, monotonic: &dyn Monotonic, wall: &dyn WallClock,
     ) -> Result<Self> {
-        let micros = |duration: Duration| u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
+        let patience_us = retry_micros(patience.as_micros());
         let started = monotonic.now();
         loop {
             if let Some(capability) = principal.capability() {
@@ -40,7 +40,7 @@ impl<'a> Renewed<'a> {
             let asked = Self::once(principal, wall.now()).await.map(drop);
             let unjudged = asked.as_ref().is_err_and(|error| error.category().leaves_unjudged());
             let waited = monotonic.now().saturating_duration_since(started);
-            match after_asking(asked, unjudged, micros(waited), micros(patience)) {
+            match after_asking(asked, unjudged, retry_micros(waited.as_micros()), patience_us) {
                 AfterAsking::Release => return Ok(Self { principal }),
                 AfterAsking::AskAgain => monotonic.sleep(ASKING_PERIOD).await,
                 AfterAsking::End(error) => return Err(error),
@@ -61,6 +61,17 @@ mod tests {
     use super::*;
 
     const PROOF_AGE: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn a_wait_at_the_shared_horizon_never_restarts_the_retry_clock() {
+        let limit = retry_micros(Duration::MAX.as_micros());
+        assert_eq!(limit, u64::MAX);
+        for waited in [u128::from(u64::MAX), u128::from(u64::MAX) + 1, u128::MAX] {
+            assert_eq!(after_asking(Err(7), true, retry_micros(waited), limit), AfterAsking::End(7));
+        }
+        assert_eq!(after_asking(Err(7), true, limit - 1, limit), AfterAsking::AskAgain);
+        assert_eq!(after_asking(Err(7), false, limit - 1, limit), AfterAsking::End(7));
+    }
 
     #[test]
     fn a_page_waits_for_a_silent_provider_and_never_leaves_without_its_word() {

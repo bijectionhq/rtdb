@@ -274,9 +274,9 @@ rust/crates/adapter-server/src/protocol/ports.rs	rust/crates/adapter-server	kern
 rust/crates/adapter-server/src/protocol/principal.rs	rust/crates/adapter-server	kernel	2	0	0	1	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/read_cursors.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/read_step.rs	rust/crates/adapter-server	kernel	9	5	0	0	0	0	0	0	0	4	5	0	read_basis
-rust/crates/adapter-server/src/protocol/release.rs	rust/crates/adapter-server	kernel+test	11	0	0	3	0	5	0	2	1	0	0	0	-
-rust/crates/adapter-server/src/protocol/renewal_step.rs	rust/crates/adapter-server	kernel	2	1	0	0	0	0	0	0	0	1	1	0	place_authority
-rust/crates/adapter-server/src/protocol/renewed.rs	rust/crates/adapter-server	kernel+test	5	0	0	1	0	3	0	0	1	0	0	0	-
+rust/crates/adapter-server/src/protocol/release.rs	rust/crates/adapter-server	kernel+test	11	0	0	3	0	0	0	7	1	0	0	0	-
+rust/crates/adapter-server/src/protocol/renewal_step.rs	rust/crates/adapter-server	kernel	3	2	0	0	0	0	0	0	0	1	2	0	place_authority
+rust/crates/adapter-server/src/protocol/renewed.rs	rust/crates/adapter-server	kernel+test	6	0	0	1	0	0	0	3	2	0	0	0	-
 rust/crates/adapter-server/src/protocol/requirement.rs	rust/crates/adapter-server	kernel+test	7	0	0	0	0	3	0	2	2	0	0	0	-
 rust/crates/adapter-server/src/protocol/requirement_step.rs	rust/crates/adapter-server	kernel	4	1	0	0	0	0	0	0	0	3	1	0	requirement_step
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	rust/crates/adapter-server	kernel	41	0	0	0	0	0	0	40	0	1	0	0	-

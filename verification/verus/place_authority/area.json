@@ -30,6 +30,8 @@
     "proof::authority_step::renews": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
     "proof::lapse_step::micros_until_lapse": "rust/crates/adapter-server/src/protocol/lapse_step.rs",
     "proof::renewal_step::after_asking": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+    "proof::renewal_step::retry_micros": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+    "proof::laws::retry_before_both_limits": "verification/verus/place_authority/laws.rs",
     "proof::laws::no_page_leaves_without_the_right_of_now": "verification/verus/place_authority/laws.rs",
     "proof::laws::a_withdrawn_right_ends_at_once": "verification/verus/place_authority/laws.rs",
     "proof::laws::a_silent_provider_is_waited_for_no_longer_than_patience": "verification/verus/place_authority/laws.rs",
@@ -37,6 +39,16 @@
     "proof::laws::a_renewal_gains_nothing": "verification/verus/place_authority/laws.rs"
   },
   "controls": {
+    "elapsed_time_wraps": {
+      "defect": "A duration beyond the renewal clock horizon starts a new waiting period.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/renewal_step.rs","find":"if micros > u64::MAX as u128 { u64::MAX }","replace":"if micros > u64::MAX as u128 { 0 }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/renewal_step.rs","function":"retry_micros","category":"postcondition not satisfied"}]
+    },
+    "renewal_reverses_the_deadline": {
+      "defect": "The retry compares patience against elapsed time in the wrong order.",
+      "mutate": [{"file":"verification/verus/place_authority/laws.rs","find":"after_asking(Err(error), unjudged, elapsed, limit)","replace":"after_asking(Err(error), unjudged, limit, elapsed)"}],
+      "expect": [{"file":"verification/verus/place_authority/laws.rs","function":"retry_before_both_limits","category":"assertion failed"}]
+    },
     "a_scoped_reader_reads_every_place": {
       "defect": "A reader that some label hides a row from reads every place.",
       "mutate": [

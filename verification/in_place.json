@@ -3443,6 +3443,7 @@
         "rtdb_adapter_server::protocol::read_step::read_seat": "rust/crates/adapter-server/src/protocol/read_step.rs",
         "rtdb_adapter_server::protocol::read_step::relayed_cut": "rust/crates/adapter-server/src/protocol/read_step.rs",
         "rtdb_adapter_server::protocol::renewal_step::after_asking": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+        "rtdb_adapter_server::protocol::renewal_step::retry_micros": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
         "rtdb_adapter_server::protocol::requirement_step::judge": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::chain_page::ChainPage::finish": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
         "rtdb_adapter_server::protocol::seal_evidence::chain_page::ChainPage::open": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
@@ -3800,6 +3801,12 @@
           "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
           "find": "if page.through > end { return false; }",
           "replace": ""
+        },
+        "elapsed_renewal_time_wraps": {
+          "function": "rtdb_adapter_server::protocol::renewal_step::retry_micros",
+          "file": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+          "find": "if micros > u64::MAX as u128 { u64::MAX }",
+          "replace": "if micros > u64::MAX as u128 { 0 }"
         },
         "a_page_leaves_while_the_provider_is_silent": {
           "function": "rtdb_adapter_server::protocol::renewal_step::after_asking",

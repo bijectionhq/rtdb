@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/protocol/renewed.rs"],
+      "require": {
+        "a renewal samples the capability and account again before releasing a page": "principal\\.revalidate\\(Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\.await\\?;\\s*Ok\\(Self \\{ principal \\}\\)[\\s\\S]*?loop \\{\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(wall\\.now\\(\\)\\)\\?;\\s*\\}\\s*let asked = Self::once\\(principal, wall\\.now\\(\\)\\)\\.await\\.map\\(drop\\);",
+        "a renewal retries only the unjudged account until its original deadline": "let patience_us = retry_micros\\(patience\\.as_micros\\(\\)\\);\\s*let started = monotonic\\.now\\(\\);\\s*loop \\{[\\s\\S]*?let unjudged = asked\\.as_ref\\(\\)\\.is_err_and\\(\\|error\\| error\\.category\\(\\)\\.leaves_unjudged\\(\\)\\);\\s*let waited = monotonic\\.now\\(\\)\\.saturating_duration_since\\(started\\);\\s*match after_asking\\(asked, unjudged, retry_micros\\(waited\\.as_micros\\(\\)\\), patience_us\\) \\{\\s*AfterAsking::Release => return Ok\\(Self \\{ principal \\}\\),\\s*AfterAsking::AskAgain => monotonic\\.sleep\\(ASKING_PERIOD\\)\\.await,\\s*AfterAsking::End\\(error\\) => return Err\\(error\\),\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/trust/src/release.rs"
       ],
