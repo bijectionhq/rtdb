@@ -3298,7 +3298,7 @@ rust/crates/query-operators/src/join_storage.rs	rust/crates/query-operators	kern
 rust/crates/query-operators/src/key_kind.rs	rust/crates/query-operators	kernel	3	2	0	0	0	0	0	0	0	1	2	0	key_kind
 rust/crates/query-operators/src/keys/batch.rs	rust/crates/query-operators	kernel+test	149	0	0	5	0	2	1	92	44	5	0	0	-
 rust/crates/query-operators/src/keys/batch/list_node.rs	rust/crates/query-operators	kernel+test	5	1	0	0	0	2	0	0	1	1	1	0	flat_key
-rust/crates/query-operators/src/keys/equality.rs	rust/crates/query-operators	kernel+test	37	0	0	4	0	3	0	17	12	1	0	2	-
+rust/crates/query-operators/src/keys/equality.rs	rust/crates/query-operators	kernel+test	37	0	0	4	0	2	0	17	13	1	0	0	-
 rust/crates/query-operators/src/keys/equality/equality_step.rs	rust/crates/query-operators	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w17_c05_steps
 rust/crates/query-operators/src/keys/member_hash.rs	rust/crates/query-operators	kernel	2	2	0	0	0	0	0	0	0	0	2	0	member_hash
 rust/crates/query-operators/src/keys/mod.rs	rust/crates/query-operators	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-

@@ -204,7 +204,7 @@ impl<'a> PlainListKey<'a> {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod list_node;
+pub(super) mod list_node;
 use list_node::ListNode;
 
 enum ListReader<'a> {

@@ -1,5 +1,5 @@
-//! Both direct list readers expose a flat tree of cells.
-//! Each leaf identifies the reader and the absolute row to decode.
+//! A direct list slice or one level of a decoded key.
+//! The root identifies the reader and each leaf adds the absolute position to decode.
 
 #![allow(unexpected_cfgs)]
 
@@ -19,18 +19,18 @@ pub enum ListNode<'a, T> {
 verus! {
 
 impl<'a, T> Shape for ListNode<'a, T> {
-    type Head = Option<(&'a T, usize)>;
+    type Head = (&'a T, Option<usize>);
 
-    open spec fn tree(&self) -> Tree<Option<(&'a T, usize)>> {
+    open spec fn tree(&self) -> Tree<(&'a T, Option<usize>)> {
         match *self {
             Self::List(reader, start, end) => Tree {
-                head: None,
+                head: (reader, None),
                 members: Seq::new((if start < end { (end - start) as nat } else { 0nat }), |i: int| Tree {
-                    head: Some((reader, (start + i) as usize)),
+                    head: (reader, Some((start + i) as usize)),
                     members: Seq::empty(),
                 }),
             },
-            Self::Cell(reader, row) => Tree { head: Some((reader, row)), members: Seq::empty() },
+            Self::Cell(reader, row) => Tree { head: (reader, Some(row)), members: Seq::empty() },
         }
     }
 }
@@ -39,10 +39,10 @@ impl<'a, T> Shape for ListNode<'a, T> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out.tree().head is None,
+        out.tree().head == (reader, None::<usize>),
         out.tree().members.len() == (if start < end { (end - start) as nat } else { 0nat }),
         forall|i: int| 0 <= i < end - start ==>
-            #[trigger] out.tree().members[i].head == Some((reader, (start + i) as usize)),
+            #[trigger] out.tree().members[i].head == (reader, Some((start + i) as usize)),
 ))]
 pub fn list<'a, T>(reader: &'a T, start: usize, end: usize) -> ListNode<'a, T> {
     ListNode::List(reader, start, end)

@@ -2,7 +2,8 @@
   "summary": "Two keys of one kind that a short comparison settles: integers, booleans, texts and binary values. It gives the answer of the order over all values, whose equality of two heads this area mounts.",
   "caller_sources": [
     "rust/crates/query-operators/src/scalar_key.rs",
-    "rust/crates/query-operators/src/keys/batch.rs"
+    "rust/crates/query-operators/src/keys/batch.rs",
+    "rust/crates/query-operators/src/keys/equality.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -17,12 +18,30 @@
     "proof::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
     "proof::list_node::ListNode::count": "rust/crates/query-operators/src/keys/batch/list_node.rs",
     "proof::list_node::ListNode::member": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+    "proof::laws::decoded_child": "verification/verus/flat_key/laws.rs",
     "proof::flat_key::FlatKey::equal": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
     "proof::flat_key::FlatKey::order_key": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
     "proof::laws::a_flat_key_answers_as_its_order_key": "verification/verus/flat_key/laws.rs",
     "proof::laws::the_short_way_is_the_long_way": "verification/verus/flat_key/laws.rs"
   },
   "controls": {
+    "decoded_child_defect": {
+      "defect": "Read the first child again for each position of a decoded key.",
+      "mutate": [
+        {
+          "file": "verification/verus/flat_key/laws.rs",
+          "find": "    root.member(at)",
+          "replace": "    root.member(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/flat_key/laws.rs",
+          "function": "decoded_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "list_defect": {
       "defect": "Start every slice at zero.",
       "mutate": [

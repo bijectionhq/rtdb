@@ -5,13 +5,27 @@ use crate::{
     flat_truth::{compares, placed},
     key::OrderKey,
     lex,
+    list_node::{ListNode, list},
     node::{KeyHead, Rest, head_equality},
     settled::settled_order,
+    tree::{Node, Shape},
     truth::{NullEquality, Relation},
 };
 use vstd::prelude::*;
 
 verus! {
+
+/// One level of a decoded key walks every child at its original position.
+fn decoded_child<'a, T>(source: &'a T, size: usize, at: usize) -> (out: ListNode<'a, T>)
+    requires at < size,
+    ensures out.tree().head == (source, Some(at)),
+{
+    let root = list(source, 0, size);
+    let count = root.count();
+    assert(count == size);
+    assert(root.tree().members[at as int].head == (source, Some(at)));
+    root.member(at)
+}
 
 /// `place` gives two keys the order that their families settle, wherever they do.
 pub open spec fn settles<'a>(place: Rest<'a>) -> bool {

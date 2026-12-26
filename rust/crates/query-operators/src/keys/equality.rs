@@ -1,6 +1,6 @@
 use std::{borrow::Cow, hash::{Hash, Hasher}};
 
-use rtdb_value::{decimal_float::decimal_bytes_to_f64, error::Result, gather::{Gather, Node, gather}, list_value::ListView, order::{DecimalCoeff, OrderKey, TimePlace, Word}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
+use rtdb_value::{decimal_float::decimal_bytes_to_f64, error::Result, gather::{Gather, gather}, list_value::ListView, order::{DecimalCoeff, OrderKey, TimePlace, Word}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
 
 use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member}, number_word::NumberWord}};
 #[cfg(test)]
@@ -9,6 +9,7 @@ use std::sync::Arc;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod equality_step;
 
+use super::batch::list_node::{ListNode, list};
 use equality_step::Holds;
 
 pub(super) fn has_uri(value: &Value) -> bool {
@@ -108,14 +109,22 @@ impl KeyHash {
     /// The one walk over the members is [`gather`]. A list folds them in their order. The members of a set, the entries of
     /// a map and the fields of a struct compare whatever order they arrive in, so their hashes add up.
     pub fn value(self, value: &Value) -> Result<u32> {
-        gather(&Keyed::Value(Cow::Borrowed(value)), |node| self.says(node), fold_member,
-            |sum, member| add_member(sum, combine_equality_hash(0, member)))
+        self.level(&Keyed::Value(Cow::Borrowed(value)))
+    }
+
+    /// Gather a level while its parent is borrowed, even when a packed cell supplied an owned value.
+    fn level(self, node: &Keyed<'_>) -> Result<u32> {
+        let root = list(node, 0, equality_step::member_count(node.holds()));
+        gather(&root, |request| match request {
+            ListNode::List(parent, ..) => self.says(parent),
+            ListNode::Cell(parent, at) => Ok(Gather::Leaf(self.level(&parent.child(*at)?)?)),
+        }, fold_member, |sum, member| add_member(sum, combine_equality_hash(0, member)))
     }
 
     fn says(self, node: &Keyed<'_>) -> Result<Gather> {
         Ok(match node {
             Keyed::Entry(..) | Keyed::Field(..) => Gather::Fold,
-            Keyed::Name(name) => Gather::Leaf(fnv(name.as_ref())),
+            Keyed::Name(name) => Gather::Leaf(fnv(*name)),
             Keyed::Value(value) => match value.as_ref() {
                 Value::List(_) | Value::FixedSizeList(_) => Gather::Fold,
                 Value::Set(_) | Value::Map { .. } | Value::Struct(_) => Gather::Sum,
@@ -141,9 +150,9 @@ impl KeyHash {
 /// value.
 enum Keyed<'a> {
     Value(Cow<'a, Value>),
-    Entry(Cow<'a, Value>, Cow<'a, Value>),
-    Field(Cow<'a, str>, Cow<'a, Value>),
-    Name(Cow<'a, str>),
+    Entry(&'a Value, &'a Value),
+    Field(&'a str, &'a Value),
+    Name(&'a str),
 }
 
 impl<'a> Keyed<'a> {
@@ -151,8 +160,8 @@ impl<'a> Keyed<'a> {
         match value {
             Value::List(values) | Value::FixedSizeList(values) => values.get(at).map(Self::Value),
             Value::Set(values) => values.get(at).map(|member| Self::Value(Cow::Borrowed(member))),
-            Value::Map { entries, .. } => entries.get(at).map(|(key, value)| Self::Entry(Cow::Borrowed(key), Cow::Borrowed(value))),
-            Value::Struct(fields) => fields.get_index(at).map(|(name, value)| Self::Field(Cow::Borrowed(name), Cow::Borrowed(value))),
+            Value::Map { entries, .. } => entries.get(at).map(|(key, value)| Self::Entry(key, value)),
+            Value::Struct(fields) => fields.get_index(at).map(|(name, value)| Self::Field(name, value)),
             _ => None,
         }
     }
@@ -171,29 +180,17 @@ impl<'a> Keyed<'a> {
         }
     }
 
-    fn into_owned(self) -> Keyed<'static> {
-        let own = |value: Cow<'_, Value>| Cow::Owned(value.into_owned());
+    fn child(&self, at: usize) -> Result<Keyed<'_>> {
         match self {
-            Self::Value(value) => Keyed::Value(own(value)),
-            Self::Entry(key, value) => Keyed::Entry(own(key), own(value)),
-            Self::Field(name, value) => Keyed::Field(Cow::Owned(name.into_owned()), own(value)),
-            Self::Name(name) => Keyed::Name(Cow::Owned(name.into_owned())),
-        }
-    }
-}
-
-impl Node for Keyed<'_> {
-    fn count(&self) -> usize { equality_step::member_count(self.holds()) }
-
-    #[allow(clippy::expect_used, reason = "The walk asks only for a member that the node counts.")]
-    fn member(&self, at: usize) -> Self {
-        match self {
-            Self::Value(Cow::Borrowed(value)) => Self::at(value, at),
-            Self::Value(Cow::Owned(value)) => Keyed::at(value, at).map(Keyed::into_owned),
-            Self::Entry(key, value) => Some(Self::Value(if equality_step::is_first(at) { key.clone() } else { value.clone() })),
-            Self::Field(name, value) => Some(if equality_step::is_first(at) { Self::Name(name.clone()) } else { Self::Value(value.clone()) }),
+            Self::Value(value) => Keyed::at(value.as_ref(), at),
+            Self::Entry(key, value) => Some(Keyed::Value(Cow::Borrowed(if equality_step::is_first(at) { *key } else { *value }))),
+            Self::Field(name, value) => Some(if equality_step::is_first(at) {
+                Keyed::Name(name)
+            } else {
+                Keyed::Value(Cow::Borrowed(*value))
+            }),
             Self::Name(_) => None,
-        }.expect("a member that the node counts")
+        }.ok_or_else(|| crate::broken("A key has fewer members than its declared shape"))
     }
 }
 
@@ -344,6 +341,18 @@ mod equality_allocation_tests {
 mod join_hash_tests {
     use super::*;
     use rtdb_value::{logical::TimeUnit::{Microsecond, Millisecond, Nanosecond, Second}, ordered::StructFields};
+
+    #[test]
+    fn nested_fields_and_entries_fold_both_children_before_the_unordered_sum() {
+        let map = Value::Map { entries: vec![(Value::Bool(true), Value::Bool(false))], sorted: false };
+        let value = Value::Struct(StructFields::from([("key".to_owned(), Value::list(vec![map, Value::Bool(true)]))]));
+        let entry = fold_member(17, 19);
+        let list = fold_member(combine_equality_hash(0, entry), 17);
+        let field = fold_member(fnv("key"), list);
+        for hashing in [KeyHash::join("UTC"), KeyHash::group("UTC")] {
+            assert_eq!(hashing.value(&value).unwrap(), combine_equality_hash(0, field));
+        }
+    }
 
     #[test]
     fn every_nan_shares_each_hash_and_both_zeros_share_one() {
