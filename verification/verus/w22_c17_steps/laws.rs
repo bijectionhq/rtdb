@@ -25,6 +25,35 @@ proof fn a_complete_seal_has_no_room_for_an_extra_digest_byte(items: u64, size: 
 {
 }
 
+/// M59 at the CBOR field boundary. Names, signer version and the entire digest survive reopening.
+fn purge_round_trip(activation: u64, cell: &str, pool: &str, digest: &[u8; 32]) {
+    let items = purge_step::seal_items();
+    let accepted = purge_step::is_seal(items);
+    assert(accepted);
+    let form = purge_step::seal_form(activation, cell, pool, digest);
+    let result = purge_step::read_seal(form, true);
+    assert(result is Some);
+    if let Some(seal) = result {
+        assert(seal.activation == activation && seal.cell@ == cell@ && seal.pool@ == pool@);
+        assert(seal.receipt =~= *digest);
+    }
+}
+
+/// M59 in reverse. No discarded suffix or substituted name can disappear on reissue.
+fn purge_reencodes(items: u64, form: purge_step::Seal<'_, &[u8]>, finished: bool) {
+    let accepted = purge_step::is_seal(items);
+    let opened = purge_step::read_seal(form, finished);
+    assert((accepted && (opened is Some)) <==> items == 4 && finished && form.receipt@.len() == 32);
+    if accepted {
+        if let Some(seal) = opened {
+            let width = purge_step::seal_items();
+            let again = purge_step::seal_form(seal.activation, seal.cell, seal.pool, &seal.receipt);
+            assert(width == items && again.activation == form.activation);
+            assert(again.cell@ == form.cell@ && again.pool@ == form.pool@ && again.receipt@ == form.receipt@);
+        }
+    }
+}
+
 fn purge_requires_the_signed_home(activation: u64, selected: u64, digest: [u8; 32], home: i32, attested: i32) {
     match purge_step::signed_receipt(activation, selected, digest) {
         Some(signed) => {

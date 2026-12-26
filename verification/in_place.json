@@ -142,7 +142,9 @@
         "rtdb_adapter_api::evidence::purge::purge_step::optional_time": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::part_word": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::presence_byte": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+        "rtdb_adapter_api::evidence::purge::purge_step::read_seal": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::receipt_image": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+        "rtdb_adapter_api::evidence::purge::purge_step::seal_form": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::seal_items": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::signed_receipt": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::attests": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
@@ -2948,6 +2950,18 @@
           "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
           "find": "        (span, primary.1),\n        (span, choice.1),",
           "replace": "        (span, choice.1),\n        (span, primary.1),"
+        },
+        "purge_exchange_names": {
+          "function": "rtdb_adapter_api::evidence::purge::purge_step::seal_form",
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "Seal { activation, cell, pool, receipt: receipt.as_slice() }",
+          "replace": "Seal { activation, cell: pool, pool: cell, receipt: receipt.as_slice() }"
+        },
+        "purge_accept_extra_bytes": {
+          "function": "rtdb_adapter_api::evidence::purge::purge_step::read_seal",
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "complete_tail(form.receipt.len(), finished)",
+          "replace": "complete_tail(form.receipt.len(), true)"
         },
         "w22_c17_purge_complete_tail": {
           "function": "rtdb_adapter_api::evidence::purge::purge_step::complete_tail",

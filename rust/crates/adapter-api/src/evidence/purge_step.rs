@@ -68,9 +68,9 @@ pub(super) fn complete_tail(size: usize, finished: bool) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires bytes@.len() == 32,
-    ensures forall|i: int| 0 <= i < 32 ==> #[trigger] out@[i] == bytes@[i],
+    ensures out@ == bytes@, forall|i: int| 0 <= i < 32 ==> #[trigger] out@[i] == bytes@[i],
 ))]
-pub(super) fn receipt_image(bytes: &[u8]) -> [u8; 32] {
+fn receipt_image(bytes: &[u8]) -> [u8; 32] {
     let mut digest = [0u8; 32];
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -83,7 +83,41 @@ pub(super) fn receipt_image(bytes: &[u8]) -> [u8; 32] {
         digest[i] = bytes[i];
         i += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(digest@ =~= bytes@); }
     digest
+}
+
+/// The two names borrow the original frame until the final digest has been admitted.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Seal<'a, D> {
+    pub activation: u64,
+    pub cell: &'a str,
+    pub pool: &'a str,
+    pub receipt: D,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.activation == activation, out.cell@ == cell@, out.pool@ == pool@, out.receipt@ == receipt@,
+))]
+pub(super) fn seal_form<'a>(
+    activation: u64, cell: &'a str, pool: &'a str, receipt: &'a [u8; 32],
+) -> Seal<'a, &'a [u8]> {
+    Seal { activation, cell, pool, receipt: receipt.as_slice() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (finished && form.receipt@.len() == 32),
+    out matches Some(seal) ==> seal.activation == form.activation && seal.cell@ == form.cell@
+        && seal.pool@ == form.pool@ && seal.receipt@ == form.receipt@,
+))]
+pub(super) fn read_seal<'a>(form: Seal<'a, &[u8]>, finished: bool) -> Option<Seal<'a, [u8; 32]>> {
+    if !complete_tail(form.receipt.len(), finished) { return None; }
+    Some(Seal {
+        activation: form.activation, cell: form.cell, pool: form.pool,
+        receipt: receipt_image(form.receipt),
+    })
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -50,7 +50,8 @@ impl Signable for PurgeSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(step::seal_items()).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.receipt))
+        let form = step::seal_form(self.activation, &self.cell, &self.pool, &self.receipt);
+        super::cbor(|b| b.array(step::seal_items()).u64(form.activation).str(form.cell).str(form.pool).bytes(form.receipt))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
@@ -58,12 +59,13 @@ impl Signable for PurgeSeal {
         if !step::is_seal(decoder.array()?) {
             return None;
         }
-        let activation = decoder.u64()?;
-        let cell = decoder.str()?.to_owned();
-        let pool = decoder.str()?.to_owned();
-        let bytes = decoder.bytes()?;
-        if !step::complete_tail(bytes.len(), decoder.finished()) { return None; }
-        Some(Self { activation, cell, pool, receipt: step::receipt_image(bytes) })
+        let form = step::Seal {
+            activation: decoder.u64()?, cell: decoder.str()?, pool: decoder.str()?, receipt: decoder.bytes()?,
+        };
+        let seal = step::read_seal(form, decoder.finished())?;
+        Some(Self {
+            activation: seal.activation, cell: seal.cell.to_owned(), pool: seal.pool.to_owned(), receipt: seal.receipt,
+        })
     }
 }
 
@@ -289,6 +291,27 @@ mod tests {
                 }],
                 key_shredded_positions: vec![10, 12],
             }),
+        }
+    }
+
+    #[test]
+    fn a_purge_seal_round_trips_only_as_one_complete_four_field_frame() {
+        let seal = PurgeSeal {
+            activation: u64::MAX, cell: "cell".into(), pool: "pool".into(),
+            receipt: std::array::from_fn(|i| i as u8),
+        };
+        let mut bytes = seal.encode_cbor();
+        let opened = PurgeSeal::decode_cbor(&bytes).unwrap();
+        assert_eq!(opened, seal);
+        assert_eq!(opened.encode_cbor(), bytes);
+        for end in 0..bytes.len() {
+            assert!(PurgeSeal::decode_cbor(&bytes[..end]).is_none());
+        }
+        bytes.push(0);
+        assert!(PurgeSeal::decode_cbor(&bytes).is_none());
+        for (items, size) in [(3, 32), (5, 32), (4, 31), (4, 33)] {
+            let malformed = crate::evidence::cbor(|b| b.array(items).u64(1).str("c").str("p").bytes(&vec![1; size]));
+            assert!(PurgeSeal::decode_cbor(&malformed).is_none());
         }
     }
 

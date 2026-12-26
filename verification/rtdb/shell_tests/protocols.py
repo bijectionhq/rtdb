@@ -32,6 +32,18 @@ class ProtocolsShellTests(ShellCase):
             "history-evidence-requests", "A census counter cannot reuse a group name",
             "groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_ok()", ("false",))
 
+    def test_purge_seal_binds_both_names_and_the_final_byte(self):
+        write = "A purge seal writes its activation cell pool and receipt in that order"
+        read = "The purge reader checks arity and the final digest before releasing either name"
+        for law, original, mutant in (
+            (write, "step::seal_form(self.activation,", "step::seal_form(0,"),
+            (write, ".str(form.cell).str(form.pool)", ".str(form.pool).str(form.cell)"),
+            (read, "step::is_seal(decoder.array()?)", "step::is_seal(4)"),
+            (read, "step::read_seal(form, decoder.finished())", "step::read_seal(form, true)"),
+            (read, "pool: seal.pool.to_owned()", "pool: seal.cell.to_owned()"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
     def test_commit_hold_and_clock_wire_projections(self):
         write = "Only an empty commit proof is omitted and all other proofs carry their four fields"
         read = "Absence supplies the default and present evidence goes through the full decoder"

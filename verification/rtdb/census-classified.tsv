@@ -200,8 +200,8 @@ rust/crates/adapter-api/src/evidence/publication.rs	open	shell	Checks framing th
 rust/crates/adapter-api/src/evidence/publication.rs	request_digest	shell	Hashes the canonical protobuf request.
 rust/crates/adapter-api/src/evidence/publication.rs	seal	shell	Encodes and signs the commitment for the active pool.
 rust/crates/adapter-api/src/evidence/publication.rs	verify	shell	Verifies the signature with the selected key, then passes the signed statement to at_activation and binds_digest
-rust/crates/adapter-api/src/evidence/purge.rs	decode_cbor	shell	reads the seal fields and delegates arity and final digest checks to purge_step
-rust/crates/adapter-api/src/evidence/purge.rs	encode_cbor	shell	writes the four seal fields under the array length from seal_items
+rust/crates/adapter-api/src/evidence/purge.rs	decode_cbor	shell	reads borrowed fields after is_seal and owns the names only after read_seal accepts the final digest and exhaustion
+rust/crates/adapter-api/src/evidence/purge.rs	encode_cbor	shell	writes the four fields of seal_form under the array length from seal_items
 rust/crates/adapter-api/src/evidence/purge.rs	put_bytes	shell	feeds the length word and its bytes to the receipt digest
 rust/crates/adapter-api/src/evidence/purge.rs	put_optional	shell	feeds the optional_time tag and timestamp bytes to the digest
 rust/crates/adapter-api/src/evidence/purge.rs	seal	shell	binds the computed receipt digest to the pool signer and saves the signature

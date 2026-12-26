@@ -35,6 +35,13 @@
       }
     },
     {
+      "paths": ["rust/crates/adapter-api/src/evidence/purge.rs"],
+      "require": {
+        "A purge seal writes its activation cell pool and receipt in that order": "let form = step::seal_form\\(self\\.activation, &self\\.cell, &self\\.pool, &self\\.receipt\\);\\s*super::cbor\\(\\|b\\| b\\.array\\(step::seal_items\\(\\)\\)\\.u64\\(form\\.activation\\)\\.str\\(form\\.cell\\)\\.str\\(form\\.pool\\)\\.bytes\\(form\\.receipt\\)\\)",
+        "The purge reader checks arity and the final digest before releasing either name": "let mut decoder = Reader::new\\(bytes\\);\\s*if !step::is_seal\\(decoder\\.array\\(\\)\\?\\) \\{\\s*return None;\\s*\\}\\s*let form = step::Seal \\{\\s*activation: decoder\\.u64\\(\\)\\?, cell: decoder\\.str\\(\\)\\?, pool: decoder\\.str\\(\\)\\?, receipt: decoder\\.bytes\\(\\)\\?,\\s*\\};\\s*let seal = step::read_seal\\(form, decoder\\.finished\\(\\)\\)\\?;\\s*Some\\(Self \\{\\s*activation: seal\\.activation, cell: seal\\.cell\\.to_owned\\(\\), pool: seal\\.pool\\.to_owned\\(\\), receipt: seal\\.receipt,\\s*\\}\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-api/src/evidence/commit.rs"],
       "require": {
         "Only an empty commit proof is omitted and all other proofs carry their four fields": "if \\*proof == CommitProof::default\\(\\) \\{ return None; \\}\\s*let \\(links, successor, successor_seal, held\\) = proof\\.encode\\(\\);\\s*Some\\(proto::CommitEvidence \\{\\s*links: links\\.into_iter\\(\\)\\.map\\(Into::into\\)\\.collect\\(\\), successor: successor\\.into\\(\\), successor_seal: successor_seal\\.into\\(\\),\\s*held: held\\.into\\(\\),\\s*\\}\\)",

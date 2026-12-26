@@ -24,6 +24,8 @@
     "proof::purge_step::digest_width": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::complete_tail": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::receipt_image": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+    "proof::purge_step::seal_form": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+    "proof::purge_step::read_seal": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::signed_receipt": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::check": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::laws::purge_requires_the_signed_home": "verification/verus/w22_c17_steps/laws.rs",
@@ -71,6 +73,8 @@
     "proof::laws::appending_a_unit_preserves_framing": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::duplicate_protections_do_not_advance": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_complete_seal_has_no_room_for_an_extra_digest_byte": "verification/verus/w22_c17_steps/laws.rs",
+    "proof::laws::purge_round_trip": "verification/verus/w22_c17_steps/laws.rs",
+    "proof::laws::purge_reencodes": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::absent_time_and_epoch_have_distinct_tags": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::the_plain_string_oids_use_the_string_fallback": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::float_arrays_keep_the_child_type_even_when_all_null": "verification/verus/w22_c17_steps/laws.rs",
@@ -83,6 +87,16 @@
     "proof::laws::ordered_ranges_stay_ordered_across_a_middle_range": "verification/verus/w22_c17_steps/laws.rs"
   },
   "controls": {
+    "purge_exchange_names": {
+      "defect": "Write the pool name in the cell slot and the cell name in the pool slot.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"Seal { activation, cell, pool, receipt: receipt.as_slice() }","replace":"Seal { activation, cell: pool, pool: cell, receipt: receipt.as_slice() }"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","function":"seal_form","category":"postcondition not satisfied"}]
+    },
+    "purge_accept_extra_bytes": {
+      "defect": "Accept the first digest in a longer frame.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"complete_tail(form.receipt.len(), finished)","replace":"complete_tail(form.receipt.len(), true)"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","function":"read_seal","category":"postcondition not satisfied"}]
+    },
     "purge_previous_activation": {
       "defect": "A receipt from an older activation passes.",
       "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"if activation == selected { Some(receipt) } else { None }\n}","replace":"if activation <= selected { Some(receipt) } else { None }\n}"}],
