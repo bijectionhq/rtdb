@@ -23,6 +23,8 @@ class TextScoringShellTests(ShellCase):
         for law, original, mutant in (
             (size, "retained(prefix, candidates.len())", "retained(prefix, prefix)"),
             (size, "stability_step::boxing(candidates.len(), centers)", "stability_step::boxing(0, centers)"),
+            (size, "TextBounds::uniform(center.frequencies.len(), stability_step::every_count())",
+             "TextBounds::uniform(center.frequencies.len(), (0, 0))"),
             ("the empty ranking includes the full count range for every term", "vec![all; terms]", "vec![all; 1]"),
             ("the first proving box keeps the selected prefix and the supplied candidates",
              "bounds.proves_order(candidates, prefix)", "bounds.proves_order(candidates, 0)"),

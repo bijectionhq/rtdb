@@ -16,6 +16,8 @@
   "required_functions": {
     "proof::stability_step::boxing": "rust/crates/text/src/score/stability/stability_step.rs",
     "proof::stability_step::every_count": "rust/crates/text/src/score/stability/stability_step.rs",
+    "proof::counts::TextBounds::uniform": "rust/crates/text/src/score/counts.rs",
+    "proof::laws::empty_rank_admits_exactly_the_valid_counts": "verification/verus/w25_c02_steps/laws.rs",
     "proof::counts::raised": "rust/crates/text/src/score/counts.rs",
     "proof::stability_step::lower_weight": "rust/crates/text/src/score/stability/stability_step.rs",
     "proof::retirement_fields::named": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
@@ -39,6 +41,16 @@
     "proof::revocation_carry_step::tries_again_first": "rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs"
   },
   "controls": {
+    "an_empty_rank_keeps_one_term": {
+      "defect": "A full band is allocated for only one term regardless of query width.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs", "find":"vec![all; terms]", "replace":"vec![all; 1]"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs", "function":"uniform", "category":"postcondition not satisfied"}]
+    },
+    "an_empty_rank_accepts_only_absent_terms": {
+      "defect": "The unbounded witness admits only zero counts.",
+      "mutate": [{"file":"verification/verus/w25_c02_steps/laws.rs", "find":"TextBounds::uniform(terms, stability::every_count())", "replace":"TextBounds::uniform(terms, (0, 0))"}],
+      "expect": [{"file":"verification/verus/w25_c02_steps/laws.rs", "function":"empty_rank_admits_exactly_the_valid_counts", "category":"assertion failed"}]
+    },
     "a_local_seal_replaces_inherited_evidence": {
       "defect": "A positive inherited position is authenticated as a local frame.",
       "mutate": [{"file": "rust/crates/typed/src/pending/pending_step.rs", "find": "Some(PendingCut::Inherited(cut))", "replace": "Some(PendingCut::Exact(cut))"}],

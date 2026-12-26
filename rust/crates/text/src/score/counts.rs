@@ -491,6 +491,18 @@ impl TextStatistics {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TextBounds {
+    /// Use the same limits for the corpus and every term, including an empty vocabulary.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.documents.min == limits.0, out.documents.max == limits.1,
+        out.length == out.documents,
+        out.frequencies@.len() == terms,
+        forall|i: int| 0 <= i < terms ==> #[trigger] out.frequencies@[i] == out.documents,
+    ))]
+    pub(super) fn uniform(terms: usize, limits: (i128, i128)) -> Self {
+        let all = CountBand { min: limits.0, max: limits.1 };
+        Self { documents: all, length: all, frequencies: vec![all; terms] }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == if self.documents.min < 1 { 1int } else { self.documents.min as int },
         out >= 1,

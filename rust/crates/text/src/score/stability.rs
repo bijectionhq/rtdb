@@ -8,9 +8,9 @@
 use serde::{Deserialize, Serialize};
 
 pub use super::counts::TextStatistics;
-use super::counts::{Climb, CountBand, TextBounds, can_center, climb, divisors, every_outsider, rank_partition, retained};
+use super::counts::{Climb, TextBounds, can_center, climb, divisors, every_outsider, rank_partition, retained};
 #[cfg(test)]
-use super::counts::{keeps_order, valid_counts, within_bands};
+use super::counts::{CountBand, keeps_order, valid_counts, within_bands};
 use super::weights::{contribution, idf};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -65,7 +65,7 @@ impl TextStability {
         let prefix = retained(prefix, candidates.len());
         let centers = can_center(center.documents, center.length, &center.frequencies);
         let bounds = match stability_step::boxing(candidates.len(), centers) {
-            Boxing::Unbounded => Some(TextBounds::unbounded(center.frequencies.len())),
+            Boxing::Unbounded => Some(TextBounds::uniform(center.frequencies.len(), stability_step::every_count())),
             Boxing::Narrowed => TextBounds::widest_proving(&center, candidates, prefix),
             Boxing::Exact => None,
         };
@@ -87,13 +87,6 @@ impl TextStability {
 }
 
 impl TextBounds {
-    /// Every corpus with this number of terms.
-    fn unbounded(terms: usize) -> Self {
-        let (min, max) = stability_step::every_count();
-        let all = CountBand { min, max };
-        Self { documents: all, length: all, frequencies: vec![all; terms] }
-    }
-
     /// The widest box around `center` that proves the order of the retained `prefix`.
     fn widest_proving(center: &TextStatistics, candidates: &[TextCandidate], prefix: usize) -> Option<Self> {
         divisors().into_iter()
@@ -330,6 +323,21 @@ mod tests {
         assert!(!admits(bounds.clone()));
         bounds.frequencies.truncate(1);
         assert!(!admits(bounds));
+    }
+
+    #[test]
+    fn an_empty_ranking_still_requires_exactly_the_declared_valid_counts() {
+        let center = TextStatistics { documents: 0, length: 0, frequencies: vec![0, 0, 0] };
+        let witness = TextStability::centered(center.clone(), &[], usize::MAX);
+        assert!(witness.contains(&center));
+        let full = TextStatistics { documents: i128::MAX, length: i128::MAX, frequencies: vec![0, 1, i128::MAX] };
+        assert!(witness.contains(&full));
+        assert!(!witness.contains(&TextStatistics { frequencies: vec![0, 1], ..full.clone() }));
+        assert!(!witness.contains(&TextStatistics { frequencies: vec![0, 1, 0, 0], ..full.clone() }));
+        assert!(!witness.contains(&TextStatistics { frequencies: vec![0, 1, -1], ..full }));
+        assert!(!witness.contains(&TextStatistics { frequencies: vec![0, 0, 1], ..center }));
+        let empty = TextStatistics::default();
+        assert!(TextStability::centered(empty.clone(), &[], 0).contains(&empty));
     }
 
     #[test]

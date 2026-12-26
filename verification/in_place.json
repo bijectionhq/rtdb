@@ -93246,6 +93246,7 @@
         "rtdb_text::score::counts::TextBounds::least_documents": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::lowest_idf_counts": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::scoreable": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextBounds::uniform": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::accumulate": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::empty": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
@@ -93436,6 +93437,12 @@
           "file": "rust/crates/text/src/score/counts.rs",
           "find": "Self { documents, length, frequencies }",
           "replace": "Self { documents: length, length: documents, frequencies }"
+        },
+        "an_empty_rank_keeps_one_term": {
+          "function": "rtdb_text::score::counts::TextBounds::uniform",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "vec![all; terms]",
+          "replace": "vec![all; 1]"
         },
         "a_negation_is_ignored": {
           "function": "rtdb_text::query::expr::Expr::matches",

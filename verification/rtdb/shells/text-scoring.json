@@ -8,10 +8,15 @@
       }
     },
     {
+      "paths": ["rust/crates/text/src/score/counts.rs"],
+      "require": {
+        "the empty ranking includes the full count range for every term": "fn uniform\\(terms: usize, limits: \\(i128, i128\\)\\) -> Self \\{\\s*let all = CountBand \\{ min: limits\\.0, max: limits\\.1 \\};\\s*Self \\{ documents: all, length: all, frequencies: vec!\\[all; terms\\] \\}\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/text/src/score/stability.rs"],
       "require": {
-        "the empty ranking includes the full count range for every term": "fn unbounded\\(terms: usize\\) -> Self \\{\\s*let \\(min, max\\) = stability_step::every_count\\(\\);\\s*let all = CountBand \\{ min, max \\};\\s*Self \\{ documents: all, length: all, frequencies: vec!\\[all; terms\\] \\}\\s*\\}",
-        "the actual candidate count caps the prefix before any box is selected": "pub fn centered\\(center: TextStatistics, candidates: &\\[TextCandidate\\], prefix: usize\\) -> Self \\{\\s*let prefix = retained\\(prefix, candidates\\.len\\(\\)\\);\\s*let centers = can_center\\(center\\.documents, center\\.length, &center\\.frequencies\\);\\s*let bounds = match stability_step::boxing\\(candidates\\.len\\(\\), centers\\) \\{\\s*Boxing::Unbounded => Some\\(TextBounds::unbounded\\(center\\.frequencies\\.len\\(\\)\\)\\),\\s*Boxing::Narrowed => TextBounds::widest_proving\\(&center, candidates, prefix\\),\\s*Boxing::Exact => None,\\s*\\};\\s*Self \\{ center, bounds \\}\\s*\\}",
+        "the actual candidate count caps the prefix before any box is selected": "pub fn centered\\(center: TextStatistics, candidates: &\\[TextCandidate\\], prefix: usize\\) -> Self \\{\\s*let prefix = retained\\(prefix, candidates\\.len\\(\\)\\);\\s*let centers = can_center\\(center\\.documents, center\\.length, &center\\.frequencies\\);\\s*let bounds = match stability_step::boxing\\(candidates\\.len\\(\\), centers\\) \\{\\s*Boxing::Unbounded => Some\\(TextBounds::uniform\\(center\\.frequencies\\.len\\(\\), stability_step::every_count\\(\\)\\)\\),\\s*Boxing::Narrowed => TextBounds::widest_proving\\(&center, candidates, prefix\\),\\s*Boxing::Exact => None,\\s*\\};\\s*Self \\{ center, bounds \\}\\s*\\}",
         "the first proving box keeps the selected prefix and the supplied candidates": "fn widest_proving\\([^{}]+\\{\\s*divisors\\(\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|divisor\\| Self::centered_on\\(center, divisor\\)\\)\\s*\\.find\\(\\|bounds\\| bounds\\.proves_order\\(candidates, prefix\\)\\)\\s*\\}",
         "a weight uses the supplied count or zero when no documents are held": "fn term_idf\\(&self, frequency: i128\\) -> f64 \\{\\s*match self\\.idf_counts\\(frequency\\) \\{\\s*None => 0\\.0,\\s*Some\\(\\(documents, held\\)\\) => idf\\(documents, held\\),\\s*\\}\\s*\\}",
         "an exact center or all the live box checks decide witness reuse": "pub fn contains\\(&self, now: &TextStatistics\\) -> bool \\{\\s*match &self\\.bounds \\{\\s*None => self\\.center\\.exact_center\\(now\\),\\s*Some\\(bounds\\) => bounds\\.inside_box\\(\\s*now, self\\.center\\.frequencies\\.len\\(\\), bounds\\.average\\(\\)\\.contains\\(&now\\.average\\(\\)\\),\\s*\\),\\s*\\}\\s*\\}",
