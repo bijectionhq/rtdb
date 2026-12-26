@@ -16,10 +16,21 @@
     "proof::infix::infix": "rust/crates/sql-syntax/src/infix.rs",
     "proof::infix::level": "rust/crates/sql-syntax/src/infix.rs",
     "proof::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
+    "proof::infix_step::plan_operator": "rust/crates/sql/src/infix_step.rs",
     "proof::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
     "proof::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs"
   },
   "controls": {
+    "reverse_plan_comparison": {
+      "defect": "The bound comparison reverses the requested inclusive upper bound.",
+      "mutate": [{"file": "rust/crates/sql/src/infix_step.rs", "find": "BinaryOp::LtEq => Plan::LtEq,", "replace": "BinaryOp::LtEq => Plan::GtEq,"}],
+      "expect": [{"file": "rust/crates/sql/src/infix_step.rs", "function": "plan_operator", "category": "postcondition not satisfied"}]
+    },
+    "bind_special_as_concat": {
+      "defect": "JSON and regex operators reach an ordinary concatenation.",
+      "mutate": [{"file": "rust/crates/sql/src/infix_step.rs", "find": "BinaryOp::JsonPathText => return None,", "replace": "BinaryOp::JsonPathText => Plan::Concat,"}],
+      "expect": [{"file": "rust/crates/sql/src/infix_step.rs", "function": "plan_operator", "category": "postcondition not satisfied"}]
+    },
     "wrong_infix": {
       "defect": "Read a strict lower bound as inclusive.",
       "mutate": [

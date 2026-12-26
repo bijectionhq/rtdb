@@ -77050,6 +77050,7 @@
         "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
+        "rtdb_sql::infix_step::plan_operator": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::parse_step::allocate_param_step": "rust/crates/sql/src/parse_step.rs",
         "rtdb_sql::parse_step::cacheable_read_bytes_step": "rust/crates/sql/src/parse_step.rs",
         "rtdb_sql::parse_step::claim_param_count": "rust/crates/sql/src/parse_step.rs",
@@ -77380,6 +77381,18 @@
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "find": "matches!(count, Some(1) | Some(3))",
           "replace": "matches!(count, Some(1) | Some(2) | Some(3))"
+        },
+        "sql_infix_plan_comparison": {
+          "function": "rtdb_sql::infix_step::plan_operator",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "BinaryOp::LtEq => Plan::LtEq,",
+          "replace": "BinaryOp::LtEq => Plan::GtEq,"
+        },
+        "sql_infix_bind_special_as_concat": {
+          "function": "rtdb_sql::infix_step::plan_operator",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "BinaryOp::JsonPathText => return None,",
+          "replace": "BinaryOp::JsonPathText => Plan::Concat,"
         },
         "sql_infix_comparison": {
           "function": "rtdb_sql::infix_step::operator",

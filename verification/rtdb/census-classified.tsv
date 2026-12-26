@@ -27334,6 +27334,7 @@ rust/crates/sql/src/expression.rs	allocate_symbol	shell	thin SQL planner/AST she
 rust/crates/sql/src/expression.rs	arithmetic_operands	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	bare_scalar_name	shell	Maps bare spellings to builtins and passes catalog membership, quoting and path length to bare_name_ok
 rust/crates/sql/src/expression.rs	between	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	binary_operator	shell	Converts the absence of a direct plan_operator into the binder's grammar diagnostic.
 rust/crates/sql/src/expression.rs	bind_subquery	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	builtin	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

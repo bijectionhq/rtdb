@@ -1439,29 +1439,8 @@ fn field_access(expr: Expr, name: String) -> Expr {
 }
 
 pub(crate) fn binary_operator(operator: ast::BinaryOp) -> Result<BinaryOp> {
-    use ast::BinaryOp as A;
-    Ok(match operator {
-        A::Add => BinaryOp::Add,
-        A::Sub => BinaryOp::Subtract,
-        A::Mul => BinaryOp::Multiply,
-        A::Div => BinaryOp::Divide,
-        A::Mod => BinaryOp::Modulo,
-        A::Eq => BinaryOp::Eq,
-        A::NotEq => BinaryOp::NotEq,
-        A::Lt => BinaryOp::Lt,
-        A::LtEq => BinaryOp::LtEq,
-        A::Gt => BinaryOp::Gt,
-        A::GtEq => BinaryOp::GtEq,
-        A::And => BinaryOp::And,
-        A::Or => BinaryOp::Or,
-        A::Concat => BinaryOp::Concat,
-        A::BitAnd => BinaryOp::BitAnd,
-        A::BitOr => BinaryOp::BitOr,
-        A::BitXor => BinaryOp::BitXor,
-        A::ShiftLeft => BinaryOp::ShiftLeft,
-        A::ShiftRight => BinaryOp::ShiftRight,
-        other => return Err(grammar_rejected(format!("Binary operator {other:?}"))),
-    })
+    crate::infix_step::plan_operator(operator)
+        .ok_or_else(|| grammar_rejected(format!("Binary operator {operator:?}")))
 }
 
 fn aggregate_function(name: &str) -> Option<OrdinaryAggregate> {
