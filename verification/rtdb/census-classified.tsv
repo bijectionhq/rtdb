@@ -20361,6 +20361,8 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	settle_row_once	shel
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_installed	shell	hands every installed segment over; each release is owed first; open callees: owe_keeper_release (this file)
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_listed	shell	hands the listed segment over; its release is owed first; open callees: owe_keeper_release (this file)
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_segment	shell	owes the release and then hands the installed segment over; open callees: owe_keeper_release (this file)
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_key	shell	settles before and after the puncture under before_cut and is_gone, forwarding a failed cut to unless_family_gone
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	regions	shell	exhaustively maps each key home answer to its matching Regions variant
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decide_loss_holds	shell	LossHolds::decide decides; its record is written, or its refusal passed on; open callees: decide (this file), replace_loss_holds (this file)
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_holds	shell	takes the record of tagged_loss_holds
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	tagged_loss_holds	shell	one tagged read; LossHolds::decode decides what the bytes hold; open callees: decode (this file)
@@ -20375,6 +20377,8 @@ rust/crates/reclaim-ledger/src/receipt_seals.rs	keep	shell	one put of the unit; 
 rust/crates/reclaim-ledger/src/receipt_seals.rs	read	shell	reads one object; a missing one is None; open callees: read_object (unit-store/src/unit_store.rs)
 rust/crates/reclaim-ledger/src/receipt_seals.rs	record_restore	shell	keeps the receipt under its key
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore	shell	reads the receipt under its key
+rust/crates/reclaim-ledger/src/recovery.rs	bucket_name	shell	forwards the bucket name from RecoveryHistory unchanged
+rust/crates/reclaim-ledger/src/recovery.rs	read	shell	forwards the key to RecoveryHistory and preserves its optional bytes and error
 rust/crates/reclaim-ledger/src/recovery.rs	retire	shell	passes the call to the inner port; open callees: retire (reclaim-ledger/src/held_answers.rs)
 rust/crates/reclaim-ledger/src/recovery.rs	ship	shell	passes the call to the inner port
 rust/crates/reclaim-ledger/src/root_history.rs	cover	shell	coverage::cover decides; names its refusal

@@ -43187,6 +43187,7 @@
         "rtdb_reclaim_ledger::collection::key_sweep::unconfirmed": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::late_claim::step": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
         "rtdb_reclaim_ledger::collection::late_claim::told": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+        "rtdb_reclaim_ledger::collection::late_key::before_cut": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
         "rtdb_reclaim_ledger::collection::late_key::is_gone": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::on": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
@@ -43421,6 +43422,12 @@
           "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
           "find": "By::Writer => if ringed { Step::Destroy } else { Step::Release },",
           "replace": "By::Writer => Step::Release,"
+        },
+        "late_key_unsettled_as_done": {
+          "function": "rtdb_reclaim_ledger::collection::late_key::before_cut",
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "Regions::Absent | Regions::Behind => BeforeCut::Retry,",
+          "replace": "Regions::Absent | Regions::Behind => BeforeCut::Done,"
         },
         "late_key_is_gone_always_false": {
           "function": "rtdb_reclaim_ledger::collection::late_key::is_gone",

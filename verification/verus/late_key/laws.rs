@@ -1,4 +1,4 @@
-use crate::late_key::{self, gone, Cut, Regions};
+use crate::late_key::{self, gone, BeforeCut, Cut, Regions};
 use vstd::prelude::*;
 
 verus! {
@@ -70,6 +70,17 @@ fn a_destroyed_key_opens_nothing_again(
     ensures out ==> !opens(after, after.serving) && !opens(after, after.recovery),
 {
     late_key::is_gone(cut, regions)
+}
+
+/// The first settlement alone cannot discharge a live key, even if a later read would report a tombstone.
+fn a_live_key_needs_a_confirmed_cut(first: Regions, punctured: bool, second: Regions) -> (out: bool)
+    ensures out <==> first is Retired || (first is Live && punctured && (second is Live || second is Retired)),
+{
+    match late_key::before_cut(first) {
+        BeforeCut::Done => true,
+        BeforeCut::Retry => false,
+        BeforeCut::Puncture => punctured && late_key::is_gone(Cut::Object, second),
+    }
 }
 
 /// The tombstone and the family's end always count, so a repeated pass ends.

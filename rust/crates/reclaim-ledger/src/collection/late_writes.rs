@@ -10,7 +10,7 @@ use rtdb_value::error::{Anomaly, FaultKind, Kind, Result, UnavailableKind};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-use super::{Claim, CollectionRecords, DisposalSettled, late_claim::{self, By, Step, Told}, late_key::{Cut, Regions, is_gone}};
+use super::{Claim, CollectionRecords, DisposalSettled, late_claim::{self, By, Step, Told}, late_key::{BeforeCut, Cut, Regions, before_cut, is_gone}};
 
 /// How far the writes that landed after the last sweep are destroyed.
 #[derive(Debug)]
@@ -130,10 +130,10 @@ impl CollectionRecords<'_> {
 
     async fn destroy_late_key(&self, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
         let (keys, ring) = (self.store.keys(), seal.ring());
-        match regions(keys.settle(ring).await?) {
-            found if is_gone(Cut::Nothing, found) => return Ok(()),
-            Regions::Live | Regions::Retired => {}
-            Regions::Absent | Regions::Behind => return Err(unsettled(object)),
+        match before_cut(regions(keys.settle(ring).await?)) {
+            BeforeCut::Done => return Ok(()),
+            BeforeCut::Puncture => {}
+            BeforeCut::Retry => return Err(unsettled(object)),
         }
         if let Err(error) = self.store.puncture_object(object, seal).await {
             return self.unless_family_gone(ring, object, error).await;

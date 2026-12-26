@@ -55,9 +55,41 @@ pub(crate) fn is_gone(cut: Cut, regions: Regions) -> bool {
     }
 }
 
+/// What a pass may do before it cuts the leaves of a staged payload.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum BeforeCut {
+    Done,
+    Puncture,
+    Retry,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Done <==> gone(Cut::Nothing, regions),
+        out is Puncture <==> regions is Live,
+        out is Retry <==> regions is Absent || regions is Behind,
+))]
+pub(crate) fn before_cut(regions: Regions) -> BeforeCut {
+    match regions {
+        Regions::Retired => BeforeCut::Done,
+        Regions::Live => BeforeCut::Puncture,
+        Regions::Absent | Regions::Behind => BeforeCut::Retry,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_live_pair_allows_a_puncture() {
+        assert_eq!(before_cut(Regions::Live), BeforeCut::Puncture);
+        assert_eq!(before_cut(Regions::Retired), BeforeCut::Done);
+        assert_eq!(before_cut(Regions::Behind), BeforeCut::Retry);
+        assert_eq!(before_cut(Regions::Absent), BeforeCut::Retry);
+    }
 
     #[test]
     fn a_key_is_gone_only_with_its_tombstone_its_leaves_or_its_family() {

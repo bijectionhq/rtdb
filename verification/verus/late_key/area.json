@@ -10,7 +10,9 @@
     "proof::late_key::is_gone": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
     "proof::laws::a_destroyed_key_opens_nothing_again": "verification/verus/late_key/laws.rs",
     "proof::laws::a_tombstone_always_counts": "verification/verus/late_key/laws.rs",
-    "proof::laws::an_absent_keyring_never_counts": "verification/verus/late_key/laws.rs"
+    "proof::laws::an_absent_keyring_never_counts": "verification/verus/late_key/laws.rs",
+    "proof::late_key::before_cut": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+    "proof::laws::a_live_key_needs_a_confirmed_cut": "verification/verus/late_key/laws.rs"
   },
   "controls": {
     "an_absent_keyring_is_told_as_the_end": {
@@ -145,6 +147,57 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
           "function": "is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsettled_as_done": {
+      "defect": "An absent or lagging home discharges the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "Regions::Absent | Regions::Behind => BeforeCut::Retry,",
+          "replace": "Regions::Absent | Regions::Behind => BeforeCut::Done,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "function": "before_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsettled_as_live": {
+      "defect": "A lagging region permits puncture.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "Regions::Absent | Regions::Behind => BeforeCut::Retry,",
+          "replace": "Regions::Absent | Regions::Behind => BeforeCut::Puncture,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "function": "before_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_without_confirmation": {
+      "defect": "A successful puncture in one region suffices.",
+      "mutate": [
+        {
+          "file": "verification/verus/late_key/laws.rs",
+          "find": "punctured && late_key::is_gone(Cut::Object, second)",
+          "replace": "punctured"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/late_key/laws.rs",
+          "function": "a_live_key_needs_a_confirmed_cut",
           "category": "postcondition not satisfied"
         }
       ]
