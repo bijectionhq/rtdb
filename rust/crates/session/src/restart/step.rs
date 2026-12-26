@@ -94,3 +94,39 @@ pub(super) fn next(held: Restarted, loss: Loss, snapshot: Snapshot) -> Next {
         (Snapshot::Renewed, Loss::Other) => Next::Fail,
     }
 }
+
+/// A held read can only retry against the very same snapshot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Kept) == held, (out is Renewed) == !held,
+))]
+pub(crate) fn snapshot_for(held: bool) -> Snapshot {
+    if held { Snapshot::Kept } else { Snapshot::Renewed }
+}
+
+/// After delivery a key still needed on the newest root is a file failure.
+/// A stopped transaction has already lost its read irrespective of the reported error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (snapshot is Kept && (stopped || loss is Missing || (loss is Erased && !key_lost))),
+))]
+pub(super) fn needs_transaction(snapshot: Snapshot, stopped: bool, loss: Loss, key_lost: bool) -> bool {
+    matches!(snapshot, Snapshot::Kept) && (stopped || match loss {
+        Loss::Missing => true,
+        Loss::Erased => !key_lost,
+        Loss::Damaged | Loss::Other => false,
+    })
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stopped_work_and_a_key_still_needed_after_delivery_have_distinct_outcomes() {
+        let kept = snapshot_for(true);
+        assert!(needs_transaction(kept, false, Loss::Missing, false));
+        assert!(needs_transaction(kept, false, Loss::Erased, false));
+        assert!(!needs_transaction(kept, false, Loss::Erased, true));
+        assert!(needs_transaction(kept, true, Loss::Erased, true));
+        assert!(!needs_transaction(snapshot_for(false), true, Loss::Missing, false));
+    }
+}

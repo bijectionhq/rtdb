@@ -45125,7 +45125,9 @@
         "rtdb_session::node_runtime::registry::lease_step::released": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::portable::floor_step::floor_named": "rust/crates/session/src/portable/floor_step.rs",
         "rtdb_session::portable::floor_step::lets_go": "rust/crates/session/src/portable/floor_step.rs",
+        "rtdb_session::restart::step::needs_transaction": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::next": "rust/crates/session/src/restart/step.rs",
+        "rtdb_session::restart::step::snapshot_for": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::told_step::told": "rust/crates/session/src/restart/told_step.rs",
         "rtdb_session::session::commit_result::CommitResult::committed": "rust/crates/session/src/session/commit_result.rs",
         "rtdb_session::session::option_update::OptionUpdate::apply": "rust/crates/session/src/session/option_update.rs",
@@ -45990,6 +45992,18 @@
           "file": "rust/crates/session/src/settings/timeout_step.rs",
           "find": "if nanos % 1_000 == 0 { whole } else { whole + 1 }",
           "replace": "whole"
+        },
+        "session_snapshot_for_boundary": {
+          "function": "rtdb_session::restart::step::snapshot_for",
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "if held { Snapshot::Kept }",
+          "replace": "if !held { Snapshot::Kept }"
+        },
+        "session_needs_transaction_boundary": {
+          "function": "rtdb_session::restart::step::needs_transaction",
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "Loss::Erased => !key_lost,",
+          "replace": "Loss::Erased => true,"
         }
       }
     },

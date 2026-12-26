@@ -127,13 +127,14 @@ impl HeldWatch {
     pub fn holds(&self) -> bool { self.held().is_some() }
 
     /// What another attempt of a statement would read from.
-    pub fn snapshot(&self) -> Snapshot { if self.holds() { Snapshot::Kept } else { Snapshot::Renewed } }
+    pub fn snapshot(&self) -> Snapshot { crate::restart::snapshot_for(self.holds()) }
 
     /// The error that a statement of the session failed with, as its client is told it. One that failed because the snapshot
     /// of its open transaction is not to be read any more asks for a new transaction.
     pub fn of_transaction(&self, error: Anomaly) -> Anomaly {
-        if !self.holds() || !(self.watched.lock().stopped || crate::restart::overtaken(&error)) { return error; }
-        crate::restart::superseded().with_context("cause", error.diagnostic_code().into())
+        let snapshot = self.snapshot();
+        let stopped = snapshot == Snapshot::Kept && self.watched.lock().stopped;
+        snapshot.told_after(error, stopped)
     }
 
     /// Judges the transaction's read if that is due. An error says that the transaction must let it go now.

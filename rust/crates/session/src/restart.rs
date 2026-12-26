@@ -22,6 +22,7 @@ mod step;
 mod told_step;
 
 pub use step::Snapshot;
+pub(crate) use step::snapshot_for;
 use step::{Loss, Next, Restarted, next};
 use told_step::{Newest, Told, told};
 
@@ -49,21 +50,16 @@ fn loss(error: &Anomaly) -> Loss {
     }
 }
 
-/// Whether `error` says that the snapshot of a read is not to be read any more. A lost key says so only before part of the
-/// answer was delivered: [`loss_judged_by`] leaves it where the newest root needs the key too.
-pub(crate) fn overtaken(error: &Anomaly) -> bool {
-    match loss(error) {
-        Loss::Missing => true,
-        Loss::Erased => !matches!(error.kind, Kind::Fault(FaultKind::KeyLost)),
-        Loss::Damaged | Loss::Other => false,
-    }
-}
-
 impl Snapshot {
     /// `error` of a read from this snapshot, as its client is told it. Where the snapshot belongs to an open transaction and
     /// is not to be read any more, the client is asked for a new transaction.
     pub fn told(self, error: Anomaly) -> Anomaly {
-        if self == Self::Renewed || !overtaken(&error) { return error; }
+        self.told_after(error, false)
+    }
+
+    pub(crate) fn told_after(self, error: Anomaly, stopped: bool) -> Anomaly {
+        let key_lost = matches!(error.kind, Kind::Fault(FaultKind::KeyLost));
+        if !step::needs_transaction(self, stopped, loss(&error), key_lost) { return error; }
         superseded().with_context("cause", error.diagnostic_code().into())
     }
 }

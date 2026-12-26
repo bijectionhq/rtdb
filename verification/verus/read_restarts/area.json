@@ -1,7 +1,8 @@
 {
   "summary": "What a read does after an attempt lost a file: it restarts on the newest root, refuses once its restarts are spent, or fails with the attempt's error. A read of a snapshot that its transaction keeps never restarts. The native, the Postgres and the Flight query paths count through it. Premise: the kind of an error says what was lost.",
   "caller_sources": [
-    "rust/crates/session/src/restart.rs"
+    "rust/crates/session/src/restart.rs",
+    "rust/crates/session/src/capture.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -10,7 +11,9 @@
     "proof::step::next": "rust/crates/session/src/restart/step.rs",
     "proof::laws::a_read_restarts_four_times_at_most": "verification/verus/read_restarts/laws.rs",
     "proof::laws::another_failure_is_told_at_once": "verification/verus/read_restarts/laws.rs",
-    "proof::laws::a_kept_snapshot_is_read_once": "verification/verus/read_restarts/laws.rs"
+    "proof::laws::a_kept_snapshot_is_read_once": "verification/verus/read_restarts/laws.rs",
+    "proof::step::snapshot_for": "rust/crates/session/src/restart/step.rs",
+    "proof::step::needs_transaction": "rust/crates/session/src/restart/step.rs"
   },
   "controls": {
     "another_failure_is_treated_as_an_erase": {
@@ -128,6 +131,40 @@
         {
           "file": "rust/crates/session/src/restart/step.rs",
           "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_for_reversed": {
+      "defect": "A held transaction renews its snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "if held { Snapshot::Kept }",
+          "replace": "if !held { Snapshot::Kept }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "function": "snapshot_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "needs_transaction_reversed": {
+      "defect": "A lost key still needed after delivery causes a transaction retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "Loss::Erased => !key_lost,",
+          "replace": "Loss::Erased => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "function": "needs_transaction",
           "category": "postcondition not satisfied"
         }
       ]
