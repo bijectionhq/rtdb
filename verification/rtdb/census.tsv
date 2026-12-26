@@ -477,8 +477,8 @@ rust/crates/cell-records/src/fences/census.rs	rust/crates/cell-records	kernel+te
 rust/crates/cell-records/src/fences/census/census_step.rs	rust/crates/cell-records	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w15_c05_steps
 rust/crates/cell-records/src/fences/disposal_step.rs	rust/crates/cell-records	kernel	4	1	0	0	0	0	0	0	0	3	1	0	census_disposal
 rust/crates/cell-records/src/fences/fences_step.rs	rust/crates/cell-records	kernel	21	15	0	0	0	0	0	0	0	6	15	0	w11_cchb_steps
-rust/crates/cell-records/src/fences/mark_step.rs	rust/crates/cell-records	kernel	6	3	0	0	0	0	0	0	0	3	3	0	fence_marks
-rust/crates/cell-records/src/fences/rebuild.rs	rust/crates/cell-records	kernel	15	0	0	0	0	9	0	4	0	2	0	0	-
+rust/crates/cell-records/src/fences/mark_step.rs	rust/crates/cell-records	kernel+test	12	7	0	0	0	0	0	0	2	3	7	0	fence_marks
+rust/crates/cell-records/src/fences/rebuild.rs	rust/crates/cell-records	kernel	15	0	0	0	0	3	0	10	0	2	0	0	-
 rust/crates/cell-records/src/fences/set_aside.rs	rust/crates/cell-records	kernel	6	3	0	0	0	0	0	0	0	3	3	0	set_aside
 rust/crates/cell-records/src/fences/step.rs	rust/crates/cell-records	kernel+test	7	2	0	0	0	0	0	0	2	3	2	0	fence_step
 rust/crates/cell-records/src/floor_evidence.rs	rust/crates/cell-records	kernel	4	0	0	0	0	2	0	1	0	1	0	0	-

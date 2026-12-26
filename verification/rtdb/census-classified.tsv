@@ -3408,10 +3408,16 @@ rust/crates/cell-records/src/fences/census.rs	record_frozen	shell	disposing deci
 rust/crates/cell-records/src/fences/census.rs	settle_disposal	shell	disposing decides through advance_disposal; keeps the receipt
 rust/crates/cell-records/src/fences/census.rs	stage	shell	names_epoch decides over the frozen epoch; names the stage of each disposal
 rust/crates/cell-records/src/fences/census.rs	take_prefix	shell	puts the prefix of a take together
+rust/crates/cell-records/src/fences/rebuild.rs	begin_rebuild	shell	start_rebuild settles the mark before the returned stage is wrapped with its tag or lineage
 rust/crates/cell-records/src/fences/rebuild.rs	enroll	shell	passes the enrollment and the rebuild to the directory; open callees: create (cell-records/src/fences.rs)
+rust/crates/cell-records/src/fences/rebuild.rs	mark	shell	projects the stored rebuild stage and UUID to the matching Mark variant
 rust/crates/cell-records/src/fences/rebuild.rs	prepare_directory	shell	require_rebuild decides between the read and the clearing of the preceding directory; open callees: preceding_directory_entries (cell-records/src/fences.rs), require_rebuild (this file), clear_preceding_directory (cell-records/src/fences.rs)
 rust/crates/cell-records/src/fences/rebuild.rs	publish	shell	publishes the lineage, settles the installation and completes the rebuild, in that order; open callees: publish_rebuilt (cell-records/src/fences.rs), settle_installation (cell-records/src/fences.rs), complete_rebuild (this file)
+rust/crates/cell-records/src/fences/rebuild.rs	rebuild_began	shell	reads the mark once and passes its stage and the requested identity to began
+rust/crates/cell-records/src/fences/rebuild.rs	require_available	shell	usable decides whether the observed mark permits returning the register tag
+rust/crates/cell-records/src/fences/rebuild.rs	require_known	shell	rebuilt judges the standing and recovered store epochs before marking
 rust/crates/cell-records/src/fences/rebuild.rs	stamp	shell	reads the underlying rebuild stamp
+rust/crates/cell-records/src/fences/rebuild.rs	start_rebuild	shell	change applies the marking ruling and translates the refused or missing mark to unavailability
 rust/crates/cell-records/src/floor_evidence.rs	floor_unavailable	shell	constructs SEAL_UNAVAILABLE for missing floor evidence
 rust/crates/cell-records/src/grant_roots.rs	activate_signer	shell	TrustRootAdmin::activate_signer decides
 rust/crates/cell-records/src/grant_roots.rs	apply	shell	TrustRootAdmin::apply decides

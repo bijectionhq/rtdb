@@ -85,3 +85,65 @@ pub(super) fn marking(held: Option<Mark>, rebuild: u128) -> Ruling<u128, OtherRe
 pub(super) fn usable(held: Option<Mark>) -> bool {
     !matches!(held, Some(Mark::Draining(_)))
 }
+
+/// A repeat can resume either stage, but never a different rebuild of this lineage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> held == Some(Mark::Draining(rebuild)) || held == Some(Mark::Published(rebuild)),
+))]
+pub(super) fn began(held: Option<Mark>, rebuild: u128) -> bool {
+    match held {
+        Some(Mark::Draining(active)) => active == rebuild,
+        Some(Mark::Published(prior)) => prior == rebuild,
+        None => false,
+    }
+}
+
+/// The rebuilds that still block use of a lineage are the ones to report.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (held matches Some(Mark::Draining(_))),
+    out matches Some(active) ==> held == Some(Mark::Draining(active)),
+))]
+pub(super) fn open_rebuild(held: Option<Mark>) -> Option<u128> {
+    match held {
+        Some(Mark::Draining(active)) => Some(active),
+        Some(Mark::Published(_)) | None => None,
+    }
+}
+
+/// A page with missing or unreadable names could omit a draining lineage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> unreadable == 0 && !missing_names))]
+pub(super) fn complete_names(unreadable: u64, missing_names: bool) -> bool {
+    unreadable == 0 && !missing_names
+}
+
+/// A published mark settles a lost reply only for the exact rebuild and issued stamp.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> published == rebuild && same_lineage))]
+pub(super) fn confirms_publication(published: u128, rebuild: u128, same_lineage: bool) -> bool {
+    published == rebuild && same_lineage
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_drain_still_blocks_the_lineage_and_both_stages_repeat_by_identity() {
+        let id = u128::MAX;
+        for held in [None, Some(Mark::Draining(id)), Some(Mark::Published(id))] {
+            assert_eq!(began(held, id), held.is_some());
+            assert!(!began(held, id - 1));
+            assert_eq!(open_rebuild(held).is_none(), usable(held));
+        }
+        assert_eq!(open_rebuild(Some(Mark::Draining(id))), Some(id));
+        assert!(complete_names(0, false));
+        assert!(!complete_names(1, false));
+        assert!(!complete_names(0, true));
+    }
+
+    #[test]
+    fn neither_the_rebuild_nor_its_stamp_alone_settles_publication() {
+        assert!(confirms_publication(7, 7, true));
+        assert!(!confirms_publication(7, 8, true));
+        assert!(!confirms_publication(7, 7, false));
+    }
+}

@@ -11,7 +11,8 @@ use uuid::Uuid;
 
 use super::{
     FenceEnrollment, FenceEnrollments, FenceLineages, HeldFenceLineage, change, hex_bytes, parse_namespace, read_error,
-    mark_step::{Mark, OtherRebuild, marking, usable}, registers_unavailable, step, write_error,
+    mark_step::{Mark, OtherRebuild, began, complete_names, confirms_publication, marking, open_rebuild, usable},
+    registers_unavailable, step, write_error,
 };
 
 const REBUILD_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
@@ -87,9 +88,8 @@ impl FenceLineages {
     /// Whether `rebuild` marked or published this lineage before, so that a repeat of it only goes on.
     pub async fn rebuild_began(&self, namespace: FenceNamespace, rebuild: Uuid) -> Result<bool> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
-        Ok(self.rebuilds.read(&key).await.map_err(read_error)?.is_some_and(|held| match held.value {
-            RebuildStatus::Draining { rebuild: known } | RebuildStatus::Published { rebuild: known, .. } => known == rebuild,
-        }))
+        let held = self.rebuilds.read(&key).await.map_err(read_error)?;
+        Ok(began(held.map(|row| row.value.mark()), rebuild.as_u128()))
     }
 
     /// Refuses a rebuild that would have no lineage to end with: none stands, and the ledgers gave none. Its mark would
@@ -112,11 +112,12 @@ impl FenceLineages {
         let mut cursor = None;
         loop {
             let page = self.rebuilds.list_children(&prefix, ChildRequest { limit: REBUILD_PAGE, cursor }).await.map_err(read_error)?;
-            if page.unreadable != 0 || page.missing_names { return Err(registers_unavailable()); }
+            if !complete_names(page.unreadable, page.missing_names) { return Err(registers_unavailable()); }
             // The family also keeps the censuses and the cursor of the disposal index, which no lineage names.
             for key in page.keys.iter().filter(|key| key.as_str().strip_prefix(prefix.as_str()).and_then(parse_namespace).is_some()) {
-                if let Some(Tagged { value: RebuildStatus::Draining { rebuild }, .. }) = self.rebuilds.read(key).await.map_err(read_error)? {
-                    open.insert(rebuild);
+                let held = self.rebuilds.read(key).await.map_err(read_error)?;
+                if let Some(active) = open_rebuild(held.map(|row| row.value.mark())) {
+                    open.insert(Uuid::from_u128(active));
                 }
             }
             cursor = match page.tail {
@@ -159,12 +160,12 @@ impl FenceLineages {
             Ok(CasOutcome::Conflict) => registers_unavailable(),
             Err(error) => write_error(error),
         };
-        match self.rebuilds.read(&key).await {
-            Ok(Some(Tagged { value: RebuildStatus::Published { rebuild: prior, lineage }, .. }))
-                if prior == rebuild && lineage.clone().stamp().is_ok_and(|known| &known == stamp) => Ok(()),
-            // A write without an answer stays without one, whatever this read says.
-            Ok(_) | Err(_) => Err(refused),
+        if let Ok(Some(Tagged { value: RebuildStatus::Published { rebuild: prior, lineage }, .. })) = self.rebuilds.read(&key).await {
+            let same_lineage = lineage.stamp().is_ok_and(|known| &known == stamp);
+            if confirms_publication(prior.as_u128(), rebuild.as_u128(), same_lineage) { return Ok(()); }
         }
+        // A write without an answer stays without one unless the read confirms it.
+        Err(refused)
     }
 
     async fn require_rebuild(&self, namespace: FenceNamespace, drain_tag: &Tag) -> Result<()> {

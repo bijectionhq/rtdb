@@ -26,4 +26,25 @@ fn a_published_rebuild_is_over(rebuild: u128) {
     assert(open);
 }
 
+/// FENCE-MARKS-4: precisely the repeats that already began keep the mark.
+fn began_iff_kept(held: Option<Mark>, rebuild: u128) {
+    let seen = began(held, rebuild);
+    let ruling = marking(held, rebuild);
+    assert(seen <==> ruling is Keep);
+}
+
+/// FENCE-MARKS-5: a readable mark needs no report precisely when it admits use.
+fn reported_iff_blocked(held: Option<Mark>) {
+    let active = open_rebuild(held);
+    let allowed = usable(held);
+    assert(allowed <==> active is None);
+}
+
+/// FENCE-MARKS-6: confirmation implies that a retry of the offer keeps the published mark.
+fn confirmed_repeats_keep_the_mark(published: u128, rebuild: u128, same_lineage: bool) {
+    let confirmed = confirms_publication(published, rebuild, same_lineage);
+    let ruling = marking(Some(Mark::Published(published)), rebuild);
+    assert(confirmed <==> same_lineage && ruling is Keep);
+}
+
 }

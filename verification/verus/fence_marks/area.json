@@ -1,5 +1,5 @@
 {
-  "summary": "Which lineage of a fence may follow the one that stands, and which rebuild may mark it.",
+  "summary": "Which lineage of a fence may follow the one that stands, and which rebuild marks, blocks and publishes it.",
   "caller_sources": [
     "rust/crates/cell-records/src/fences.rs",
     "rust/crates/cell-records/src/fences/rebuild.rs"
@@ -15,11 +15,86 @@
     "proof::mark_step::swapping": "rust/crates/cell-records/src/fences/mark_step.rs",
     "proof::mark_step::marking": "rust/crates/cell-records/src/fences/mark_step.rs",
     "proof::mark_step::usable": "rust/crates/cell-records/src/fences/mark_step.rs",
+    "proof::mark_step::began": "rust/crates/cell-records/src/fences/mark_step.rs",
+    "proof::mark_step::open_rebuild": "rust/crates/cell-records/src/fences/mark_step.rs",
+    "proof::mark_step::complete_names": "rust/crates/cell-records/src/fences/mark_step.rs",
+    "proof::mark_step::confirms_publication": "rust/crates/cell-records/src/fences/mark_step.rs",
     "proof::laws::a_sealed_ledger_never_returns": "verification/verus/fence_marks/laws.rs",
     "proof::laws::one_rebuild_drains": "verification/verus/fence_marks/laws.rs",
-    "proof::laws::a_published_rebuild_is_over": "verification/verus/fence_marks/laws.rs"
+    "proof::laws::a_published_rebuild_is_over": "verification/verus/fence_marks/laws.rs",
+    "proof::laws::began_iff_kept": "verification/verus/fence_marks/laws.rs",
+    "proof::laws::reported_iff_blocked": "verification/verus/fence_marks/laws.rs",
+    "proof::laws::confirmed_repeats_keep_the_mark": "verification/verus/fence_marks/laws.rs"
   },
   "controls": {
+    "another_publication_skips_admission": {
+      "defect": "A published rebuild lets another identity skip its admission check.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "find": "Some(Mark::Published(prior)) => prior == rebuild,",
+          "replace": "Some(Mark::Published(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "function": "began",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drain_is_absent_from_the_report": {
+      "defect": "A drain still prevents use but disappears from the open rebuild report.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "find": "Some(Mark::Draining(active)) => Some(active),",
+          "replace": "Some(Mark::Draining(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "function": "open_rebuild",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_name_hides_a_drain": {
+      "defect": "A listing with missing names counts as a complete report of open rebuilds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "find": "    unreadable == 0 && !missing_names\n",
+          "replace": "    unreadable == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "function": "complete_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_different_stamp_confirms_publication": {
+      "defect": "An unanswered write is counted as published with a different stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "find": "    published == rebuild && same_lineage\n",
+          "replace": "    published == rebuild\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/mark_step.rs",
+          "function": "confirms_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_sealed_ledger_returns": {
       "defect": "An operator switches back to a ledger that was sealed, and its old marks count again.",
       "mutate": [
