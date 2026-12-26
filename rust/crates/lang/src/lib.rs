@@ -92,6 +92,8 @@ pub mod series;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_members;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod string_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod temporal_step;

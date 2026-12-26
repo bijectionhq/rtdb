@@ -1,5 +1,7 @@
 //! Composition of the production steps at the boundaries of a fold.
 
+use crate::{batches_step, delivery_step, evidence_step, write_step};
+use crate::series_members::{CalendarStep, Direction, calendar_result, growth_slots};
 use vstd::prelude::*;
 
 verus! {
@@ -37,9 +39,26 @@ proof fn signed_decimal_limits()
 {
 }
 
+proof fn an_inclusive_endpoint_is_emitted_once(
+    way: Direction, end: (i64, i64), emitted: usize, first: CalendarStep, next: CalendarStep,
+)
+    requires
+        emitted < 0x7fff_ffff,
+        calendar_result(way, end, end, true, emitted, false, first),
+        calendar_result(way, end, end, true, (emitted + 1) as usize, true, next),
+    ensures
+        first == (CalendarStep::Emit { count: (emitted + 1) as usize, last: true }),
+        next is Done,
+{
+}
 
-
-
+proof fn growth_fits_the_remaining_slots(used: usize)
+    requires used < 0x7fff_ffff,
+    ensures
+        0 < growth_slots(used) <= 0x7fff_ffff - used,
+        used >= 0x4000_0000 ==> used + growth_slots(used) == 0x7fff_ffff,
+{
+}
 
 proof fn retirement_only_admits_kept_evidence(at: u64, through: u64)
     requires at <= through,

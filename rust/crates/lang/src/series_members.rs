@@ -55,13 +55,31 @@ pub(crate) enum CalendarStep {
     Emit { count: usize, last: bool },
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(crate) open spec fn calendar_result(
+    way: Direction, at: (i64, i64), end: (i64, i64), inclusive: bool, emitted: usize, finished: bool, out: CalendarStep,
+) -> bool {
+    &&& (out is Done) <==> (finished || !((inclusive && at == end)
+        || (if way is Ascending { before(at, end) } else { before(end, at) })))
+    &&& (out is TooMany) <==> (!(out is Done) && emitted >= 0x7fff_ffff)
+    &&& out matches CalendarStep::Emit { count, last } ==> (count == emitted + 1
+        && count <= 0x7fff_ffff && last == (at == end))
+}
+
+pub(crate) open spec fn growth_slots(used: usize) -> int {
+    if used >= 0x7fff_ffff { 0 }
+    else if used < 16 { 16 }
+    else if 2 * used <= 0x7fff_ffff { used as int }
+    else { 0x7fff_ffff - used }
+}
+
+}
+
 /// An exhausted series stops before the count check, including at the exact item limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Done <==> (finished || !((inclusive && at == end)
-        || (if way is Ascending { before(at, end) } else { before(end, at) }))),
-    out is TooMany <==> (!(out is Done) && emitted >= 0x7fff_ffff),
-    out matches CalendarStep::Emit { count, last } ==> count == emitted + 1
-        && count <= 0x7fff_ffff && last == (at == end),
+    calendar_result(way, at, end, inclusive, emitted, finished, out),
 ))]
 pub(crate) fn calendar_step(
     way: Direction, at: (i64, i64), end: (i64, i64), inclusive: bool, emitted: usize, finished: bool,
@@ -74,10 +92,8 @@ pub(crate) fn calendar_step(
 
 /// At a full buffer, double capacity with a minimum increment of sixteen, capped by the list limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    used >= 0x7fff_ffff ==> out == 0,
+    out == growth_slots(used),
     used < 0x7fff_ffff ==> 0 < out && used + out <= 0x7fff_ffff,
-    used < 0x7fff_ffff ==> out == if used < 16 { 16 }
-        else if 2 * used <= 0x7fff_ffff { used } else { 0x7fff_ffff - used },
 ))]
 pub(crate) fn growth(used: usize) -> usize {
     if used >= MAX_ITEMS { return 0; }

@@ -12,8 +12,9 @@ use rtdb_value::{
 };
 
 use crate::date_shift::{series_point, series_ticks, series_unit};
+use crate::series_step::{self, ZoneChoice};
 use crate::{EvalContext, errors::{self, overflow}, series_members::{
-    CalendarStep, ClockStep, Direction, Uncounted, calendar_step, clock_step, direction, growth,
+    CalendarStep, ClockStep, Direction, Uncounted, calendar_step, clock_step, direction,
 }};
 
 fn mismatch() -> Anomaly {
@@ -71,10 +72,8 @@ fn series_type(
 fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<ScalarType> {
     use ScalarType as S;
 
-    if [start, end, stride]
-        .into_iter()
-        .all(|ty| matches!(ty, S::I8 | S::I16 | S::I32 | S::I64))
-    {
+    let signed = |ty: &S| matches!(ty, S::I8 | S::I16 | S::I32 | S::I64);
+    if series_step::signed_series(signed(start), signed(end), signed(stride)) {
         return Ok(S::I64);
     }
     let stride_unit = match stride {
@@ -107,15 +106,12 @@ fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<
     else {
         return Err(mismatch());
     };
-    if start_zone.is_some() != end_zone.is_some() {
-        return Err(mismatch());
-    }
-    let unit = series_unit(*start_unit, *end_unit, stride_unit);
-    let timezone = if start_zone == end_zone {
-        start_zone.clone()
-    } else {
-        Some("UTC".into())
+    let timezone = match series_step::series_zone(start_zone.is_some(), end_zone.is_some(), start_zone == end_zone) {
+        ZoneChoice::Incompatible => return Err(mismatch()),
+        ZoneChoice::Utc => Some("UTC".into()),
+        ZoneChoice::Keep => start_zone.clone(),
     };
+    let unit = series_unit(*start_unit, *end_unit, stride_unit);
     Ok(S::Timestamp { unit, timezone })
 }
 
@@ -228,7 +224,7 @@ impl Stride {
             Value::IntervalDayTime { days, milliseconds } => Self {
                 months: 0,
                 days,
-                nanos: i64::from(milliseconds) * 1_000_000,
+                nanos: series_step::millis_to_nanos(milliseconds),
             },
             Value::IntervalMonthDayMicro {
                 months,
@@ -312,7 +308,7 @@ impl TemporalSeries {
                 let value = series_ticks(*current, *unit).ok_or_else(overflow)?;
                 if !last {
                     let second = current.0;
-                    let stepped = if stride.months != 0 || stride.days != 0 {
+                    let stepped = if series_step::move_calendar(stride.months, stride.days) {
                         zone.unwrap_or_else(ZoneId::utc).moved(second, i64::from(stride.months), i64::from(stride.days))?
                     } else {
                         second
@@ -347,17 +343,12 @@ pub(crate) fn materialize(arguments: &[Value], context: &EvalContext<'_>) -> Res
     match prepare(arguments, context.allocation)? {
         Series::Null => return Ok(Value::Null),
         Series::Integer(series) => {
-            context.reserve(
-                series
-                    .row_count()
-                    .checked_mul(size_of::<Value>())
-                    .ok_or_else(overflow)?,
-            )?;
+            context.reserve(series_step::reservation_bytes(series.row_count(), size_of::<Value>()).ok_or_else(overflow)?)?;
             values
                 .try_reserve_exact(series.row_count())
                 .map_err(|_| overflow())?;
             for index in 0..series.row_count() {
-                if index % 1024 == 0 {
+                if series_step::check_due(index) {
                     context.check_cancelled()?;
                 }
                 values.push(Value::I64(series.at(index)));
@@ -365,18 +356,14 @@ pub(crate) fn materialize(arguments: &[Value], context: &EvalContext<'_>) -> Res
         }
         Series::Temporal(mut series) => {
             while let Some(value) = series.next_value(context.allocation)? {
-                if values.len() == values.capacity() {
-                    let additional = growth(values.len());
-                    context.reserve(
-                        additional
-                            .checked_mul(size_of::<Value>())
-                            .ok_or_else(overflow)?,
-                    )?;
+                let additional = series_step::additional_slots(values.len(), values.capacity());
+                if additional != 0 {
+                    context.reserve(series_step::reservation_bytes(additional, size_of::<Value>()).ok_or_else(overflow)?)?;
                     values
                         .try_reserve_exact(additional)
                         .map_err(|_| overflow())?;
                 }
-                if values.len() % 1024 == 0 {
+                if series_step::check_due(values.len()) {
                     context.check_cancelled()?;
                 }
                 values.push(value);

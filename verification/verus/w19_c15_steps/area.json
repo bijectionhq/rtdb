@@ -48,17 +48,17 @@
     "proof::delivery_step::complete_header": "rust/crates/database/src/delivery_step.rs",
     "proof::delivery_step::clock_changed": "rust/crates/database/src/delivery_step.rs",
     "proof::series_step::signed_series": "rust/crates/lang/src/series_step.rs",
-    "proof::series_step::zones_compatible": "rust/crates/lang/src/series_step.rs",
-    "proof::series_step::finer": "rust/crates/lang/src/series_step.rs",
-    "proof::series_step::leading_part": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::series_zone": "rust/crates/lang/src/series_step.rs",
+    "proof::date_shift::series_unit": "rust/crates/lang/src/date_shift.rs",
+    "proof::series_members::direction": "rust/crates/lang/src/series_members.rs",
     "proof::series_step::millis_to_nanos": "rust/crates/lang/src/series_step.rs",
-    "proof::series_step::stop": "rust/crates/lang/src/series_step.rs",
-    "proof::series_step::next_count": "rust/crates/lang/src/series_step.rs",
+    "proof::series_members::calendar_step": "rust/crates/lang/src/series_members.rs",
     "proof::series_step::move_calendar": "rust/crates/lang/src/series_step.rs",
     "proof::series_step::check_due": "rust/crates/lang/src/series_step.rs",
-    "proof::series_step::growth": "rust/crates/lang/src/series_step.rs",
-    "proof::series_step::valid_index": "rust/crates/lang/src/series_step.rs",
-    "proof::series_step::needs_growth": "rust/crates/lang/src/series_step.rs",
+    "proof::series_members::growth": "rust/crates/lang/src/series_members.rs",
+    "proof::places::element_index": "rust/crates/lang/src/places.rs",
+    "proof::series_step::additional_slots": "rust/crates/lang/src/series_step.rs",
+    "proof::series_step::reservation_bytes": "rust/crates/lang/src/series_step.rs",
     "proof::evidence_step::retired_only": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::evidence_step::retirement_due": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::evidence_step::covers": "rust/crates/deploy/src/providers/evidence_step.rs",
@@ -608,6 +608,97 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w19_c15_series_signed_stride": {
+      "defect": "Admit an integer series with a noninteger stride.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "find": "    start_signed && end_signed && stride_signed\n",
+        "replace": "    start_signed && end_signed\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "function": "signed_series",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c15_series_distinct_zones": {
+      "defect": "Keep the start zone when the endpoints have distinct named zones.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "find": "else if start_zoned && !same { ZoneChoice::Utc }",
+        "replace": "else if start_zoned && !same { ZoneChoice::Keep }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "function": "series_zone",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c15_series_milliseconds": {
+      "defect": "Convert milliseconds to microseconds in the nanosecond field.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "find": "millis as i64 * 1_000_000",
+        "replace": "millis as i64 * 1_000"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "function": "millis_to_nanos",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c15_series_calendar": {
+      "defect": "Skip a calendar move when only days or only months are present.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "find": "    months != 0 || days != 0\n",
+        "replace": "    months != 0 && days != 0\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "function": "move_calendar",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c15_series_cancellation": {
+      "defect": "Skip every other cancellation poll.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "find": "    appended % 1024 == 0\n",
+        "replace": "    appended % 2048 == 0\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "function": "check_due",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c15_series_full_list": {
+      "defect": "Request additional slots only when space remains.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "find": "if used == capacity { growth(used) }",
+        "replace": "if used != capacity { growth(used) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "function": "additional_slots",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w19_c15_series_charge": {
+      "defect": "Reserve only one byte per slot and miss multiplication overflow.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "find": "slots.checked_mul(width)",
+        "replace": "Some(slots)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_step.rs",
+        "function": "reservation_bytes",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w19_c15_evidence_retired_only": {
       "defect": "Permits a retired key that still connects.",

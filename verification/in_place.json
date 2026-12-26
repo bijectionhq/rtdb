@@ -38685,6 +38685,13 @@
         "rtdb_lang::series_members::growth": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::member_at": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::member_count": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::series_step::additional_slots": "rust/crates/lang/src/series_step.rs",
+        "rtdb_lang::series_step::check_due": "rust/crates/lang/src/series_step.rs",
+        "rtdb_lang::series_step::millis_to_nanos": "rust/crates/lang/src/series_step.rs",
+        "rtdb_lang::series_step::move_calendar": "rust/crates/lang/src/series_step.rs",
+        "rtdb_lang::series_step::reservation_bytes": "rust/crates/lang/src/series_step.rs",
+        "rtdb_lang::series_step::series_zone": "rust/crates/lang/src/series_step.rs",
+        "rtdb_lang::series_step::signed_series": "rust/crates/lang/src/series_step.rs",
         "rtdb_lang::string_step::binary_like_eligible": "rust/crates/lang/src/string_step.rs",
         "rtdb_lang::string_step::binary_substring_bounds": "rust/crates/lang/src/string_step.rs",
         "rtdb_lang::string_step::binary_trim_bounds": "rust/crates/lang/src/string_step.rs",
@@ -39143,6 +39150,48 @@
           "file": "rust/crates/lang/src/series_members.rs",
           "find": "if used < 16 { 16 } else { used }",
           "replace": "if used < 16 { 15 } else { used }"
+        },
+        "w19_c15_series_signed_stride": {
+          "function": "rtdb_lang::series_step::signed_series",
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "    start_signed && end_signed && stride_signed\n",
+          "replace": "    start_signed && end_signed\n"
+        },
+        "w19_c15_series_distinct_zones": {
+          "function": "rtdb_lang::series_step::series_zone",
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "else if start_zoned && !same { ZoneChoice::Utc }",
+          "replace": "else if start_zoned && !same { ZoneChoice::Keep }"
+        },
+        "w19_c15_series_milliseconds": {
+          "function": "rtdb_lang::series_step::millis_to_nanos",
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "millis as i64 * 1_000_000",
+          "replace": "millis as i64 * 1_000"
+        },
+        "w19_c15_series_calendar": {
+          "function": "rtdb_lang::series_step::move_calendar",
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "    months != 0 || days != 0\n",
+          "replace": "    months != 0 && days != 0\n"
+        },
+        "w19_c15_series_cancellation": {
+          "function": "rtdb_lang::series_step::check_due",
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "    appended % 1024 == 0\n",
+          "replace": "    appended % 2048 == 0\n"
+        },
+        "w19_c15_series_full_list": {
+          "function": "rtdb_lang::series_step::additional_slots",
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "if used == capacity { growth(used) }",
+          "replace": "if used != capacity { growth(used) }"
+        },
+        "w19_c15_series_charge": {
+          "function": "rtdb_lang::series_step::reservation_bytes",
+          "file": "rust/crates/lang/src/series_step.rs",
+          "find": "slots.checked_mul(width)",
+          "replace": "Some(slots)"
         },
         "the_bytes_are_read_from_the_front": {
           "function": "rtdb_lang::decimal_bytes::byte",

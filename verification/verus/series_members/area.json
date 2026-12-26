@@ -1,7 +1,8 @@
 {
   "summary": "GENERATE_SERIES over integers has exactly the members that a walk from the start by the step meets before the end, with the end where it is inclusive and stepped on. A step of zero and more members than INTEGER counts are refused, and each member is computed without wrapping. Temporal series reserve at most the remaining list capacity and preserve subsecond time through carries. After a caller-supplied calendar move, elapsed nanoseconds must produce strict progress from the original point in the requested direction.",
   "caller_sources": [
-    "rust/crates/lang/src/series.rs"
+    "rust/crates/lang/src/series.rs",
+    "rust/crates/lang/src/series_step.rs"
   ],
   "flags": [
     "--no-external-by-default"
