@@ -56,7 +56,7 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod breaks;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod served_step;
+pub(crate) mod served_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod settle_step;
 

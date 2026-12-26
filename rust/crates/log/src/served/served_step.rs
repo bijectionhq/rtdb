@@ -52,18 +52,18 @@ pub(super) fn owes(records: usize, walks: usize) -> bool { records != 0 || walks
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (broken || owing(records as nat, 0))))]
 pub(super) fn takes_log(broken: bool, records: usize) -> bool { broken || records != 0 }
 
-/// Whether an open waits once more for the silence of the process before it.
+/// Whether an open or a terminal seal waits once more for the previous process to fall silent.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (waited < 4)))]
-pub(super) fn waits_again(waited: u8) -> bool { waited < SILENT_WAITS }
+pub(crate) fn waits_again(waited: u8) -> bool { waited < SILENT_WAITS }
 
-/// How long an open waits, where `remaining_ms` of the silence are left.
+/// How long to wait when `remaining_ms` of the silence are left.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         1 <= out <= 5_000,
         remaining_ms < 5_000 ==> out == remaining_ms + 1,
         remaining_ms >= 5_000 ==> out == 5_000,
 ))]
-pub(super) fn silent_wait_ms(remaining_ms: u64) -> u64 {
+pub(crate) fn silent_wait_ms(remaining_ms: u64) -> u64 {
     if remaining_ms < LONGEST_WAIT_MS { remaining_ms + 1 } else { LONGEST_WAIT_MS }
 }
 

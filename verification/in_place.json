@@ -41007,6 +41007,12 @@
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
       },
       "controls": {
+        "ended_node_inverts_statement": {
+          "function": "rtdb_log::ended_node::covered_end::covered_end",
+          "file": "rust/crates/log/src/ended_node/covered_end.rs",
+          "find": "let owed = open && !given_up;",
+          "replace": "let owed = open && given_up;"
+        },
         "wall_lag_counts_the_boundary": {
           "function": "rtdb_log::signed_time::witness_step::lag",
           "file": "rust/crates/log/src/signed_time/witness_step.rs",

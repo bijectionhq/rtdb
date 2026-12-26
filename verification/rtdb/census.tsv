@@ -2718,8 +2718,8 @@ rust/crates/log/src/end_order.rs	rust/crates/log	kernel+test	8	0	0	0	0	2	0	0	3	3
 rust/crates/log/src/ended.rs	rust/crates/log	kernel+test	30	0	0	8	0	12	0	0	8	2	0	0	-
 rust/crates/log/src/ended/drop_read.rs	rust/crates/log	kernel	9	6	0	0	0	0	0	0	0	3	5	0	drop_read;segment_account;uncovered_extent;uncovered_walk
 rust/crates/log/src/ended/tail_step.rs	rust/crates/log	kernel	4	4	0	0	0	0	0	0	0	0	4	0	held_tail
-rust/crates/log/src/ended_node.rs	rust/crates/log	kernel	13	0	0	0	0	10	0	0	0	3	0	0	-
-rust/crates/log/src/ended_node/covered_end.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	ended_node
+rust/crates/log/src/ended_node.rs	rust/crates/log	kernel	13	0	0	0	0	4	0	6	0	3	0	0	-
+rust/crates/log/src/ended_node/covered_end.rs	rust/crates/log	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	ended_node
 rust/crates/log/src/ends.rs	rust/crates/log	kernel	9	9	0	0	0	0	0	0	0	0	9	0	fold;receipt_evidence;restore_spans;seat_serving;segment_boundary;system_time
 rust/crates/log/src/feed_key.rs	rust/crates/log	kernel+test	10	0	0	6	0	3	0	0	1	0	0	0	-
 rust/crates/log/src/fence_backed.rs	rust/crates/log	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-

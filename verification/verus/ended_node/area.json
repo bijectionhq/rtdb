@@ -21,17 +21,23 @@
     "proof::laws::an_unborn_log_is_spent_before_the_row_goes": "verification/verus/ended_node/laws.rs",
     "proof::laws::an_unknown_answer_leaves_the_row": "verification/verus/ended_node/laws.rs",
     "proof::laws::an_open_claim_leaves_the_log_open": "verification/verus/ended_node/laws.rs",
+    "proof::laws::a_new_claim_requires_a_statement": "verification/verus/ended_node/laws.rs",
     "proof::laws::a_repeat_after_a_crash_ends_the_same": "verification/verus/ended_node/laws.rs",
     "proof::laws::the_end_covers_every_claim": "verification/verus/ended_node/laws.rs"
   },
   "controls": {
+    "a_late_claim_goes_unreported": {
+      "defect": "Use the settlement result and disregard an open claim discovered on replay.",
+      "mutate": [{"file": "verification/verus/ended_node/laws.rs", "find": "covered_end(own, base, open, given_up)", "replace": "covered_end(own, base, false, given_up)"}],
+      "expect": [{"file": "verification/verus/ended_node/laws.rs", "function": "a_new_claim_requires_a_statement", "category": "postcondition not satisfied"}]
+    },
     "a_claim_that_is_owed_is_left_out": {
       "defect": "The law asks as if no claim were owed.",
       "mutate": [
         {
           "file": "verification/verus/ended_node/laws.rs",
-          "find": "covered_end(own, base, owed)",
-          "replace": "covered_end(own, base, false)"
+          "find": "covered_end(own, base, owed, false)",
+          "replace": "covered_end(own, base, false, false)"
         }
       ],
       "expect": [

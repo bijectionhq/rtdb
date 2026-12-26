@@ -98,11 +98,29 @@ fn the_end_covers_every_claim(
     ensures
         out matches Some(end) ==> end == records.len() && forall|claim: int| !#[trigger] open_at(records, end as int, claim),
 {
-    let end = covered_end(own, base, owed);
+    let end = covered_end(own, base, owed, false);
     proof {
         if let Some(last) = end { assert(last as int == base - 1); }
     }
     end
+}
+
+/// A claim can arrive between settlement and replay.
+/// An end requested by the settler over such a claim needs an operator's statement even after successful settlement.
+fn a_new_claim_requires_a_statement(
+    run: SettleNode, told: Told, own: bool, base: u64, open: bool,
+) -> (out: Option<u64>)
+    requires run.asks(Act::Settle), answered(Act::Settle, told),
+    ensures out matches Some(last) ==> {
+        &&& own && last + 1 == base
+        &&& open ==> stated()
+        &&& settled_and_told() || stated()
+    },
+{
+    match no_end_before_every_claim_is_told(run, Ghost(Act::Settle), told) {
+        Next::Ask(Act::End { log: Which::Served, given_up }, _) => covered_end(own, base, open, given_up),
+        _ => None,
+    }
 }
 
 }

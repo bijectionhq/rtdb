@@ -7,6 +7,7 @@
     "rust/crates/typed/src/series_frames.rs",
     "rust/crates/typed/src/series_resample.rs",
     "rust/crates/log/src/served.rs",
+    "rust/crates/log/src/ended_node.rs",
     "rust/crates/host/src/metrics/mod.rs",
     "rust/crates/text/src/lib.rs",
     "rust/crates/text/src/spec.rs"

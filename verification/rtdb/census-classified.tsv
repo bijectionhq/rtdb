@@ -17637,6 +17637,12 @@ rust/crates/log/src/deadline.rs	settle_row_deadline_append	shell	passes the call
 rust/crates/log/src/deadline.rs	settle_row_deadline_reservation	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	settled_roots	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	step_over	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
+rust/crates/log/src/ended_node.rs	claims	shell	constructs Revocations with the served head, its read port and the kept evidence verifier
+rust/crates/log/src/ended_node.rs	database	shell	projects the served or probe address of the ended node
+rust/crates/log/src/ended_node.rs	end_probe	shell	reads the probe head version and sends its empty seal
+rust/crates/log/src/ended_node.rs	seal	shell	retries a definite silence refusal only through served_step::waits_again and silent_wait_ms
+rust/crates/log/src/ended_node.rs	spend	shell	sends the domain-separated unborn retirement request and translates its two outcomes
+rust/crates/log/src/ended_node.rs	standing	shell	maps the head register response to its standing and propagates other refusals
 rust/crates/log/src/given_up.rs	by_loss	shell	the certificate's verify decides
 rust/crates/log/src/held_votes.rs	keep_votes	shell	passes the store of the votes to before_fence; open callees: before_fence (this file), store_votes (this file)
 rust/crates/log/src/keeper/read_only.rs	get	shell	passes the call to the inner port

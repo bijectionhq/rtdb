@@ -3976,6 +3976,7 @@ rust/crates/log/src/ended/drop_read.rs	uncovered_walk	verus	keep	r-w1-core	Every
 rust/crates/log/src/ended/tail_step.rs	held_tail	verus	keep	r-w1-core	Certified tail of a drop (no Lean rule): a walk that reaches the end of the last segment has opened every position of it (held_tail)	design	active
 rust/crates/log/src/ended_node.rs	ended_node	verus	keep	r-w1-core	What an ended node's own logs still hold is settled and told before they end, a log that was never born is made impossible, and the node's row goes last (ended_node)	design	active
 rust/crates/log/src/ended_node.rs	served_break	verus	keep	r-w1-core	Whether the served log works	design	active
+rust/crates/log/src/ended_node.rs	w14_c06_steps	verus	keep	r-w1-core	The terminal seal uses the same bounded silence waits as the served log opener	inferred	active
 rust/crates/log/src/ended_node/covered_end.rs	ended_node	verus	keep	r-w1-core	What an ended node's own logs still hold is settled and told before they end, a log that was never born is made impossible, and the node's row goes last (ended_node)	design	active
 rust/crates/log/src/ends.rs	fold	verus	keep	r-w2-fold	The fresh head and the settled end that only the log forms, each with its segment (FreshEnd, SettledEnd)	design	active
 rust/crates/log/src/ends.rs	receipt_evidence	verus	keep	r-w10-system	The token of a serving writer, which names its database, as one ground of a stored receipt	design	active

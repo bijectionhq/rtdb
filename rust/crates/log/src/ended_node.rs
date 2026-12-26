@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use crate::node_heads::NodeHeads;
 use crate::probe::node_probe_log;
 use crate::scoped_head::ScopedHeadRegisters;
-use crate::served::{Revocations, node_served_log, settle_step};
+use crate::served::{Revocations, node_served_log, served_step, settle_step};
 use covered_end::covered_end;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -30,9 +30,6 @@ mod covered_end;
 
 /// How many steps along the lineages one settlement takes. Each reads up to `MAX_LINEAGE_WALK` segments.
 const SETTLE_ROUNDS: u8 = 16;
-
-/// How often a seal waits for the keepers to have heard nothing from the last writer.
-const QUIET_WAITS: u8 = 4;
 
 /// One of a node's two own logs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,7 +166,7 @@ impl EndedNodeLogs {
         }
         let (head, open) = claims.replayed_head().await?;
         let end = match &head.value {
-            Head::Hot { genesis, .. } => covered_end(genesis.writer_node == self.client.node(), genesis.base.0, open && !given_up),
+            Head::Hot { genesis, .. } => covered_end(genesis.writer_node == self.client.node(), genesis.base.0, open, given_up),
             _ => None,
         };
         let Some(end) = end else { return Ok(false) };
@@ -189,9 +186,9 @@ impl EndedNodeLogs {
             let ending = Next::End(Ending::Terminal { expected_end: end, memo: Bytes::new() });
             match self.heads.seal(SealEnvelope::new(db, version, ending)).await {
                 Ok(_) => return Ok(()),
-                Err(WriteError::Definite(Refusal::NotSilent { remaining_ms })) if waits < QUIET_WAITS => {
+                Err(WriteError::Definite(Refusal::NotSilent { remaining_ms })) if served_step::waits_again(waits) => {
                     waits += 1;
-                    tokio::time::sleep(Duration::from_millis(remaining_ms.saturating_add(1).min(5_000))).await;
+                    tokio::time::sleep(Duration::from_millis(served_step::silent_wait_ms(remaining_ms))).await;
                 }
                 Err(error) => return Err(crate::write_error(error)),
             }
