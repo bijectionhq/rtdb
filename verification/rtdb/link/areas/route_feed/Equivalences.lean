@@ -15,6 +15,16 @@ theorem link_expired_spec (cursor floor : Nat) :
     expired_spec cursor floor ↔ RouteFeed.expired cursor floor := by
   simp [expired_spec, RouteFeed.expired]
 
+theorem link_starts_read_spec (cursor floor tip limit : Nat) :
+    starts_read_spec cursor floor tip limit ↔ RouteFeed.canRead cursor floor tip limit := by
+  unfold starts_read_spec expired_spec RouteFeed.canRead
+  omega
+
+theorem link_archived (last tip : Nat) :
+    archived last tip ↔ RouteFeed.isArchived last tip := by
+  unfold archived RouteFeed.isArchived
+  omega
+
 theorem link_delivery_spec (cursor expected position tip emitted limit : Nat) :
     deliveryOf (delivery_spec cursor expected position tip emitted limit) =
       RouteFeed.delivery cursor expected position tip emitted limit := by
@@ -27,6 +37,8 @@ theorem link_delivery_spec (cursor expected position tip emitted limit : Nat) :
     · simp [delivery_spec, RouteFeed.delivery, prior, same, deliveryOf]
 
 #print axioms link_expired_spec
+#print axioms link_starts_read_spec
+#print axioms link_archived
 #print axioms link_delivery_spec
 
 end RTDB.Link.route_feed

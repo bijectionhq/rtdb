@@ -10,6 +10,11 @@ namespace RTDB.Cell.RouteFeed
 
 def expired (cursor floor : Nat) : Prop := cursor + 1 < floor
 
+def canRead (cursor floor tip limit : Nat) : Prop :=
+  floor ≤ cursor + 1 ∧ cursor + 1 ≤ tip ∧ 0 < limit
+
+def isArchived (last tip : Nat) : Prop := last + 1 ≤ tip
+
 inductive Delivery where
   | skip
   | gap
@@ -27,6 +32,29 @@ theorem first_is_retained (cursor floor : Nat) :
     ¬ expired cursor floor ↔ floor ≤ cursor + 1 := by
   unfold expired
   omega
+
+/-- A read can continue after its first entry exactly when both the tip and the limit leave room. -/
+theorem first_read_continues (cursor floor tip limit : Nat)
+    (read : canRead cursor floor tip limit) :
+    ¬ expired cursor floor ∧
+      (delivery cursor (cursor + 1) (cursor + 1) tip 0 limit = .append ↔
+        isArchived (cursor + 1) tip ∧ 1 < limit) := by
+  unfold canRead at read
+  constructor
+  · unfold expired
+    omega
+  · have later : ¬ cursor + 1 ≤ cursor := by omega
+    rw [delivery, if_neg later, if_pos rfl, Nat.zero_add]
+    unfold isArchived
+    split
+    · constructor
+      · intro h
+        contradiction
+      · omega
+    · constructor
+      · omega
+      · intro _
+        rfl
 
 theorem only_the_expected_position_is_delivered (cursor expected position tip emitted limit : Nat) :
     (delivery cursor expected position tip emitted limit = .append ∨

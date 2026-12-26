@@ -29,6 +29,23 @@
     "proof::phase_step::page_position": "rust/crates/cell-records/src/records/routes/phase_step.rs"
   },
   "controls": {
+    "route_ignores_expiry_at_zero_limit": {
+      "defect": "A zero limit masks an expired cursor and the reader misses the required snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "if cursor_expired(after, floor) { return Resume::Expired; }",
+          "replace": "if limit > 0 && cursor_expired(after, floor) { return Resume::Expired; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "route_replays_cursor": {
       "defect": "Replays the last delivered position.",
       "mutate": [

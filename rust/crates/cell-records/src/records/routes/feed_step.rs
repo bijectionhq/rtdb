@@ -12,6 +12,7 @@ use vstd::prelude::*;
 verus! {
 
 /// A page is keyed by its last position. The page of the tip stands in the bounds, and a later one is not accepted yet.
+// lean-link: route_feed = RTDB.Cell.RouteFeed.isArchived
 pub open spec fn archived(last: u64, tip: u64) -> bool { last < tip }
 
 }

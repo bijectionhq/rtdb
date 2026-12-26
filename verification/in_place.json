@@ -19814,6 +19814,12 @@
           "find": "Resume::Read(after + 1)",
           "replace": "Resume::Read(after)"
         },
+        "route_ignores_expiry_at_zero_limit": {
+          "function": "rtdb_cell_records::records::routes::phase_step::resume",
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "if cursor_expired(after, floor) { return Resume::Expired; }",
+          "replace": "if limit > 0 && cursor_expired(after, floor) { return Resume::Expired; }"
+        },
         "route_reuses_first_position": {
           "function": "rtdb_cell_records::records::routes::phase_step::page_position",
           "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",

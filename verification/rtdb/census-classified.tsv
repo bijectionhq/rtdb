@@ -4683,7 +4683,6 @@ rust/crates/cell-records/src/records/routes/appender.rs	tenure_moved	shell	forma
 rust/crates/cell-records/src/records/routes/feed.rs	archived_pages	shell	lists the page keys after the cursor and stops at the first one that is_archived refuses
 rust/crates/cell-records/src/records/routes/feed.rs	pool_standing	shell	reads the retirement, and the drain only of a pool that has not retired
 rust/crates/cell-records/src/records/routes/feed.rs	route_gap	shell	reads the current floor for cursor_expired and returns the floor or the missing position for retry
-rust/crates/cell-records/src/records/routes/feed.rs	route_gap	shell	reads the floor again and translates cursor_expired
 rust/crates/cell-records/src/records/routes/feed.rs	route_snapshot	shell	reads one page of references and sorts each into routed, unread or elsewhere
 rust/crates/cell-records/src/records/routes/feed.rs	snapshot_route_tip	shell	answers the tip if its page is published, else the position before that page
 rust/crates/cell-records/src/records/routes/transition.rs	act	shell	Dispatches each route write to its corresponding journal action constructor.

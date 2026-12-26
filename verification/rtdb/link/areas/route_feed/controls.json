@@ -1,5 +1,19 @@
 [
   {
+    "name": "start_read_at_the_tip",
+    "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "find": "!expired_spec(cursor, floor) && cursor < tip && limit > 0",
+    "replace": "!expired_spec(cursor, floor) && cursor <= tip && limit > 0",
+    "theorem": "link_starts_read_spec"
+  },
+  {
+    "name": "list_the_tip_again",
+    "file": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+    "find": "-> bool { last < tip }",
+    "replace": "-> bool { last <= tip }",
+    "theorem": "link_archived"
+  },
+  {
     "name": "expire_the_first_surviving_position",
     "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "find": "    cursor + 1 < floor\n",

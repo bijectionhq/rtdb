@@ -177,6 +177,11 @@ pub(super) open spec fn expired_spec(cursor: nat, floor: nat) -> bool {
     cursor + 1 < floor
 }
 
+// lean-link: route_feed = RTDB.Cell.RouteFeed.canRead
+pub(super) open spec fn starts_read_spec(cursor: nat, floor: nat, tip: nat, limit: nat) -> bool {
+    !expired_spec(cursor, floor) && cursor < tip && limit > 0
+}
+
 // lean-link: route_feed = RTDB.Cell.RouteFeed.delivery
 pub(super) open spec fn delivery_spec(
     cursor: nat, expected: nat, position: nat, tip: nat, emitted: nat, limit: nat,
@@ -226,6 +231,7 @@ pub(super) enum Resume {
     (out is Expired) == (after + 1 < floor),
     (out is Ahead) == (floor <= after + 1 && after > tip),
     (out is Empty) == (floor <= after + 1 && after <= tip && (after == tip || limit == 0)),
+    (out is Read) == starts_read_spec(after as nat, floor as nat, tip as nat, limit as nat),
     out matches Resume::Read(first) ==> floor <= first <= tip && first == after + 1 && limit > 0,
 ))]
 pub(super) fn resume(after: u64, floor: u64, tip: u64, limit: usize) -> Resume {
@@ -242,6 +248,8 @@ fn the_exclusive_cursor_can_resume_one_before_the_floor() {
     assert_eq!(resume(4, 5, 6, 1), Resume::Read(5));
     assert_eq!(resume(4, 5, 6, 0), Resume::Empty);
     assert_eq!(resume(7, 5, 6, 0), Resume::Ahead);
+    assert_eq!(resume(6, 5, 6, 1), Resume::Empty);
+    assert_eq!(resume(u64::MAX - 1, u64::MAX, u64::MAX, 1), Resume::Read(u64::MAX));
     assert_eq!(resume(u64::MAX, u64::MAX, u64::MAX, 1), Resume::Empty);
 }
 
