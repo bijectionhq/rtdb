@@ -57421,6 +57421,18 @@
           "find": "    left.1 == right.1 && left.0 == right.0",
           "replace": "    left.1 == right.1"
         },
+        "held_copies_order_drops_overflow": {
+          "function": "rtdb_tx::transact::decide::held_copies::order::may_write",
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "find": " && copies <= u64::MAX - held",
+          "replace": ""
+        },
+        "held_copies_order_exhausted_removal": {
+          "function": "rtdb_tx::transact::decide::held_copies::order::may_remove",
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "find": " == part && part < u64::MAX,",
+          "replace": " == part,"
+        },
         "log_entry_step_beacon_sections_allowed_breaks_postcondition": {
           "function": "rtdb_tx::log_entry_step::beacon_sections_allowed",
           "file": "rust/crates/tx/src/log_entry_step.rs",

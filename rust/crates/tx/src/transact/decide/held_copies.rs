@@ -99,11 +99,14 @@ pub(crate) fn decide_held_copies<'v>(
     let mut candidate = Candidate::new(view, cut, None)?;
     let (step, dependency) = match &record.work {
         HeldCopiesWork::Write { copies, custody_edep } => {
-            if !may_write(state, is_of_unit, record.part) || copies.iter().any(|copy| !copy.units.iter().any(|unit| UnitDigest::of(unit).0 == record.unit)) {
+            if !may_write(state, is_of_unit, record.part, 0)
+                || copies.iter().any(|copy| !copy.units.iter().any(|unit| UnitDigest::of(unit).0 == record.unit))
+            {
                 return Err(invalid_record());
             }
             let writes = kept(&candidate, copies)?;
             let written = writes.len() as u64;
+            if !may_write(state, is_of_unit, record.part, written) { return Err(invalid_record()); }
             let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
             let ops = lower(&writes, &Default::default(), position, cut.system_time, &placed)?;
             candidate.execute_adapter(ops, Engine::writes())?;

@@ -1,5 +1,5 @@
 {
-  "summary": "The writer appends a record of held copies only where every follower folds it: a first part where no preparation stands open, a later part or a removal only for the unit of the open one, and each part of a removal once and in order. After a removal began no copy is written.",
+  "summary": "The writer admits the first part where no preparation stands open and later parts only for its unit. The retained copies must fit the running total. Every removal must have the next representable part count, and no copy follows a removal.",
   "caller_sources": [
     "rust/crates/tx/src/transact/decide/held_copies.rs"
   ],
@@ -10,9 +10,61 @@
     "proof::order::may_write": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
     "proof::order::may_remove": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
     "proof::laws::a_removal_that_follows_is_folded": "verification/verus/held_copies_order/laws.rs",
+    "proof::laws::a_continuation_counts_each_copy": "verification/verus/held_copies_order/laws.rs",
     "proof::laws::no_copy_follows_a_removal": "verification/verus/held_copies_order/laws.rs"
   },
   "controls": {
+    "a_continuation_overflows_the_copy_count": {
+      "defect": "The writer admits an unrepresentable running total.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "find": " && copies <= u64::MAX - held",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "function": "may_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_removal_exhausts_the_part_counter": {
+      "defect": "The last part number is admitted even though the fold refuses it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "find": " == part && part < u64::MAX,",
+          "replace": " == part,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies/order.rs",
+          "function": "may_remove",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_continuation_omits_its_copies": {
+      "defect": "A later part folds a zero count in place of its retained copies.",
+      "mutate": [
+        {
+          "file": "verification/verus/held_copies_order/laws.rs",
+          "find": "step(open, HeldCopiesStep::Written { copies })",
+          "replace": "step(open, HeldCopiesStep::Written { copies: 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/held_copies_order/laws.rs",
+          "function": "a_continuation_counts_each_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_later_part_begins_a_preparation": {
       "defect": "A preparation begins with a later part, so its first copies are missing.",
       "mutate": [
@@ -120,8 +172,8 @@
       "mutate": [
         {
           "file": "verification/verus/held_copies_order/laws.rs",
-          "find": "    may_write(open, is_of_unit, part)\n",
-          "replace": "    !may_write(open, is_of_unit, part)\n"
+          "find": "    may_write(open, is_of_unit, part, copies)\n",
+          "replace": "    !may_write(open, is_of_unit, part, copies)\n"
         }
       ],
       "expect": [

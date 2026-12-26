@@ -655,6 +655,7 @@ rule HeldCopiesGoAhead {
     -- Room in the erase ledger is asked for before the first copy, for the closing record and the removal of every copy together. Without it nothing is written, so a repeat never makes a full ledger fuller.
     -- The due of the database that finishes or removes the copies is armed before the first of them. Where it cannot be armed, nothing is written.
     -- A copy whose held unit an earlier erase closed is not written, and the closing record judges its source by the same rule.
+    -- If the copies left after that check would overflow the head's count, the writer refuses the part before staging it.
     -- The closing record names how many copies stand. A number other than the one the head counted closes nothing.
     -- The erase answers success only when the closing record is durable, and then every copy is readable. No answer says that copies follow. A lost answer is asked again under the same retry key.
     -- A copy keeps the position of the record that wrote it. That position is below the closing record's, and above every commit that was answered before the request was sent.
@@ -671,6 +672,7 @@ rule UnfinishedCopiesAreRemoved {
     -- The log alone decides. A closing record in it makes the copies final. Without one the writer removes them before it decides or serves anything.
     -- A log or root that cannot be read says neither, and then no writer opens.
     -- The removal takes several records where one does not name every copy. Each counts in the head, so a writer that stops in the middle leaves the same question to the next, which goes on after the last record.
+    -- The writer refuses a part whose successor the head cannot count, even if the part would remove the last copy.
     -- A removal never turns back: once it began, no record closes that preparation.
     -- Each record of it is an erase of exact versions with a ledger entry and a mark of its own, and the files that hold the copies are purged as for any other erase.
     -- An erase that is refused at its closing record, or stops before it, leaves its copies to this rule. A repeat of the request copies everything again.
