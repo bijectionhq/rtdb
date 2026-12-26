@@ -91,12 +91,11 @@ impl HeadAnnex {
         let mut lineage_stamps = BTreeSet::new();
         let bytes = if let Some(remaining) = bytes.strip_prefix(TAG_V6) {
             let (count, remaining) = remaining.split_first_chunk::<2>()?;
-            let count = usize::from(u16::from_be_bytes(*count));
-            if count == 0 { return None; }
-            let (namespaces, remaining) = remaining.split_at_checked(count * 32)?;
+            let length = step::namespace_bytes(u16::from_be_bytes(*count), remaining.len())?;
+            let (namespaces, remaining) = remaining.split_at_checked(length)?;
             for entry in namespaces.chunks_exact(32) {
                 let namespace: [u8; 32] = entry.try_into().ok()?;
-                if lineage_stamps.last().is_some_and(|last| *last >= namespace) {
+                if lineage_stamps.last().is_some_and(|last| !step::namespace_before(last, &namespace)) {
                     return None;
                 }
                 lineage_stamps.insert(namespace);
@@ -118,9 +117,9 @@ impl HeadAnnex {
         let row_deadlines = read_roots(&mut remaining)?;
         let (&order, rest) = remaining.split_first()?;
         remaining = rest;
-        let row_deadline_append = match order {
-            0 => None,
-            1 => {
+        let row_deadline_append = match step::read_tag(order)? {
+            false => None,
+            true => {
                 let (at, rest) = remaining.split_first_chunk::<8>()?;
                 let (commitment, rest) = rest.split_first_chunk::<32>()?;
                 remaining = rest;
@@ -128,20 +127,17 @@ impl HeadAnnex {
                 let next = read_roots(&mut remaining)?;
                 Some(RowDeadlineAppend::new(at, *commitment, next)?)
             }
-            _ => return None,
         };
         let (control_len, rest) = remaining.split_first_chunk::<2>()?;
         let control_len = u16::from_be_bytes(*control_len) as usize;
         let (control, rest) = rest.split_at_checked(control_len)?;
-        let (rest, retained_deadline_slots) = match rest.len() {
-            32 | 40 | 56 => {
-                let (tail, retained) = rest.split_at(rest.len() - 32);
-                (tail, Some(retained.try_into().ok()?))
-            }
-            _ => (rest, None),
+        let (rest, retained) = rest.split_at_checked(step::collection_prefix(rest.len())?)?;
+        let retained_deadline_slots = match retained {
+            [] => None,
+            digest => Some(digest.try_into().ok()?),
         };
         let (collected_before, collection_candidate) = collection::inline(rest, position)?;
-        if floor_lsn.is_some() && position == 0 {
+        if !control::complete(0, position, floor_lsn.is_some(), time_micros.is_some()) {
             return None;
         }
         let value = Self {
@@ -159,7 +155,7 @@ impl HeadAnnex {
             neutral_digest: None,
             end_order: None,
         };
-        ((position != 0 || time_micros.is_none()) && value != Self::default()).then_some(value)
+        (value != Self::default()).then_some(value)
     }
 
     pub fn has_pending_row_deadline_append(&self) -> bool {
@@ -207,12 +203,14 @@ impl HeadAnnex {
     /// lengths are written in, and `InvalidBasis` for an order on a head that no drop ended: an annex that cannot be read back
     /// is never written.
     pub fn encode(&self) -> Result<Bytes, logkeeper_contract::Refusal> {
-        let ended = self.control_digest.is_some_and(|control| control.kind == ControlKind::Terminal);
-        if self.end_order.is_some() && (!ended || self.row_deadlines.slots.is_some()) {
-            return Err(logkeeper_contract::Refusal::InvalidBasis);
-        }
         if let Some(control) = self.control_digest {
+            if !control::valid_order(control.kind, self.end_order.is_some(), self.row_deadlines.slots.is_some()) {
+                return Err(logkeeper_contract::Refusal::InvalidBasis);
+            }
             return Ok(bounded::encode(self, control));
+        }
+        if self.end_order.is_some() {
+            return Err(logkeeper_contract::Refusal::InvalidBasis);
         }
         if *self == Self::default() {
             return Ok(Bytes::new());
@@ -242,7 +240,7 @@ impl HeadAnnex {
         bytes.extend_from_slice(&self.floor.position.to_be_bytes());
         put_optional(&mut bytes, self.floor.time_micros.map(i64::to_be_bytes));
         put_roots(&mut bytes, self.row_deadlines);
-        bytes.push(u8::from(self.row_deadline_append.is_some()));
+        bytes.push(step::append_tag(self.row_deadline_append.is_some()));
         if let Some(append) = self.row_deadline_append {
             bytes.extend_from_slice(&append.at().0.to_be_bytes());
             bytes.extend_from_slice(&append.commitment());
@@ -270,6 +268,27 @@ fn put_roots(bytes: &mut Vec<u8>, roots: RowDeadlineRoots) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inline_collection_lengths_separate_the_claim_from_the_retained_digest() {
+        for (before, claim, width) in [(0, None, 0), (7, None, 8), (0, Some((8, WitnessedDeadline::from_micros(-5))), 24)] {
+            for digest in [None, Some([17; 32])] {
+                let annex = HeadAnnex {
+                    collected_before: before,
+                    collection_candidate: claim,
+                    retained_deadline_slots: digest,
+                    ..full()
+                };
+                let bytes = annex.encode().unwrap();
+                assert_eq!(bytes.len(), v4_bytes().len() + width + if digest.is_some() { 32 } else { 0 });
+                assert_eq!(HeadAnnex::decode(&bytes), Some(annex));
+                assert_eq!(HeadAnnex::decode(&bytes[..bytes.len() - 1]), None);
+            }
+        }
+        for width in 0..=64 {
+            assert_eq!(step::collection_prefix(width).is_some(), matches!(width, 0 | 8 | 24 | 32 | 40 | 56));
+        }
+    }
 
     #[test]
     fn both_annexes_keep_signed_collection_deadlines_and_reject_invalid_claims() {

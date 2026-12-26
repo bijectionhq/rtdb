@@ -21475,6 +21475,8 @@ rust/crates/log/src/fresh.rs	rounds	shell	Acquires the rounds mutex and recovers
 rust/crates/log/src/fresh.rs	upgrade	shell	Wraps a successful weak reference upgrade as a probe.
 rust/crates/log/src/given_up.rs	by_loss	shell	the certificate's verify decides
 rust/crates/log/src/head_annex.rs	append_neutral	shell	Writes append_tag and the associated append and sorted namespaces
+rust/crates/log/src/head_annex.rs	decode	shell	Frames the tagged sections using namespace_bytes, namespace_before, read_tag, collection_prefix, collection::inline and control::complete.
+rust/crates/log/src/head_annex.rs	encode	shell	Emits the selected layout and its counted fields with control::valid_order, append_tag, put_optional and collection::append.
 rust/crates/log/src/head_annex.rs	open_neutral	shell	Reads the append selected by read_tag and consumes complete ordered namespaces before neutral_present
 rust/crates/log/src/head_annex.rs	selected_control	shell	Returns a digest only when selects matches its wire kind
 rust/crates/log/src/head_annex/bounded.rs	body	shell	strips exactly the bounded v10 tag

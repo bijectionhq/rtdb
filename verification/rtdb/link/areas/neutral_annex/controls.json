@@ -33,5 +33,12 @@
     "find": "ensures out == (append || namespaces > 0),",
     "replace": "ensures out == (append || namespaces >= 0),",
     "theorem": "link_neutral_present"
+  },
+  {
+    "name": "interpret_a_claim_with_retained_slots_as_a_single_position",
+    "file": "rust/crates/log/src/head_annex_step.rs",
+    "find": "else if total == 24 || total == 56 { Some(24) }",
+    "replace": "else if total == 24 || total == 56 { Some(8) }",
+    "theorem": "link_collection_prefix"
   }
 ]

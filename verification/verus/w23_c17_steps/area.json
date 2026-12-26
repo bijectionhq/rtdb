@@ -51,6 +51,8 @@
     "proof::custody_edep_step::has_observation": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
     "proof::custody_edep_step::restore_stamp": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
     "proof::head_annex_step::pending_append": "rust/crates/log/src/head_annex_step.rs",
+    "proof::head_annex_step::collection_prefix": "rust/crates/log/src/head_annex_step.rs",
+    "proof::head_annex_step::namespace_bytes": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::append_tag": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::read_tag": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::namespace_chunk": "rust/crates/log/src/head_annex_step.rs",
@@ -74,6 +76,7 @@
     "proof::laws::a_closed_node_has_no_reply": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::a_first_observation_may_record_zero": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::skipping_an_intermediate_observation_preserves_both_orders": "verification/verus/w23_c17_steps/laws.rs",
+    "proof::laws::inline_collection_and_retained_slots_round_trip": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::neutral_append_tags_round_trip": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::accepted_neutral_tags_are_canonical": "verification/verus/w23_c17_steps/laws.rs"
   },
@@ -624,6 +627,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w23_c17_head_annex_collection_prefix": {
+      "defect": "A retained digest hides the deadline claim ahead of it.",
+      "mutate": [{"file":"rust/crates/log/src/head_annex_step.rs","find":"24 | 56 => Some(24),","replace":"24 | 56 => Some(8),"}],
+      "expect": [{"file":"rust/crates/log/src/head_annex_step.rs","function":"collection_prefix","category":"postcondition not satisfied"}]
+    },
+    "w23_c17_head_annex_namespace_bytes": {
+      "defect": "An empty namespace prefix is accepted.",
+      "mutate": [{"file":"rust/crates/log/src/head_annex_step.rs","find":"if count == 0 || bytes > available","replace":"if bytes > available"}],
+      "expect": [{"file":"rust/crates/log/src/head_annex_step.rs","function":"namespace_bytes","category":"postcondition not satisfied"}]
     },
     "w23_c17_head_annex_selects": {
       "defect": "Returns a digest of a different control kind.",

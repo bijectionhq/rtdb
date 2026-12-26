@@ -82,6 +82,18 @@ proof fn skipping_an_intermediate_observation_preserves_both_orders(
 {
 }
 
+fn inline_collection_and_retained_slots_round_trip(section: usize, retained: bool)
+    requires section == 0 || section == 8 || section == 24,
+{
+    let digest = if retained { 32usize } else { 0usize };
+    let total = section + digest;
+    let prefix = head_annex_step::collection_prefix(total);
+    assert(prefix == Some(section));
+    if let Some(width) = prefix {
+        assert(width <= total && total - width == digest);
+    }
+}
+
 proof fn neutral_append_tags_round_trip(present: bool)
     ensures head_annex_step::parsed(head_annex_step::tag(present)) == Some(present),
 {

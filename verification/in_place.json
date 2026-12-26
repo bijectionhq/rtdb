@@ -67514,6 +67514,8 @@
         "rtdb_log::head_annex::control::valid_order": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::write_fence": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::head_annex_step::append_tag": "rust/crates/log/src/head_annex_step.rs",
+        "rtdb_log::head_annex::head_annex_step::collection_prefix": "rust/crates/log/src/head_annex_step.rs",
+        "rtdb_log::head_annex::head_annex_step::namespace_bytes": "rust/crates/log/src/head_annex_step.rs",
         "rtdb_log::head_annex::head_annex_step::first_difference": "rust/crates/log/src/head_annex_step.rs",
         "rtdb_log::head_annex::head_annex_step::namespace_before": "rust/crates/log/src/head_annex_step.rs",
         "rtdb_log::head_annex::head_annex_step::namespace_chunk": "rust/crates/log/src/head_annex_step.rs",
@@ -69726,6 +69728,18 @@
           "file": "rust/crates/log/src/head_annex_step.rs",
           "find": "    if present { 1 } else { 0 }\n",
           "replace": "    if present { 0 } else { 1 }\n"
+        },
+        "w23_c17_head_annex_collection_prefix": {
+          "function": "rtdb_log::head_annex::head_annex_step::collection_prefix",
+          "file": "rust/crates/log/src/head_annex_step.rs",
+          "find": "24 | 56 => Some(24),",
+          "replace": "24 | 56 => Some(8),"
+        },
+        "w23_c17_head_annex_namespace_bytes": {
+          "function": "rtdb_log::head_annex::head_annex_step::namespace_bytes",
+          "file": "rust/crates/log/src/head_annex_step.rs",
+          "find": "if count == 0 || bytes > available",
+          "replace": "if bytes > available"
         },
         "w23_c17_head_annex_first_difference": {
           "function": "rtdb_log::head_annex::head_annex_step::first_difference",

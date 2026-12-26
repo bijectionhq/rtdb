@@ -17,7 +17,7 @@
         "rust/crates/log/src/head_annex.rs"
       ],
       "require": {
-        "the inline layout opens the collection section at the committed floor": "(?s)let \\(collected_before, collection_candidate\\) = collection::inline\\(rest, position\\)\\?;.*?collection::append\\(&mut bytes, self\\.collected_before, self\\.collection_candidate\\);\\s+if let Some\\(retained\\) = self\\.retained_deadline_slots"
+        "the inline layout opens the collection section at the committed floor": "(?s)let \\(rest, retained\\) = rest\\.split_at_checked\\(step::collection_prefix\\(rest\\.len\\(\\)\\)\\?\\)\\?;\\s*let retained_deadline_slots = match retained \\{\\s*\\[\\] => None,\\s*digest => Some\\(digest\\.try_into\\(\\)\\.ok\\(\\)\\?\\),\\s*\\};\\s*let \\(collected_before, collection_candidate\\) = collection::inline\\(rest, position\\)\\?;.*?collection::append\\(&mut bytes, self\\.collected_before, self\\.collection_candidate\\);\\s+if let Some\\(retained\\) = self\\.retained_deadline_slots"
       }
     }
   ]

@@ -111,3 +111,31 @@ pub(crate) fn neutral_present(append: bool, namespaces: usize) -> bool {
 pub(crate) fn selects(stored: u8, requested: u8) -> bool {
     stored == requested
 }
+
+/// Only a nonempty prefix of whole 32-byte namespaces can precede the inner annex.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (count > 0 && count * 32 <= available),
+        out matches Some(bytes) ==> bytes == count * 32 && bytes <= available,
+))]
+pub(crate) fn namespace_bytes(count: u16, available: usize) -> Option<usize> {
+    let bytes = count as usize * 32;
+    if count == 0 || bytes > available { None } else { Some(bytes) }
+}
+
+/// The collection section occupies zero, one or three words.
+/// A retained slots digest, when present, follows it and occupies four more.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if total == 0 || total == 32 { Some(0) }
+        else if total == 8 || total == 40 { Some(8) }
+        else if total == 24 || total == 56 { Some(24) } else { None },
+))]
+// lean-link: neutral_annex = RTDB.Log.NeutralAnnex.collectionPrefix
+pub(crate) fn collection_prefix(total: usize) -> Option<usize> {
+    match total {
+        0 | 32 => Some(0),
+        8 | 40 => Some(8),
+        24 | 56 => Some(24),
+        _ => None,
+    }
+}

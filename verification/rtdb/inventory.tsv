@@ -5291,14 +5291,14 @@ rust/crates/log/src/fresh/joining.rs	fresh_cut	verus	keep	r-w4-query	RTDB.Read.F
 rust/crates/log/src/fresh_step.rs	w22_c15_steps	verus	keep	r-w1-core	W22-C15: Record opening, witness coverage, fresh cuts, statement batches, requested dues and grouped expiry admissions. (w22_c15_steps)	design	active
 rust/crates/log/src/head_annex.rs	byte_fields	verus	keep	r-w1-core	Optional head fields read back with unrelated flags and following bytes preserved	inferred	active
 rust/crates/log/src/head_annex.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
-rust/crates/log/src/head_annex.rs	w23_c17_steps	verus	keep	r-w1-core	W23-C17: Pure decisions for result pages, fence admission, edge offers, custody observations, neutral annexes and plan allocation. (w23_c17_steps)	inferred	active
+rust/crates/log/src/head_annex.rs	w23_c17_steps	verus	keep	r-w1-core	Inline and neutral annexes share append tags and strict namespace order. The collection prefix separates the optional retained digest.	inferred	active
 rust/crates/log/src/head_annex/bounded.rs	byte_fields	verus	keep	r-w1-core	Optional head fields read back with unrelated flags and following bytes preserved	inferred	active
 rust/crates/log/src/head_annex/bounded.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/head_annex/collection.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
 rust/crates/log/src/head_annex/control.rs	seat_ownership	verus	keep	r-w10-system	Only a selected Move or Resume fences a write and supplies a control to a seal, preserving the Move record	design	active
 rust/crates/log/src/head_annex/control.rs	segment_collection	verus	keep	r-w3-reclaim	Canonical control flags and neutral digest readback, exclusive preparation for move, resume and terminal operations, and the versions a selection keeps	design	active
 rust/crates/log/src/head_annex/optional.rs	byte_fields	verus	keep	r-w1-core	Optional head fields read back with unrelated flags and following bytes preserved	design	active
-rust/crates/log/src/head_annex_step.rs	w23_c17_steps	verus	keep	r-w1-core	W23-C17: Pure decisions for result pages, fence admission, edge offers, custody observations, neutral annexes and plan allocation. (w23_c17_steps)	design	active
+rust/crates/log/src/head_annex_step.rs	w23_c17_steps	verus	keep	r-w1-core	Inline and neutral annexes share append tags and strict namespace order. The collection prefix separates the optional retained digest.	design	active
 rust/crates/log/src/head_step.rs	log_engine_steps	verus	keep	r-w1-core	LOG-ENGINE-STEPS-1..6: pure verified scope, segment, scoped-head and seat transition steps (log_engine_steps)	design	active
 rust/crates/log/src/held_votes.rs	byte_fields	verus	keep	r-w1-core	Kept votes use the same entry framing for ledger storage and lookup	inferred	active
 rust/crates/log/src/held_votes.rs	kept_votes	verus	keep	r-w1-core	Only a bounded quorum set is offered and no ledger accepts an extra set	inferred	active

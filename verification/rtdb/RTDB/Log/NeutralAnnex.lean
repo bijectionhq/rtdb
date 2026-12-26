@@ -55,4 +55,24 @@ theorem partial_iff (remaining : Nat) :
   · simp [namespaceChunk, empty, full, Nat.not_lt.mpr full]
   · simp [namespaceChunk, empty, full, Nat.pos_of_ne_zero empty, Nat.lt_of_not_ge full]
 
+/-- The suffix after the control bytes has a unique split.
+A collection claim takes three words and retained slots take another four. -/
+def collectionPrefix (total : Nat) : Option Nat :=
+  if total = 0 ∨ total = 32 then some 0
+  else if total = 8 ∨ total = 40 then some 8
+  else if total = 24 ∨ total = 56 then some 24
+  else none
+
+theorem collection_prefix_iff (total width : Nat) :
+    collectionPrefix total = some width ↔
+      (width = 0 ∨ width = 8 ∨ width = 24) ∧ (total = width ∨ total = width + 32) := by
+  unfold collectionPrefix
+  split <;> (try split) <;> (try split) <;> simp <;> omega
+
+theorem tail_round_trip (width : Nat) (retained : Bool)
+    (legal : width = 0 ∨ width = 8 ∨ width = 24) :
+    collectionPrefix (width + if retained then 32 else 0) = some width := by
+  rw [collection_prefix_iff]
+  exact ⟨legal, by cases retained <;> simp⟩
+
 end RTDB.Log.NeutralAnnex
