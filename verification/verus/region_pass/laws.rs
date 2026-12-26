@@ -1,10 +1,16 @@
 //! What a region calls covered can be imported there, and an operator hears of what can't.
 
 use crate::pass_step::*;
-use crate::loss_step::{covers_request, may_request, recheck_spec};
+use crate::loss_step::{accepts_evidence, covers_request, may_request, recheck_spec};
 use vstd::prelude::*;
 
 verus! {
+
+proof fn a_settled_birth_needs_the_checked_root(bucket: bool, opened: bool, same_root: bool)
+    requires accepts_evidence(bucket, true, opened, same_root),
+    ensures bucket && opened && same_root,
+{
+}
 
 proof fn fence_covers_the_admitted_interval(now: i64, requested: i64, recorded: i64, same_loss: bool)
     requires may_request(now, requested), covers_request(same_loss, requested, recorded),

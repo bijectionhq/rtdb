@@ -14,8 +14,20 @@ pub(super) enum Recheck {
     Stable,
 }
 
+/// An installed birth carries both the settled proof and the independently opened root.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Evidence<T, R> {
+    Source,
+    Installed(T, R),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: loss_view = RTDB.System.RegionLoss.acceptsEvidence
+pub(super) open spec fn accepts_evidence(bucket: bool, installed: bool, opened: bool, same_root: bool) -> bool {
+    bucket && (installed == opened) && (!installed || same_root)
+}
+
 // lean-link: loss_view = RTDB.System.RegionLoss.recheck
 pub(super) open spec fn recheck_spec(head: bool, manifest: bool, writer: bool, cell: bool, before: i64, now: i64) -> Recheck {
     if head && manifest && writer {
@@ -64,9 +76,41 @@ pub(super) fn receipt_covers(same_loss: bool, requested: i64, recorded: i64) -> 
     same_loss && recorded >= requested
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> accepts_evidence(bucket, installed is Some, opened is Some, same_root),
+        out == match (installed, opened) {
+            (Some(birth), Some(root)) => if bucket && same_root { Some(Evidence::Installed(birth, root)) } else { None },
+            (None, None) => if bucket { Some(Evidence::Source) } else { None },
+            (None, Some(_)) => None,
+            (Some(_), None) => None,
+        },
+))]
+pub(super) fn pair_evidence<T, R>(bucket: bool, installed: Option<T>, opened: Option<R>, same_root: bool) -> Option<Evidence<T, R>> {
+    if !bucket { return None; }
+    match (installed, opened) {
+        (None, None) => Some(Evidence::Source),
+        (Some(birth), Some(root)) => {
+            if !same_root { return None; }
+            Some(Evidence::Installed(birth, root))
+        }
+        (None, Some(_)) | (Some(_), None) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_partner_root_is_required_exactly_for_a_settled_birth() {
+        assert!(matches!(pair_evidence::<u64, u64>(true, None, None, true), Some(Evidence::Source)));
+        assert!(matches!(pair_evidence(true, Some(1), Some(2), true), Some(Evidence::Installed(1, 2))));
+        assert!(pair_evidence::<u64, u64>(true, None, Some(2), true).is_none());
+        assert!(pair_evidence::<u64, u64>(true, Some(1), None, true).is_none());
+        assert!(pair_evidence(true, Some(1), Some(2), false).is_none());
+        assert!(pair_evidence(false, Some(1), Some(2), true).is_none());
+    }
 
     #[test]
     fn a_fence_needs_a_live_request_and_can_return_a_renewal_for_that_loss() {

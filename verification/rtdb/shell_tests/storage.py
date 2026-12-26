@@ -296,6 +296,15 @@ class StorageShellTests(ShellCase):
 
     def test_surviving_recovery_holds_after_a_changed_loss_view(self):
         for law, original, mutants in (
+            ("control surviving evidence checks the exact settled loss and reopens its Cell witness after the partner check",
+             "checked.database.bucket == bucket", ("true",)),
+            ("control surviving evidence checks the exact settled loss and reopens its Cell witness after the partner check",
+             "checked.checked_root == request.installation.as_ref().map(|proof| proof.binding.replacement_birth_digest)",
+             ("true", "checked.checked_root == checked.checked_root")),
+            ("control surviving evidence checks the exact settled loss and reopens its Cell witness after the partner check",
+             "proof.verify(current.cell_cut(), &view, &self.cell, proof.binding.replacement_database, root, signer)?;", ("",)),
+            ("control surviving evidence checks the exact settled loss and reopens its Cell witness after the partner check",
+             "control_spki: signer.spki().to_vec()", ("control_spki: self.installer.control_key().spki().to_vec()",)),
             ("Control judges the loss destination and binds the replacement to the source census before installing",
              "loss.partner_region == self.region", ("true",)),
             ("Control judges the loss destination and binds the replacement to the source census before installing",

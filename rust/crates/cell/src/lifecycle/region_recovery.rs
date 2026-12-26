@@ -285,20 +285,22 @@ impl RegionalRecovery for RecoveryLifecycle {
             installed = Some((proof, signer));
         }
         let checked = self.partner.read_certificate(&partner::PartnerCertificateRequest::from(&request)).await?;
-        if checked.database.bucket != bucket
-            || checked.checked_root != request.installation.as_ref().map(|proof| proof.binding.replacement_birth_digest)
-        {
-            return Err(CertificateReadRefusal::Integrity(Anomaly::from_code(
-                rtdb_keys::errors::KEY_HOME_FAULT, "The recovery node checked another bucket or replacement root",
-            )));
-        }
+        let evidence = loss_step::pair_evidence(
+            checked.database.bucket == bucket, installed.as_ref(), checked.checked_root,
+            checked.checked_root == request.installation.as_ref().map(|proof| proof.binding.replacement_birth_digest),
+        ).ok_or_else(|| CertificateReadRefusal::Integrity(Anomaly::from_code(
+            rtdb_keys::errors::KEY_HOME_FAULT, "The recovery node checked another bucket or replacement root",
+        )))?;
         let view = self.view.read_index(&certificate.manifest).await?;
         require_same_loss_view(&first, &view)?;
         let current = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &view)?;
-        if let (Some((proof, signer)), Some(root)) = (&installed, checked.checked_root) {
-            proof.verify(current.cell_cut(), &view, &self.cell, proof.binding.replacement_database, root, signer)?;
-        }
-        let signer = installed.as_ref().map_or(self.installer.control_key(), |(_, signer)| signer);
+        let signer = match evidence {
+            loss_step::Evidence::Source => self.installer.control_key(),
+            loss_step::Evidence::Installed((proof, signer), root) => {
+                proof.verify(current.cell_cut(), &view, &self.cell, proof.binding.replacement_database, root, signer)?;
+                signer
+            }
+        };
         Ok(SurvivingCertificate {
             certificate, view, database: checked.database, checked_root: checked.checked_root,
             control_spki: signer.spki().to_vec(),

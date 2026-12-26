@@ -6101,8 +6101,10 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	unread_ledgers	shell	thin head-regi
 rust/crates/cell/src/lifecycle/region_recovery.rs	check_time	shell	takes one round of the clock; reader_live decides; open callees: reader_live (keys/src/family_head/recovery/cell.rs)
 rust/crates/cell/src/lifecycle/region_recovery.rs	destination	shell	passes the named replacement cell and partner region to the shared partner decision
 rust/crates/cell/src/lifecycle/region_recovery.rs	fence	shell	checks the cut and grant before sending, then verifies the receipt against a fresh view and marks later errors as prior use unknown
+rust/crates/cell/src/lifecycle/region_recovery.rs	import	shell	installs after the destination and replacement checks, then reopens and checks the same cut before admission and after publication
 rust/crates/cell/src/lifecycle/region_recovery.rs	latest	shell	passes the call to the view
 rust/crates/cell/src/lifecycle/region_recovery.rs	out_of_scope	shell	wraps the supplied message in OutOfScope
+rust/crates/cell/src/lifecycle/region_recovery.rs	read_surviving_certificate	shell	reads the settled signer and partner evidence, checks the reopened cut and verifies the paired root before returning the signer
 rust/crates/cell/src/lifecycle/region_recovery.rs	recovery_unavailable	shell	wraps the supplied message in KEY_HOME
 rust/crates/cell/src/lifecycle/region_recovery.rs	require_replacement	shell	projects the UUID and source manifest membership into fresh_replacement and returns the scope refusal
 rust/crates/cell/src/lifecycle/region_recovery.rs	require_same_loss_view	shell	projects the two witness reads into loss_step::recheck and renders its typed result

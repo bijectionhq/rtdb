@@ -97,6 +97,21 @@ theorem a_named_source_cannot_be_its_own_replacement {source database : Nat} {na
 
 #print axioms a_named_source_cannot_be_its_own_replacement
 
+def acceptsEvidence (bucket installed opened sameRoot : Bool) : Bool :=
+  if installed then bucket && opened && sameRoot else bucket && !opened
+
+theorem a_settled_birth_needs_the_checked_root (bucket opened sameRoot : Bool) :
+    acceptsEvidence bucket true opened sameRoot = true ↔
+      bucket = true ∧ opened = true ∧ sameRoot = true := by
+  simp [acceptsEvidence, and_assoc]
+
+theorem source_evidence_never_carries_a_root (bucket opened sameRoot : Bool) :
+    acceptsEvidence bucket false opened sameRoot = true ↔ bucket = true ∧ opened = false := by
+  simp [acceptsEvidence]
+
+#print axioms a_settled_birth_needs_the_checked_root
+#print axioms source_evidence_never_carries_a_root
+
 open RTDB.Read.ReturnedRegion (Observation observed State.answers a_replaced_region_answers_only_within_the_bound)
 open RTDB.Erase.ReplacedRegion (purges outstanding imported every_loss_of_the_chain_is_recorded
   a_purged_erase_has_no_copy_after_any_number_of_losses)

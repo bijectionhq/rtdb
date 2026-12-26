@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_partner_checks_another_bucket",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+    "find": "    bucket && (installed == opened)",
+    "replace": "    (installed == opened)",
+    "theorem": "link_accepts_evidence"
+  },
+  {
+    "name": "a_settled_birth_can_omit_its_root",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+    "find": "    bucket && (installed == opened) && (!installed || same_root)",
+    "replace": "    bucket && (!opened || (installed && same_root))",
+    "theorem": "link_accepts_evidence"
+  },
+  {
     "name": "a_partner_in_the_wrong_cell_is_selected",
     "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "find": "    region && cell",

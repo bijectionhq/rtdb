@@ -46,4 +46,10 @@ theorem link_replacement_spec (database : Nat) (named : Bool) :
 #print axioms link_destination_spec
 #print axioms link_replacement_spec
 
+theorem link_accepts_evidence (bucket installed opened sameRoot : Bool) :
+    accepts_evidence bucket installed opened sameRoot ↔ acceptsEvidence bucket installed opened sameRoot = true := by
+  cases bucket <;> cases installed <;> cases opened <;> cases sameRoot <;> simp [accepts_evidence, acceptsEvidence]
+
+#print axioms link_accepts_evidence
+
 end RTDB.Link.loss_view

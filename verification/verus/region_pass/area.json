@@ -14,6 +14,8 @@
     "rust/crates/cell/src/lifecycle/region_recovery/shipping.rs"
   ],
   "required_functions": {
+    "proof::loss_step::pair_evidence": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+    "proof::laws::a_settled_birth_needs_the_checked_root": "verification/verus/region_pass/laws.rs",
     "proof::loss_step::grant_live": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
     "proof::loss_step::receipt_covers": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
     "proof::laws::fence_covers_the_admitted_interval": "verification/verus/region_pass/laws.rs",
@@ -37,6 +39,40 @@
     "proof::pass_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs"
   },
   "controls": {
+    "loss_accepts_a_different_root": {
+      "defect": "A settled installation is paired with an unrelated root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "find": "if !same_root { return None; }",
+          "replace": "if same_root { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "function": "pair_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_downgrades_unpaired_evidence": {
+      "defect": "A missing or unsolicited root is silently accepted as source evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "find": "(None, Some(_)) | (Some(_), None) => None,",
+          "replace": "(None, Some(_)) | (Some(_), None) => Some(Evidence::Source),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
+          "function": "pair_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "loss_fence_at_expiry": {
       "defect": "A loss fence may be sent when the requested grant has already expired.",
       "mutate": [
