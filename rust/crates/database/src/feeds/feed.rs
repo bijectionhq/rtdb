@@ -8,7 +8,7 @@ use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
 use super::adapter_changes::{generation_at, of_generation, visibility_at_change};
-use super::batch_order::{Span, superseded};
+use super::batch_order::{Span, closes, superseded};
 use super::page_end::{PageBound, PageEnd, await_progress, first_stop, page_bound, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
@@ -215,7 +215,7 @@ pub fn append_change_rows(
         if superseded(&later, from.0) { continue; }
         let slice = Some(Interval::new(from, to)?);
         let previous = image_at(before, from);
-        if previous.is_some() || current.is_none() {
+        if closes(previous.is_some(), current.is_some()) {
             let image = match previous.filter(|_| matches!(images, ChangeImages::Before | ChangeImages::Both)) {
                 Some((cells, at)) if live(&cells)? => Some((cells, at)),
                 _ => None,
@@ -559,4 +559,13 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         through: Basis::new(database_id, coverage.through()),
         coverage,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_fresh_open_omits_the_close() {
+    assert!(!closes(false, true));
+    assert!(closes(true, true));
+    assert!(closes(false, false));
+    assert!(closes(true, false));
 }

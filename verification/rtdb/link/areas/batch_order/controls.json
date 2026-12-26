@@ -12,5 +12,12 @@
     "find": "-> bool { from <= at && at < to }",
     "replace": "-> bool { from < at && at < to }",
     "theorem": "link_covers"
+  },
+  {
+    "name": "a_replacement_skips_the_close",
+    "file": "rust/crates/database/src/feeds/batch_order.rs",
+    "find": "-> bool { previous || !current }",
+    "replace": "-> bool { !current }",
+    "theorem": "link_closes_spec"
   }
 ]

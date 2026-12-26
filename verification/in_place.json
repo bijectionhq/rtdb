@@ -15444,6 +15444,7 @@
         "rtdb_database::feeds::adapter_read_step::wire_origin_is_staged": "rust/crates/database/src/feeds/adapter_read_step.rs",
         "rtdb_database::feeds::adapter_read_step::zone_map_label_stable": "rust/crates/database/src/feeds/adapter_read_step.rs",
         "rtdb_database::feeds::adapter_read_step::zone_map_valid_range_active": "rust/crates/database/src/feeds/adapter_read_step.rs",
+        "rtdb_database::feeds::batch_order::closes": "rust/crates/database/src/feeds/batch_order.rs",
         "rtdb_database::feeds::batch_order::superseded": "rust/crates/database/src/feeds/batch_order.rs",
         "rtdb_database::feeds::clear_history::is_clear": "rust/crates/database/src/feeds/clear_history.rs",
         "rtdb_database::feeds::line_point::LinePoint::in_window": "rust/crates/database/src/feeds/line_point.rs",
@@ -15628,6 +15629,12 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "feed_removal_requires_predecessor": {
+          "function": "rtdb_database::feeds::batch_order::closes",
+          "file": "rust/crates/database/src/feeds/batch_order.rs",
+          "find": "if current { previous } else { true }",
+          "replace": "if current { previous } else { previous }"
+        },
         "scan_resume_exclusive_end": {
           "function": "rtdb_database::feeds::adapter_read::plan_page_step::scan_resume",
           "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",

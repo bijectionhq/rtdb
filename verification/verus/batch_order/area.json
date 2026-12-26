@@ -1,5 +1,8 @@
 {
   "summary": "Which write of a batch reports an instant of valid time: the last one that covers it (RTDB Read.BatchOrder).",
+  "caller_sources": [
+    "rust/crates/database/src/feeds/feed.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -10,11 +13,29 @@
     "laws"
   ],
   "required_functions": {
+    "proof::batch_order::closes": "rust/crates/database/src/feeds/batch_order.rs",
     "proof::batch_order::superseded": "rust/crates/database/src/feeds/batch_order.rs",
     "proof::laws::a_covered_write_does_not_report": "verification/verus/batch_order/laws.rs",
     "proof::laws::the_last_covering_write_reports": "verification/verus/batch_order/laws.rs"
   },
   "controls": {
+    "feed_removal_requires_predecessor": {
+      "defect": "A removal without a visible predecessor emits no close.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/batch_order.rs",
+          "find": "if current { previous } else { true }",
+          "replace": "if current { previous } else { previous }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/batch_order.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "end_included": {
       "defect": "A later write is said to cover the instant its valid time ends at, so nobody reports that instant.",
       "mutate": [

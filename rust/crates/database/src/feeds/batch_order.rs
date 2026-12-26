@@ -24,6 +24,9 @@ verus! {
 // lean-link: batch_order = RTDB.Read.BatchOrder.covers
 pub open spec fn covers(from: i64, to: i64, at: i64) -> bool { from <= at && at < to }
 
+// lean-link: batch_order = RTDB.Read.BatchOrder.closes
+pub open spec fn closes_spec(previous: bool, current: bool) -> bool { previous || !current }
+
 pub(crate) open spec fn superseded_by(later: Seq<Span>, at: i64) -> bool {
     exists|i: int| 0 <= i < later.len() && covers((#[trigger] later[i]).from, later[i].to, at)
 }
@@ -50,4 +53,10 @@ pub(super) fn superseded(later: &[Span], at: i64) -> bool {
         i += 1;
     }
     false
+}
+
+/// A replacement closes its predecessor. A removal always closes, even without a visible predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == closes_spec(previous, current)))]
+pub(super) fn closes(previous: bool, current: bool) -> bool {
+    if current { previous } else { true }
 }

@@ -87,4 +87,24 @@ theorem reports_give_the_state_after (ws : List (Write V)) (held : Int → Optio
   rw [reporters_newest, state_after]
   cases newest ws t <;> rfl
 
+/-- A delete sends a close even when the previous image is unavailable. -/
+def closes (previous current : Bool) : Bool := if current then previous else true
+
+/-- A mirror clears the prior image on a close and then installs any opening image. -/
+def applyReport (held : Option V) (w : Write V) : Option V :=
+  let cleared := if closes held.isSome w.image.isSome then none else held
+  match w.image with
+  | some value => some value
+  | none => cleared
+
+theorem close_then_open_gives_the_state_after (ws : List (Write V)) (held : Int → Option V) (t : Int) :
+    (reporters ws t).foldl applyReport (held t) = ws.foldl step held t := by
+  rw [reporters_newest, state_after]
+  cases newest ws t with
+  | none => rfl
+  | some w => cases h : w.image <;> simp [applyReport, h, closes]
+
+theorem replacement_closes_before_opening (previous : Bool) : closes previous true = previous := by
+  cases previous <;> rfl
+
 end RTDB.Read.BatchOrder
