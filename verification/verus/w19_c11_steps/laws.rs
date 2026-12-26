@@ -15,6 +15,26 @@ proof fn buffered_write_conserves_bytes(used: usize, incoming: usize, capacity: 
 {
 }
 
+/// A stopped retry keeps the original refusal, but schedules neither a judgment nor a timer attempt.
+fn stopped_retry_keeps_only_the_cause<E: Copy>(cause: E, held: Option<u64>, due: u64, epoch: u64) {
+    let retry = space_step::activity(Some(cause), None);
+    let stopped = space_step::after_stop(retry);
+    assert(stopped == Some(space_step::Activity::Refused(cause)));
+    if let Some(mark) = stopped {
+        let runs = space_step::running(&mark);
+        let next = space_step::next_due(held, runs, due);
+        let attempt = space_step::timer_attempt(runs, epoch);
+        assert(next == held && attempt is None);
+    }
+}
+
+/// A fresh refusal supplants the previous one even when both refer to the same act.
+fn the_latest_refusal_stands<E: Copy>(old: E, new: E) {
+    let fresh = space_step::activity(Some(old), Some(new));
+    let held = space_step::after_stop(fresh);
+    assert(held == Some(space_step::Activity::Refused(new)));
+}
+
 proof fn stopped_refusals_do_not_delay_the_timer(held: Option<u64>, due: u64)
     ensures
         space_step::retained(false, true),

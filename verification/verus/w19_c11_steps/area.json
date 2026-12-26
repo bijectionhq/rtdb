@@ -43,6 +43,10 @@
     "proof::space_step::visible": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
     "proof::space_step::keep_mark": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
     "proof::space_step::after_stop": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::activity": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::space_step::running": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+    "proof::laws::stopped_retry_keeps_only_the_cause": "verification/verus/w19_c11_steps/laws.rs",
+    "proof::laws::the_latest_refusal_stands": "verification/verus/w19_c11_steps/laws.rs",
     "proof::space_step::first_due": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
     "proof::space_step::add_due": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
     "proof::space_step::next_due": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
@@ -533,13 +537,47 @@
         }
       ]
     },
+    "w19_c11_space_activity": {
+      "defect": "Starting another attempt loses the previous refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "else { Activity::Running(previous) }",
+          "replace": "else { Activity::Running(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "activity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_space_running": {
+      "defect": "A refused act arms the timer again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "matches!(current, Activity::Running(_))",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "function": "running",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c11_space_step_after_stop": {
       "defect": "Leaves a stopped act running.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
-          "find": "    if keep_mark(false, refused) { Some(false) } else { None }\n}",
-          "replace": "    if keep_mark(false, refused) { Some(true) } else { None }\n}"
+          "find": "Activity::Running(Some(error)) | Activity::Refused(error) => Some(Activity::Refused(error)),",
+          "replace": "Activity::Running(Some(error)) | Activity::Refused(error) => Some(Activity::Running(Some(error))),"
         }
       ],
       "expect": [

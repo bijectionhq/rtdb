@@ -11,6 +11,7 @@ mod space_step;
 use std::collections::BTreeMap;
 
 use super::{*, lasting::{Attempt, Failing, Left}};
+use space_step::Activity;
 
 pub(in crate::pipeline) use lasting::SpaceAct;
 
@@ -24,10 +25,7 @@ struct Place {
 
 struct Mark {
     failing: Failing,
-    /// `None` until an attempt of the act was refused.
-    refused: Option<Anomaly>,
-    /// An attempt runs now.
-    runs: bool,
+    activity: Activity<Anomaly>,
     place: Place,
 }
 
@@ -55,10 +53,9 @@ impl SpaceWatch {
     /// No attempt of `act` runs any more, and the last one says nothing.
     pub(in crate::pipeline) fn stopped(&self, act: SpaceAct) {
         let mut acts = self.acts();
-        let Some(mark) = acts.get_mut(&act) else { return };
-        match space_step::after_stop(mark.refused.is_some()) {
-            Some(runs) => mark.runs = runs,
-            None => { acts.remove(&act); }
+        let Some(mark) = acts.remove(&act) else { return };
+        if let Some(activity) = space_step::after_stop(mark.activity) {
+            acts.insert(act, Mark { activity, ..mark });
         }
     }
 
@@ -70,10 +67,9 @@ impl SpaceWatch {
         let place = place.or(held.map(|held| held.place))?;
         let after = lasting::after(held.map(|held| held.failing), attempt, at);
         let failing = after.failing?;
-        let mark = Mark {
-            failing, runs: refused.is_none(), place,
-            refused: refused.or(held.and_then(|held| held.refused.as_ref())).cloned(),
-        };
+        let previous = held.and_then(Mark::refusal).cloned();
+        let activity = space_step::activity(previous, refused.cloned());
+        let mark = Mark { failing, activity, place };
         let told = after.tell.then(|| (mark.cause(), at.saturating_sub(failing.since)));
         acts.insert(act, mark);
         told
@@ -82,14 +78,21 @@ impl SpaceWatch {
     /// When the acts that run have to be judged next.
     pub(super) fn judged_next(&self) -> Option<u64> {
         self.acts().values().fold(None, |held, mark| {
-            space_step::next_due(held, mark.runs, lasting::judged_next(mark.failing))
+            space_step::next_due(held, space_step::running(&mark.activity), lasting::judged_next(mark.failing))
         })
     }
 }
 
 impl Mark {
+    fn refusal(&self) -> Option<&Anomaly> {
+        match &self.activity {
+            Activity::Running(previous) => previous.as_ref(),
+            Activity::Refused(error) => Some(error),
+        }
+    }
+
     fn cause(&self) -> Anomaly {
-        self.refused.clone().unwrap_or_else(|| Anomaly::from_code(crate::errors::SPACE_UNANSWERED, "An act that frees log space has not ended yet"))
+        self.refusal().cloned().unwrap_or_else(|| Anomaly::from_code(crate::errors::SPACE_UNANSWERED, "An act that frees log space has not ended yet"))
     }
 }
 
@@ -129,11 +132,11 @@ impl WriterCore {
         let (Some(now), Some(state), Some(seat)) = (self.space_place(), self.seat.phase.prefix(), self.db_log.seat()) else { return };
         let sealed = !seat.stand().tail.is_empty();
         let live = state.transactions.head().live().latest_completed_tx().is_some();
-        acts.retain(|act, mark| mark.runs || lasting::stands(*act, Left {
+        acts.retain(|act, mark| space_step::keep_mark(space_step::running(&mark.activity), lasting::stands(*act, Left {
             sealed, cut: state.cut.is_some(), live,
             same_segment: mark.place.segment == now.segment, same_root: mark.place.root == now.root,
             unanswered: mark.place.answered == now.answered,
-        }));
+        })));
     }
 
     fn space_place(&self) -> Option<Place> {
@@ -159,7 +162,7 @@ impl RecoveryWatcher {
     /// Judges the acts that run at `at`. One that has not ended may still end by itself.
     pub(super) fn ask_space(&self, at: u64) {
         let running: Vec<_> = self.space.acts().iter().filter_map(|(act, mark)| {
-            space_step::timer_attempt(mark.runs, mark.failing.epoch).map(|attempt| (*act, attempt))
+            space_step::timer_attempt(space_step::running(&mark.activity), mark.failing.epoch).map(|attempt| (*act, attempt))
         }).collect();
         for (act, (epoch, passes)) in running {
             if let Some((cause, lasted_ns)) = self.space.judge(act, Attempt::Unfinished { epoch, passes }, at, None, None) {
@@ -187,6 +190,17 @@ impl RecoveryWatcher {
 mod tests {
     use super::*;
     use crate::test_support::{Cell, DATABASE};
+
+    #[test]
+    fn stopping_a_retry_remembers_its_last_refusal_without_rearming_the_timer() {
+        let retry = space_step::activity(Some(7), None);
+        assert!(space_step::running(&retry));
+        let stopped = space_step::after_stop(retry).unwrap();
+        assert!(!space_step::running(&stopped));
+        assert!(matches!(stopped, Activity::Refused(7)));
+        assert!(space_step::after_stop(space_step::activity::<u8>(None, None)).is_none());
+        assert!(matches!(space_step::activity(Some(7), Some(8)), Activity::Refused(8)));
+    }
 
     #[tokio::test]
     async fn a_roll_that_is_refused_for_good_is_told_at_once_and_a_full_log_names_it() {

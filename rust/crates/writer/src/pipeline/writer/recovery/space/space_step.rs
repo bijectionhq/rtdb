@@ -6,6 +6,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// An unfinished retry still answers with the last refusal.
+/// A stopped attempt without one has no entry in the watch.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Activity<E> {
+    Running(Option<E>),
+    Refused(E),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn earlier(a: u64, b: u64) -> u64 {
@@ -40,11 +48,35 @@ pub(crate) fn keep_mark(runs: bool, refused: bool) -> bool {
     refused || runs
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if refused { Some(false) } else { None },
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match refused {
+        Some(error) => Activity::Refused(error),
+        None => Activity::Running(previous),
+    },
 ))]
-pub(crate) fn after_stop(refused: bool) -> Option<bool> {
-    if keep_mark(false, refused) { Some(false) } else { None }
+pub(super) fn activity<E>(previous: Option<E>, refused: Option<E>) -> Activity<E> {
+    if let Some(error) = refused { Activity::Refused(error) } else { Activity::Running(previous) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*current is Running)))]
+pub(super) fn running<E>(current: &Activity<E>) -> bool {
+    matches!(current, Activity::Running(_))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match current {
+        Activity::Running(previous) => match previous {
+            None => None,
+            Some(error) => Some(Activity::Refused(error)),
+        },
+        Activity::Refused(error) => Some(Activity::Refused(error)),
+    },
+))]
+pub(super) fn after_stop<E>(current: Activity<E>) -> Option<Activity<E>> {
+    match current {
+        Activity::Running(None) => None,
+        Activity::Running(Some(error)) | Activity::Refused(error) => Some(Activity::Refused(error)),
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -36535,11 +36535,12 @@ rust/crates/writer/src/pipeline/writer/recovery/space.rs	act_of	shell	maps relie
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	ask_space	shell	snapshots timer_attempt results before judging each running act
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	begin_space	shell	starts an attempt and wakes the recovery watcher
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	cause	shell	returns the stored refusal or the unanswered incident
-rust/crates/writer/src/pipeline/writer/recovery/space.rs	judge	shell	installs the mark and report returned by the lasting recovery rule
+rust/crates/writer/src/pipeline/writer/recovery/space.rs	judge	shell	combines lasting::after with the previous and current refusal through space_step::activity and installs the resulting mark
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	judge_space	shell	passes writer epoch, place and refusal to the shared judgment
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	judged_next	shell	reduces act deadlines with next_due
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	note_space	shell	routes completion to success or refusal handling
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	over	shell	clears the map on seat loss
+rust/crates/writer/src/pipeline/writer/recovery/space.rs	refusal	shell	projects the prior or current refusal from the stored activity
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	settle_space	shell	retains running acts and passes the observed log position to lasting::stands
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	space_place	shell	reads the segment, root and writer tick of the current seat
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	stopped	shell	applies after_stop to update or remove the mark

@@ -105333,11 +105333,13 @@
         "rtdb_writer::pipeline::writer::recovery::recovery_step::serves_at_prefix": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
         "rtdb_writer::pipeline::writer::recovery::recovery_step::still_fails": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
         "rtdb_writer::pipeline::writer::recovery::recovery_step::whole_seconds": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
+        "rtdb_writer::pipeline::writer::recovery::space::space_step::activity": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::add_due": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::after_stop": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::first_due": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::keep_mark": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::next_due": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+        "rtdb_writer::pipeline::writer::recovery::space::space_step::running": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::running_epoch": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::seconds": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
         "rtdb_writer::pipeline::writer::recovery::space::space_step::timer_attempt": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
@@ -107597,6 +107599,18 @@
           "find": "    match fence { Some(at) => decided(at), None => pending() }\n",
           "replace": "    match fence { Some(at) => decided(at), None => serving() }\n"
         },
+        "w19_c11_space_activity": {
+          "function": "rtdb_writer::pipeline::writer::recovery::space::space_step::activity",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "else { Activity::Running(previous) }",
+          "replace": "else { Activity::Running(None) }"
+        },
+        "w19_c11_space_running": {
+          "function": "rtdb_writer::pipeline::writer::recovery::space::space_step::running",
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
+          "find": "matches!(current, Activity::Running(_))",
+          "replace": "true"
+        },
         "w19_c11_space_step_add_due": {
           "function": "rtdb_writer::pipeline::writer::recovery::space::space_step::add_due",
           "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
@@ -107606,8 +107620,8 @@
         "w19_c11_space_step_after_stop": {
           "function": "rtdb_writer::pipeline::writer::recovery::space::space_step::after_stop",
           "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
-          "find": "    if keep_mark(false, refused) { Some(false) } else { None }\n}",
-          "replace": "    if keep_mark(false, refused) { Some(true) } else { None }\n}"
+          "find": "Activity::Running(Some(error)) | Activity::Refused(error) => Some(Activity::Refused(error)),",
+          "replace": "Activity::Running(Some(error)) | Activity::Refused(error) => Some(Activity::Running(Some(error))),"
         },
         "w19_c11_space_step_first_due": {
           "function": "rtdb_writer::pipeline::writer::recovery::space::space_step::first_due",

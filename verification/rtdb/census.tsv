@@ -5375,8 +5375,8 @@ rust/crates/writer/src/pipeline/writer/recovery/lasting.rs	rust/crates/writer	ke
 rust/crates/writer/src/pipeline/writer/recovery/machine.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	2	0	seat_recovery
 rust/crates/writer/src/pipeline/writer/recovery/machine/tests.rs	rust/crates/writer	test	3	0	0	0	0	0	0	0	3	0	0	0	-
 rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs	rust/crates/writer	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w14_c03_steps
-rust/crates/writer/src/pipeline/writer/recovery/space.rs	rust/crates/writer	kernel+test	19	0	0	1	0	15	0	0	3	0	0	0	-
-rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs	rust/crates/writer	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c11_steps
+rust/crates/writer/src/pipeline/writer/recovery/space.rs	rust/crates/writer	kernel+test	21	0	0	1	0	0	0	16	4	0	0	0	-
+rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs	rust/crates/writer	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w19_c11_steps
 rust/crates/writer/src/pipeline/writer/revocations.rs	rust/crates/writer	kernel+test	11	0	0	1	0	6	0	3	1	0	0	0	-
 rust/crates/writer/src/pipeline/writer/route_step.rs	rust/crates/writer	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	burst_route
 rust/crates/writer/src/pipeline/writer/router_pass.rs	rust/crates/writer	kernel+test	17	0	0	1	0	0	0	15	1	0	0	0	-
