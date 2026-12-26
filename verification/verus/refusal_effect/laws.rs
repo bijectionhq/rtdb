@@ -4,6 +4,7 @@
 use crate::class::{number, outcome_unknown, retry_is_final, told, unbinds, Class, Told};
 use crate::effect::{behind_error, detail_leaves_key_open, ends_session, feed_write, write_behind, FeedPin};
 use crate::effect::{order_settled, order_unappended, replay_knowledge, OrderKnowledge};
+use crate::effect::{has_read_evidence, pin_needs_write, requested_pin};
 use crate::table::{is_keyed_write, is_mutating, is_order, order_is_open, work, Verb};
 use crate::outcome::OutcomeEffect;
 use vstd::prelude::*;
@@ -151,6 +152,24 @@ pub(crate) fn a_lost_submit_ends_its_session(unbound: bool) {
 pub(crate) fn a_settled_refusal_keeps_the_session(retry_is_final: bool) {
     let ends = ends_session(false, false, retry_is_final);
     assert(!ends);
+}
+
+/// A lost open on the writer path is unsettled exactly when admission demanded the pin right.
+pub(crate) fn a_lost_open_preserves_the_pin_claim(cursor: Option<u64>) {
+    let needs_write = pin_needs_write(false, cursor);
+    let effect = feed_write(requested_pin(cursor), true).effect();
+    assert(needs_write == (effect is MayHaveApplied));
+    assert((cursor is None) == (effect is NotApplied));
+}
+
+/// Adding dependencies to a refusal cannot erase the evidence already owed.
+pub(crate) fn refusal_evidence_is_monotone(covered: bool, before: usize, after: usize)
+    requires before <= after,
+{
+    let owed = has_read_evidence(covered, before);
+    let retained = has_read_evidence(covered, after);
+    assert(owed ==> retained);
+    assert(!retained ==> !covered && after == 0);
 }
 
 /// A feed never denies a pin that its writer granted.

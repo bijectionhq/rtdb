@@ -36,7 +36,7 @@ mod order;
 mod status_step;
 mod write;
 use class::Class;
-pub(crate) use effect::FeedPin;
+pub(crate) use effect::{FeedPin, has_read_evidence, pin_needs_write, requested_pin};
 pub use order::Refused;
 pub use write::WriteRefused;
 pub(crate) use write::WriteStatus;

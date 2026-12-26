@@ -27,7 +27,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/protocol/change_feed.rs"],
       "require": {
-        "R103 Changes discovery refusals use the same read evidence encoder": "(?s)fn\\s+changes_read_refusal\\(.*?if\\s+evidence\\.cover\\.is_some\\(\\)\\s+\\|\\|\\s+!evidence\\.registry_covers\\.is_empty\\(\\)\\s+\\{.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence\\)"
+        "R103 Changes discovery refusals use the same read evidence encoder": "(?s)fn\\s+changes_read_refusal\\(.*?if\\s+has_read_evidence\\(evidence\\.cover\\.is_some\\(\\),\\s*evidence\\.registry_covers\\.len\\(\\)\\)\\s+\\{.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence\\)"
       }
     },
     {

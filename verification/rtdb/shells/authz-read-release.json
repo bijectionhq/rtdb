@@ -75,7 +75,7 @@
         "rust/crates/adapter-server/src/protocol/change_feed.rs"
       ],
       "require": {
-        "rows, cuts, floors and witness state are change feed answers": "matches!\\(reply\\.outcome, Some\\(Outcome::Page\\(_\\) \\| Outcome::WitnessInvalidated\\(_\\) \\| Outcome::Restored\\(_\\)\\s*\\| Outcome::FloorsAdvanced\\(_\\) \\| Outcome::RetainedFloorAdvanced\\(_\\)\\)\\)"
+        "rows, cuts, floors and witness state are change feed answers": "match &reply\\.outcome \\{\\s*Some\\(Outcome::Page\\(_\\) \\| Outcome::WitnessInvalidated\\(_\\) \\| Outcome::Restored\\(_\\)\\s*\\| Outcome::FloorsAdvanced\\(_\\) \\| Outcome::RetainedFloorAdvanced\\(_\\)\\) => true,\\s*None \\| Some\\(Outcome::Refusal\\(_\\) \\| Outcome::Registered\\(_\\) \\| Outcome::InterestRefused\\(_\\)\\s*\\| Outcome::Unregistered\\(_\\) \\| Outcome::Ended\\(_\\) \\| Outcome::CursorPinned\\(_\\) \\| Outcome::CursorPinLapsing\\(_\\)\\s*\\| Outcome::CursorAcknowledged\\(_\\) \\| Outcome::AuthorityRegistered\\(_\\) \\| Outcome::AuthorityRenewed\\(_\\)\\s*\\| Outcome::AuthorityRefused\\(_\\) \\| Outcome::AuthorityUnregistered\\(_\\) \\| Outcome::AuthorityEnded\\(_\\)\\) => false,\\s*\\}"
       }
     },
     {

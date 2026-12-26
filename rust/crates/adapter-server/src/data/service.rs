@@ -70,7 +70,7 @@ use crate::protocol::{
     renewed::Renewed,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
-        cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, read_status, settled_refusal, status_from_anomaly,
+        cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, pin_needs_write, read_status, settled_refusal, status_from_anomaly,
         RefusalVerbExt as _, WriteStatus, status_from_external, status_from_refusal, unavailable_status, unsupported_status, write_of,
     },
 };
@@ -1762,7 +1762,7 @@ impl DataService {
         };
         crate::protocol::change_feed::require_feed_visibility(&admitted.principal().reader_scope(&open.database))
             .map_err(|reason| owner_feed_refusal(reason, "Changes requires unrestricted row visibility"))?;
-        if open.owner_scope.is_none() && open.cursor_pin_id.is_some() {
+        if pin_needs_write(open.owner_scope.is_some(), open.cursor_pin_id) {
             self.admit_needs(&admitted, &open.database, needs(WriterVerb::PinFeed))?;
         }
         let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;

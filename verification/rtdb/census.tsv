@@ -197,7 +197,7 @@ rust/crates/adapter-server/src/dispatch.rs	rust/crates/adapter-server	kernel	11	
 rust/crates/adapter-server/src/ingress.rs	rust/crates/adapter-server	kernel+test	25	0	0	0	0	8	1	9	7	0	0	0	-
 rust/crates/adapter-server/src/ingress/family.rs	rust/crates/adapter-server	kernel+test	15	0	0	0	0	6	0	7	2	0	0	0	-
 rust/crates/adapter-server/src/lib.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
-rust/crates/adapter-server/src/protocol/change_feed.rs	rust/crates/adapter-server	kernel	14	0	0	2	0	10	0	0	0	2	0	0	-
+rust/crates/adapter-server/src/protocol/change_feed.rs	rust/crates/adapter-server	kernel	14	0	0	2	0	3	0	7	0	2	0	0	-
 rust/crates/adapter-server/src/protocol/charge.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/charge/size_step.rs	rust/crates/adapter-server	kernel	1	1	0	0	0	0	0	0	0	0	1	0	request_charge
 rust/crates/adapter-server/src/protocol/continuation.rs	rust/crates/adapter-server	kernel+test	5	0	0	0	0	4	0	0	1	0	0	0	-
@@ -248,7 +248,7 @@ rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs	rust
 rust/crates/adapter-server/src/protocol/seal_evidence/tests.rs	rust/crates/adapter-server	test	74	0	0	0	0	0	0	0	74	0	0	0	-
 rust/crates/adapter-server/src/protocol/status.rs	rust/crates/adapter-server	kernel	53	0	0	1	0	1	0	51	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/status/class.rs	rust/crates/adapter-server	kernel+test	8	5	0	0	0	0	0	0	1	2	5	0	refusal_effect
-rust/crates/adapter-server/src/protocol/status/effect.rs	rust/crates/adapter-server	kernel	11	5	4	0	0	0	0	0	0	2	9	0	refusal_effect
+rust/crates/adapter-server/src/protocol/status/effect.rs	rust/crates/adapter-server	kernel+test	16	8	4	0	0	0	0	0	2	2	12	0	refusal_effect
 rust/crates/adapter-server/src/protocol/status/order.rs	rust/crates/adapter-server	kernel	7	0	0	4	0	0	0	3	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/status/status_step.rs	rust/crates/adapter-server	kernel	17	14	0	0	0	0	0	0	0	3	14	0	w11_awmhc_steps
 rust/crates/adapter-server/src/protocol/status/tests.rs	rust/crates/adapter-server	test	25	0	0	0	0	0	0	0	25	0	0	0	-

@@ -4331,6 +4331,8 @@ class WriterShellTests(ShellCase):
             ('registry-discovery-edep', 'R103 refusal metadata carries every observed owner and preserves relayed observations',
              'refusal.registry_owners = evidence.registry_covers.into_iter().map(|(owner, dependency)|', ('refusal.registry_owners = std::iter::empty().map(|(owner, dependency)|',)),
             ('registry-discovery-edep', 'R103 Changes discovery refusals use the same read evidence encoder',
+             'has_read_evidence(evidence.cover.is_some(), evidence.registry_covers.len())', ('has_read_evidence(evidence.cover.is_some(), 0)',)),
+            ('registry-discovery-edep', 'R103 Changes discovery refusals use the same read evidence encoder',
              'attach_read_evidence(&mut refusal, evidence)', ('Ok(())',)),
             ('read-reply-edep', 'R103 the typed refusal declares its dependency with presence',
              'repeated RegistryOwnerEvidence registry_owners = 135;', ('',)),

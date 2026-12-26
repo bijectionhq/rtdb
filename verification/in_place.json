@@ -1869,6 +1869,9 @@
         "rust/crates/adapter-server/src/protocol/interests/held_keys.rs"
       ],
       "required": {
+        "rtdb_adapter_server::protocol::status::effect::requested_pin": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+        "rtdb_adapter_server::protocol::status::effect::pin_needs_write": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+        "rtdb_adapter_server::protocol::status::effect::has_read_evidence": "rust/crates/adapter-server/src/protocol/status/effect.rs",
         "rtdb_adapter_server::admin::account_state_step::ordered": "rust/crates/adapter-server/src/admin/account_state_step.rs",
         "rtdb_adapter_server::admin::cell_operator::order_step::names_cell": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
         "rtdb_adapter_server::admin::cell_operator::order_step::names_expiry": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
@@ -2429,6 +2432,24 @@
         "rtdb_adapter_server::verbs::watch_step::watch_command": "rust/crates/adapter-server/src/verbs/watch_step.rs"
       },
       "controls": {
+        "zero_cursor_loses_enrolment": {
+          "function": "rtdb_adapter_server::protocol::status::effect::requested_pin",
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "Some(_) => FeedPin::Asked,",
+          "replace": "Some(0) => FeedPin::Unasked,\n        Some(_) => FeedPin::Asked,"
+        },
+        "ordinary_pin_skips_write_right": {
+          "function": "rtdb_adapter_server::protocol::status::effect::pin_needs_write",
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "!owner_scoped && matches!(requested_pin(cursor), FeedPin::Asked)",
+          "replace": "owner_scoped && matches!(requested_pin(cursor), FeedPin::Asked)"
+        },
+        "registry_only_cover_dropped": {
+          "function": "rtdb_adapter_server::protocol::status::effect::has_read_evidence",
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "cover || owners != 0",
+          "replace": "cover"
+        },
         "a_capability_of_another_pool_reads_the_feed": {
           "function": "rtdb_adapter_server::cell::heads::route::reach_step::pool_reach",
           "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",

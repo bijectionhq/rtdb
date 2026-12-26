@@ -13,7 +13,7 @@ use super::{
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, WatchedWitness},
     ports::{Outcome, RowChangeResponse},
     proto,
-    status::{FeedPin, RefusalVerbExt as _, attach_read_evidence, ends_feed},
+    status::{FeedPin, RefusalVerbExt as _, attach_read_evidence, ends_feed, has_read_evidence, requested_pin},
 };
 
 /// These feed envelopes include positions and evidence for the entire database.
@@ -100,7 +100,7 @@ pub fn changes_read_refusal(
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
     let evidence = report.evidence();
-    if evidence.cover.is_some() || !evidence.registry_covers.is_empty() {
+    if has_read_evidence(evidence.cover.is_some(), evidence.registry_covers.len()) {
         if let Err(error) = attach_read_evidence(&mut refusal, evidence) {
             return proto::Refusal::for_verb(Verb::Changes, super::status::reason_for_anomaly(&error), true);
         }
@@ -115,10 +115,12 @@ pub(crate) fn feed_read_refusal(pin: FeedPin, reason: proto::refusal::Reason, re
 
 /// The cursor pin that `command` asks the writer for.
 pub(crate) fn pin_asked(command: &proto::ChangesCommand) -> FeedPin {
-    match &command.command {
-        Some(proto::changes_command::Command::Open(open)) if open.cursor_pin_id.is_some() => FeedPin::Asked,
-        _ => FeedPin::Unasked,
-    }
+    use proto::changes_command::Command;
+    requested_pin(match &command.command {
+        Some(Command::Open(open)) => open.cursor_pin_id,
+        None | Some(Command::RegisterInterest(_) | Command::Unregister(_) | Command::AcknowledgeCursor(_)
+            | Command::RegisterAuthority(_) | Command::RenewAuthority(_) | Command::UnregisterAuthority(_)) => None,
+    })
 }
 
 /// One step of a change feed's stream: a control reply, which carries no row, cut or witness state, or the replies one
@@ -142,8 +144,14 @@ impl FeedFrame {
 /// lets into the feed's stream.
 pub fn answers(reply: &proto::ChangesReply) -> bool {
     use proto::changes_reply::Outcome;
-    matches!(reply.outcome, Some(Outcome::Page(_) | Outcome::WitnessInvalidated(_) | Outcome::Restored(_)
-        | Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_)))
+    match &reply.outcome {
+        Some(Outcome::Page(_) | Outcome::WitnessInvalidated(_) | Outcome::Restored(_)
+            | Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_)) => true,
+        None | Some(Outcome::Refusal(_) | Outcome::Registered(_) | Outcome::InterestRefused(_)
+            | Outcome::Unregistered(_) | Outcome::Ended(_) | Outcome::CursorPinned(_) | Outcome::CursorPinLapsing(_)
+            | Outcome::CursorAcknowledged(_) | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_)
+            | Outcome::AuthorityRefused(_) | Outcome::AuthorityUnregistered(_) | Outcome::AuthorityEnded(_)) => false,
+    }
 }
 
 #[derive(Default)]
