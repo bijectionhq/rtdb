@@ -58,6 +58,59 @@ pub(crate) fn coalesce(seen: usize, buffered: usize, len: usize) -> Coalesce {
     if len == 0 { Coalesce::SkipEmpty } else { Coalesce::Gather }
 }
 
+/// A run returned by columnar picks can borrow this single batch only on page zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        run is None ==> out is None,
+        run matches Some((page, span)) ==> (
+            if page == 0 && span.end <= rows { out == Some(span) } else { out is None }
+        ),
+))]
+pub(crate) fn key_span(run: Option<(usize, std::ops::Range<usize>)>, rows: usize) -> Option<std::ops::Range<usize>> {
+    match run {
+        Some((page, span)) if page == 0 && span.end <= rows => Some(span),
+        _ => None,
+    }
+}
+
+/// The retained column inventory and the peak including temporary views.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> width * entry + 256 + width * 256 <= usize::MAX,
+        out matches Some((base, peak)) ==> (base == width * entry + 256 && peak == base + width * 256),
+))]
+pub(crate) fn key_inventory(width: usize, entry: usize) -> Option<(usize, usize)> {
+    let columns = match width.checked_mul(entry) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    let base = match columns.checked_add(256) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    let views = match width.checked_mul(256) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    match base.checked_add(views) {
+        Some(peak) => Some((base, peak)),
+        None => None,
+    }
+}
+
+/// Temporary descriptor copies and the logical type must fit together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> descriptor * 4 + logical <= usize::MAX,
+        out matches Some(bytes) ==> bytes == descriptor * 4 + logical,
+))]
+pub(crate) fn key_scratch(descriptor: usize, logical: usize) -> Option<usize> {
+    match descriptor.checked_mul(4) {
+        Some(copies) => copies.checked_add(logical),
+        None => None,
+    }
+}
+
 /// A borrowed slice may hold twice its visible bytes plus one page of slack.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> backing > 2 * visible + 4096,
@@ -144,6 +197,23 @@ pub(crate) fn ordinal_bytes(rows: usize, width: usize, name: usize) -> Option<us
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod expansion_tests {
     use super::*;
+
+    #[test]
+    fn borrowed_keys_require_the_right_page_and_a_funded_layout() {
+        assert_eq!(key_span(None, 4), None);
+        assert_eq!(key_span(Some((0, 2..4)), 4), Some(2..4));
+        assert_eq!(key_span(Some((0, 2..5)), 4), None);
+        assert_eq!(key_span(Some((1, 2..4)), 4), None);
+        assert_eq!(key_inventory(0, usize::MAX), Some((256, 256)));
+        assert_eq!(key_inventory(2, 8), Some((272, 784)));
+        assert_eq!(key_inventory(1, usize::MAX - 512), Some((usize::MAX - 256, usize::MAX)));
+        assert_eq!(key_inventory(1, usize::MAX - 511), None);
+        assert_eq!(key_inventory(usize::MAX, 0), None);
+        assert_eq!(key_inventory(2, usize::MAX), None);
+        assert_eq!(key_scratch(1, usize::MAX - 4), Some(usize::MAX));
+        assert_eq!(key_scratch(1, usize::MAX - 3), None);
+        assert_eq!(key_scratch(usize::MAX / 4 + 1, 0), None);
+    }
 
     #[test]
     fn slice_slack_has_a_strict_cutoff_and_cannot_wrap() {

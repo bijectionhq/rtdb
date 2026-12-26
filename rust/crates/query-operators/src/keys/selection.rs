@@ -9,7 +9,7 @@ use rtdb_columnar::{
 };
 
 pub(super) fn select_keys(batch: &ColumnBatch, rows: &[(usize, usize)], memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
-    if let Some(span) = contiguous_key_span(batch, rows) {
+    if let Some(span) = crate::batch_shape::key_span(rtdb_columnar::picks::run_of(rows), batch.len) {
         match select_key_span(batch, None, span, memory) {
             Ok(Some(keys)) => return Ok(keys),
             Ok(None) => {}
@@ -28,15 +28,10 @@ pub(super) fn select_keys(batch: &ColumnBatch, rows: &[(usize, usize)], memory: 
     gather_rows(&[batch], rows, &positions, GatherCustody::RetainSources, memory)
 }
 
-fn contiguous_key_span(batch: &ColumnBatch, rows: &[(usize, usize)]) -> Option<Range<usize>> {
-    rtdb_columnar::picks::run_of(rows).filter(|(page, span)| *page == 0 && span.end <= batch.len).map(|(_, span)| span)
-}
-
 fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
     let width = positions.map_or(batch.columns.len(), <[usize]>::len);
-    let base = width.checked_mul(size_of::<Column>() + size_of::<Arc<MemoryReservation>>())
-        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-    let scratch = width.checked_mul(256).and_then(|bytes| bytes.checked_add(base)).ok_or_else(size_error)?;
+    let entry = size_of::<Column>() + size_of::<Arc<MemoryReservation>>();
+    let (base, scratch) = crate::batch_shape::key_inventory(width, entry).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(scratch)?;
     let lease = crate::sole(&mut reservation)?;
     let mut metadata = base;
@@ -67,7 +62,7 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
         let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
         metadata = metadata.checked_add(logical_bytes).ok_or_else(size_error)?;
         descriptors = descriptors.checked_add(if whole { 0 } else { descriptor }).ok_or_else(size_error)?;
-        let scratch = descriptor.checked_mul(4).and_then(|bytes| bytes.checked_add(logical_bytes)).ok_or_else(size_error)?;
+        let scratch = crate::batch_shape::key_scratch(descriptor, logical_bytes).ok_or_else(size_error)?;
         lease.extend(scratch)?;
         let view = if whole { Arc::clone(array) } else { array.slice(span.start, span.len()) };
         views.push(Arc::clone(&view));
@@ -98,7 +93,7 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
 }
 
 pub fn compact_group_key_columns(batch: &ColumnBatch, rows: &[(usize, usize)], positions: Option<&[usize]>, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
-    if let Some(span) = contiguous_key_span(batch, rows)
+    if let Some(span) = crate::batch_shape::key_span(rtdb_columnar::picks::run_of(rows), batch.len)
         && let Some(keys) = select_key_span(batch, positions, span, memory)?
     {
         return Ok(keys);

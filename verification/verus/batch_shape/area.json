@@ -25,7 +25,10 @@
     "proof::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs"
+    "proof::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::key_span": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::key_inventory": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
     "compact_at_cutoff": {
@@ -216,6 +219,57 @@
         {
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "function": "ordinal_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_span_defect": {
+      "defect": "Borrow a contiguous run from another page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "page == 0 && span.end <= rows => Some(span)",
+          "replace": "span.end <= rows => Some(span)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "key_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_inventory_defect": {
+      "defect": "Charge only the retained inventory before making temporary views.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(peak) => Some((base, peak))",
+          "replace": "Some(peak) => Some((base, base))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "key_inventory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_scratch_defect": {
+      "defect": "Forget the logical type while extending a reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(copies) => copies.checked_add(logical)",
+          "replace": "Some(copies) => Some(copies)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "key_scratch",
           "category": "postcondition not satisfied"
         }
       ]

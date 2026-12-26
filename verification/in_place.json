@@ -45601,6 +45601,9 @@
         "rtdb_query_operators::batch_shape::excess_backing": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::joined_width": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::key_inventory": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::key_span": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::product_rows": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::spill_distinct": "rust/crates/query-operators/src/batch_shape.rs",
@@ -46420,6 +46423,24 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "parent.checked_add(dependent)",
           "replace": "Some(parent)"
+        },
+        "key_inventory_defect": {
+          "function": "rtdb_query_operators::batch_shape::key_inventory",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(peak) => Some((base, peak))",
+          "replace": "Some(peak) => Some((base, base))"
+        },
+        "key_scratch_defect": {
+          "function": "rtdb_query_operators::batch_shape::key_scratch",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(copies) => copies.checked_add(logical)",
+          "replace": "Some(copies) => Some(copies)"
+        },
+        "key_span_defect": {
+          "function": "rtdb_query_operators::batch_shape::key_span",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "page == 0 && span.end <= rows => Some(span)",
+          "replace": "span.end <= rows => Some(span)"
         },
         "list_page_loses_offset": {
           "function": "rtdb_query_operators::row_slice::page_end",
