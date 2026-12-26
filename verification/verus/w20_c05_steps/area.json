@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::physical_step::order_step": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::reread": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::scan_candidate": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::scan_replay": "rust/crates/plan/src/physical_step.rs",
@@ -95,6 +96,11 @@
     "proof::laws::a_longer_probe_reserves_no_less": "verification/verus/w20_c05_steps/laws.rs"
   },
   "controls": {
+    "a_sort_with_an_offset_supplies_the_full_order": {
+      "defect": "A skipped prefix is treated as if all rows were present.",
+      "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"if is_whole_sort(offset, fetch)","replace":"if is_whole_sort(false, fetch)"}],
+      "expect": [{"file":"rust/crates/plan/src/physical_step.rs","function":"order_step","category":"postcondition not satisfied"}]
+    },
     "release_a_counter_at_the_erase_version": {
       "mutate": [{
         "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",

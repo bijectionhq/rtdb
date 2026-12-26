@@ -5555,8 +5555,10 @@ rust/crates/plan/src/backfill/backfill_step.rs	w20_c03_steps	verus	keep	r-w4-que
 rust/crates/plan/src/backfill_span.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
 rust/crates/plan/src/backfill_span.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill visibility, drop reach and allocation accounting (w19_c05_steps)	design	active
 rust/crates/plan/src/backfill_span.rs	w20_c03_steps	verus	keep	r-w4-query	Backfill name and history allocation charges (w20_c03_steps)	design	active
+rust/crates/plan/src/binary_op.rs	number_bound	verus	keep	r-w4-query	The physical row-number limit receives the comparison written in the plan (number_bound)	design	active
 rust/crates/plan/src/binary_op.rs	sql_infix	verus	keep	r-w4-query	The infix binder targets the same binary operator type that a plan expression holds (sql_infix).	design	active
 rust/crates/plan/src/binary_op.rs	w19_c05_steps	verus	keep	r-w4-query	Plan operators in version tests and stored-cell comparisons (w19_c05_steps)	design	active
+rust/crates/plan/src/binary_op.rs	w19_c16_steps	verus	keep	r-w4-query	Plan operators for physical row-number bounds (w19_c16_steps)	design	active
 rust/crates/plan/src/binary_op.rs	w20_c03_steps	verus	keep	r-w4-query	Plan operators in version tests and stored-cell comparisons (w20_c03_steps)	design	active
 rust/crates/plan/src/bound_reach.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
 rust/crates/plan/src/can_fail.rs	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
@@ -5618,7 +5620,7 @@ rust/crates/plan/src/physical.rs	w19_c16_steps	verus	keep	r-w1-core	W19-C16: Buf
 rust/crates/plan/src/physical.rs	w20_c05_steps	verus	keep	r-w1-core	W20-C05: Pure decisions for physical plans, the operator listener, array calls, data answers, erased census names and text scorers. (w20_c05_steps)	inferred	active
 rust/crates/plan/src/physical_step.rs	number_bound	verus	keep	r-w4-query	Require a complete numeric order and replayable input for a physical row-number limit (number_bound)	design	active
 rust/crates/plan/src/physical_step.rs	w19_c16_steps	verus	keep	r-w1-core	W19-C16: Buffer sampling, physical planning, lost erases, index routing, runtime selection and move settlement. (w19_c16_steps)	design	active
-rust/crates/plan/src/physical_step.rs	w20_c05_steps	verus	keep	r-w4-query	Window order slots, scan replay, projection inheritance and recursive lowering stack growth (w20_c05_steps)	design	active
+rust/crates/plan/src/physical_step.rs	w20_c05_steps	verus	keep	r-w4-query	Window order sources and slots, scan replay, projection inheritance and recursive lowering stack growth (w20_c05_steps)	design	active
 rust/crates/plan/src/plan_shape.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active
 rust/crates/plan/src/plan_shape.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/plan_shape.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active

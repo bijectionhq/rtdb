@@ -7,10 +7,10 @@ use rtdb_value::{
 };
 
 use crate::{
-    AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
+    AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
-    WindowFunction, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit, number_bound::{Compared, partition_limit},
-    physical_step::{self, Operand, Replay, ReplaySource, Storage}, sorted_prefix::{Key, prefix_width, sorted_by},
+    WindowFunction, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit, number_bound::numbered_limit,
+    physical_step::{self, Operand, OrderSource, OrderStep, Replay, ReplaySource, Storage}, sorted_prefix::{Key, prefix_width, sorted_by},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,16 +84,18 @@ impl WindowInputOrder {
 
         let mut source = input;
         loop {
-            let (projections, extends) = match source.operator() {
-                PhysicalOperator::Project { expressions } | PhysicalOperator::Rename { expressions, .. } => (expressions, false),
-                PhysicalOperator::Extend { expressions } => (expressions, true),
-                sort @ (PhysicalOperator::Sort { order_by: provided }
-                    | PhysicalOperator::SortLimit { order_by: provided, .. }) => {
-                    if let PhysicalOperator::SortLimit { offset, fetch, .. } = sort
-                        && !physical_step::is_whole_sort(offset.is_some(), fetch.is_some())
-                    {
-                        return None;
-                    }
+            let operator = match source.operator() {
+                PhysicalOperator::Project { expressions } | PhysicalOperator::Rename { expressions, .. } => OrderSource::Project(expressions),
+                PhysicalOperator::Extend { expressions } => OrderSource::Extend(expressions),
+                PhysicalOperator::Sort { order_by } => OrderSource::Sort { keys: order_by, offset: false, fetch: false },
+                PhysicalOperator::SortLimit { order_by, offset, fetch } => OrderSource::Sort {
+                    keys: order_by, offset: offset.is_some(), fetch: fetch.is_some(),
+                },
+                _ => OrderSource::Other,
+            };
+            let (projections, extends) = match physical_step::order_step(operator)? {
+                OrderStep::Trace { projections, extends } => (projections, extends),
+                OrderStep::Check(provided) => {
                     let sorted: Vec<Key> = provided.iter()
                         .map(|key| Key { column: key.expr.direct_column_id().map(|id| id.0), descending: key.descending, nulls_first: key.nulls_first })
                         .collect();
@@ -110,7 +112,6 @@ impl WindowInputOrder {
                     }
                     return sorted_by(&sorted, &asked, partition_by.len()).then_some(Self { keys });
                 }
-                _ => return None,
             };
             let child = source.children().first()?;
             for id in &mut columns {
@@ -153,20 +154,12 @@ impl WindowRowNumberLimit {
             return None;
         };
         let Expr::Binary { op, left, right } = predicate else { return None; };
-        let test = match op {
-            BinaryOp::Lt => Compared::Less,
-            BinaryOp::LtEq => Compared::LessOrEqual,
-            BinaryOp::Gt => Compared::Greater,
-            BinaryOp::GtEq => Compared::GreaterOrEqual,
-            _ => return None,
-        };
         let operand = |expr: &Expr| match expr {
             Expr::Column { id, .. } => Operand::Column(id.0),
             Expr::Literal(Value::I64(n)) => Operand::Bound(*n),
             _ => Operand::Other,
         };
-        let (number_first, id, bound) = physical_step::row_number_key(operand(left), operand(right))?;
-        let count = partition_limit(id, field.id.0, partition_by.len(), test, number_first, bound)?;
+        let count = numbered_limit(*op, operand(left), operand(right), field.id.0, partition_by.len())?;
         let input = window.children().first()?;
         let order = WindowNumericOrder::bind(input.schema(), order_by)?;
         physical_step::replayable_limit(count, order, replayable(input))
@@ -451,7 +444,7 @@ impl PhysicalOperator<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Field, QualifiedTable, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
+    use crate::{BinaryOp, Field, QualifiedTable, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
     use rtdb_value::{id::TableRef, logical::{LogicalType, ScalarType}, value::Value};
 
     fn i64_field(id: u32, name: &str) -> Field {

@@ -11,6 +11,42 @@ pub(crate) fn is_whole_sort(offset: bool, fetch: bool) -> bool {
     !(offset || fetch)
 }
 
+/// What a window can reuse from the operator immediately below it.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum OrderSource<P, S> {
+    Project(P),
+    Extend(P),
+    Sort { keys: S, offset: bool, fetch: bool },
+    Other,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum OrderStep<P, S> {
+    Trace { projections: P, extends: bool },
+    Check(S),
+}
+
+/// Read through column mappings until an entire sort supplies a candidate key sequence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match source {
+        OrderSource::Project(p) => Some(OrderStep::Trace { projections: p, extends: false }),
+        OrderSource::Extend(p) => Some(OrderStep::Trace { projections: p, extends: true }),
+        OrderSource::Sort { keys, offset, fetch } =>
+            if offset || fetch { None } else { Some(OrderStep::Check(keys)) },
+        OrderSource::Other => None,
+    },
+))]
+pub(crate) fn order_step<P, S>(source: OrderSource<P, S>) -> Option<OrderStep<P, S>> {
+    match source {
+        OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: false }),
+        OrderSource::Extend(projections) => Some(OrderStep::Trace { projections, extends: true }),
+        OrderSource::Sort { keys, offset, fetch } => {
+            if is_whole_sort(offset, fetch) { Some(OrderStep::Check(keys)) } else { None }
+        }
+        OrderSource::Other => None,
+    }
+}
+
 /// Partition keys form the undirected prefix, followed by the order keys in their written order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> at >= partition,
@@ -207,6 +243,19 @@ pub(crate) fn correlated_mark(arguments: usize) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_whole_sort_ends_a_successful_search_for_window_order() {
+        let sort = |offset, fetch| order_step::<u32, _>(OrderSource::Sort { keys: 5, offset, fetch });
+        assert!(matches!(sort(false, false), Some(OrderStep::Check(5))));
+        assert!(sort(false, true).is_none());
+        assert!(sort(true, false).is_none());
+        assert!(matches!(order_step::<_, u32>(OrderSource::Project(9)),
+            Some(OrderStep::Trace { projections: 9, extends: false })));
+        assert!(matches!(order_step::<_, u32>(OrderSource::Extend(9)),
+            Some(OrderStep::Trace { projections: 9, extends: true })));
+        assert!(order_step::<u32, u32>(OrderSource::Other).is_none());
+    }
 
     #[test]
     fn computed_and_missing_inputs_cannot_be_replayed() {

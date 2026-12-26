@@ -6,6 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::{binary_op::BinaryOp, physical_step::{Operand, row_number_key}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -31,6 +32,25 @@ pub open spec fn keeps(test: Compared, number_first: bool, bound: int, number: i
 /// The test is true for the numbers below some number.
 pub open spec fn is_upper(test: Compared, number_first: bool) -> bool {
     number_first == (test is Less || test is LessOrEqual)
+}
+
+/// Interpret an ordered comparison in its original operand order at a numbered row.
+pub(crate) open spec fn passes(op: BinaryOp, left: Operand, right: Operand, numbered: u32, row: int) -> bool {
+    let args = match (left, right) {
+        (Operand::Column(id), Operand::Bound(n)) => Some((id, row, n as int)),
+        (Operand::Bound(n), Operand::Column(id)) => Some((id, n as int, row)),
+        _ => None,
+    };
+    match args {
+        None => false,
+        Some((id, a, b)) => id == numbered && match op {
+            BinaryOp::Lt => a < b,
+            BinaryOp::LtEq => a <= b,
+            BinaryOp::Gt => a > b,
+            BinaryOp::GtEq => a >= b,
+            _ => false,
+        },
+    }
 }
 
 }
@@ -79,9 +99,56 @@ pub fn partition_limit(
     }
 }
 
+/// A prefix starts at one and must end before the first unrepresentable row number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (keys > 0 && passes(op, left, right, numbered, 1)
+        && !passes(op, left, right, numbered, usize::MAX + 1)),
+    out matches Some(count) ==> 0 < count,
+    out matches Some(count) ==> forall|row: int|
+        #[trigger] passes(op, left, right, numbered, row) == (row <= count),
+))]
+pub(crate) fn numbered_limit(
+    op: BinaryOp, left: Operand, right: Operand, numbered: u32, keys: usize,
+) -> Option<usize> {
+    let test = match op {
+        BinaryOp::Lt => Compared::Less,
+        BinaryOp::LtEq => Compared::LessOrEqual,
+        BinaryOp::Gt => Compared::Greater,
+        BinaryOp::GtEq => Compared::GreaterOrEqual,
+        _ => return None,
+    };
+    let Some((number_first, tested, bound)) = row_number_key(left, right) else { return None };
+    let count = partition_limit(tested, numbered, keys, test, number_first, bound);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Some(n) = count {
+            assert forall|row: int| #[trigger] passes(op, left, right, numbered, row) == (row <= n) by {
+                assert(keeps(test, number_first, bound as int, row) == (row <= n));
+            }
+        }
+    }
+    count
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reversed_strict_bound_has_the_same_last_number() {
+        let column = Operand::Column(3);
+        let bound = Operand::Bound(8);
+        for (op, left, right, expected) in [
+            (BinaryOp::Lt, column, bound, Some(7)), (BinaryOp::Gt, bound, column, Some(7)),
+            (BinaryOp::LtEq, column, bound, Some(8)), (BinaryOp::GtEq, bound, column, Some(8)),
+            (BinaryOp::Eq, column, bound, None), (BinaryOp::Lt, bound, column, None),
+            (BinaryOp::Gt, column, bound, None), (BinaryOp::Lt, column, column, None),
+        ] {
+            assert_eq!(numbered_limit(op, left, right, 3, 1), expected);
+            assert_eq!(numbered_limit(op, left, right, 4, 1), None);
+            assert_eq!(numbered_limit(op, left, right, 3, 0), None);
+        }
+    }
 
     #[test]
     fn only_a_partitioned_number_can_bound_the_heap() {

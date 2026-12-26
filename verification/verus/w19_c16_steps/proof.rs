@@ -4,6 +4,8 @@
 mod offset_step;
 #[path = "../../../rust/crates/plan/src/access_step.rs"]
 mod access_step;
+#[path = "../../../rust/crates/plan/src/binary_op.rs"]
+mod binary_op;
 #[path = "../../../rust/crates/plan/src/number_bound.rs"]
 mod number_bound;
 #[path = "../../../rust/crates/plan/src/physical_step.rs"]

@@ -22956,10 +22956,14 @@ rust/crates/plan/src/patch.rs	from_value	shell	Reads date or timestamp tags and 
 rust/crates/plan/src/patch.rs	invalid_endpoint	shell	Builds the fixed PATCH_ENDPOINT anomaly for an invalid temporal value
 rust/crates/plan/src/patch.rs	resolve	shell	Dispatches dates and local datetimes to the session zone, passing absolute instants through
 rust/crates/plan/src/patch.rs	to_expr	shell	Renders date_literal and clock results or projects the parameter and delegates microsecond conversion to Instant
+rust/crates/plan/src/physical.rs	as_str	shell	Renders the join-build reason carried by the optimizer.
 rust/crates/plan/src/physical.rs	bind	shell	Maps logical keys to physical layouts and projects order columns for numeric_kind and numeric_order
 rust/crates/plan/src/physical.rs	children	shell	Borrows the fixed input array already held in the physical shape or an empty slice for leaves
 rust/crates/plan/src/physical.rs	field_type	shell	Forwards the declared type or asks the columnar layer for its execution type according to emission mode
+rust/crates/plan/src/physical.rs	lower	shell	Uses ScanPath::planned as the scan selector for lower_with_scan_paths.
 rust/crates/plan/src/physical.rs	name	shell	Renders an existing scan path or physical operator label and delegates mark correlation to physical_step::correlated_mark
+rust/crates/plan/src/physical.rs	operator	shell	Borrows the logical operator arguments and presents the scan path, window order, join evidence or filter strategy already held by the shape.
+rust/crates/plan/src/physical.rs	plan	shell	Walks the projections selected by order_step, passing column metadata to sorted_by, or binds the row-number test through numbered_limit and replayable_limit.
 rust/crates/plan/src/physical.rs	planned	shell	Passes claim and point-set presence to access_step::scan_path
 rust/crates/plan/src/physical.rs	projection_source	shell	Looks up the projected field by id and reads its direct source column
 rust/crates/plan/src/physical.rs	replayable	shell	Projects physical input metadata for scan_candidate and follows the Inspect or Answer result of reread

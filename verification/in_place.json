@@ -68782,6 +68782,7 @@
         "rtdb_plan::relation::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::number_bound::first_rows": "rust/crates/plan/src/number_bound.rs",
+        "rtdb_plan::number_bound::numbered_limit": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::one_page::one_page": "rust/crates/plan/src/one_page.rs",
         "rtdb_plan::optimize::optimize_step::build_estimates": "rust/crates/plan/src/optimize_step.rs",
@@ -68819,6 +68820,7 @@
         "rtdb_plan::physical_step::numeric_kind": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::numeric_order": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::order_slot": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::order_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::replayable_limit": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::reread": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
@@ -69313,6 +69315,18 @@
           "file": "rust/crates/plan/src/number_bound.rs",
           "find": "if tested != numbered || keys == 0",
           "replace": "if keys == 0"
+        },
+        "number_bound_loses_inclusive_endpoint": {
+          "function": "rtdb_plan::number_bound::numbered_limit",
+          "file": "rust/crates/plan/src/number_bound.rs",
+          "find": "BinaryOp::GtEq => Compared::GreaterOrEqual",
+          "replace": "BinaryOp::GtEq => Compared::Greater"
+        },
+        "physical_project_inherits_an_unmapped_key": {
+          "function": "rtdb_plan::physical_step::order_step",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: false })",
+          "replace": "OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: true })"
         },
         "plan_access_claim_foreign_table": {
           "function": "rtdb_plan::access_step::claim_scope",
