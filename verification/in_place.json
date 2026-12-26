@@ -21705,6 +21705,13 @@
         "rtdb_fold_persisted::catalog::pages::census_shape::is_leaf": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
         "rtdb_fold_persisted::catalog::pages::census_shape::is_under": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
         "rtdb_fold_persisted::catalog::pages::census_shape::splits": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+        "rtdb_fold_persisted::catalog::pages::codec::codec_step::format_of": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+        "rtdb_fold_persisted::catalog::pages::codec::codec_step::has_tail": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+        "rtdb_fold_persisted::catalog::pages::codec::codec_step::inline_fault": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+        "rtdb_fold_persisted::catalog::pages::codec::codec_step::is_counted": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+        "rtdb_fold_persisted::catalog::pages::codec::codec_step::paged_fault": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+        "rtdb_fold_persisted::catalog::pages::codec::codec_step::repeats": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+        "rtdb_fold_persisted::catalog::pages::codec::codec_step::rises": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
         "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
         "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::is_recorded": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
         "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
@@ -25910,6 +25917,48 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans_step.rs",
           "find": "    !key_before\n",
           "replace": "    key_before\n"
+        },
+        "w19_c01_codec_step_format_of": {
+          "function": "rtdb_fold_persisted::catalog::pages::codec::codec_step::format_of",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "        Layout::Retired\n",
+          "replace": "        Layout::Current\n"
+        },
+        "w19_c01_codec_step_has_tail": {
+          "function": "rtdb_fold_persisted::catalog::pages::codec::codec_step::has_tail",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    remaining != 0",
+          "replace": "    remaining > 1"
+        },
+        "w19_c01_codec_step_inline_fault": {
+          "function": "rtdb_fold_persisted::catalog::pages::codec::codec_step::inline_fault",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    required_pages != 0",
+          "replace": "    required_pages > 1"
+        },
+        "w19_c01_codec_step_is_counted": {
+          "function": "rtdb_fold_persisted::catalog::pages::codec::codec_step::is_counted",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    placements != 0",
+          "replace": "    placements > 1"
+        },
+        "w19_c01_codec_step_paged_fault": {
+          "function": "rtdb_fold_persisted::catalog::pages::codec::codec_step::paged_fault",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    pages == 0 || pages > maximum",
+          "replace": "    pages > maximum"
+        },
+        "w19_c01_codec_step_repeats": {
+          "function": "rtdb_fold_persisted::catalog::pages::codec::codec_step::repeats",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    distinct != entries",
+          "replace": "    distinct > entries"
+        },
+        "w19_c01_codec_step_rises": {
+          "function": "rtdb_fold_persisted::catalog::pages::codec::codec_step::rises",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    previous < next",
+          "replace": "    previous <= next"
         },
         "w19_c10_spans_unbounded": {
           "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::unbounded",

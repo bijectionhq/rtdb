@@ -42,10 +42,130 @@
     "proof::laws::a_later_cut_precedes_no_more_files": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::an_export_reads_every_record_above_its_root": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::a_history_ends_at_one_cut": "verification/verus/w19_c01_steps/laws.rs",
+    "proof::laws::placement_section_round_trip": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::pruning_frontiers_follow_a_tail": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::an_entry_without_pages_is_never_read": "verification/verus/w19_c01_steps/laws.rs"
   },
   "controls": {
+    "w19_c01_codec_step_format_of": {
+      "defect": "Accepts a retired extension as current.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "        Layout::Retired\n",
+          "replace": "        Layout::Current\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "function": "format_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_codec_step_has_tail": {
+      "defect": "Ignores a one-byte suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    remaining != 0",
+          "replace": "    remaining > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "function": "has_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_codec_step_inline_fault": {
+      "defect": "Accepts an inline register needing one child.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    required_pages != 0",
+          "replace": "    required_pages > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "function": "inline_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_codec_step_is_counted": {
+      "defect": "Drops the only table placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    placements != 0",
+          "replace": "    placements > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "function": "is_counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_codec_step_paged_fault": {
+      "defect": "Accepts a paged register without children.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    pages == 0 || pages > maximum",
+          "replace": "    pages > maximum"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "function": "paged_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_codec_step_repeats": {
+      "defect": "Accepts duplicate table identifiers.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    distinct != entries",
+          "replace": "    distinct > entries"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "function": "repeats",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c01_codec_step_rises": {
+      "defect": "Accepts duplicate pruning frontiers.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "find": "    previous < next",
+          "replace": "    previous <= next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+          "function": "rises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c01_cut_cut_bytes": {
       "defect": "Cuts an index without a row under the least budget.",
       "mutate": [

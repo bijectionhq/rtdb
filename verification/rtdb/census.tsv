@@ -1418,7 +1418,8 @@ rust/crates/fold-persisted/src/catalog/pages/address.rs	rust/crates/fold-persist
 rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	rust/crates/fold-persisted	kernel	34	0	0	3	0	0	0	29	0	2	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs	rust/crates/fold-persisted	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w16_c08_steps
 rust/crates/fold-persisted/src/catalog/pages/census_shape.rs	rust/crates/fold-persisted	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	census_tree
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	rust/crates/fold-persisted	kernel+test	30	0	0	3	0	10	0	15	1	1	0	0	-
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	rust/crates/fold-persisted	kernel+test	30	0	0	3	0	7	0	18	1	1	0	0	-
+rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs	rust/crates/fold-persisted	kernel+test	10	7	0	0	0	0	0	0	2	1	7	0	w19_c01_steps
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/floor_step.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	compaction_step;pin_opens
 rust/crates/fold-persisted/src/catalog/pages/head.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	entry;own_cut

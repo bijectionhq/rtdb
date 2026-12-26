@@ -2,6 +2,9 @@
 
 use super::{*, walk::TopDependencies};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod codec_step;
+
 /// What makes the digest of a top page hide the page. The digest outlives the page: receipts, heads, forks, erase records
 /// and object names keep it. The page holds counter keys, group places and turn footprints, so an unsalted digest would
 /// confirm a guess of them after an erase. Each written root draws its own, from the source of the record salts. The
@@ -96,7 +99,7 @@ impl TopPage {
 
     pub(super) fn require_distinct_table_oids(&self) -> Result<()> {
         let oids: BTreeSet<_> = self.tables.iter().map(|table| table.oid).collect();
-        if oids.len() != self.tables.len() {
+        if codec_step::repeats(oids.len(), self.tables.len()) {
             return Err(corrupt("The catalog repeats a table"));
         }
         Ok(())
@@ -204,7 +207,7 @@ pub(super) fn encoded(page: Result<Bytes>) -> Bytes { page.expect("catalog pages
 pub(super) fn decode_table(parent: PageRef, bytes: &[u8]) -> Result<TablePage> {
     let mut rest = bytes;
     let page: TablePage = read(&mut rest)?;
-    if !rest.is_empty() {
+    if codec_step::has_tail(rest.len()) {
         return Err(super::extension::retired_layout());
     }
     parent.require_directory(&page.leaves)?;
@@ -362,11 +365,12 @@ pub(super) fn encode_top(page: &TopPage) -> Result<Bytes> {
 pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     let mut rest = bytes;
     let format: u32 = read(&mut rest)?;
-    if matches!(format, RETIRED_MASKED_FORMAT | RETIRED_EXTENSION_FORMAT) {
-        return Err(super::extension::retired_layout());
-    }
-    if format != PAGE_FORMAT {
-        return Err(Anomaly::from_code(rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED, "The catalog uses an unsupported top page format"));
+    match codec_step::format_of(format, PAGE_FORMAT, RETIRED_MASKED_FORMAT, RETIRED_EXTENSION_FORMAT) {
+        codec_step::Layout::Retired => return Err(super::extension::retired_layout()),
+        codec_step::Layout::Unsupported => return Err(Anomaly::from_code(
+            rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED, "The catalog uses an unsupported top page format",
+        )),
+        codec_step::Layout::Current => {}
     }
     let mut rest = bytes;
     let mut page: TopPage = read(&mut rest)?;
@@ -375,20 +379,20 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     if page.version_line != page.database_id {
         return Err(super::extension::missing_admission());
     }
-    if !rest.is_empty() {
+    if codec_step::has_tail(rest.len()) {
         page.tail.frontier = read(&mut rest)?;
         for _ in 0..2 {
             let retired: Option<()> = read(&mut rest)?;
             if retired.is_some() { return Err(super::extension::retired_layout()); }
         }
-        if !rest.is_empty() {
+        if codec_step::has_tail(rest.len()) {
             page.pruning_frontiers = read(&mut rest)?;
-            if !page.pruning_frontiers.is_sorted_by(|left, right| left.0 < right.0) {
+            if !page.pruning_frontiers.is_sorted_by(|left, right| codec_step::rises(left.0, right.0)) {
                 return Err(corrupt("A top page's pruning frontiers are malformed"));
             }
-            if !rest.is_empty() {
+            if codec_step::has_tail(rest.len()) {
                 let _: PageRef = read(&mut rest)?;
-                if !rest.is_empty() {
+                if codec_step::has_tail(rest.len()) {
                     return Err(corrupt("Bytes follow a top page's anchor table"));
                 }
                 return Err(super::extension::retired_layout());
@@ -396,9 +400,9 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
         }
     }
     match &page.head {
-        TopMeta::Inline(bytes) if head::count(bytes.len()) != 0 =>
+        TopMeta::Inline(bytes) if codec_step::inline_fault(head::count(bytes.len())) =>
             return Err(corrupt("An inline checkpoint register entry exceeds the inline limit")),
-        TopMeta::Paged(pages) if pages.is_empty() || pages.len() > head::count(isize::MAX as usize) =>
+        TopMeta::Paged(pages) if codec_step::paged_fault(pages.len(), head::count(isize::MAX as usize)) =>
             return Err(corrupt("A checkpoint register entry has an impossible child count")),
         _ => {}
     }
@@ -409,7 +413,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
 /// A schema page's bytes: the page, then its placements only where it places a table.
 pub(super) fn encode_schema(page: &SchemaPage) -> Result<Bytes> {
     let mut bytes = bincode::serialize(page).map_err(|error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string()))?;
-    if !page.placements.is_empty() {
+    if codec_step::is_counted(page.placements.len()) {
         bincode::serialize_into(&mut bytes, &page.placements)
             .map_err(|error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string()))?;
     }
@@ -421,7 +425,7 @@ pub(super) fn encode_schema(page: &SchemaPage) -> Result<Bytes> {
 pub(super) fn decode_schema(bytes: &[u8]) -> Result<SchemaPage> {
     let mut rest = bytes;
     let mut page: SchemaPage = read(&mut rest)?;
-    if !rest.is_empty() {
+    if codec_step::has_tail(rest.len()) {
         page.placements = read(&mut rest)?;
     }
     canonical(bytes, page, encode_schema)

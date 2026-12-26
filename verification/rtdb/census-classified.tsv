@@ -9846,16 +9846,19 @@ rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	write_snapshot	shel
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	canonical	shell	refuses the bytes that `is_encoding` refuses
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	counts_anything	shell	projects the count and sketch state into statistics_present
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode	shell	deserializes with bincode and delegates byte acceptance to canonical
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_schema	shell	reads placements only when has_tail finds a suffix and delegates exact byte acceptance to canonical
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	decode_table	shell	reads the page, refuses what is left behind it, and hands the rest to `require_directory` and `canonical`; open callees: require_directory (catalog/pages.rs)
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_page	shell	gives back what `delta_bytes`, `decode` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	delta_top	shell	gives back what `delta_bytes`, `decode_top_at` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	draw	shell	fills the salt from the entropy port and delegates validation to require
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode_schema	shell	serializes the positional fields and writes the placement section selected by is_counted
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode_table	shell	gives back what `encoded`, `encode` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	encode_top	shell	writes the positional fields then serializes the sections selected by catalog_tail
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	encoded	shell	unwraps the catalog page serializer result
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	of	shell	2 functions of this name, each: puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	read	shell	invokes the fixed-width bincode decoder bounded by the remaining slice and maps its error
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	require_distinct_table_oids	shell	collects the distinct table identifiers and maps repeats to catalog corruption
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	require	shell	refuses the one salt that says that there is none
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	missing_admission	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	required_extension	shell	puts one fixed error code and its text together; its caller has already refused

@@ -1,10 +1,30 @@
 //! Composition laws for the decisions used by the five production callers.
 
+use crate::{codec_step, cut_step};
 use vstd::prelude::*;
 
 verus! {
 
+fn pruning_frontiers_follow_a_tail(before_tail: usize, after_tail: usize)
+    requires after_tail <= before_tail,
+{
+    let tail = codec_step::has_tail(before_tail);
+    let frontiers = codec_step::has_tail(after_tail);
+    assert(frontiers ==> tail);
+}
 
+fn an_entry_without_pages_is_never_read(maximum: usize) {
+    let refused = codec_step::paged_fault(0, maximum);
+    assert(refused);
+}
+
+fn placement_section_round_trip(count: usize, bytes: usize)
+    requires count == 0 <==> bytes == 0,
+{
+    let wrote = codec_step::is_counted(count);
+    let read = codec_step::has_tail(bytes);
+    assert(wrote == read);
+}
 
 /// While one cut is in flight, as much again can stay unpublished as the cut took.
 proof fn a_cut_leaves_room_for_another(unpublished: u64)
