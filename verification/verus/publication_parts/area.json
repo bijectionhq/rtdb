@@ -1,0 +1,57 @@
+{
+  "summary": "Every admitted publication section keeps its slots and source ordinals in order across recursive splits. Only the first accepted request consumes the claim.",
+  "caller_sources": ["rust/crates/adapter-api/src/typed/publication.rs"],
+  "flags": ["--edition", "2024", "--no-external-by-default", "--triggers-mode", "silent"],
+  "required_functions": {
+    "proof::contribution::append": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+    "proof::contribution::shared_guards": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+    "proof::contribution::Contribution::width": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+    "proof::contribution::Contribution::split": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+    "proof::contribution::Contribution::ordinals": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+    "proof::contribution::Contribution::stage": "rust/crates/adapter-api/src/typed/publication/stage.rs",
+    "proof::stage::plan": "rust/crates/adapter-api/src/typed/publication/stage.rs",
+    "proof::laws::arm_ordinals_round_trip": "verification/verus/publication_parts/laws.rs"
+  },
+  "controls": {
+    "discards_single_ordinal": {
+      "defect": "Drops a lone ordinal from the inverse map.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/publication/contribution.rs","find":"let mut i = 0usize;","replace":"if items.len() == 1 { return Ok(()); } let mut i = 0usize;"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/publication/contribution.rs","function":"append","category":"postcondition not satisfied"}]
+    },
+    "shifts_shared_guards": {
+      "defect": "Starts shared guard numbering at one.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/publication/contribution.rs","find":"Contribution::Guards { first: 0, items: guards }","replace":"Contribution::Guards { first: 1, items: guards }"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/publication/contribution.rs","function":"shared_guards","category":"postcondition not satisfied"}]
+    },
+    "counts_a_group_as_one": {
+      "defect": "Forgets all but the first guard of a choice.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/publication/contribution.rs","find":"Self::ConditionGuards(guards) => guards.len(),","replace":"Self::ConditionGuards(_) => 1,"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/publication/contribution.rs","function":"width","category":"postcondition not satisfied"}]
+    },
+    "unsplittable_pair": {
+      "defect": "A pair that could be split refuses the envelope.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/publication/contribution.rs","find":"if width < 2 {","replace":"if width < 3 {"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/publication/contribution.rs","function":"split","category":"postcondition not satisfied"}]
+    },
+    "fallback_in_primary": {
+      "defect": "Appends fallback ordinals to the primary arm.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/publication/contribution.rs","find":"Self::Fallback(edits) => append(&mut ordinals.alternative, edits),","replace":"Self::Fallback(edits) => append(&mut ordinals.primary, edits),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/publication/contribution.rs","function":"ordinals","category":"postcondition not satisfied"}]
+    },
+    "refuses_empty_section": {
+      "defect": "Rejects a section before offering any slot to the encoder.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/publication/stage.rs","find":"if self.width() == 0 {\n            return Ok(true);","replace":"if self.width() == 0 {\n            return Ok(false);"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/publication/stage.rs","function":"stage","category":"postcondition not satisfied"}]
+    },
+    "loses_claim": {
+      "defect": "Drops the claim before constructing the first request.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/publication/stage.rs","find":"        claim,\n        parts: Vec::new(),","replace":"        claim: None,\n        parts: Vec::new(),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/publication/stage.rs","function":"plan","category":"postcondition not satisfied"}]
+    },
+    "repeats_primary_ordinals": {
+      "defect": "Uses primary source ordinals for both inverse maps.",
+      "mutate": [{"file":"verification/verus/publication_parts/laws.rs","find":"Contribution::Fallback(alternative)","replace":"Contribution::Fallback(primary)"}],
+      "expect": [{"file":"verification/verus/publication_parts/laws.rs","function":"arm_ordinals_round_trip","category":"postcondition not satisfied"}]
+    }
+  }
+}

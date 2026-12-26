@@ -4,16 +4,13 @@
 #![allow(clippy::indexing_slicing, reason = "The loop and split widths bound each index.")]
 
 use std::num::TryFromIntError;
-use rtdb_typed::submit::{Condition, Guard, Mutation};
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[path = "contribution_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod contribution_step;
 use contribution_step as step;
-
-pub(super) type Edit<'a> = &'a Mutation;
 
 pub(super) type Indexed<T> = (usize, T);
 
@@ -22,27 +19,28 @@ pub struct Ordinals {
     pub alternative: Vec<u32>,
 }
 
-pub(super) enum Contribution<'a> {
-    Guards { first: usize, items: &'a [Guard] },
-    Primary(&'a [Indexed<Edit<'a>>]),
-    ConditionGuards(&'a [Guard]),
-    NamedCondition(Option<&'a Condition>),
-    Fallback(&'a [Indexed<Edit<'a>>]),
+/// Subdivision preserves the caller's guard, mutation and named condition payloads by reference.
+pub(super) enum Contribution<'a, G, M, N> {
+    Guards { first: usize, items: &'a [G] },
+    Primary(&'a [Indexed<&'a M>]),
+    ConditionGuards(&'a [G]),
+    NamedCondition(Option<&'a N>),
+    Fallback(&'a [Indexed<&'a M>]),
 }
 
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 verus! {
 /// The section and exact payload of an original slot. Shared slots
 /// carry their absolute ordinal even when two guards compare equal.
-pub(super) enum Slot<'a> {
-    Shared(int, &'a Guard),
-    Primary(Indexed<Edit<'a>>),
-    Condition(&'a Guard),
-    Named(&'a Condition),
-    Fallback(Indexed<Edit<'a>>),
+pub(super) enum Slot<'a, G, M, N> {
+    Shared(int, &'a G),
+    Primary(Indexed<&'a M>),
+    Condition(&'a G),
+    Named(&'a N),
+    Fallback(Indexed<&'a M>),
 }
 
-impl<'a> Contribution<'a> {
+impl<'a, G, M, N> Contribution<'a, G, M, N> {
     pub(super) open spec fn width_spec(&self) -> nat {
         match self {
             Self::Guards { items, .. } => items@.len(),
@@ -59,7 +57,7 @@ impl<'a> Contribution<'a> {
         }
     }
 
-    pub(super) open spec fn slot(&self, i: int) -> Slot<'a>
+    pub(super) open spec fn slot(&self, i: int) -> Slot<'a, G, M, N>
         recommends 0 <= i < self.width_spec(),
     {
         match self {
@@ -82,8 +80,8 @@ impl<'a> Contribution<'a> {
 
 /// Precisely the prefix before the first unrepresentable source index
 /// is appended. The integer equality excludes truncation.
-pub(super) open spec fn appended(
-    before: Seq<u32>, after: Seq<u32>, items: Seq<Indexed<Edit>>, ok: bool,
+pub(super) open spec fn appended<M>(
+    before: Seq<u32>, after: Seq<u32>, items: Seq<Indexed<&M>>, ok: bool,
 ) -> bool {
     let count = after.len() - before.len();
     &&& 0 <= count <= items.len()
@@ -94,14 +92,14 @@ pub(super) open spec fn appended(
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     appended(old(destination)@, final(destination)@, items@, out.is_ok()),
 ))]
-fn append(destination: &mut Vec<u32>, items: &[Indexed<Edit<'_>>]) -> Result<(), TryFromIntError> {
+fn append<M>(destination: &mut Vec<u32>, items: &[Indexed<&M>]) -> Result<(), TryFromIntError> {
     let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, feature = "verus"))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(destination@.take(destination@.len() as int) =~= destination@); }
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= items.len(),
             destination@.len() == old(destination)@.len() + i,
@@ -111,27 +109,27 @@ fn append(destination: &mut Vec<u32>, items: &[Indexed<Edit<'_>>]) -> Result<(),
     ))]
     while i < items.len() {
         destination.push(u32::try_from(items[i].0)?);
-        #[cfg(all(verus_keep_ghost, feature = "verus"))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(destination@.take(old(destination)@.len() as int) =~= old(destination)@); }
         i += 1;
     }
     Ok(())
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.valid(),
     out.width_spec() == guards@.len(),
     forall|i: int| 0 <= i < guards@.len() ==>
         #[trigger] out.slot(i) == Slot::Shared(i, &guards@[i]),
 ))]
-pub(super) fn shared_guards(guards: &[Guard]) -> Contribution<'_> {
+pub(super) fn shared_guards<G, M, N>(guards: &[G]) -> Contribution<'_, G, M, N> {
     // The proof takes from this call that every ordinal is a `usize`.
     let _ = guards.len();
     Contribution::Guards { first: 0, items: guards }
 }
 
-impl<'a> Contribution<'a> {
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out == self.width_spec()))]
+impl<'a, G, M, N> Contribution<'a, G, M, N> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.width_spec()))]
     pub(super) fn width(&self) -> usize {
         match self {
             Self::Guards { items, .. } => items.len(),
@@ -141,7 +139,7 @@ impl<'a> Contribution<'a> {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.valid(),
         ensures
             out.is_none() == (self.width_spec() < 2),
@@ -180,7 +178,7 @@ impl<'a> Contribution<'a> {
         })
     }
 
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.valid(),
         ensures ({
             let p = old(ordinals).primary@;

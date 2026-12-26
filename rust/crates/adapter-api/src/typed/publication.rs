@@ -14,7 +14,7 @@ use rtdb_typed::submit::order::{self, Lane, Placement};
 use tonic::Status;
 
 use super::{invalid, proto, retry_key_to_wire, submit, table_to_wire};
-use contribution::{Contribution, Indexed, shared_guards};
+use contribution::{Indexed, shared_guards};
 use proto::publication_cell::{Location, Span};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -25,6 +25,8 @@ mod publication_step;
 mod stage;
 
 pub use contribution::Ordinals;
+
+type Contribution<'a> = contribution::Contribution<'a, rtdb_typed::submit::Guard, Mutation, Condition>;
 
 pub struct Plan {
     pub parts: Vec<proto::AdmitPublicationPartRequest>,
@@ -411,6 +413,21 @@ mod tests {
         let terminal = terminal(&submit).unwrap().unwrap();
         assert_eq!(terminal.mutations.len(), 1);
         assert_eq!(terminal.alternative.unwrap().on_false.len(), 1);
+    }
+
+    #[test]
+    fn rejected_parent_preserves_claim_and_slot_for_its_first_child() {
+        let (submit, _, _) = fixture();
+        let edits = [(3, &submit.ops[3]), (0, &submit.ops[0])];
+        let mut draft = stage::plan(Some(7));
+        let result = Contribution::Fallback(&edits).stage(&mut draft, &|piece, index, claim| {
+            Ok::<_, Error>(((index, claim), piece.width() == 1))
+        });
+        assert!(matches!(result, Ok(true)));
+        assert_eq!(draft.parts, [(0, Some(7)), (1, None)]);
+        assert_eq!(draft.claim, None);
+        assert!(draft.ordinals.primary.is_empty());
+        assert_eq!(draft.ordinals.alternative, [3, 0]);
     }
 
     #[test]
