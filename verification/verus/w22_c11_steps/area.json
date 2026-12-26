@@ -26,6 +26,7 @@
     "proof::pool_feed_step::needs_proof": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::report_missing": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::send_changes": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::receive": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::root_step::source_matches": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
     "proof::root_step::same_basis": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
     "proof::root_step::same_cut": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
@@ -147,6 +148,19 @@
         "file": "verification/verus/w22_c11_steps/laws.rs",
         "function": "the_same_component_is_never_charged_twice",
         "category": "assertion failed"
+      }]
+    },
+    "w22_c11_pool_feed_continues_after_refusal": {
+      "defect": "Retains the subscription and delivers buffered pages after a terminal refusal.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "find": "Some(Err(reason)) => (Err(reason), None),",
+        "replace": "Some(Err(reason)) => (Err(reason), Some(live)),"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "function": "receive",
+        "category": "postcondition not satisfied"
       }]
     },
     "w22_c11_pool_feed_earliest_clock": {

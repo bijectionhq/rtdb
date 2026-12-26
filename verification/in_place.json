@@ -2572,6 +2572,7 @@
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::empty_sweep": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::needs_proof": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::read_immediately": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::receive": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::report_missing": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::retain_sample": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::sample_tail": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
@@ -5786,6 +5787,12 @@
           "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    match ended {\n        Some(terminal) => !terminal,\n        None => true,\n    }\n",
           "replace": "    true\n"
+        },
+        "w22_c11_pool_feed_continues_after_refusal": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::receive",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "find": "Some(Err(reason)) => (Err(reason), None),",
+          "replace": "Some(Err(reason)) => (Err(reason), Some(live)),"
         },
         "w22_c11_pool_feed_earliest_clock": {
           "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_feed::pool_feed_step::earliest_clock",

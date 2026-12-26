@@ -2735,6 +2735,14 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("pool-feed", law, original, (mutant,))
 
+    def test_pool_feed_close_reports_unavailable(self):
+        self.check_rejected_replacements(
+            "pool-feed",
+            "only a delivered page keeps the receiver and its cancellation guard",
+            "pool_feed_step::receive(received, (pages, running), Reason::Unavailable(Empty {}))",
+            ("pool_feed_step::receive(received, (pages, running), Reason::Forbidden(Empty {}))",),
+        )
+
     def test_pool_feed_horizons_are_scoped_to_delivered_shards(self):
         for law, original, mutant in (
             (

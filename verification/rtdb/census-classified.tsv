@@ -1090,14 +1090,11 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	unverified	shell	m
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_change_kind	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_event	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_horizons	shell	puts each value in the field that names it; open callees: claim (adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs)
-rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	begin	shell	captures followed cursors and page count under one guard
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	deliver_head	shell	reserves memory and delivers changes at the held position
-rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	feed_end_refusal	shell	maps termination to the protocol refusal
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	followed_database	shell	decodes ids of cursors that can still advance
-rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	read_covered	shell	checks the covered birth and interval before a head read
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	refuse_head	shell	sends the terminal refusal and ends the sweep
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	sweep_start	shell	samples the watch clock and verifier spread
-rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	until_refused	shell	streams pages until a terminal refusal or closed sender
+rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	until_refused	shell	Forwards the received item and cancellation guard to pool_feed_step::receive.
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	changed	shell	passes each part of a change to its own function in order
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	committed	shell	subscription_step::own_commit and seal_shows decide; queues the event
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	confirm_database	shell	refuses an absent birth key, then confirm_key

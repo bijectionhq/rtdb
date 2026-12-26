@@ -130,12 +130,13 @@ rust/crates/adapter-server/src/admin/cell_operator/order_step.rs	rust/crates/ada
 rust/crates/adapter-server/src/admin/grant_roots.rs	rust/crates/adapter-server	kernel+test	7	0	0	0	0	4	0	0	2	1	0	0	-
 rust/crates/adapter-server/src/admin/installation.rs	rust/crates/adapter-server	kernel+test	3	0	0	0	0	1	0	0	1	1	0	0	-
 rust/crates/adapter-server/src/admin/maintenance.rs	rust/crates/adapter-server	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-
-rust/crates/adapter-server/src/admin/mod.rs	rust/crates/adapter-server	kernel+test	15	0	0	1	0	0	0	11	3	0	0	0	-
+rust/crates/adapter-server/src/admin/mod.rs	rust/crates/adapter-server	kernel+test	17	0	0	1	0	0	0	13	3	0	0	0	-
 rust/crates/adapter-server/src/admin/operator.rs	rust/crates/adapter-server	kernel+test	14	0	0	1	0	2	0	10	1	0	0	0	-
 rust/crates/adapter-server/src/admin/operator_reads.rs	rust/crates/adapter-server	kernel	10	0	0	3	0	0	0	7	0	0	0	0	-
 rust/crates/adapter-server/src/admin/operator_step.rs	rust/crates/adapter-server	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w21_c16_steps
 rust/crates/adapter-server/src/admin/root_admin.rs	rust/crates/adapter-server	kernel	26	0	0	1	0	0	4	21	0	0	0	0	-
 rust/crates/adapter-server/src/admin/root_admin/operator_step.rs	rust/crates/adapter-server	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	w20_c05_steps
+rust/crates/adapter-server/src/admin/service_step.rs	rust/crates/adapter-server	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w22_c09_steps
 rust/crates/adapter-server/src/cell/heads.rs	rust/crates/adapter-server	kernel+test	9	0	0	0	0	4	0	2	3	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/address_step.rs	rust/crates/adapter-server	kernel	8	4	0	0	0	0	0	0	0	4	4	0	database_address
 rust/crates/adapter-server/src/cell/heads/route.rs	rust/crates/adapter-server	kernel	78	0	0	6	0	2	1	69	0	0	0	0	-
@@ -151,7 +152,8 @@ rust/crates/adapter-server/src/cell/heads/route/page_step.rs	rust/crates/adapter
 rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	rust/crates/adapter-server	kernel+test	49	0	0	1	0	6	2	31	7	2	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs	rust/crates/adapter-server	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
-rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	rust/crates/adapter-server	kernel+test	16	0	0	0	0	7	6	0	3	0	0	0	-
+rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	rust/crates/adapter-server	kernel+test	19	0	0	0	0	4	6	5	4	0	0	0	-
+rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs	rust/crates/adapter-server	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w22_c11_steps
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs	rust/crates/adapter-server	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w13_c10_steps
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	rust/crates/adapter-server	kernel+test	47	0	0	2	0	0	2	37	6	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs	rust/crates/adapter-server	kernel+test	6	2	2	0	0	0	0	0	2	0	4	0	watch_opening

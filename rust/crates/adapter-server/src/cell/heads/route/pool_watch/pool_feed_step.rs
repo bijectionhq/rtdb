@@ -109,3 +109,19 @@ pub(super) fn report_missing(absent: bool, requested: bool) -> bool {
 pub(super) fn send_changes(databases: usize) -> bool {
     databases > 0
 }
+
+/// A subscription continues only after a page. An unexplained close is a refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match received {
+        Some(Ok(page)) => out == (Ok::<T, E>(page), Some(live)),
+        Some(Err(reason)) => out == (Err::<T, E>(reason), None::<S>),
+        None => out == (Err::<T, E>(closed), None::<S>),
+    },
+))]
+pub(super) fn receive<T, E, S>(received: Option<Result<T, E>>, live: S, closed: E) -> (Result<T, E>, Option<S>) {
+    match received {
+        Some(Ok(page)) => (Ok(page), Some(live)),
+        Some(Err(reason)) => (Err(reason), None),
+        None => (Err(closed), None),
+    }
+}

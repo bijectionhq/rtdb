@@ -200,11 +200,8 @@ fn until_refused<T: Send + 'static>(
 ) -> stream::BoxStream<'static, Reply<T>> {
     stream::unfold(Some((pages, running)), |feed| async move {
         let (mut pages, running) = feed?;
-        Some(match pages.recv().await {
-            Some(Ok(page)) => (Ok(page), Some((pages, running))),
-            Some(Err(reason)) => (Err(reason), None),
-            None => (Err(Reason::Unavailable(Empty {})), None),
-        })
+        let received = pages.recv().await;
+        Some(pool_feed_step::receive(received, (pages, running), Reason::Unavailable(Empty {})))
     }).boxed()
 }
 
@@ -216,6 +213,19 @@ async fn a_feed_that_stops_without_a_reason_is_refused() {
     drop(pages);
     let told: Vec<Reply<u8>> = until_refused(received, CancellationToken::new().drop_guard()).collect().await;
     assert_eq!(told, [Ok(1), Err(Reason::Unavailable(Empty {}))]);
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_refusal_ends_the_feed_even_with_a_buffered_page() {
+    let (pages, received) = mpsc::channel(2);
+    pages.send(Err(Reason::Forbidden(Empty {}))).await.unwrap();
+    pages.send(Ok(1)).await.unwrap();
+    drop(pages);
+    let cancelled = CancellationToken::new();
+    let told: Vec<Reply<u8>> = until_refused(received, cancelled.clone().drop_guard()).collect().await;
+    assert_eq!(told, [Err(Reason::Forbidden(Empty {}))]);
+    assert!(cancelled.is_cancelled());
 }
 
 /// Reads the head of every database a pool feed has delivered, was resumed with or was asked for by id, once every
