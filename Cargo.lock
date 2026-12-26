@@ -3600,6 +3600,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-analytical-client"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "prost",
+ "prost-build",
+ "prost-types",
+ "protoc-bin-vendored",
+ "rtdb-value",
+ "rtdb-wire",
+]
+
+[[package]]
 name = "rtdb-auth"
 version = "0.1.0"
 dependencies = [
