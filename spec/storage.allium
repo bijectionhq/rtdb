@@ -1,11 +1,22 @@
 -- allium: 3
+-- A single writer tracks one removal obligation per erased decision while a reachable checkpoint or WAL can name erased rows.
+-- Only a capture after memory settlement followed by successful publication of both names discharges that obligation.
+-- A decision made while copying the capture remains outstanding.
+-- Opening reconstructs obligations from the restored history before applying each later committed decision.
+-- An isolated snapshot reports memory settlement only.
 -- A quiescent family image binds all live database identities and histories to one intake directory and one erasure ledger per root.
 -- The exact set of live token keys authenticates every byte before any directory or database can open.
 -- A surviving descendant preserves its lineage row identity even after its ancestors have retired.
 -- A missing database, conflicting parent, repeated member, wrong key, omitted obligation or substituted record cannot produce a partial opening.
 -- All live histories in one lineage share the reopened erase ledger, including outstanding masks and pending settlement obligations.
 -- Independently opened copies share no mutable histories or obligations.
--- Standalone and installation writers use one incremental decision format.
+-- A local family directory publishes a single authenticated encrypted checkpoint of its membership, histories, obligations, live keys, sequence and opaque host metadata.
+-- Its scope and storage secret stand independently of a retired founder and of all member tokens.
+-- Opening an existing directory never creates it and never promotes a staging image, even if the published image is damaged.
+-- The local writer acknowledges a family turn only after the staging file is synced, renamed over its predecessor, and the directory is synced.
+-- Uncertain publication fences the entire family until reopening. A family purge cannot be reported complete before this barrier.
+-- Recovery repeats pending work once per affected lineage before exposing any live handle and retains deferred work under the same mask.
+-- Single-database standalone and installation writers use one incremental decision format.
 -- Each entry binds its entire payload and any host metadata to the database, key and WAL sequence.
 -- The live and recovering writer decode the same record and check the same position and ancestry.
 -- A clock may already have been folded for live admission. Recovery installs it before the other effects of its entry.

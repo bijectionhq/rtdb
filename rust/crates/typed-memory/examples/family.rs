@@ -1,7 +1,9 @@
 //! A single owner drives an in-memory family. The constants are disposable example identities.
 //! Run with cargo run -p rtdb-typed-memory --example family.
+use std::collections::BTreeMap;
+
 use rtdb_typed::submit::{Evidence, Mutation, Submit};
-use rtdb_typed_memory::memory::{ForkShare, MemoryDatabase, family::{Families, KeptCopy}};
+use rtdb_typed_memory::memory::{ForkShare, LocalClock, MemoryDatabase, SubmitOrder, family::{Families, KeptCopy}};
 use rtdb_value::{
     coord::{DatabaseId, LogId}, error::Anomaly, labels::DecisionVisibility,
     retry_identity::RetryIdentity, timestamp::Timestamp,
@@ -10,7 +12,7 @@ use rtdb_value::{
 fn main() -> Result<(), Anomaly> {
     let (root, prior, next) = ([1; 16], [2; 16], [3; 16]);
     let mut families = Families::default();
-    let mut db = MemoryDatabase::create(root, [1; 32]);
+    let db = MemoryDatabase::create(root, [1; 32]);
     families.register_root(&db)?;
 
     let write = |n: u8| Submit {
@@ -20,11 +22,15 @@ fn main() -> Result<(), Anomaly> {
         ops: vec![Mutation::SetGlobal { key: b"current".to_vec(), value_digest: [n; 32] }],
     };
     let visibility = DecisionVisibility::unrestricted();
-    for n in 1..=2 {
-        let mut turn = families.begin()?;
-        assert!(matches!(db.submit(&write(n), [4; 32], &visibility, Timestamp(i64::from(n))), Ok(Evidence::Applied { .. })));
-        turn.observe(root, db.cut().basis.position(), db.retained_floor().0)?;
+    let mut members = BTreeMap::from([(root, db)]);
+    for n in [1, 2, 2] {
+        let clock = LocalClock::external(Timestamp(i64::from(n)));
+        let (ordered, settlement) = families.submit(root, &mut members, &write(n), [4; 32], &visibility, clock)?;
+        assert!(matches!(ordered, Ok(SubmitOrder::Settled(Evidence::Applied { .. }))));
+        assert!(settlement.deferred.is_empty());
     }
+    assert_eq!(families.epoch(), 3); // one birth and two distinct decisions
+    let mut db = members.remove(&root).unwrap();
 
     let before = families.epoch();
     let current = db.family_cut();

@@ -15,6 +15,7 @@ use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 mod decided_submits;
 mod erased_everywhere;
 mod keyed_lane_law;
+mod pending_due;
 mod stepped_pages;
 
 fn complete<F: Future>(future: F) -> F::Output {
@@ -374,7 +375,8 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
     directory.begin().unwrap().birth(child.id, Some(parent.id), child.head).unwrap();
     let scan = |directory: &family::Families, db: &MemoryDatabase, scope: &ReaderScope, after: Option<&[u8]>| {
         let request = family::SubjectRequest {
-            routes: &routes, scope, subject, after, visits: 8, rows_scanned: 1, limit: 4, member_bytes: 1 << 20, cursor_bytes: 8192,
+            routes: &routes, scope, subject, after,
+            grant: binding::SubjectGrant::new(8, 1, 4).unwrap(), member_bytes: 1 << 20, cursor_bytes: 8192,
         };
         complete(directory.subjects(&parent, request, |id, _| {
             if id == parent.id { Ok(&parent) } else if id == db.id { Ok(db) } else { Err(()) }
@@ -15044,4 +15046,136 @@ fn split_source_cannot_cross_the_earliest_intervening_birth() {
     // middle member's birth. The matching root reservation cannot extend it.
     assert!(writer.seal_split(closing, Some(divergent), &[target(late.id, divergent)]).is_err());
     assert_eq!(writer.seal_split(closing, Some(shared), &[target(early.id, shared)]).unwrap(), early.id);
+}
+
+#[test]
+fn durable_family_reopens_pending_erase_after_issuer_retirement() -> std::io::Result<()> {
+    use std::{fs, io};
+    use crate::durable::LocalFamily;
+    use family::KeptCopy;
+
+    let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let (parent, child) = ([1; 16], [2; 16]);
+    let mut store = LocalFamily::create(&path, parent, &[7; 32])?;
+    store.transaction(|state| {
+        let mut root = MemoryDatabase::create(parent, [8; 32]);
+        apply(&mut root, 1, vec![definition()]);
+        apply(&mut root, 2, vec![put(1, "fox", b"subject")]);
+        state.families.register_root(&root).map_err(io::Error::other)?;
+        let branch = state.families.fork(&root, root.head, KeptCopy {
+            id: child, token_key: [9; 32],
+        }, ForkShare::Branch(None)).map_err(io::Error::other)?;
+        assert_eq!(hits(&branch, None).len(), 1);
+        apply(&mut root, 4, vec![erase_unit(b"subject")]);
+        state.families.begin().map_err(io::Error::other)?.observe(parent, root.head, root.retention.floor)
+            .map_err(io::Error::other)?;
+        state.families.drop_member(&mut root).map_err(io::Error::other)?;
+        assert!(branch.has_pending_progress());
+        state.members.insert(child, branch);
+        Ok(())
+    })?;
+    drop(store);
+    let store = LocalFamily::open(&path, parent, &[7; 32])?;
+    let reopened = store.snapshot()?;
+    assert!(reopened.families.descends_from(child, parent));
+    assert!(hits(&reopened.members[&child], None).is_empty());
+    assert!(!reopened.members[&child].has_pending_progress());
+    let settled = reopened.members[&child].cut();
+    drop(store);
+    let again = LocalFamily::open(&path, parent, &[7; 32])?;
+    assert_eq!(again.snapshot()?.members[&child].cut(), settled);
+    drop(again);
+    fs::remove_dir_all(path)
+}
+
+#[test]
+fn family_retry_compares_receipts_and_expiry_at_the_last_epoch() {
+    use super::family::Families;
+    use rtdb_value::retry_identity::RetryIdentity;
+    let id = [1; 16];
+    let db = MemoryDatabase::create(id, [3; 32]);
+    let mut directory = Families::default();
+    directory.register_root(&db).unwrap();
+    let mut members = BTreeMap::from([(id, db)]);
+    let principal = [4; 32];
+    let visibility = DecisionVisibility::unrestricted();
+    let request = Submit {
+        database_id: LogId::of(DatabaseId(id)).bytes(),
+        retry_key: RetryIdentity::bounded(Timestamp(100), [5; 16]).unwrap(),
+        fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None,
+        ops: vec![definition()],
+    };
+    let submit = |directory: &mut Families, members: &mut BTreeMap<_, _>, request: &Submit, time| {
+        directory.submit(id, members, request, principal, &visibility, LocalClock::external(Timestamp(time)))
+    };
+    directory.simulate_remaining_turns(1);
+    let mut future = request.clone();
+    future.within = Some(rtdb_typed::submit::HistoryWindow::NotBefore(Timestamp(12)));
+    assert!(matches!(submit(&mut directory, &mut members, &future, 10).unwrap().0, Err(StampRefusal::WindowPending)));
+    assert_eq!(directory.epoch(), u64::MAX - 1);
+    let first = submit(&mut directory, &mut members, &request, 11).unwrap().0.unwrap().unticketed().unwrap();
+    let head = members[&id].cut();
+    assert_eq!(directory.epoch(), u64::MAX);
+    let repeated = submit(&mut directory, &mut members, &request, 20).unwrap().0.unwrap().unticketed().unwrap();
+    assert_eq!(repeated, first);
+    let mut changed = request.clone();
+    changed.ops = vec![put(1, "other", b"unit/other")];
+    assert!(matches!(submit(&mut directory, &mut members, &changed, 21).unwrap().0, Ok(SubmitOrder::Refused(_))));
+    changed.retry_key = perpetual_key(25);
+    assert!(submit(&mut directory, &mut members, &changed, 22).is_err());
+    for witness in [100, 19] {
+        assert!(matches!(submit(&mut directory, &mut members, &request, witness).unwrap().0,
+            Ok(SubmitOrder::Refused(Refusal::KeyExpired))));
+    }
+    assert_eq!(members[&id].cut(), head);
+    assert_eq!(directory.epoch(), u64::MAX);
+}
+
+#[test]
+fn collected_restore_reading_survives_reopen_and_a_branch_birth() {
+    let mut db = MemoryDatabase::create([1; 16], [3; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "undone", b"unit/ada")]);
+    db.restore(1, Timestamp(4)).unwrap();
+    let link = db.undone_by(2).unwrap();
+    assert_eq!(link.cap_time, Some(Timestamp(1)));
+    db.reclaim(Version(3)).unwrap();
+    for bytes in [db.export_full_snapshot_bytes().unwrap(), db.export_snapshot_bytes().unwrap()] {
+        let reopened = if bytes.starts_with(b"RTDBTFUL") {
+            MemoryDatabase::from_full_snapshot_bytes(db.key, &bytes).unwrap()
+        } else {
+            MemoryDatabase::from_snapshot_bytes(db.key, &bytes).unwrap()
+        };
+        assert_eq!(reopened.restore_history().next_back(), Some(link));
+        let child = reopened.fork([2; 16], 3, [5; 32], ForkShare::Branch(None)).unwrap();
+        assert_eq!(child.inherited_restore(), Some(link));
+        assert!(child.restore_history().next().is_none());
+    }
+}
+
+#[test]
+fn copying_and_reopening_rebind_fork_holds_without_rewinding_a_child_clock() {
+    use super::family::{Families, KeptCopy};
+
+    let (parent, child) = ([1; 16], [2; 16]);
+    let keys = BTreeMap::from([(parent, [8; 32]), (child, [9; 32])]);
+    let mut db = MemoryDatabase::create(parent, keys[&parent]);
+    apply(&mut db, 1, vec![definition()]);
+    let mut directory = Families::default();
+    directory.register_root(&db).unwrap();
+    let mut branch = directory.fork(&db, 1, KeptCopy { id: child, token_key: keys[&child] }, ForkShare::Branch(None)).unwrap();
+    apply(&mut db, 3, vec![put(1, "after", b"unit/ada")]);
+    directory.begin().unwrap().observe(parent, db.head, db.retained_floor().0).unwrap();
+    db.witness_time(Timestamp(100));
+    branch.witness_time(Timestamp(200));
+    let live = BTreeMap::from([(parent, db), (child, branch)]);
+    let bytes = directory.export_full_snapshot_bytes(live.values()).unwrap();
+    let reopened = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
+    let copied = (directory.clone(), directory.fork_members(live.values()).unwrap());
+    for (mut directory, mut members) in [copied, reopened] {
+        assert_eq!(members[&child].storage_witness(), Some(Timestamp(200)));
+        assert_eq!(members.get_mut(&parent).unwrap().reclaim(Version(2)).unwrap().floor.basis.position(), 1);
+        directory.drop_member(members.get_mut(&child).unwrap()).unwrap();
+        assert_eq!(members.get_mut(&parent).unwrap().reclaim(Version(2)).unwrap().floor.basis.position(), 2);
+    }
 }

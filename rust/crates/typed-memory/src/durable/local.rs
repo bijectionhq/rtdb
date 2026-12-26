@@ -54,7 +54,22 @@ fn private_file(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
+pub(super) mod family;
+
 impl Locked {
+    fn create(dir: &Path) -> io::Result<Self> {
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(local_step::directory_mode());
+        }
+        builder.create(dir)?;
+        let directory = Locked::acquire(dir, true)?;
+        File::open(directory.root.parent().ok_or(io::ErrorKind::InvalidInput)?)?.sync_all()?;
+        Ok(directory)
+    }
+
     fn acquire(dir: &Path, create: bool) -> io::Result<Self> {
         let root = dir.canonicalize()?;
         let path = root.join("lock");
@@ -105,15 +120,7 @@ impl LocalDatabase {
 
     /// Create a new directory under an existing parent. Never initialize on open.
     pub fn create(dir: impl AsRef<Path>, id: [u8; 16], key: [u8; 32]) -> io::Result<Self> {
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(local_step::directory_mode());
-        }
-        builder.create(dir.as_ref())?;
-        let directory = Locked::acquire(dir.as_ref(), true)?;
-        File::open(directory.root.parent().ok_or(io::ErrorKind::InvalidInput)?)?.sync_all()?;
+        let directory = Locked::create(dir.as_ref())?;
         let database = MemoryDatabase::create(id, key);
         let file = private_file(&directory.root.join("wal"))?;
         file.sync_all()?;
@@ -124,6 +131,9 @@ impl LocalDatabase {
 
     pub fn open(dir: impl AsRef<Path>, id: [u8; 16], key: [u8; 32]) -> io::Result<Self> {
         let directory = Locked::acquire(dir.as_ref(), false)?;
+        for name in ["checkpoint.bin.tmp", "wal.tmp"] {
+            clear_staging(&directory.root.join(name))?;
+        }
         let bytes = fs::read(directory.root.join("checkpoint.bin"))?;
         let Restored { mut database, sequence, .. } = Restored::read(FORMAT, &bytes, Opening::Independent { id, key })?;
         let file = OpenOptions::new().read(true).write(true).open(directory.root.join("wal"))?;
@@ -139,6 +149,16 @@ impl LocalDatabase {
         Ok(())
     }
 
+    /// Includes both durable names when this handle owns a directory.
+    pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<rtdb_typed::purge::ErasureState, Anomaly>> {
+        self.ready()?;
+        Ok(match &self.writer {
+            Some(writer) => writer.journal.erase_status(&self.database, id),
+            None => self.database.erase_status(id),
+        })
+    }
+
+    /// A snapshot reports only its own memory. Use [`Self::erase_status`] for file removal.
     /// Detached snapshots permit all native read APIs without exposing the live writer.
     /// Answers recorded on this copy belong to it alone. Use [`Self::read`] for
     /// observations that a later submission on this writer can present.
@@ -683,6 +703,45 @@ mod tests {
         let fired = read.fired_deadlines(rows, None, 1).unwrap();
         assert_eq!(fired[0].slot.armed.event_id, event);
         assert_eq!(fired[0].slot.fired_at_micros, 4);
+        drop(db);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn purge_waits_for_both_files_even_after_wal_replay() -> io::Result<()> {
+        use rtdb_typed::{model::Value, purge::ErasureState, submit::{EraseUnits, PutRow, Term}};
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut db = LocalDatabase::create(&path, ID, KEY)?;
+        let _ = submit(&mut db);
+        let units = std::collections::BTreeSet::from([b"unit/person".to_vec()]);
+        let put = Mutation::Put {
+            table: TableName::new("app", "items").unwrap(),
+            row: PutRow {
+                bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(),
+                units: units.clone(), valid_from: None, valid_to: None, expires: None,
+                columns: [("text".into(), Term::Value(Value::Utf8("person".into())))].into(),
+            },
+        };
+        let visibility = DecisionVisibility::unrestricted();
+        db.submit(&Submit { retry_key: retry_key(2), ops: vec![put], ..request() }, [4; 32], &visibility, Timestamp(2))?.unwrap();
+        db.checkpoint()?;
+        let erase = Mutation::Erase(EraseUnits { units, permit: [1; 32], hold: None, requested_at: None });
+        let Evidence::Applied { erasures, .. } = db.submit(
+            &Submit { retry_key: retry_key(3), ops: vec![erase], ..request() }, [4; 32], &visibility, Timestamp(3),
+        )?.unwrap() else { panic!("erase should apply") };
+        let id = &erasures[0];
+        let head = db.snapshot()?.cut().basis.version();
+        db.reclaim(head)?.unwrap();
+        assert!(matches!(db.snapshot()?.erase_status(id).unwrap(), ErasureState::Purged { .. }));
+        assert!(matches!(db.erase_status(id)?.unwrap(), ErasureState::Pending { .. }));
+        drop(db);
+        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        assert!(matches!(db.erase_status(id)?.unwrap(), ErasureState::Pending { .. }));
+        db.checkpoint()?;
+        assert!(matches!(db.erase_status(id)?.unwrap(), ErasureState::Purged { .. }));
+        drop(db);
+        let db = LocalDatabase::open(&path, ID, KEY)?;
+        assert!(matches!(db.erase_status(id)?.unwrap(), ErasureState::Purged { .. }));
         drop(db);
         fs::remove_dir_all(path)
     }

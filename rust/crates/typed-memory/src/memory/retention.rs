@@ -209,11 +209,16 @@ impl Retention {
     }
 
     pub(super) fn fork(&self, at: u64, child: &mut Self) {
+        self.link_birth(at, child);
+        // The witnessed bound never falls, so a key the parent refuses as expired stays refused in the child.
+        child.witnessed_lo = self.witnessed_lo;
+    }
+
+    /// Reopen a live fork hold without replacing the child's later witness.
+    pub(super) fn link_birth(&self, at: u64, child: &mut Self) {
         let linked = Arc::new(());
         self.forks.lock().expect("memory fork pins").push((at, Arc::downgrade(&linked)));
         child.parent_link = Some(linked);
-        // The witnessed bound never falls, so a key the parent refuses as expired stays refused in the child.
-        child.witnessed_lo = self.witnessed_lo;
     }
 
     pub(super) fn detach_snapshot(&self) -> Self {
@@ -397,17 +402,17 @@ impl MemoryDatabase {
                 ChangeCursor::Commit(Version(after)), scope, WhyEnded::Unread { readable: self.retention.floor },
             )));
         }
-        match feed_window(after, through, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
+        match feed_window(after, through, self.restores.iter().rev(), |link| (link.cap.0, link.marker.0)) {
             FeedWindow::Restored(&restore) => Err(self.sealed_restore_response(after, restore, scope)),
             FeedWindow::Through(through) => Ok(through),
         }
     }
 
-    fn sealed_restore_response(&self, after: u64, restore: (u64, u64), scope: &ReaderScope) -> IndexedSealedChanges {
-        let Some(past) = self.past_restore(after, restore, after == 0, None, None, scope) else {
+    fn sealed_restore_response(&self, after: u64, restore: rtdb_history::basis::RestoreLink, scope: &ReaderScope) -> IndexedSealedChanges {
+        let Some(past) = self.past_restore(after, (restore.cap.0, restore.marker.0), after == 0, None, None, scope) else {
             return IndexedSealedChanges::Expired(self.expired_feed(ChangeCursor::Commit(Version(after)), scope, WhyEnded::Erased));
         };
-        let cap_time = self.history.get(&past.cap()).and_then(|entry| entry.state.time);
+        let cap_time = if past.cap() == restore.cap.0 { restore.cap_time } else { self.history.get(&past.cap()).and_then(|entry| entry.state.time) };
         IndexedSealedChanges::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time }
     }
 
@@ -442,11 +447,9 @@ impl MemoryDatabase {
     }
 
     fn resolve_sealed_bounds(&self, after: u64, through: Option<u64>) -> Result<u64> {
-        let through = match through {
-            Some(bound) => bound,
-            None => self.head,
-        };
-        if !retention_step::sealed_bounds_valid(after, through, self.head) {
+        let ceiling = self.terminal_cut().map_or(self.head, |cut| cut.basis.position());
+        let through = through.unwrap_or(ceiling);
+        if !retention_step::sealed_bounds_valid(after, through, ceiling) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid sealed change page bound"));
         }
         Ok(through)

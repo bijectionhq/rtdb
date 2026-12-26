@@ -1,6 +1,7 @@
 //! One passive incremental writer per independent database. Its owner serializes turns and
 //! withholds replies until the group barrier. The engine is the sole interpreter of WAL effects.
-use std::io;
+use std::{collections::BTreeMap, io};
+use rtdb_typed::{purge::ErasureState, submit::Evidence};
 use bincode::Options as _;
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_value::codec::{image, read_image};
@@ -176,6 +177,16 @@ pub struct SingleWriter<F> {
     pub(super) log: Log<F>,
     pending: Option<Vec<u8>>,
     pub(super) checkpoint: u64,
+    pub(super) outstanding: BTreeMap<Version, [u8; 16]>,
+}
+
+fn record_erases(owed: &mut BTreeMap<Version, [u8; 16]>, at: Version, installed: &Installed) {
+    if let Installed::Submission { answer, .. } = installed
+        && let SubmitOrder::Settled(Evidence::Applied { erasures, .. }) = answer.as_ref()
+        && let Some(id) = erasures.first()
+    {
+        owed.insert(at, *id);
+    }
 }
 
 fn stamp(database: &MemoryDatabase) -> Stamp {
@@ -193,12 +204,13 @@ fn stopped(error: Stop<io::Error>) -> io::Error {
 
 impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     pub(super) fn created(file: F) -> Self {
-        Self { log: Log::opened(file, 0), pending: None, checkpoint: 0 }
+        Self { log: Log::opened(file, 0), pending: None, checkpoint: 0, outstanding: BTreeMap::new() }
     }
 
     pub fn recover<T: Recovery>(
         directory: &impl Directory<File = F>, file: F, length: u64, checkpoint: u64, target: &mut T,
     ) -> Result<Self, T::Error> {
+        let mut outstanding = target.engine().checkpoint_erases();
         let mut sequence = checkpoint;
         let log = directory.recover::<T::Error>(file, length, checkpoint, |entry| {
             sequence = writer_step::following(sequence).ok_or_else(|| invalid("WAL sequence exhausted"))?;
@@ -208,11 +220,35 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
             let (decision, clock, host) = Decision::decode(bytes)?;
             install_stated_clock(db, clock)?;
             let installed = decision.install(db)?;
+            record_erases(&mut outstanding, db.cut().basis.version(), &installed);
             let observed = stamp(db);
             target.project(before, installed, host)?;
             Ok(observed)
         })?;
-        Ok(Self { log, pending: None, checkpoint })
+        Ok(Self { log, pending: None, checkpoint, outstanding })
+    }
+
+    /// Host scheduling hint. A pin can still prevent a checkpoint from settling this decision.
+    pub fn newest_outstanding_erase(&self) -> Option<Version> {
+        self.outstanding.last_key_value().map(|(&at, _)| at)
+    }
+
+    pub fn checkpointable_erases<'a>(&'a self, db: &'a MemoryDatabase) -> impl Iterator<Item = Version> + 'a {
+        self.outstanding.iter().filter_map(|(&at, id)| {
+            matches!(db.erase_status(id), Ok(ErasureState::Purged { .. })).then_some(at)
+        })
+    }
+
+    /// The memory ledger accounts for live roots. Older durable roots also have to disappear.
+    pub fn erase_status(&self, db: &MemoryDatabase, id: &[u8; 16]) -> Result<ErasureState, Anomaly> {
+        match db.erase_status(id)? {
+            ErasureState::Purged { erased, requested_at, target, erase_by, .. }
+                if self.outstanding.contains_key(&erased.basis.version()) => Ok(ErasureState::Pending {
+                    erased, requested_at, target, erase_by, family_masked: true,
+                    replica_unavailable_regions: Default::default(),
+                }),
+            state => Ok(state),
+        }
     }
 
     pub fn sequence(&self) -> u64 { self.log.sequence() }
@@ -252,6 +288,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
             let mut next = db.fork_snapshot();
             let installed = effect.install(&mut next)?;
             self.log.decide(stamp(&next), &entry).map_err(stopped)?;
+            record_erases(&mut self.outstanding, next.cut().basis.version(), &installed);
             *db = next;
             self.pending = None;
             Ok(installed)

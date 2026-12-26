@@ -63,6 +63,7 @@ mod controls;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_step;
 mod deadlines;
+pub mod pending;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deadlines_step;
 mod decided;
@@ -257,7 +258,8 @@ pub struct MemoryDatabase {
     receipts: imbl::OrdMap<rtdb_value::retry_identity::RetryIdentity, MemoryReceipt>,
     reservations: Shared<reservation::Book>,
     reservation_limits: Option<reservation::Limits>,
-    restores: Shared<Vec<(u64, u64)>>,
+    restores: Shared<Vec<RestoreLink>>,
+    inherited_restore: Option<RestoreLink>,
     erasures: Arc<Mutex<purge::Family>>,
     masked_armings: Shared<BTreeSet<uuid::Uuid>>,
     answers: Mutex<HeldAnswers>,
@@ -1239,7 +1241,7 @@ impl MemoryDatabase {
             keyed_history: KeyedHistory::default(),
             named_global_history: Shared::default(),
             receipts: imbl::OrdMap::new(), reservations: Shared::default(), reservation_limits: None,
-            restores: Shared::default(), masked_armings: Shared::default(), answers: Mutex::default(), member: Some(member),
+            restores: Shared::default(), inherited_restore: None, masked_armings: Shared::default(), answers: Mutex::default(), member: Some(member),
             #[cfg(any(test, feature = "test-support"))]
             fault_hook: None,
         }
@@ -1290,8 +1292,8 @@ impl MemoryDatabase {
         }
         let version = cut.position();
         let retained = self.retained(version)?;
-        let marker = self.restores.iter().rev().map(|&(_, marker)| marker).find(|&marker| marker <= version)
-            .map(Version).unwrap_or_default();
+        let marker = self.restores.iter().rev().map(|link| link.marker).find(|&marker| marker.0 <= version)
+            .unwrap_or_default();
         Ok(GlobalGenerationsAt {
             cut: self.timed_cut(version, retained),
             incarnation: FenceIncarnation { database: DatabaseId(self.id), marker },
@@ -1309,7 +1311,7 @@ impl MemoryDatabase {
         let head = Cursor {
             position: Version(self.head),
             incarnation: FenceIncarnation {
-                database: DatabaseId(self.id), marker: self.restores.last().map_or(Version(0), |&(_, at)| Version(at)),
+                database: DatabaseId(self.id), marker: self.restores.last().map_or(Version(0), |link| link.marker),
             },
         };
         page(head, Version(self.retention.floor), after, keys, |key, after, through| {
@@ -1345,12 +1347,7 @@ impl MemoryDatabase {
     fn open_retained(&self, selector: BasisSelector) -> Result<OpenedBasis<&Arc<State>>> {
         self.require_live()?;
         let history = History::new(Cut::new(self.id, self.head), Version(self.retention.floor), None);
-        let restores = self.restores.iter().rev().map(|&(cap, marker)| RestoreLink {
-            cap: Version(cap),
-            cap_time: self.history.get(&cap).and_then(|entry| entry.state.time),
-            marker: Version(marker),
-            marker_commit: None,
-        }).collect::<Vec<_>>();
+        let restores = self.restore_history().rev().collect::<Vec<_>>();
         history.open_basis(selector, &restores, |cut| {
             let entry = self.history.get(&cut.position()).ok_or_else(basis_ahead)?;
             Ok((entry.state.time, &entry.state))
@@ -1373,10 +1370,14 @@ impl MemoryDatabase {
     fn fork_locked(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>,
         retained: &Arc<State>, family: &mut purge::Family,
     ) -> Result<Self> {
+        if family.terminal(DatabaseId(self.id)).is_some_and(|cut| at > cut.basis.position()) {
+            return Err(basis_ahead());
+        }
         let mut state = self.inherited_state(family, retained, share)?;
         self.pass_on_deadlines(Arc::make_mut(&mut state), id, at, share)?;
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);
+        child.inherited_restore = self.inherited_through(at);
         child.reservation_limits = self.reservation_limits;
         child.binding_proposal_window = self.binding_proposal_window;
         #[cfg(any(test, feature = "test-support"))]
@@ -1492,7 +1493,8 @@ impl MemoryDatabase {
         if !family.open(id) {
             return Err(Anomaly::gone("The memory database is sealed"));
         }
-        let cap_time = retained.time.unwrap_or(Timestamp::MIN);
+        let reading = retained.time;
+        let cap_time = reading.unwrap_or(Timestamp::MIN);
         let mut state = retained.clone();
         state.keep_surviving(&self.state);
         state.generation_floors = self.state.generation_floors.clone();
@@ -1511,7 +1513,7 @@ impl MemoryDatabase {
         let copy = keep.map(|child| self.fork_with_birth_locked(
             child.id, self.head, child.token_key, ForkShare::Branch(None), &mut family,
         )).transpose()?;
-        self.restores.push((cap, marker));
+        self.restores.push(RestoreLink { cap: Version(cap), marker: Version(marker), cap_time: reading, marker_commit: Some(time) });
         self.undo_after(cap, cap_time);
         self.publish(marker, state, Effects { changes, ..Effects::default() }, &ancestry::Step::Restored(cap));
         Ok((self.cut(), copy))
@@ -1572,8 +1574,7 @@ impl MemoryDatabase {
     /// End writer admission while retaining readable cuts and the obligation to purge inherited copies.
     pub fn seal(&mut self) -> Result<TimedCut> {
         self.require_live()?;
-        self.erasures.lock().expect("memory erase ledger").seal(DatabaseId(self.id));
-        Ok(self.cut())
+        Ok(self.erasures.lock().expect("memory erase ledger").seal(DatabaseId(self.id), self.cut()))
     }
 
     pub fn drop_database(&mut self) {
@@ -1587,6 +1588,8 @@ impl MemoryDatabase {
         self.reservations.clear();
         self.retention = retention::Retention::default();
         self.masked_armings.clear();
+        self.restores.clear();
+        self.inherited_restore = None;
         self.member = None;
     }
 
@@ -1705,8 +1708,8 @@ impl MemoryDatabase {
         let whole = *scope == ReaderScope::Unrestricted;
         let end = feed_end(whole, cursor.version().0, cursor.ordinal().is_some(), self.head, why);
         let time = |at: u64| self.history.get(&at).and_then(|entry| entry.state.time);
-        let last_restore = self.restores.iter().rev().find(|(_, at)| *at <= end.at())
-            .map(|&(cap, at)| LastRestore { cap: Version(cap), at: Version(at), cap_time: time(cap) });
+        let last_restore = self.restore_history().rev().find(|link| link.marker.0 <= end.at())
+            .map(|link| LastRestore { cap: link.cap, at: link.marker, cap_time: link.cap_time });
         ExpiredFeed { end, time: if whole { time(end.at()) } else { None }, last_restore }
     }
 
@@ -1872,14 +1875,14 @@ impl MemoryDatabase {
             memory_step::FeedBoundsVerdict::InvalidBound => return Err(invalid()),
             memory_step::FeedBoundsVerdict::Window(upper) => upper,
         };
-        let through = match feed_window(after, upper, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
-            FeedWindow::Restored(&(cap, _)) if cap == after && cursor.ordinal().is_some() => cap,
+        let through = match feed_window(after, upper, self.restores.iter().rev(), |link| (link.cap.0, link.marker.0)) {
+            FeedWindow::Restored(restore) if restore.cap.0 == after && cursor.ordinal().is_some() => restore.cap.0,
             FeedWindow::Restored(&restore) => {
                 let starts_empty = after == 0 && cursor.ordinal().is_none();
-                let Some(past) = self.past_restore(after, restore, starts_empty, opened, selection.map(FeedSelection::rows), scope) else {
+                let Some(past) = self.past_restore(after, (restore.cap.0, restore.marker.0), starts_empty, opened, selection.map(FeedSelection::rows), scope) else {
                     return ended();
                 };
-                let cap_time = self.history.get(&past.cap()).and_then(|entry| entry.state.time);
+                let cap_time = if past.cap() == restore.cap.0 { restore.cap_time } else { self.history.get(&past.cap()).and_then(|entry| entry.state.time) };
                 return Ok(Changes::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time });
             }
             FeedWindow::Through(through) => through,

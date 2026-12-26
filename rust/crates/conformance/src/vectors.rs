@@ -872,6 +872,8 @@ impl Fixture {
                 put(&def, row(THERE, 1, "fox")),
                 deadline(&def, HERE, 1, "run", due_time),
                 deadline(&def, THERE, 1, "run", due_time),
+                put(&def, row(THERE, 2, "second")),
+                deadline(&def, THERE, 2, "run", due_time),
             ],
         );
         let expected = || cells(HERE, 1, [("body", Value::Utf8("fox".into()))]);
@@ -944,11 +946,10 @@ impl Fixture {
                         place: THERE.to_vec(),
                         through: due_time,
                     },
-                    expected: Expected::Dues(vec![Due {
-                        place: THERE.to_vec(),
-                        id: vec![1],
-                        role: "run".into(),
-                    }]),
+                    expected: Expected::Dues(vec![
+                        Due { place: THERE.to_vec(), id: vec![1], role: "run".into() },
+                        Due { place: THERE.to_vec(), id: vec![2], role: "run".into() },
+                    ]),
                 },
             ],
         }

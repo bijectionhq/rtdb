@@ -12,7 +12,7 @@ use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_adapter_api::told::{field::present, reach::{Reach, limit_of}};
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedPinRequest;
-use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
+use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, MAX_FIRED_PAGE_SIZE, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_database::read_tokens::MAX_FAMILY_SUBJECT_CURSOR_BYTES;
 use rtdb_grpc::request_body::DecodeMemory;
@@ -1095,19 +1095,13 @@ static PENDING_DUE_RESUME_BYTES: LazyLock<(usize, usize)> = LazyLock::new(|| {
     (cursor.encoded_len() + overhead, watermark.encoded_len() + overhead)
 });
 
-/// The pending row due page a zero request is given.
-const DEFAULT_PENDING_DUE_PAGE: usize = 64;
-/// The largest pending row due page a request is admitted with: one page of dues is read and answered in one
-/// reply, so its size is bounded here rather than by the reader; a larger request is refused, never clamped.
-const MAX_PENDING_DUE_PAGE: u32 = 128;
-
 impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
     type Error = Status;
 
     fn try_from(request: proto::PendingRowDuesRequest) -> std::result::Result<Self, Status> {
         let database = database(&request.database_id)?;
         let range = request.range.map(PendingDueRange::try_from).transpose()?;
-        let limit = admit_page_limit(request.limit, DEFAULT_PENDING_DUE_PAGE, MAX_PENDING_DUE_PAGE,
+        let limit = admit_page_limit(request.limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE,
             "invalid pending row due page size")?;
         let (cursor_bytes, watermark_bytes) = *PENDING_DUE_RESUME_BYTES;
         require_token(request.continuation.as_ref(), cursor_bytes, "invalid pending row due continuation")?;

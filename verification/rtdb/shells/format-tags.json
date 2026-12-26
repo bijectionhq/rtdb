@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed-memory/src/durable/local/family.rs"
+      ],
+      "require": {
+        "the family tag is checked before authenticated opening": "let body = format_tag::body\\(DOMAIN, &sealed\\)[^;]*;\\s*let bytes = cipher\\.open\\(&\\[DOMAIN, &scope\\], body\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/scoped_head/annex_records.rs"
       ],
       "require": {

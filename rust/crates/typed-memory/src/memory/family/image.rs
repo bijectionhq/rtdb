@@ -15,7 +15,7 @@ use super::{Families, Id, MemoryDatabase};
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 1;
+const FORMAT: u16 = 2;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -25,6 +25,23 @@ impl TokenPayload for FamilyDigest {
 }
 
 type Members = BTreeMap<Id, MemoryDatabase>;
+
+/// Mutable leases never cross an image boundary. Only live direct parents
+/// own a hold and each hold points to the independently reopened child.
+pub(super) fn link_births(ledger: &Family, live: &mut Members) -> Result<(), Anomaly> {
+    for (id, parent, active) in ledger.snapshot_parents() {
+        let Some((parent, cut)) = parent else { continue };
+        if !active || !live.contains_key(&parent.0) { continue; }
+        let mut child = live.remove(&id.0).ok_or_else(invalid)?;
+        let source = live.get(&parent.0).ok_or_else(invalid)?;
+        if cut.0 < source.retained_floor().0 || cut.0 > source.head || child.birth != cut.0
+            || child.inherited_restore != source.inherited_through(cut.0)
+        { return Err(invalid()); }
+        source.retention.link_birth(cut.0, &mut child.retention);
+        live.insert(id.0, child);
+    }
+    Ok(())
+}
 
 impl Families {
     /// Capture all live databases, including sealed members. The owner must
@@ -120,7 +137,9 @@ impl Families {
                 )?;
                 if live.insert(id, db).is_some() { return Err(invalid()); }
             }
-            index.validate_family(root, &ledger.lock().expect("new memory erase ledger"), |id| live.get(&id))?;
+            let ledger = ledger.lock().expect("new memory erase ledger");
+            index.validate_family(root, &ledger, |id| live.get(&id))?;
+            link_births(&ledger, &mut live)?;
         }
         if !input.is_empty() { return Err(invalid()); }
         Ok((index, live))
@@ -163,4 +182,10 @@ impl Families {
         }
         Ok(())
     }
+}
+
+
+impl MemoryDatabase {
+    /// The durable directory seals this map and the complete roster in a single envelope.
+    pub(crate) fn family_opening(&self) -> ([u8; 16], [u8; 32]) { (self.id, self.key) }
 }

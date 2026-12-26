@@ -78,6 +78,7 @@ pub struct Rotation {
     sequence: u64,
     snapshot: MaterializedSnapshot,
     publication: Publication,
+    settled: Vec<rtdb_value::coord::Version>,
 }
 
 impl Rotation {
@@ -101,11 +102,13 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     pub fn checkpoint(&mut self, db: &MemoryDatabase, directory: &impl Directory<File = F>, format: &[u8; 8]) -> io::Result<()> {
         require!(self.idle(), "checkpoint requires an idle writer");
         let sequence = self.sequence();
+        let settled: Vec<_> = self.checkpointable_erases(db).collect();
         self.stop();
         save_full(directory, format, db, sequence)?;
         let file = directory.replace("wal", |_| Ok(()))?;
         self.log = Log::opened(file, sequence);
         self.checkpoint = sequence;
+        for at in settled { self.outstanding.remove(&at); }
         Ok(())
     }
 
@@ -118,13 +121,19 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         Ok(Rotation {
             database: db.cut().basis.database_id(), sequence: self.sequence(),
             snapshot, publication: Publication::Copying,
+            settled: self.checkpointable_erases(db).collect(),
         })
     }
 
     /// Always called, including after a failure while copying the host projection.
     pub fn finish_rotation(&mut self, rotation: Rotation) -> io::Result<()> {
+        let published = matches!(rotation.publication, Publication::Settled);
         self.checkpoint = self.log.complete_publication(rotation.publication, self.checkpoint, rotation.sequence)
             .ok_or_else(|| io::Error::other("uncertain WAL replacement, reopen database"))?;
+        if published {
+            // Decisions added during copying and keys released after capture still owe a replacement.
+            for at in rotation.settled { self.outstanding.remove(&at); }
+        }
         Ok(())
     }
 }

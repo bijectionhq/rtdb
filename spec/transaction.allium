@@ -2651,3 +2651,8 @@ invariant SeriesRemovalVisibleToPriorSubscribers {
 -- Home and span contributions, followed by terminal erases. Each arm keeps a
 -- permutation back to its original mutation ordinals. Splitting preserves the
 -- concatenated arm and the single fence claim. Resource failure stops planning.
+
+-- Local family admission compares expiry and retained evidence before lending the
+-- writer. An exhausted intake still answers an immutable replay or expiry.
+-- Birth and changed heads publish one intake epoch per turn. A stationary reply
+-- publishes none unless the same turn resolves another member's outstanding write.

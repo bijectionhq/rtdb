@@ -826,12 +826,21 @@ A retry with no new effect needs no write.
 The WAL grows until explicit checkpoint.
 Only the [checkpoint](../../rust/crates/typed-memory/src/durable/checkpoint.rs) writes a full retained image for a standalone database.
 The standalone checkpoint format is `RTDBWAL2`.
+The embedded image formats are `RTDBTMEM` 12 for materialized snapshots and `RTDBTFUL` 12 for full snapshots.
 The engine rejects older directories and never upgrades them in place.
 Checkpoint before dropping old WAL bytes and allow room for a second copy during recovery.
 Images are authenticated, plaintext, and retain old data until collection and checkpoint.
 There is no protection against rollback of a directory, replicated durability, distributed family erasure, background expiry service or automatic failover.
 A process that loses a barrier must reopen and retry with the same key.
 After failed creation, inspect the directory before choosing a new one.
+
+Use `LocalDatabase::erase_status` on a directory, or `SingleWriter::erase_status` under the same writer lock as its database.
+A detached snapshot can answer only for the memory roots it holds.
+The writer reconstructs the pending decisions from the restored erase ledger before WAL replay.
+Each installed erase adds one obligation for all its ids.
+A checkpoint freezes the set already settled in memory and releases only those decisions after replacing both durable files.
+Pins released during copying and later decisions require another checkpoint.
+This describes reachable database files, excluding copies kept by other applications, backups and physical device remnants.
 
 An independent installation supplies a locked `Directory`, policy targets and a `Recovery` projection.
 Open the checkpoint with `Restored::read` and give its coverage and engine to `SingleWriter::recover`.
@@ -854,7 +863,7 @@ The submission, any intervening clock update and its effective collection cut an
 Use `register` for explicit pin and cursor operations, `fire` for deadline slots, `collect` for explicit collection and `answers` for recorded reads.
 Protect answer bodies and fused inputs like a snapshot.
 A changed register costs one bounded register image and includes end-of-commit acknowledgements.
-Full and materialized snapshots use version 11 and preserve live grants through their warning interval.
+Full and materialized snapshots use version 12 and preserve live grants through their warning interval.
 
 The blocking standalone checkpoint saves the full history and replaces the WAL only after the checkpoint name is durable.
 A host can collect to the effective floor and use a `MirrorDirectory` for a concurrent materialized checkpoint.
@@ -867,7 +876,7 @@ The hosted database shares the typed judge and retention semantics and uses its 
 
 ## Quiescent in-memory family images
 
-`Families::export_full_snapshot_bytes` captures the complete live directory, including sealed members, under the caller's exclusive access.
+`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 2 to capture the complete live directory, including sealed members, under the caller's exclusive access.
 It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
 An active descendant can keep its inherited row identity after the root retires because the image wraps the lineage subkey under the oldest surviving member's token key.
 The image includes a separate authenticator for every live database, each covering the entire directory and all member images.
@@ -876,3 +885,30 @@ The decoder verifies the roster and authenticators before parsing the directory.
 It reconstructs shared histories, pending purge leases, masks, and settlement positions before returning a directory and its databases together.
 A second opening has its own histories and ledgers.
 An independent database still has a separate full snapshot format and the incremental local WAL remains a single-database medium.
+
+## Local durable families
+
+`rtdb_typed_memory::durable::LocalFamily` owns one directory lock and one passive checkpoint writer.
+The [standalone example](../../rust/crates/typed-memory/examples/durable_family.rs) creates a root and a branch, commits an application receipt, and reopens both in one transaction history.
+A caller can use `FamilyState::create_root`, `fork` and `retire` in a transaction.
+Use `Families::transact` or `Families::control` for operations that change a member head so the same turn records its intake position.
+Returning an error discards the detached candidate.
+An application that has ordered a refusal or a lost response must commit the decision and return that response as a value.
+Independent snapshots carry no live leases into the writer.
+
+Hosts already holding an exclusive directory lock over their in-memory objects use `FamilyDirectory` with that lock held through publication.
+The published file begins with the tag `rtdb/typed-memory/durable-family/v1`.
+RTDB seals the complete family image and the exact host metadata together under the directory's external scope and storage secret.
+The standalone and hosted openings have separate key domains.
+The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
+The writer synchronizes a private staging file, replaces the published file, and synchronizes its parent directory before acknowledging.
+Recovery accepts only the published file and reissues the recovered bytes before admitting writes.
+The owner retries pending work once per lineage through `Families::recover_pending` and commits its projected effects before admitting clients.
+Failures during publication fence the writer until the directory reopens.
+No background thread or per-member WAL participates.
+
+Each publication costs space and time proportional to the complete retained image.
+Use small directories with trusted local locking, atomic same-directory replacement and durable file and directory synchronization.
+Keep a random secret and unique nonzero scope outside each directory.
+Authentication detects mix-ups, corruption and substitution across scopes, but cannot detect rollback to an older valid image of the same directory.
+This mechanism provides no replication, external key rotation, recovery of external authority or secure removal of backups and old filesystem blocks.

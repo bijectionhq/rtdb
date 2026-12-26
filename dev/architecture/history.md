@@ -450,12 +450,28 @@ A range split also checks distinct child identities and agreement between the re
 An ancestor source must lie within the shared prefix through every intervening birth, using the same rule as inherited receipts.
 A failed check leaves the writer open.
 
-After an ordered submission, call `Turn::settle` with the participant and the live member map even if the answer was lost or redacted.
-It records the participant's head and derives outstanding work from the erase ledger.
+The seal records the exact closing cut. A later inherited purge may advance the physical head, but cannot extend the ceiling for a fork or a sealed change page.
+Each restore keeps the same `rtdb_history::basis::RestoreLink` used to open a history, including both times when the cap has a reading.
+Collecting the cap preserves that reading. A branch remembers its inherited restore separately from the branch's own change feed.
+
+Use [`Families::submit`](../../rust/crates/typed-memory/src/memory/family/transaction.rs) for an unticketed submission.
+An integrating host calls `Families::transact` under its exclusive writer.
+The engine compares the retry horizon with the witnessed clock before offering any fresh admission.
+A retained receipt gets an immutable comparison against the incoming request. Only a fresh attempt receives a mutable participant and stamp authority.
+A stationary refusal or replay consumes no epoch, and a retained or expired answer remains available when epochs run out.
+A new head requires capacity, including a purge resolution triggered by a replay.
+The directory accounts for a published head even when the answer was lost or redacted, and drives settlement from the erase ledger.
 A member that cannot publish stays masked and appears in `SettlementReport::deferred`.
 Other members can finish in that turn.
 Retry from any surviving member of the family, including after the issuer retires.
 The caller drives retries. There is no background worker.
+
+For a volatile or jointly checkpointed family, `Families::progress` also visits the live members whose retained histories still name erased keys.
+Each member collects through its own latest such commit subject to its own cursor, reaction and fork holds.
+A pin released inside the erase can let the key disappear at the same floor without a new commit or intake epoch.
+The report gives the requested and effective floor, clamp and remaining key work per member.
+Simulations that deliberately retain masked history can request only the linked writes via `Families::resolve`.
+Independent local journals use their own checkpoint and media-removal protocol.
 
 Each local subject intake seals its root, selection, effective scope, family retirement revision, epoch, current member and exclusive position.
 A later birth is outside the intake.
@@ -467,6 +483,8 @@ Both readers apply the typed member-answer predicate to fixed ceilings and check
 
 Copy a linked simulation with Families::fork_members under the same lock.
 This creates one independent ledger per family, rebinding every member history and outstanding purge obligation.
+Copies and full directory images also rebind live parent holds at the original fork cuts without overwriting later child witnesses.
+Family image version 2 and individual snapshot version 12 reject older images. Preserve the prior reader when migrating existing data.
 The directory image alone contains no engine history.
 The memory snapshot file format for an individual engine and the local WAL directory remain single-database formats.
 A family turn is not a distributed transaction or a persistent multi-database journal.

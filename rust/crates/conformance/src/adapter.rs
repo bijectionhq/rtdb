@@ -251,26 +251,39 @@ impl Adapter {
     ) -> Result<Vec<wire::RowDueEvent>> {
         use wire::pending_row_dues_reply::Outcome;
         self.wait_until(through).await?;
-        let query = wire::PendingRowDuesRequest {
+        let mut query = wire::PendingRowDuesRequest {
             database_id: Bytes::copy_from_slice(&self.target.id),
             range: Some(wire::KeyRange { table: Some(typed::table_to_wire(table)), start: start.into(), end: end.map(Into::into) }),
             continuation: None,
-            limit: 32,
+            limit: 1,
             writer_epoch: self.target.writer_epoch,
             ..Default::default()
         };
         let until = tokio::time::Instant::now() + Self::ROW_DUE_WAIT;
+        let mut dues = Vec::new();
         loop {
             let request = self.request(query.clone());
             let reply = self.data.pending_row_dues(request).await?.into_inner();
             let Some(Outcome::Page(page)) = reply.outcome else {
                 return Err(format!("unexpected due reply {reply:?}").into());
             };
-            if !matches!(page.remainder, Some(wire::pending_row_dues_page::Remainder::Complete(_))) {
-                return Err("unexpected due continuation".into());
+            use wire::pending_row_dues_page::Remainder;
+            if page.dues.len() > 1 { return Err("pending page exceeded its limit".into()); }
+            let clipped = matches!(&page.remainder, Some(Remainder::Continuation(_)));
+            if page.remainder.is_none() || (clipped && page.dues.is_empty()) {
+                return Err("pending page omitted its frontier".into());
             }
-            if !page.dues.is_empty() || tokio::time::Instant::now() >= until {
-                return Ok(page.dues);
+            dues.extend(page.dues);
+            if clipped {
+                let next = page.watermark.ok_or("missing pending watermark")?;
+                if next.is_empty() || query.watermark.as_ref() == Some(&next) {
+                    return Err("pending watermark did not advance".into());
+                }
+                query.watermark = Some(next);
+                continue;
+            }
+            if !dues.is_empty() || tokio::time::Instant::now() >= until {
+                return Ok(dues);
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }

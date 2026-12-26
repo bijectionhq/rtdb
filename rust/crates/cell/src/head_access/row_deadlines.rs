@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::{history::RestoreCoverage, read::WholeHeads};
 use rtdb_writer::cut_evidence::{CutOpening, HOME_OWNER};
 use rtdb_row_deadlines::{EventTimer, NamedSlot, RowDeadlineIndex, TimerId};
-use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress, RowRange};
+use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, scoped_head::HeadObservation},
@@ -64,27 +64,7 @@ impl From<PendingWatermark> for PendingResume {
     fn from(watermark: PendingWatermark) -> Self { Self::Watermark(watermark) }
 }
 
-/// Selects pending dues by row, optional owner ordinal, and optional coordinate range.
-/// The Home owner has ordinal zero.
-/// A row uses its cell's coordinate, while Home rows and reaction custody addresses use coordinate zero.
-#[derive(Clone, Copy, Debug)]
-pub struct PendingScope<'a> {
-    pub rows: RowRange<'a>,
-    pub owner: Option<u32>,
-    pub hashes: Option<rtdb_domain::cell::KeyHashRange>,
-    pub reader: &'a ReaderScope,
-}
-
-impl<'a> PendingScope<'a> {
-    /// Every owner and every coordinate of `rows`.
-    pub fn of_rows(rows: RowRange<'a>) -> Self { Self { rows, owner: None, hashes: None, reader: &ReaderScope::Unrestricted } }
-
-    fn admits_coordinate(&self, coordinate: u32) -> bool {
-        self.hashes.is_none_or(|hashes| hashes.contains(coordinate))
-    }
-
-    fn admits_home(&self) -> bool { self.owner.is_none_or(|owner| owner == HOME_OWNER) }
-}
+pub use rtdb_typed::pending::PendingScope;
 
 pub struct PendingRowDues {
     pub writer_epoch: WriterEpoch,
@@ -519,10 +499,7 @@ impl PendingDuesRead<'_> {
 
     /// The stable part of a paging context, independent of data advances at any selected owner.
     pub fn paging_context(&self) -> [u8; 32] {
-        let mut digest = Sha256::new_with_prefix(b"rtdb.cell/pending-dues-context/v1\0");
-        digest.update(self.scope.reader.read_fingerprint());
-        digest.update(self.head.erasure_fingerprint());
-        digest.finalize().into()
+        self.scope.paging_context(self.head.erasure_fingerprint())
     }
 
     /// Clears what was rendered from this capture once its family, and then the capture itself, are rechecked.
@@ -538,6 +515,9 @@ impl PendingDuesRead<'_> {
 
     /// Whether the row of `due` is visible to this reader and its deadline has not ended.
     async fn due_stands(&self, due: &FiredRow) -> Result<bool> {
+        if let Some(admits) = self.scope.reaction(&due.row, &due.role) {
+            return Ok(admits);
+        }
         Ok(self.row_visible(&due.row).await?
             && !deadline_has_ended(
                 &self.head, &self.read.view.handle().files(), &due.row, &due.role, due.slot.fired_at_micros,

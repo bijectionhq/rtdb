@@ -27,6 +27,7 @@ mod page_note;
 pub mod owner_counter;
 pub mod place_census;
 pub mod planning;
+pub mod pending;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod key_walk;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

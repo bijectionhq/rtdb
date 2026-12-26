@@ -2273,3 +2273,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An idle member spends no position.
 -- The resolution stamp is the latest pending erase time or one tick past the member's prior head, whichever is later.
 -- An exhausted clock leaves the debt outstanding and cannot prevent other members from settling.
+
+-- Local family progress follows the shared ledger from any surviving participant.
+-- After settling linked commits it requests each member's latest retained erase
+-- key cut under that member's own holds. Releasing an inside-commit hold can
+-- clear that key at the same floor with no intake epoch. A missing or blocked
+-- member stays outstanding. Independent journals must discharge media work too.

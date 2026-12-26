@@ -3479,7 +3479,11 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- Before paging or signing tickets for a restricted reader, it resolves the winning row and its declaration from the admitted owner image under the committed erase mask.
     -- A missing declaration or label cannot establish public visibility for a restricted reader.
     -- For an unrestricted reader, HOME still checks the winning row for liveness under the committed erase mask.
-    -- Unrestricted readers require no label or declaration check, and can receive a due without an owner row image.
+    -- A synthetic reaction address has no user row. Only an unrestricted reader may see its reaction wake.
+    -- The in-process engine applies the same checks to the next armed deadline and to each pending slot before counting it.
+    -- The first 64 disclosed events form a default page, and limits above 128 are refused. A clipped page needs one more disclosed event.
+    -- The live watermark may cross an ordinary commit. A firing behind the last disclosed key belongs to a later pass.
+    -- Suspended readers merge due armed slots at their scheduled times without firing them. A retained terminal has only its frozen fired set.
     -- A page's visible frontier is its last authorized due, and a hidden-only change neither advances it nor adds a page.
     -- The continuation and watermark seal the frontier with the target, selection, scope and erase mask, and the real read cut for every scope; a different context requires a fresh open.
     -- An unrestricted resume records the latest applied restore marker even if the exactly sealed data cut still precedes it.

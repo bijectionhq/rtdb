@@ -119,6 +119,34 @@ impl Memory {
         }
     }
 
+    /// One disclosed event per page, including across WAL and checkpoint reopens.
+    fn pending(&mut self, rows: RowRange<'_>) -> Result<Vec<rtdb_history::row_deadline::FiredRow>> {
+        use rtdb_typed::pending::PendingScope;
+        use rtdb_typed_memory::memory::pending::PendingOutcome;
+        let mut after: Option<Vec<u8>> = None;
+        let mut dues = Vec::new();
+        let mut previous = None;
+        loop {
+            let answer = self.parent.pending_deadlines(PendingScope::of_rows(rows), after.as_deref(), 1)?;
+            let PendingOutcome::Page(page) = answer else { return Err("unexpected pending restore".into()) };
+            if page.through != Some(self.parent.cut()) || page.dues.len() > 1 || (page.next.is_some() && page.dues.is_empty()) {
+                return Err("invalid pending frontier".into());
+            }
+            for due in page.dues {
+                if !rows.contains(&due.row) || previous.as_ref().is_some_and(|prior| *prior >= due.key()) {
+                    return Err("pending rows escaped their selection or did not advance".into());
+                }
+                previous = Some(due.key());
+                dues.push(due);
+            }
+            let Some(token) = page.next else { return Ok(dues) };
+            after = Some(token);
+            if let Some(dir) = &self.directory {
+                self.parent = dir.open()?.snapshot()?;
+            }
+        }
+    }
+
     fn submit_named(
         &mut self, database: Database, batch: &Batch, retry_key: rtdb_value::retry_identity::RetryIdentity,
     ) -> Result<Decision> {
@@ -255,7 +283,7 @@ impl Runner for Memory {
         let end = crate::prefix_end(&start);
         let table = table.table_ref();
         let range = RowRange { table: Some(&table), start: &start, end: end.as_deref() };
-        Ok(self.parent.fired_deadlines(range, None, 0)?.into_iter()
+        Ok(self.pending(range)?.into_iter()
             .map(|due| ReactionDue { row_key: due.row.row_key, event: due.slot.armed.event_id })
             .collect())
     }
@@ -521,8 +549,7 @@ impl Runner for Memory {
             start: &start,
             end: end.as_deref(),
         };
-        self.parent
-            .fired_deadlines(range, None, 0)?
+        self.pending(range)?
             .into_iter()
             .map(|due| {
                 let (place, id) = split_key(&due.row.row_key).ok_or("invalid due key")?;

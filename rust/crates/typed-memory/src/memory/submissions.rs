@@ -259,7 +259,7 @@ impl MemoryDatabase {
 
     /// The hosted retry_adapter also compares an occupied slot before building
     /// a fresh predecessor. A redacted receipt never evaluates the fingerprint.
-    fn replay_ordered(
+    pub(super) fn replay_ordered(
         &self, request: &Submit, principal: Digest, cover: Option<u64>,
     ) -> SubmitOrder {
         if let Err(reason) = self.require_submit_scope(request) { return SubmitOrder::Refused(reason); }

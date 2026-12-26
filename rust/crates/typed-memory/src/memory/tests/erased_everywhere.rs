@@ -373,3 +373,79 @@ fn a_fork_holds_erased_content_until_its_purge() {
     assert_eq!(db.purged_members(&id)[1].1, Some(Timestamp(5)));
     for member in [&db, &fork] { assert_eq!(found(&member.export_full_snapshot_bytes().unwrap()), [KEPT]); }
 }
+
+#[test]
+fn family_reclaims_a_descendant_key_at_the_same_floor_after_cursor_release() {
+    use crate::memory::family::{Families, KeptCopy};
+
+    let (parent, child) = ([1; 16], [2; 16]);
+    let mut directory = Families::default();
+    let mut db = MemoryDatabase::create(parent, [8; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    directory.register_root(&db).unwrap();
+    let mut branch = directory.fork(&db, 1, KeptCopy { id: child, token_key: [7; 32] }, ForkShare::Branch(None)).unwrap();
+    apply(&mut branch, 3, vec![named(ERASED[0], UNIT)]);
+    directory.begin().unwrap().observe(child, branch.head, branch.retained_floor().0).unwrap();
+    let mut members = BTreeMap::from([(parent, db), (child, branch)]);
+    let id = erase(members.get_mut(&parent).unwrap(), 4);
+    let mut turn = directory.begin().unwrap();
+    let report = turn.settle(parent, &mut members).unwrap();
+    assert_eq!(report.resolved.len(), 1);
+    let at = report.resolved[0].basis.version();
+    assert_eq!(at, Version(4));
+    let pin = directory.control(members.get_mut(&child).unwrap(), |db| {
+        db.enroll_cursor(inside(at.0), 11, b"subscriber", Timestamp(5), None)
+    }).unwrap().unwrap();
+    let before = directory.epoch();
+    let waiting = directory.progress(parent, &mut members).unwrap();
+    assert_eq!(directory.epoch(), before);
+    assert_eq!(waiting.collections.len(), 1);
+    assert_eq!(waiting.collections[0].database, child);
+    assert_eq!(waiting.collections[0].requested, at);
+    assert!(waiting.collections[0].keys_retained);
+    assert_eq!(members[&child].retained_floor(), at);
+    assert!(!purged(&members[&parent], &id));
+    assert!(!directory.progress(parent, &mut members).unwrap().advanced);
+
+    directory.control(members.get_mut(&child).unwrap(), |db| {
+        db.release_cursor_pin(pin, Timestamp(6))
+    }).unwrap().unwrap();
+    directory.simulate_remaining_turns(0);
+    let head = members[&child].cut();
+    let released = directory.progress(parent, &mut members).unwrap();
+    assert!(released.advanced);
+    assert!(!released.collections[0].keys_retained);
+    assert_eq!(members[&child].retained_floor(), at);
+    assert_eq!(members[&child].cut(), head);
+    assert!(purged(&members[&parent], &id));
+    assert!(directory.progress(parent, &mut members).unwrap().collections.is_empty());
+    assert_eq!(directory.epoch(), u64::MAX);
+}
+
+#[test]
+fn inherited_purge_cannot_extend_a_sealed_fork_ceiling() {
+    use crate::memory::{family::{Families, KeptCopy}, family_step::ForkCut};
+
+    let (parent, child) = ([1; 16], [2; 16]);
+    let mut directory = Families::default();
+    let mut db = MemoryDatabase::create(parent, [8; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    directory.register_root(&db).unwrap();
+    let mut branch = directory.fork(&db, 1, KeptCopy { id: child, token_key: [7; 32] }, ForkShare::Branch(None)).unwrap();
+    apply(&mut branch, 3, vec![named(ERASED[0], UNIT)]);
+    directory.begin().unwrap().observe(child, branch.head, branch.retained_floor().0).unwrap();
+    let closing = branch.seal().unwrap();
+    let mut members = BTreeMap::from([(parent, db), (child, branch)]);
+    erase(members.get_mut(&parent).unwrap(), 4);
+    let report = directory.begin().unwrap().settle(parent, &mut members).unwrap();
+    assert_eq!(report.resolved.len(), 1);
+    let db = &members[&child];
+    assert!(db.head > closing.basis.position());
+    assert_eq!(db.terminal_cut(), Some(closing));
+    assert_eq!(db.fork_cut(db.head, true), ForkCut::PastSeal);
+    assert!(db.fork([3; 16], db.head, [6; 32], ForkShare::Branch(None)).is_err());
+    let bytes = directory.export_full_snapshot_bytes(members.values()).unwrap();
+    let keys = BTreeMap::from([(parent, [8; 32]), (child, [7; 32])]);
+    let (_, reopened) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
+    assert_eq!(reopened[&child].terminal_cut(), Some(closing));
+}

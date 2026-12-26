@@ -183,6 +183,7 @@ impl MemoryDatabase {
     /// Select due slots once at the already folded witness. Persist their post-images before installation.
     pub fn journal_firing(&self) -> Result<Option<Vec<u8>>> {
         self.require_live()?;
+        if self.is_terminal() { return Err(invalid()); }
         let changes = self.due_changes()?;
         if changes.is_empty() { return Ok(None); }
         let mut body = Vec::new();
@@ -191,6 +192,7 @@ impl MemoryDatabase {
     }
 
     pub fn install_firing(&mut self, bytes: &[u8]) -> Result<()> {
+        if self.is_terminal() { return Err(invalid()); }
         let mut input = self.control_body(bytes, FIRING)?;
         let (prior, changes): (Digest, BTreeMap<RowAddress, Slots>) = snapshot_read!(&mut input);
         if !fires(changes.len(), input.len()) || !same_digest(&prior, &self.firing_basis(&changes)?) { return Err(invalid()); }

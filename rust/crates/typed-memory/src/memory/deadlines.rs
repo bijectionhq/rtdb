@@ -4,10 +4,10 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Deref, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, change_event_key, is_writer_change_key};
 use rtdb_index::read_token::TokenSealer;
-use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, armings::snapshot_armings, continued_slots, ended_slot::{Slice, has_ended}, reconcile_restored_slots, restored_wake::may_have_consumed};
+use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress, Slot, Slots, armings::snapshot_armings, continued_slots, ended_slot::{Slice, has_ended}, reconcile_restored_slots, restored_wake::may_have_consumed};
 use rtdb_value::{
     coord::{DatabaseId, Version},
-    error::{Anomaly, IncorrectKind, Kind},
+    error::{Anomaly, Kind},
     hash::Digest,
     id::TableRef,
     place::split_key,
@@ -282,7 +282,7 @@ impl MemoryDatabase {
     /// head and never the retained history: an engine that replays the journal can hold another floor, and it has to move each
     /// lane as the first one did.
     fn idle_lane_goes_on_from(&self, table: &TableName, after: Version, at: Version) -> Option<Version> {
-        let restored = self.restores.last().is_some_and(|&(_, marker)| marker > after.0);
+        let restored = self.restores.last().is_some_and(|link| link.marker > after);
         let defined = self.state.tables.get(table)?.defined_at > after;
         deadlines_step::idle_lane_advance_target(after.0, at.0, self.head, restored, defined).map(Version)
     }
@@ -347,9 +347,7 @@ impl MemoryDatabase {
     }
 
     fn version_is_undone(&self, version: u64) -> bool {
-        rtdb_history::basis::UndoneSpan::newest(
-            self.restores.as_slice(), version, |&(cap, marker)| rtdb_history::basis::UndoneSpan { cap, marker },
-        ).is_some()
+        self.undone_by(version).is_some()
     }
 
     fn newest_lane_receipt(
@@ -388,11 +386,8 @@ impl MemoryDatabase {
                 (range, Excluded((after.version().0, after.ordinal().map_or(u64::MAX, NonZeroU64::get))))
             });
             let Some((version, ordinal)) = postings.newest_in_windows(windows, (through, u64::MAX), |_| true) else { return Ok(None); };
-            if let Some((cap, _)) = rtdb_history::basis::UndoneSpan::newest(
-                self.restores.as_slice(), version,
-                |&(cap, marker)| rtdb_history::basis::UndoneSpan { cap, marker },
-            ) {
-                through = *cap;
+            if let Some(link) = self.undone_by(version) {
+                through = link.cap.0;
                 continue;
             }
             return self.resolve_posted_receipt(version, ordinal, key);
@@ -411,6 +406,7 @@ impl MemoryDatabase {
     /// The slot changes take effect together without writing a transaction.
     pub fn fire_due_deadlines(&mut self, witnessed: Timestamp) -> Result<()> {
         self.require_live()?;
+        if self.is_terminal() { return Err(Anomaly::gone("Sealed deadlines are frozen")); }
         self.witness_time(witnessed);
         let changes = self.due_changes()?;
         self.install_fired(changes);
@@ -488,39 +484,6 @@ impl MemoryDatabase {
             slots.fire(REACTION_PURPOSE, armed.event_id, now).expect("an eligible successor fires");
         }
         Ok(())
-    }
-
-    /// The earliest instant at which an armed deadline falls due at the head, or none if none is armed. A deadline of an erased
-    /// row does not count, and neither does one that has fired. The caller wakes then and calls [`Self::fire_due_deadlines`].
-    pub fn next_deadline(&self) -> Result<Option<Timestamp>> {
-        self.require_live()?;
-        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
-        let now = self.retention.witnessed_time();
-        Ok(self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_ended(row, &erased, now))
-            .flat_map(|(_, slots)| slots.armed().map(|(_, armed)| Timestamp(armed.at_micros))).min())
-    }
-
-    /// The fired, unclaimed slots at the head in hosted fired-key order, after the exclusive continuation.
-    /// A zero limit selects the hosted default; past the hosted bound the page is refused
-    /// ([`rtdb_typed::request_limit::admitted_limit`], the same rule the adapter decodes the page by).
-    pub fn fired_deadlines(&self, rows: RowRange<'_>, after: Option<&FiredKey>, limit: u32) -> Result<Vec<FiredRow>> {
-        self.require_live()?;
-        let limit = rtdb_typed::request_limit::admitted_limit(limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE as usize)
-            .ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid fired deadline page size"))?;
-        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
-        let now = self.retention.witnessed_time();
-        let fired = self.state.deadlines.iter()
-            .filter(|(row, _)| rows.contains(row) && !self.state.deadline_row_ended(row, &erased, now))
-            .flat_map(|(row, slots)| {
-                let mut pending = slots.pending().map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot })
-                    .collect::<Vec<_>>();
-                pending.sort_by_cached_key(FiredRow::key);
-                pending
-            })
-            .filter(|fired| after.is_none_or(|after| fired.key().as_bytes() > after.as_bytes()))
-            .take(limit)
-            .collect();
-        Ok(fired)
     }
 
     pub(super) fn restore_deadlines(

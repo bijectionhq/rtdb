@@ -1811,3 +1811,9 @@ invariant AlignedBirth {
 -- A terminal split seals the named current head only after every reserved child is distinct, live, directly forked at the named source and has the committed selection.
 -- An ancestor source must lie at or below every intervening birth cut, even with a matching reservation.
 -- A rejected split leaves the original open.
+
+-- A memory member retains each restore's cap and marker with their original readings
+-- even after collection. A child separately inherits the last link at its birth cut.
+-- Reopening a family restores every surviving direct fork hold at the inherited
+-- cut, preserving the child's later witness. The first terminal cut bounds sealed
+-- reads and later fork selection even if an inherited purge advances the head.

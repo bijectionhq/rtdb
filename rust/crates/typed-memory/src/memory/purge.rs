@@ -164,7 +164,7 @@ pub(super) struct Family {
 struct Member {
     parent: Option<(DatabaseId, Version)>,
     lease: Weak<MemberHistory>,
-    terminal: bool,
+    terminal: Option<TimedCut>,
     closed_units: Shared<BTreeSet<UnitDigest>>,
     mask_cover: Option<u64>,
     purged_generations: Shared<rtdb_value::unit_digest::PurgedGenerations>,
@@ -226,7 +226,7 @@ impl MemberHistory {
 }
 
 impl Member {
-    fn open(&self) -> bool { purge_step::member_is_open(self.terminal, self.lease.strong_count()) }
+    fn open(&self) -> bool { purge_step::member_is_open(self.terminal.is_some(), self.lease.strong_count()) }
 }
 
 #[derive(Clone)]
@@ -268,7 +268,7 @@ impl Family {
         }
         let member = Arc::new(MemberHistory::default());
         self.members.insert(id, Member {
-            parent, lease: Arc::downgrade(&member), terminal: false,
+            parent, lease: Arc::downgrade(&member), terminal: None,
             closed_units: Shared::default(), mask_cover: None, purged_generations: Shared::default(),
         });
         Ok(member)
@@ -352,6 +352,23 @@ impl Family {
                 MemberPurge::Settled { observed, work } => Some((*observed, work)),
                 MemberPurge::Awaiting(_) => None,
             })
+    }
+
+    /// The newest local resolution still naming erased keys on each live
+    /// history. The issuer position cannot stand in for a descendant's cut.
+    pub(super) fn key_targets(&self) -> BTreeMap<[u8; 16], Version> {
+        let mut targets = BTreeMap::new();
+        for erase in self.erases.values() {
+            for (&id, status) in &erase.members {
+                let MemberPurge::Settled { work, .. } = status else { continue };
+                let Some(at) = work.names_keys else { continue };
+                if self.members.get(&id).is_some_and(|member| member.lease.strong_count() > 0) {
+                    let target = targets.entry(id.0).or_insert(at);
+                    *target = at.max(*target);
+                }
+            }
+        }
+        targets
     }
 
     /// Whether the commit of `id` at `at` tells of rows that an erase reached.
@@ -742,8 +759,12 @@ impl Family {
         })
     }
 
-    pub(super) fn seal(&mut self, id: DatabaseId) {
-        self.members.get_mut(&id).expect("a memory database is registered").terminal = true;
+    pub(super) fn seal(&mut self, id: DatabaseId, closing: TimedCut) -> TimedCut {
+        *self.members.get_mut(&id).expect("a memory database is registered").terminal.get_or_insert(closing)
+    }
+
+    pub(super) fn terminal(&self, id: DatabaseId) -> Option<TimedCut> {
+        self.members.get(&id).and_then(|member| member.terminal)
     }
 
     pub(super) fn open(&self, id: DatabaseId) -> bool { self.members[&id].open() }
@@ -899,6 +920,17 @@ impl MemoryDatabase {
         let any_awaiting = all_copies.members.values().any(|m| matches!(m, MemberPurge::Awaiting(l) if l.strong_count() > 0));
         let any_keys = family.settled(issuer, all_copies).any(|(_, work)| work.names_keys.is_some());
         purge_step::erase_status_is_pending(any_awaiting, any_keys)
+    }
+
+    /// One representative per decision. All its ids name the same member work.
+    /// Run before WAL replay, while the restored history still describes the files.
+    pub(crate) fn checkpoint_erases(&self) -> BTreeMap<Version, [u8; 16]> {
+        let family = self.erasures.lock().expect("memory erase ledger");
+        let issuer = DatabaseId(self.id);
+        family.erases.iter().filter_map(|(&(owner, at), work)| {
+            if owner != issuer || !Self::erase_is_pending(&family, issuer, work) { return None; }
+            work.ids.first().map(|id| (at, *id))
+        }).collect()
     }
 
     pub fn erase_status(&self, id: &[u8; 16]) -> Result<ErasureState> {
@@ -1253,7 +1285,7 @@ impl Family {
     }
 
     pub(super) fn decode_snapshot(id: DatabaseId, head: u64, input: &mut &[u8]) -> Result<(Self, Arc<MemberHistory>)> {
-        let (terminal, cover, generations, count): (bool, Option<u64>, _, usize) = snapshot_read!(input);
+        let (terminal, cover, generations, count): (Option<TimedCut>, Option<u64>, _, usize) = snapshot_read!(input);
         let mut family = Self::default();
         let lease = family.join(id, None)?;
         let mut previous = 0;
@@ -1316,7 +1348,7 @@ impl Family {
             for (&member_id, status) in &erase.members {
                 let encoded = match status {
                     MemberPurge::Awaiting(_) => None,
-                    MemberPurge::Settled { observed, work } => Some((*observed, work.snapshots, work.sections)),
+                    MemberPurge::Settled { observed, work } => Some((*observed, work.snapshots, work.sections, work.names_keys)),
                 };
                 snapshot_write!(out, (member_id, encoded));
             }
@@ -1332,7 +1364,7 @@ impl Family {
         let mut members = BTreeMap::new();
         for _ in 0..member_count {
             let (member_id, parent, terminal, closed_units, mask_cover, purged_generations): (
-                DatabaseId, Option<(DatabaseId, Version)>, bool, BTreeSet<UnitDigest>, Option<u64>,
+                DatabaseId, Option<(DatabaseId, Version)>, Option<TimedCut>, BTreeSet<UnitDigest>, Option<u64>,
                 rtdb_value::unit_digest::PurgedGenerations,
             ) = snapshot_read!(input);
             let member = Member {
@@ -1365,14 +1397,14 @@ impl Family {
     ) -> Result<BTreeMap<DatabaseId, MemberPurge>> {
         let mut purge_members = BTreeMap::new();
         for _ in 0..purge_count {
-            let (member_id, encoded): (DatabaseId, Option<(Timestamp, u64, u64)>) = snapshot_read!(input);
+            let (member_id, encoded): (DatabaseId, Option<(Timestamp, u64, u64, Option<Version>)>) = snapshot_read!(input);
             let status = match encoded {
                 None => MemberPurge::Awaiting(histories.get(&member_id).map(Arc::downgrade).unwrap_or_default()),
-                Some((observed, snapshots, sections)) => {
+                Some((observed, snapshots, sections, names_keys)) => {
                     if !purge_step::settled_observed_time_valid(observed.0, erased_time.0) {
                         return Err(super::snapshot::invalid());
                     }
-                    MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections, names_keys: None } }
+                    MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections, names_keys } }
                 }
             };
             if purge_members.insert(member_id, status).is_some() { return Err(super::snapshot::invalid()); }

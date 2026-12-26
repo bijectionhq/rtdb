@@ -3,6 +3,7 @@
 //! resolution remains in the same erase ledger that masks it on every read.
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use rtdb_history::basis::RestoreLink;
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
 use super::{Families, ForkShare, Id, KeptCopy, LocalClock, MemoryDatabase, Turn, invalid};
@@ -17,6 +18,34 @@ pub struct FamilyCut {
 }
 
 impl MemoryDatabase {
+    pub fn restore_history(&self) -> impl DoubleEndedIterator<Item = RestoreLink> + '_ {
+        self.restores.iter().copied()
+    }
+
+    pub fn inherited_restore(&self) -> Option<RestoreLink> { self.inherited_restore }
+
+    pub fn birth_position(&self) -> u64 { self.birth }
+
+    pub(in crate::memory) fn inherited_through(&self, at: u64) -> Option<RestoreLink> {
+        self.restore_history().rev().find(|link| link.marker.0 <= at).or(self.inherited_restore)
+    }
+
+    pub fn terminal_cut(&self) -> Option<TimedCut> {
+        self.erasures.lock().expect("memory erase ledger").terminal(DatabaseId(self.id))
+    }
+
+    pub fn is_terminal(&self) -> bool { self.terminal_cut().is_some() }
+
+    /// The host decides whether the custody hold is still active. The seal,
+    /// its exact ceiling, the current head and the floor belong to the engine.
+    pub fn fork_cut(&self, at: u64, held: bool) -> family_step::ForkCut {
+        family_step::fork_cut(at, self.head, self.retention.floor, self.terminal_cut().map(|cut| cut.basis.position()), held)
+    }
+
+    pub fn undone_by(&self, position: u64) -> Option<RestoreLink> {
+        self.restore_history().rev().find(|link| link.span().contains(position))
+    }
+
     pub fn family_cut(&self) -> FamilyCut {
         FamilyCut { database: self.id, position: self.head, time: self.state.time }
     }
@@ -25,7 +54,7 @@ impl MemoryDatabase {
     /// over the writer. Execution re-evaluates this verdict under that borrow.
     pub fn restore_target(&self, selected: FamilyCut) -> RestoreTarget {
         let cap = selected.position;
-        let undone = self.restores.iter().any(|&(from, marker)| from < cap && cap < marker);
+        let undone = self.undone_by(cap).is_some();
         let same = self.history.get(&cap).is_some_and(|entry| entry.state.time == selected.time);
         family_step::restore_target(selected.database == self.id, cap, self.head, self.retention.floor, undone, same)
     }
@@ -38,7 +67,7 @@ pub struct FamilyRestore {
 }
 
 impl Families {
-    fn check_member(&self, db: &MemoryDatabase) -> Result<(), Anomaly> {
+    pub(super) fn check_member(&self, db: &MemoryDatabase) -> Result<(), Anomaly> {
         db.require_live()?;
         if self.head_at(db.id, self.epoch) != Some(db.head) {
             return Err(invalid("The family directory does not hold this head"));
@@ -136,11 +165,21 @@ impl Families {
 
 /// The host retains its own framing and evidence around a native database.
 pub trait FamilyMember {
+    fn view(&self) -> &MemoryDatabase;
+    /// Persist the clock reading of a stationary retry through the storage protocol.
+    /// No stamp, receipt or head may be issued by this operation.
+    fn witness(&mut self, lower: rtdb_value::lapse::WitnessedLower) -> Result<(), Anomaly>;
     fn database(&mut self) -> &mut MemoryDatabase;
     fn record_resolution(&mut self, cut: TimedCut);
 }
 
 impl FamilyMember for MemoryDatabase {
+    fn view(&self) -> &MemoryDatabase { self }
+    fn witness(&mut self, lower: rtdb_value::lapse::WitnessedLower) -> Result<(), Anomaly> {
+        self.witness_time(lower.as_timestamp());
+        self.reclaim_expired_receipts();
+        Ok(())
+    }
     fn database(&mut self) -> &mut MemoryDatabase { self }
     fn record_resolution(&mut self, _cut: TimedCut) {}
 }
@@ -243,7 +282,7 @@ impl MemoryDatabase {
             family_step::Seal::HeadMoved => Err(SealError::HeadMoved),
             family_step::Seal::WrongParent => Err(SealError::WrongParent),
             family_step::Seal::Admit => {
-                family.seal(id);
+                family.seal(id, self.cut());
                 Ok(self.cut())
             }
         }
@@ -293,7 +332,7 @@ impl MemoryDatabase {
             }
         }
         let first = children.first().ok_or_else(|| invalid("Missing split successor"))?.child;
-        family.seal(id);
+        family.seal(id, self.cut());
         Ok(first)
     }
 }

@@ -7,7 +7,7 @@ use bincode::Options;
 use rtdb_index::read_token::{TokenPayload, TokenSealer};
 use sha2::{Digest as _, Sha256};
 use rtdb_typed::{
-    erase::{binding::{MemberSubjectPosition, SubjectHit, SubjectPage}, member_reply::{Next, Reply, completes, page_budget, routed, rows_left}},
+    erase::{binding::{MemberSubjectPosition, SubjectGrant, SubjectHit, SubjectPage}, member_reply::{Next, Reply, completes, routed, rows_left}},
     filter::Predicate,
     query::effective_limit,
 };
@@ -26,6 +26,7 @@ mod stored;
 mod image;
 
 pub mod transition;
+pub mod transaction;
 
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
@@ -56,11 +57,12 @@ fn invalid(message: &'static str) -> Anomaly {
 /// and a restore's optional retained copy, get the same intake epoch.
 pub struct Turn<'a> {
     families: &'a mut Families,
+    epoch: u64,
     added: bool,
 }
 
 impl Families {
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn simulate_remaining_turns(&mut self, remaining: u64) {
         self.epoch = self.epoch.max(u64::MAX - remaining);
     }
@@ -113,9 +115,10 @@ impl Families {
         family_step::successor(self.epoch).ok_or_else(|| invalid("The family intake sequence is exhausted"))
     }
 
+    /// Reserve the next epoch, publishing it only at a birth or a changed head.
     pub fn begin(&mut self) -> Result<Turn<'_>, Anomaly> {
-        self.epoch = self.next_turn()?;
-        Ok(Turn { families: self, added: false })
+        let epoch = self.next_turn()?;
+        Ok(Turn { families: self, epoch, added: false })
     }
 
     /// Remove one member, keeping descendants reachable even if a direct parent retires.
@@ -173,6 +176,7 @@ impl Families {
                 let history = histories.remove(&DatabaseId(db.id)).ok_or_else(super::snapshot::invalid)?;
                 copies.insert(db.id, db.copy_for_family(Some(history), Arc::clone(&family)));
             }
+            image::link_births(&family.lock().expect("detached family ledger"), &mut copies)?;
         }
         Ok(copies)
     }
@@ -225,7 +229,7 @@ impl Families {
 
 impl Turn<'_> {
     pub fn birth(&mut self, id: Id, parent: Option<Id>, head: u64) -> Result<(), Anomaly> {
-        let born = self.families.epoch;
+        let born = self.epoch;
         let (root, ancestors) = match parent {
             None => (id, BTreeSet::new()),
             Some(parent) => {
@@ -238,6 +242,7 @@ impl Turn<'_> {
         self.families.check_child(id)?;
         if self.added { return Err(invalid("Repeated birth in a family turn")); }
         let roster = self.families.roots.entry(root).or_default();
+        self.families.epoch = born;
         self.added = true;
         roster.insert(born, id);
         self.families.members.insert(id, Member { root, born, ancestors, heads: VecDeque::from([(born, head)]) });
@@ -247,11 +252,14 @@ impl Turn<'_> {
     pub fn observe(&mut self, id: Id, head: u64, floor: u64) -> Result<(), Anomaly> {
         let member = self.families.members.get_mut(&id).ok_or_else(|| invalid("Unknown family member"))?;
         let Some(tail) = member.heads.back_mut() else { return Err(invalid("Missing family head")); };
-        let epoch = self.families.epoch;
+        let epoch = self.epoch;
         match family_step::head_edit(tail.0, tail.1, epoch, head, floor) {
             HeadEdit::Invalid => return Err(invalid("Invalid family head")),
             HeadEdit::Keep => (),
-            HeadEdit::Append => member.heads.push_back((epoch, head)),
+            HeadEdit::Append => {
+                member.heads.push_back((epoch, head));
+                self.families.epoch = epoch;
+            }
             HeadEdit::Replace => *tail = (epoch, head),
         }
         self.families.trim(id, floor)
@@ -311,10 +319,7 @@ pub struct SubjectRequest<'a> {
     pub subject: [u8; 32],
     pub scope: &'a ReaderScope,
     pub after: Option<&'a [u8]>,
-    pub visits: u32,
-    /// Maximum binding and lineage candidates across all visited members.
-    pub rows_scanned: u32,
-    pub limit: u32,
+    pub grant: SubjectGrant,
     pub member_bytes: usize,
     pub cursor_bytes: usize,
 }
@@ -386,7 +391,8 @@ impl Families {
         admit: &mut impl FnMut(Id, u64) -> Result<&'a MemoryDatabase, E>, observed: &mut Option<u64>,
     ) -> Result<FamilyPage, ScanError<E>> {
         use ScanError::{Database, InvalidCursor, Member};
-        let SubjectRequest { routes, subject, scope, after, visits, rows_scanned, limit, member_bytes, cursor_bytes } = request;
+        let SubjectRequest { routes, subject, scope, after, grant, member_bytes, cursor_bytes } = request;
+        let (visits, rows_scanned, limit) = (grant.visits(), grant.rows(), grant.hits());
         let roster = self.roots.get(&root.id).filter(|_| self.root(root.id) == Some(root.id))
             .ok_or_else(|| Database(invalid("The database is not a family root")))?;
         if !family_step::scan_budget(visits, rows_scanned, member_bytes, limit) {
@@ -410,8 +416,8 @@ impl Families {
             }
         } else { (self.epoch, 0, None) };
         let mut hits = Vec::new();
-        let mut remaining = page_budget(visits, 256);
-        let allowance = page_budget(rows_scanned, rtdb_typed::read::SECTION_PAGE_WORK as u32);
+        let mut remaining = visits;
+        let allowance = rows_scanned;
         let mut rows = allowance;
         let drained = loop {
             let Some(funded) = std::num::NonZeroU32::new(rows) else { break false };

@@ -232,7 +232,7 @@ impl SectionSource for MemorySections<'_> {
         let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(||
             Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A hash interval names an invalid typed table"))?;
         let gen_matches = earlier.tables.get(&name).map(|table| table.generation) == Some(key.generation);
-        let restored = self.database.restores.iter().any(|&(cap, marker)| source_step::restore_intervenes(cap, marker, after.0, latest));
+        let restored = self.database.restore_history().any(|link| source_step::restore_intervenes(link.cap.0, link.marker.0, after.0, latest));
         let wholesale = self.has_wholesale_change(&name, after.0, latest);
         if !source_step::empty_range_history_admitted(gen_matches, self.erased.is_empty(), restored, wholesale) {
             let kind = Kind::NotFound(NotFoundKind::CutRetired);
