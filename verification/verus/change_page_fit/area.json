@@ -20,9 +20,27 @@
     "proof::laws::no_owner_time_goes_unwitnessed": "verification/verus/change_page_fit/laws.rs",
     "proof::laws::no_page_stands_still": "verification/verus/change_page_fit/laws.rs",
     "proof::change_step::page_proof": "rust/crates/adapter-server/src/verbs/change_step.rs",
+    "proof::laws::accepts_certified_boundary": "verification/verus/change_page_fit/laws.rs",
     "proof::laws::direct_evidence": "verification/verus/change_page_fit/laws.rs"
   },
   "controls": {
+    "rejects_full_page": {
+      "defect": "The reader loses a page exactly at its positive group limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "if feed.groups != 0 && page.groups > feed.groups",
+          "replace": "if feed.groups != 0 && page.groups >= feed.groups"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "page_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_ends_past_the_feed": {
       "defect": "A page reads past the end of the feed.",
       "mutate": [

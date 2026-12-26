@@ -11,6 +11,15 @@ fn direct_evidence(through: u64, owner: bool, certificate: Option<u64>, inherite
     assert((route is Genesis || route is Certificate) ==> (certificate == Some(through) || (certificate is None && through == 0)));
 }
 
+/// A matching certificate suffices at both inclusive limits of an evidence feed.
+fn accepts_certified_boundary(page: PageClaim)
+    requires page.certificate == Some(page.through),
+{
+    let feed = FeedTerms { after: page.through, end: Some(page.through), groups: page.groups, evidence: true };
+    let accepted = page_fits(feed, page);
+    assert(accepted);
+}
+
 /// A page that claims the end of the feed and proves it by nothing is not delivered.
 pub(crate) fn no_end_is_claimed_without_a_proof(feed: FeedTerms, page: PageClaim)
     requires feed.end == Some(page.through), page.certificate is None, page.owner is None, !page.inherited, !page.exact,

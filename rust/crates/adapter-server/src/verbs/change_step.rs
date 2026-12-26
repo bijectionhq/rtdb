@@ -47,12 +47,13 @@ pub(super) fn proves_its_end(page: PageClaim) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out ==> feed.after <= page.through,
-    out ==> (feed.end is Some ==> page.through <= feed.end->0),
-    out && feed.end == Some(page.through) ==> (page.certificate == Some(page.through) || page.owner == Some(page.through)
-        || page.inherited || (page.certificate is None && page.framed && page.sealed && page.exact)),
-    out ==> (feed.groups != 0 ==> page.groups <= feed.groups),
-    out && !feed.evidence ==> !page.sealed && page.certificate is None && !page.framed && !page.inherited,
+    out <==> (feed.after <= page.through
+        && (feed.end is Some ==> page.through <= feed.end->0)
+        && (feed.end == Some(page.through) ==> page.certificate == Some(page.through)
+            || page.owner == Some(page.through) || page.inherited
+            || (page.certificate is None && page.framed && page.sealed && page.exact))
+        && (feed.groups == 0 || page.groups <= feed.groups)
+        && (feed.evidence || (!page.sealed && page.certificate is None && !page.framed && !page.inherited))),
 ))]
 pub(super) fn page_fits(feed: FeedTerms, page: PageClaim) -> bool {
     if page.through < feed.after { return false; }
@@ -169,6 +170,7 @@ mod tests {
     #[test]
     fn a_page_at_the_end_proves_it() {
         assert!(page_fits(FEED, BARE));
+        assert!(page_fits(FeedTerms { groups: BARE.groups, after: BARE.through, ..FEED }, BARE));
         let ends = FeedTerms { end: Some(9), ..FEED };
         assert!(!page_fits(ends, BARE));
         assert!(!page_fits(ends, PageClaim { certificate: Some(8), ..BARE }));
