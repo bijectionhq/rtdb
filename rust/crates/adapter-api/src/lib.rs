@@ -50,10 +50,16 @@ pub mod data {
             FencePage { confirmed, sealed, fences }, "fence_page.listed";
         }
 
-        impl SubmitRequest {
-            /// How many conditions the request holds. Its sender states the same number in `conditions`.
-            pub fn held_conditions(&self) -> u64 { (self.guards.len() + self.fence_claims.len() + self.expect_global.len()) as u64 }
+        macro_rules! conditions_held {
+            ($message:ident) => {
+                impl $message {
+                    /// The sender states this count after adding the last guard, fence claim or global expectation.
+                    pub fn held_conditions(&self) -> u64 { (self.guards.len() + self.fence_claims.len() + self.expect_global.len()) as u64 }
+                }
+            };
         }
+        conditions_held!(SubmitRequest);
+        conditions_held!(PublicationPart);
 
         impl HistoryWindow {
             /// The window from `not_before` on and until `before`. An end without a limit is said to have none.
@@ -117,6 +123,7 @@ pub mod data {
         conditions! {
             submit_request::Bound, WriterEpoch, AnyEpoch, u64, "submit.bound";
             submit_request::Incarnation, ExpectedIncarnation, AnyIncarnation, prost::bytes::Bytes, "submit.incarnation";
+            publication_target::Bound, WriterEpoch, AnyEpoch, u64, "publication_target.bound";
             publication_target::Incarnation, ExpectedIncarnation, AnyIncarnation, prost::bytes::Bytes, "publication_target.incarnation";
             admit_publication_part_request::Replaces, ExpectedPart, NewPart, prost::bytes::Bytes, "admit_publication_part.replaces";
         }

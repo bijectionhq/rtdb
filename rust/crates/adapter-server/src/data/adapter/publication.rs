@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_adapter_api::{status::invalid_request_status, told::reach::{Reach, limit_of}};
+use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_auth::{RightSet, WritePath, WriteUse};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::{anchors::StageBindingLocation, publication::{Part, PartCell, PartKey, PublicationId, StageLease}};
@@ -46,11 +46,8 @@ pub(in crate::data) fn target(target: &Option<proto::PublicationTarget>) -> Resu
     let expected_incarnation = proto::publication_target::Incarnation::told(target.incarnation.as_ref())
         .map_err(rtdb_adapter_api::status::field_refused)?
         .map(|bytes| rtdb_adapter_api::typed::fences::incarnation(bytes)).transpose()?;
-    let told = target.bound.as_ref().map(|bound| match bound {
-        proto::publication_target::Bound::WriterEpoch(epoch) => Reach::To(*epoch),
-        proto::publication_target::Bound::AnyEpoch(_) => Reach::Everything,
-    });
-    let writer_epoch = limit_of("publication_target.bound", told).map_err(rtdb_adapter_api::status::field_refused)?;
+    let writer_epoch = proto::publication_target::Bound::told(target.bound.as_ref())
+        .map_err(rtdb_adapter_api::status::field_refused)?.copied();
     Ok(PublicationTarget {
         name: target.database.clone(),
         writer_epoch,
@@ -132,21 +129,12 @@ fn stage_refusal(error: Anomaly, bindings: &BTreeMap<StageBindingLocation, Bindi
 fn lower_part(
     verb: Verb, target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize, memory: &Arc<MemoryBudget>,
 ) -> Result<Part, Status> {
-    lower_publication_part(&proto::SubmitRequest {
-        database: target.name.clone(),
-        database_id: to_wire(target.database),
-        bound: Some(proto::submit_request::Bound::of(target.writer_epoch)),
-        retry_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&target.key)),
-        guards: part.guards,
-        mutations: part.mutations,
-        alternative: part.alternative,
-        rows: part.rows,
-        fence_claims: part.fence_claims,
-        expect_global: part.expect_global,
-        conditions: part.conditions,
-        incarnation: Some(proto::submit_request::Incarnation::of(target.expected_incarnation.map(|incarnation| Bytes::copy_from_slice(&incarnation.bytes())))),
-        within: Some(proto::HistoryWindow::open()), ..Default::default()
-    }, wire_bytes, memory).map_err(|error| match error {
+    let request = part.into_append(
+        target.name.clone(), to_wire(target.database), target.writer_epoch,
+        rtdb_adapter_api::typed::retry_key_to_wire(&target.key),
+        target.expected_incarnation.map(|incarnation| Bytes::copy_from_slice(&incarnation.bytes())),
+    );
+    lower_publication_part(&request, wire_bytes, memory).map_err(|error| match error {
         DataSubmitError::EnvelopeExceeded => refusal(verb, Reason::AppendEnvelopeExceeded(proto::Empty {}), false),
         DataSubmitError::UnitIdTooShort => refusal(verb, Reason::UnitIdTooShort(proto::Empty {}), false),
         DataSubmitError::Malformed(status) => status,

@@ -17,6 +17,33 @@ use tonic::Status;
 use super::{rows::{SubmitBatch, SubmitRow}, submit_rows, submit_rows_columnar};
 use crate::{carried::{binding_flags, BindingFlags}, data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
 
+impl proto::PublicationPart {
+    /// The envelope measured by a sender and lowered at the owner. Never repair the stated condition count on receipt.
+    pub fn into_append(
+        self, database: String, database_id: Bytes, writer_epoch: Option<u64>, key: proto::RetryKey,
+        incarnation: Option<Bytes>,
+    ) -> proto::SubmitRequest {
+        proto::SubmitRequest {
+            database, database_id,
+            bound: Some(proto::submit_request::Bound::of(writer_epoch)),
+            incarnation: Some(proto::submit_request::Incarnation::of(incarnation)),
+            retry_identity: Some(key),
+            guards: self.guards, mutations: self.mutations, alternative: self.alternative,
+            rows: self.rows, fence_claims: self.fence_claims, expect_global: self.expect_global,
+            conditions: self.conditions, within: Some(proto::HistoryWindow::open()),
+            ..Default::default()
+        }
+    }
+
+    /// The part as the owner will measure it, with both choices explicitly stated.
+    pub fn append_at(self, target: &proto::PublicationTarget) -> Result<proto::SubmitRequest, Status> {
+        let epoch = proto::publication_target::Bound::told(target.bound.as_ref()).map_err(field_refused)?;
+        let incarnation = proto::publication_target::Incarnation::told(target.incarnation.as_ref()).map_err(field_refused)?;
+        let key = present("publication_target.publication_identity", target.publication_identity.clone()).map_err(field_refused)?;
+        Ok(self.into_append(target.database.clone(), target.database_id.clone(), epoch.copied(), key, incarnation.cloned()))
+    }
+}
+
 fn permit(digest: &[u8]) -> Result<(), Status> {
     require(digest.len() == 32, "adapter permit digest must be 32 bytes")
 }
@@ -644,5 +671,21 @@ mod tests {
                 ),
             );
         }
+    }
+
+    #[test]
+    fn the_part_names_every_condition_and_both_limits() {
+        let mut target = proto::PublicationTarget {
+            publication_identity: Some(proto::RetryKey::default()),
+            incarnation: Some(proto::publication_target::Incarnation::of(None)),
+            ..Default::default()
+        };
+        let part = proto::PublicationPart { conditions: 1, ..Default::default() };
+        assert!(part.clone().append_at(&target).is_err());
+        target.bound = Some(proto::publication_target::Bound::of(None));
+        let request = part.append_at(&target).unwrap();
+        assert_eq!(request.conditions, 1);
+        assert_eq!(request.held_conditions(), 0);
+        assert!(framing(&request, 128, AppendMode::PublicationPart).is_err());
     }
 }
