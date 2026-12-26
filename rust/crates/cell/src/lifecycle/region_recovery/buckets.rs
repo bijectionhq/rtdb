@@ -40,7 +40,7 @@ use uuid::Uuid;
 use super::{
     barrier::CellDatabaseLogs,
     bucket_run::{self, Act, End, Told, Unfinished},
-    pass_step::{Needs, OVERDUE_AFTER, bucket_needs, image_outlives, overdue, successor_in_time},
+    pass_step::{Needs, OVERDUE_AFTER, bucket_needs, cadence_covers, overdue, raise_floor},
 };
 use crate::databases::WriterDatabases;
 use crate::passes::{Ticked, run_job};
@@ -60,17 +60,10 @@ const ENDS_AT_ONCE: usize = 8;
 /// The lifecycle pass itself runs more often than once per width, so the successor bucket always precedes its start.
 pub fn check_cadence(window: Window, lifecycle: Duration, shipper: Duration) -> Result<()> {
     let (width, lives) = (window.width_micros.get(), window.window_micros.get());
-    if lifecycle.is_zero() || shipper.is_zero()
-        || !successor_in_time(micros(lifecycle).max(1), width) || !image_outlives(micros(shipper), width, lives)
-    {
+    if !cadence_covers(lifecycle.as_nanos(), shipper.as_nanos(), width, lives) {
         return Err(fault("The recovery bucket class cannot keep this Cell covered at these periods"));
     }
     Ok(())
-}
-
-/// A period in whole microseconds. One that is too long to count is longer than every bucket lives.
-pub(super) fn micros(period: Duration) -> u64 {
-    u64::try_from(period.as_micros()).unwrap_or(u64::MAX)
 }
 
 /// Active Object: owns the recovery buckets of one source Cell.
@@ -261,7 +254,7 @@ impl BucketLedger {
 
 /// Live buckets of `database` whose restorable floor is below the database's retained-history floor.
 fn floors_to_raise(live: &[LiveBucket], database: Uuid, floor: Version) -> impl Iterator<Item = &LiveBucket> {
-    live.iter().filter(move |live| live.bucket.database == database && live.restorable_floor < floor)
+    live.iter().filter(move |live| raise_floor(live.bucket.database.as_u128(), database.as_u128(), live.restorable_floor.0, floor.0))
 }
 
 fn fault(message: &'static str) -> Anomaly {
@@ -300,6 +293,12 @@ mod tests {
         assert!(check_cadence(class, Duration::from_secs(10), Duration::from_secs(1)).is_err(),
             "a lifecycle pass once per width can miss the successor's start");
         assert!(check_cadence(class, Duration::ZERO, Duration::from_secs(1)).is_err());
+        assert!(check_cadence(class, Duration::from_secs(1), Duration::ZERO).is_err());
+        let tick = Duration::from_nanos(1);
+        assert!(check_cadence(window(1, 2), tick, tick).is_err());
+        assert!(check_cadence(window(2, 3), tick, tick).is_ok());
+        assert!(check_cadence(class, Duration::MAX, tick).is_err());
+        assert!(check_cadence(class, tick, Duration::MAX).is_err());
     }
 
     #[test]
@@ -307,7 +306,7 @@ mod tests {
         let schedule = BucketSchedule::new(
             StorageDomain::new("domain").unwrap(), "standard".into(), window(10, 40), ["a".into(), "b".into()],
         ).unwrap();
-        let buckets = [live(&schedule, 1, 0, 3), live(&schedule, 1, 10, 7), live(&schedule, 2, 0, 1)];
+        let buckets = [live(&schedule, 1, 0, 3), live(&schedule, 1, 10, 7), live(&schedule, 1, 20, 5), live(&schedule, 2, 0, 1)];
         let raised: Vec<_> = floors_to_raise(&buckets, Uuid::from_u128(1), Version(5)).map(|live| live.bucket.epoch.get()).collect();
         assert_eq!(raised, vec![1]);
     }

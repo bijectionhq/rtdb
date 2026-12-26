@@ -159,6 +159,42 @@ pub fn successor_in_time(pass: u64, width: u64) -> bool {
     0 < pass && pass < width
 }
 
+/// A period beyond the microsecond counter cannot fit into any bucket.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        nanos / 1_000 <= u64::MAX ==> out == nanos / 1_000,
+        nanos / 1_000 > u64::MAX ==> out == u64::MAX,
+))]
+pub fn period_micros(nanos: u128) -> u64 {
+    let whole = nanos / 1_000;
+    if whole <= u64::MAX as u128 { whole as u64 } else { u64::MAX }
+}
+
+/// Both jobs must tick. A nonzero lifecycle period shorter than one microsecond
+/// still consumes one microsecond of the successor's width.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (
+        lifecycle_ns > 0 && shipper_ns > 0 && width > 1
+        && lifecycle_ns / 1_000 < width && width + 2 * (shipper_ns / 1_000) < window
+    ),
+))]
+pub fn cadence_covers(lifecycle_ns: u128, shipper_ns: u128, width: u64, window: u64) -> bool {
+    if lifecycle_ns == 0 || shipper_ns == 0 {
+        return false;
+    }
+    let period = period_micros(lifecycle_ns);
+    successor_in_time(if period == 0 { 1 } else { period }, width)
+        && image_outlives(period_micros(shipper_ns), width, window)
+}
+
+/// A pass can advance only the floor of its own database and only strictly.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (owner == database && retained > registered),
+))]
+pub fn raise_floor(owner: u128, database: u128, registered: u64, retained: u64) -> bool {
+    owner == database && registered < retained
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -38,7 +38,7 @@ use rtdb_writer::{CertifyPark, ParkImage};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    buckets::micros, pass_step::{Image, Tell, image_outlives, tell},
+    pass_step::{Image, Tell, image_outlives, period_micros, tell},
     source::{SourceCapture, WriterImageSource},
 };
 use crate::passes::{Ticked, run_job};
@@ -446,7 +446,7 @@ async fn check_cadence(period: Duration, authority: &dyn RecoveryAuthority, imag
     let live = authority.eligible_bucket(&image.bucket).await?;
     let (width, lives) = (live.window().width_micros.get(), live.window().window_micros.get());
     drop(live);
-    if !image_outlives(micros(period), width, lives) {
+    if !image_outlives(period_micros(period.as_nanos()), width, lives) {
         return Err(fault("The recovery image period cannot keep this bucket class covered"));
     }
     Ok(())

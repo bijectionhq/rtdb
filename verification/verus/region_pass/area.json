@@ -25,7 +25,10 @@
     "proof::laws::a_bucket_has_its_keys_first": "verification/verus/region_pass/laws.rs",
     "proof::laws::an_image_is_replaced_in_time": "verification/verus/region_pass/laws.rs",
     "proof::pass_step::overdue": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
-    "proof::laws::keys_that_outlive_their_expiry_are_told": "verification/verus/region_pass/laws.rs"
+    "proof::laws::keys_that_outlive_their_expiry_are_told": "verification/verus/region_pass/laws.rs",
+    "proof::pass_step::period_micros": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::cadence_covers": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+    "proof::pass_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs"
   },
   "controls": {
     "an_old_image_is_kept_without_a_refresh": {
@@ -305,6 +308,57 @@
         {
           "file": "verification/verus/region_pass/laws.rs",
           "function": "keys_that_outlive_their_expiry_are_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_recovery_period_wraps": {
+      "defect": "A period longer than the counter wraps into a short interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "{ whole as u64 } else { u64::MAX }",
+          "replace": "{ whole as u64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "period_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_recovery_shipper_stops": {
+      "defect": "A zero shipping period is admitted although the job cannot tick.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "if lifecycle_ns == 0 || shipper_ns == 0 {",
+          "replace": "if lifecycle_ns == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "cadence_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_recovery_floor_crosses_databases": {
+      "defect": "A different database advances the floor of a bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "owner == database && registered < retained",
+          "replace": "registered < retained"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "raise_floor",
           "category": "postcondition not satisfied"
         }
       ]

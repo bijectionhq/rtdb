@@ -6572,7 +6572,10 @@
         "rtdb_cell::residency::visit_step::earlier": "rust/crates/cell/src/residency/visit_step.rs",
         "rtdb_cell::residency::visit_step::later": "rust/crates/cell/src/residency/visit_step.rs",
         "rtdb_cell::residency::visit_step::next_visit": "rust/crates/cell/src/residency/visit_step.rs",
-        "rtdb_cell::residency::visit_step::park_at": "rust/crates/cell/src/residency/visit_step.rs"
+        "rtdb_cell::residency::visit_step::park_at": "rust/crates/cell/src/residency/visit_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::pass_step::period_micros": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::pass_step::cadence_covers": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::pass_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs"
       },
       "controls": {
         "an_unread_ledger_bars_nobody": {
@@ -9166,6 +9169,24 @@
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
           "find": "if followers > 0 { followers } else { writers }",
           "replace": "if followers > 1 { followers } else { writers }"
+        },
+        "cell_recovery_period_wraps": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::period_micros",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "{ whole as u64 } else { u64::MAX }",
+          "replace": "{ whole as u64 } else { 0 }"
+        },
+        "cell_recovery_shipper_stops": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::cadence_covers",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "if lifecycle_ns == 0 || shipper_ns == 0 {",
+          "replace": "if lifecycle_ns == 0 {"
+        },
+        "cell_recovery_floor_crosses_databases": {
+          "function": "rtdb_cell::lifecycle::region_recovery::pass_step::raise_floor",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "owner == database && registered < retained",
+          "replace": "registered < retained"
         }
       }
     },
