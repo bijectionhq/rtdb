@@ -51,6 +51,15 @@ theorem full_recall_without_ceiling {examined beyond : Nat} {precise approximate
   obtain ⟨yes, fresh⟩ := report.1 rfl
   exact ⟨yes, fresh, by simpa using report.2 yes, by simpa using counts.2⟩
 
+/-- Only a region may continue after a filtered physical candidate.
+Every other supplied cursor must name the last visible slice. -/
+def projectedEnd (region : Bool) (resume : Option (Option Bool)) : Prop :=
+  region = true ∨ (resume = none ∨ resume = some (some true))
+
+theorem a_hidden_cut_requires_region {region : Bool} {last : Option Bool}
+    (page : projectedEnd region (some last)) (hidden : last ≠ some true) : region = true := by
+  simpa [projectedEnd, hidden] using page
+
 def rankedIdentity (valid region zero table fused : Bool) (id place cap : Nat) : Prop :=
   valid = true ∧ (region = true → zero = true) ∧ table = fused ∧
     0 < id ∧ id ≤ cap ∧ 0 < place ∧ place ≤ cap

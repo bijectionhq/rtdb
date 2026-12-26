@@ -34,6 +34,13 @@ theorem link_admits_vector_counts (examined beyond : Nat) (ceiling : Bool) :
 #print axioms link_admits_vector_counts
 #print axioms PageLaws.full_recall_without_ceiling
 
+theorem link_projected_end_spec (region : Bool) (resume : Option (Option Bool)) :
+    projected_end_spec region resume ↔ PageLaws.projectedEnd region resume := by
+  simp [projected_end_spec, PageLaws.projectedEnd, or_assoc]
+
+#print axioms link_projected_end_spec
+#print axioms PageLaws.a_hidden_cut_requires_region
+
 theorem link_ranked_identity (valid region zero table fused : Bool) (id place cap : Nat) :
     ranked_identity valid region zero table fused id place cap ↔
       PageLaws.rankedIdentity valid region zero table fused id place cap := by

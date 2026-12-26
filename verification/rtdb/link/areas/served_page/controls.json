@@ -28,6 +28,13 @@
     "theorem": "link_admits_vector_counts"
   },
   {
+    "name": "a_ranked_suffix_continues_without_a_visible_hit",
+    "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "find": "region || resume == None || resume == Some(Some(true))",
+    "replace": "region || resume == None || resume == Some(None) || resume == Some(Some(true))",
+    "theorem": "link_projected_end_spec"
+  },
+  {
     "name": "ranked_place_may_be_empty",
     "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "find": "&& 0 < place && place <= cap",

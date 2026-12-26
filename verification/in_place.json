@@ -96968,7 +96968,11 @@
         "rtdb_typed::query::ranked::ranked_step::may_include_equal_prefix": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::meta_frequencies_bytes": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::page_byte_capacity": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "rtdb_typed::query::ranked::ranked_step::page_order": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::position_heap_total_bytes": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "rtdb_typed::query::ranked::ranked_step::projected_bounds": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "rtdb_typed::query::ranked::ranked_step::projected_end": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "rtdb_typed::query::ranked::ranked_step::projected_hit": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::ranked_identity": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::ranked_order_max_hits": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::ranked_position": "rust/crates/typed/src/query/ranked/ranked_step.rs",
@@ -100411,6 +100415,30 @@
           "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
           "find": "    if required == 0 || held_len < required {\n        None\n    } else {\n        Some(required - 1)\n    }",
           "replace": "    if required == 0 || held_len < required {\n        None\n    } else {\n        Some(required)\n    }"
+        },
+        "a_vector_orders_the_worst_hit_first": {
+          "function": "rtdb_typed::query::ranked::ranked_step::page_order",
+          "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+          "find": "RankedPageOrder::Vector => RankOrder::Ascending,",
+          "replace": "RankedPageOrder::Vector => RankOrder::Descending,"
+        },
+        "a_terminal_ranked_page_ignores_the_lower_bound": {
+          "function": "rtdb_typed::query::ranked::ranked_step::projected_bounds",
+          "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+          "find": "prior.unwrap_or(true) && advanced.unwrap_or(true)",
+          "replace": "advanced.unwrap_or(true)"
+        },
+        "a_region_replays_the_prior_hit": {
+          "function": "rtdb_typed::query::ranked::ranked_step::projected_hit",
+          "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+          "find": "=> fresh && !repeated,",
+          "replace": "=> fresh,"
+        },
+        "a_filtered_region_cannot_continue": {
+          "function": "rtdb_typed::query::ranked::ranked_step::projected_end",
+          "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+          "find": "RankedPageOrder::SpatialRegion => true,",
+          "replace": "RankedPageOrder::SpatialRegion => matches!(resume, None | Some(Some(true))),"
         },
         "ranked_fused_without_table": {
           "function": "rtdb_typed::query::ranked::ranked_step::ranked_identity",

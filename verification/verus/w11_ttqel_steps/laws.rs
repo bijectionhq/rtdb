@@ -167,6 +167,19 @@ fn changes_step_invariants_hold(limit: usize, unit_len: usize) {
     assert(ser_inc && mask_inc && !cell_bad && end_open == i64::MAX && eff >= 1usize && !end_del_filtered);
 }
 
+/// A filtered continuation needs a region. Even there the previous hit cannot recur.
+fn only_regions_admit_hidden_candidates(order: ranked_step::RankedPageOrder, fresh: bool) {
+    let native = ranked_step::page_order(order);
+    let empty = ranked_step::projected_end(order, Some(None));
+    let other = ranked_step::projected_end(order, Some(Some(false)));
+    let last = ranked_step::projected_end(order, Some(Some(true)));
+    let repeated = ranked_step::projected_hit(ranked_step::ProjectedStep::Region { repeated: true, fresh });
+    let tied = ranked_step::projected_hit(ranked_step::ProjectedStep::Ordered(Some(false)));
+    assert(last && !repeated && !tied);
+    assert(empty == other && (empty == (order is SpatialRegion)));
+    assert(empty ==> native is Spatial);
+}
+
 /// Ranked step invariants preserve overhead-added page sizes, bound first-batch hydration by available rows,
 /// separate Row/Slice/Version equal-prefix cursor rules, and guard recall indices in bounds.
 fn ranked_step_invariants_hold(limit: usize, available: usize, required: usize, held_len: usize, cursor_vf: i64) {
