@@ -10662,6 +10662,7 @@ rust/crates/erasure/src/settlement/missing.rs	issuer_lines	shell	Reads recovery,
 rust/crates/erasure/src/settlement/missing.rs	line_of	shell	Converts each family receipt debt to the corresponding public missing line.
 rust/crates/erasure/src/settlement/missing.rs	log_lines	shell	Reads and combines the purge records from the original and later positions before enumerating log debts.
 rust/crates/erasure/src/settlement/missing.rs	member_lines	shell	Maps retired and in-scope member evidence to outstanding disposal and rewrite lines.
+rust/crates/erasure/src/settlement/missing.rs	owed_since_the_last_word	shell	Reads the late register under read_late_roots, asks database_owes_a_root before reading disposal, and inserts only the dates returned by resolve_late. Calls owed_late, evidence and disposal_settled.
 rust/crates/erasure/src/settlement/missing.rs	receipt_given_up	shell	Asks the archive for GivenUp at the committed basis and returns false without an archive
 rust/crates/erasure/src/settlement/missing.rs	subject_lines	shell	Reads subjects and projects audit and router evidence into missing lines.
 rust/crates/erasure/src/storage.rs	active_erases	shell	Read admission and lineage in order and report short ledgers outside disposal sweeps

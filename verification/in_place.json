@@ -29235,6 +29235,7 @@
         "rtdb_erasure::settlement::missing::missing_step::log_lines": "rust/crates/erasure/src/settlement/missing_step.rs",
         "rtdb_erasure::settlement::missing::missing_step::read_late_roots": "rust/crates/erasure/src/settlement/missing_step.rs",
         "rtdb_erasure::settlement::missing::missing_step::recovery": "rust/crates/erasure/src/settlement/missing_step.rs",
+        "rtdb_erasure::settlement::missing::missing_step::resolve_late": "rust/crates/erasure/src/settlement/missing_step.rs",
         "rtdb_erasure::settlement::missing::missing_step::rewrite": "rust/crates/erasure/src/settlement/missing_step.rs",
         "rtdb_erasure::settlement::missing::missing_step::subject_lines": "rust/crates/erasure/src/settlement/missing_step.rs",
         "rtdb_erasure::settlement::missing::missing_step::undated": "rust/crates/erasure/src/settlement/missing_step.rs"
@@ -31379,6 +31380,12 @@
           "file": "rust/crates/erasure/src/settlement/missing_step.rs",
           "find": "    (held, !images_retired)\n",
           "replace": "    (held, images_retired)\n"
+        },
+        "w24_c20_missing_drops_unsettled_root": {
+          "function": "rtdb_erasure::settlement::missing::missing_step::resolve_late",
+          "file": "rust/crates/erasure/src/settlement/missing_step.rs",
+          "find": "        Ok(None) => Ok(Some(since)),",
+          "replace": "        Ok(None) => Ok(None),"
         },
         "w24_c20_missing_read_late_roots": {
           "function": "rtdb_erasure::settlement::missing::missing_step::read_late_roots",

@@ -177,7 +177,9 @@ impl ErasureRecords<'_> {
         let ledger = CollectionRecords::new(self.store);
         let mut open = BTreeMap::new();
         for (database, since) in late {
-            if evidence.database_owes_a_root(database.uuid()) && ledger.disposal_settled(database.uuid()).await?.is_none() {
+            if !evidence.database_owes_a_root(database.uuid()) { continue; }
+            let disposal = ledger.disposal_settled(database.uuid()).await;
+            if let Some(since) = missing_step::resolve_late(since, disposal)? {
                 open.insert(database, since);
             }
         }

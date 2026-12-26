@@ -44,6 +44,7 @@
     "proof::missing_step::log_lines": "rust/crates/erasure/src/settlement/missing_step.rs",
     "proof::missing_step::undated": "rust/crates/erasure/src/settlement/missing_step.rs",
     "proof::missing_step::read_late_roots": "rust/crates/erasure/src/settlement/missing_step.rs",
+    "proof::missing_step::resolve_late": "rust/crates/erasure/src/settlement/missing_step.rs",
     "proof::drawn_step::page_rows": "rust/crates/eval/src/run/column/drawn_step.rs",
     "proof::drawn_step::reserve_places": "rust/crates/eval/src/run/column/drawn_step.rs",
     "proof::drawn_step::scalar_position": "rust/crates/eval/src/run/column/drawn_step.rs",
@@ -400,6 +401,23 @@
         {
           "file": "rust/crates/erasure/src/settlement/missing_step.rs",
           "function": "undated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c20_missing_drops_unsettled_root": {
+      "defect": "Drops a relative without a disposal witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/missing_step.rs",
+          "find": "        Ok(None) => Ok(Some(since)),",
+          "replace": "        Ok(None) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/missing_step.rs",
+          "function": "resolve_late",
           "category": "postcondition not satisfied"
         }
       ]

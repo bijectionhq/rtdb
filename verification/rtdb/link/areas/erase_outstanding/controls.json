@@ -1,0 +1,23 @@
+[
+  {
+    "name": "skips_a_single_late_relative",
+    "file": "rust/crates/erasure/src/settlement/missing_step.rs",
+    "find": "ensures out == (count > 0)",
+    "replace": "ensures out == (count > 1)",
+    "theorem": "link_read_late_roots"
+  },
+  {
+    "name": "a_live_unjudged_root_counts_as_clear",
+    "file": "rust/crates/erasure/src/progress/progress_step.rs",
+    "find": "owes == (!is_disposed && !all_judged)",
+    "replace": "owes == (is_disposed && !all_judged)",
+    "theorem": "link_database_owes_root_flag"
+  },
+  {
+    "name": "a_failed_disposal_read_discharges_the_relative",
+    "file": "rust/crates/erasure/src/settlement/missing_step.rs",
+    "find": "Err(reason) => Err(reason),",
+    "replace": "Err(_) => Ok(None),",
+    "theorem": "link_resolve_late_spec"
+  }
+]

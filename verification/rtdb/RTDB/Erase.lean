@@ -28,6 +28,7 @@ import RTDB.Erase.UndoneRows
 import RTDB.Erase.DroppedRows
 import RTDB.Erase.DeclarationHistory
 import RTDB.Erase.OrdinalAllocation
+import RTDB.Erase.Outstanding
 import RTDB.Erase.Meta
 import RTDB.Erase.PageSuccessors
 import RTDB.Erase.DroppedRoot

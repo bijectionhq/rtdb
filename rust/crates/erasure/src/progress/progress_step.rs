@@ -23,6 +23,7 @@ pub enum RetiredTimeSource {
     ensures
         owes == (!is_disposed && !all_judged),
 ))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.RootOwed
 pub fn database_owes_root_flag(is_disposed: bool, all_judged: bool) -> bool {
     !is_disposed && !all_judged
 }

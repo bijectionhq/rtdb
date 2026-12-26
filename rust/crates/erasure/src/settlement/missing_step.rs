@@ -15,6 +15,14 @@ pub open spec fn needs_rewrite(issuer: bool, discharged: bool) -> bool {
 pub open spec fn needs_disposal(disposed: bool) -> bool {
     disposed == false
 }
+
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.lateDebt
+pub open spec fn resolve_late_spec<T, D, E>(since: T, disposal: Result<Option<D>, E>) -> Result<Option<T>, E> {
+    match disposal {
+        Err(reason) => Err(reason),
+        Ok(record) => match record { None => Ok(Some(since)), Some(_) => Ok(None) },
+    }
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -67,8 +75,35 @@ pub(crate) fn undated(lines: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> count > 0,
+    ensures out == (count > 0),
 ))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.NeedsReview
 pub(crate) fn read_late_roots(count: usize) -> bool {
     count != 0
+}
+
+/// A relative with an unjudged root keeps its original date unless disposal settled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == resolve_late_spec(since, disposal),
+))]
+pub(crate) fn resolve_late<T, D, E>(since: T, disposal: Result<Option<D>, E>) -> Result<Option<T>, E> {
+    match disposal {
+        Ok(Some(_)) => Ok(None),
+        Ok(None) => Ok(Some(since)),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unjudged_late_root_needs_a_disposal_record() {
+        assert!(!read_late_roots(0));
+        assert!(read_late_roots(1));
+        assert_eq!(resolve_late::<_, u64, u8>(21, Ok(None)), Ok(Some(21)));
+        assert_eq!(resolve_late::<_, _, u8>(21, Ok(Some(84))), Ok(None));
+        assert_eq!(resolve_late::<_, u64, _>(21, Err(7)), Err(7));
+    }
 }
