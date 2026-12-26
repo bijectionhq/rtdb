@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::origin_word_round_trip": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::origin_round_trip": "verification/verus/w17_c09_steps/laws.rs",
     "proof::wire_ipc_step::column_form": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
     "proof::wire_ipc_step::bounded_sum": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
     "proof::wire_ipc_step::bounded_product": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
@@ -76,6 +78,40 @@
     "proof::laws::a_shorter_name_stands_too": "verification/verus/w17_c09_steps/laws.rs"
   },
   "controls": {
+    "w17_c09_origin_word_round_trip": {
+      "defect": "Drops a committed position before writing the origin column.",
+      "mutate": [
+        {
+          "file": "verification/verus/w17_c09_steps/laws.rs",
+          "find": "wire_ipc_step::origin_word(decoded)",
+          "replace": "wire_ipc_step::origin_word(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w17_c09_steps/laws.rs",
+          "function": "origin_word_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_origin_round_trip": {
+      "defect": "Ignores a database on a staged origin.",
+      "mutate": [
+        {
+          "file": "verification/verus/w17_c09_steps/laws.rs",
+          "find": "wire_ipc_step::origin_agrees(word, names_database)",
+          "replace": "wire_ipc_step::origin_agrees(word, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w17_c09_steps/laws.rs",
+          "function": "origin_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w17_c09_wire_ipc_column_form": {
       "defect": "Takes a tagged column of another type for encoded messages.",
       "mutate": [

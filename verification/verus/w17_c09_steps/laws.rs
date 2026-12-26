@@ -5,6 +5,25 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59: zero names a staged row. Every other position survives decoding and encoding.
+fn origin_word_round_trip(position: u64) -> (word: u64)
+    ensures word == position,
+{
+    let decoded = wire_ipc_step::committed_at(position);
+    wire_ipc_step::origin_word(decoded)
+}
+
+/// M59: characterize the sentinel collision even on noncanonical inputs.
+fn origin_round_trip(origin: Option<u64>, names_database: bool) -> (out: (Option<u64>, bool))
+    ensures
+        out.0 == origin <==> origin != Some(0u64),
+        out.0 != Some(0u64),
+        out.1 <==> (!names_database || out.0 is Some),
+{
+    let word = wire_ipc_step::origin_word(origin);
+    (wire_ipc_step::committed_at(word), wire_ipc_step::origin_agrees(word, names_database))
+}
+
 /// Two columns cost an overlay the same whichever is counted first, also at the end of the count.
 proof fn the_order_of_columns_changes_no_charge(held: nat, one: nat, other: nat)
     ensures
