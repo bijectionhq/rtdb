@@ -4540,6 +4540,8 @@ class WriterShellTests(ShellCase):
             ("self.require_scope_admitting(writer_epoch, pool, rtdb_tx::request::RequestKind::Erasure).await",),
         )
         for original, replacement in (
+            ("authority_step::submission_epochs(self.writer_epoch, writer.epoch.0, basis_generation.is_some())",
+             "authority_step::submission_epochs(None, writer.epoch.0, basis_generation.is_some())"),
             ("erases: cap.rights().contains(Right::Erase),", "erases: cap.rights().contains(Right::Write),"),
             # or the grant's expiry would not be the capability's.
             ("expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),",

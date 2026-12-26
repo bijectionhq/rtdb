@@ -68,7 +68,7 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "stable observations translate only fresh keeper samples and retain matching wakes": "(?s)clock\\.wake_at\\(premise, interests\\.witness_recheck\\(id\\)\\).*?old\\.premise == premise.*?scheduled\\.unwrap_or\\(wall\\).*?wall\\.as_micros\\(\\)\\) \\+ i128::from\\(premise\\.0\\) - i128::from\\(lower\\.0\\).*?scheduled\\.filter\\(\\|wake\\| \\*wake > wall\\).*?saturating_add\\(pause\\)"
+        "stable observations translate only fresh keeper samples and retain matching wakes": "(?s)clock\\.wake_at\\(premise, interests\\.witness_recheck\\(id\\)\\).*?fn wake_at\\(self, premise: Timestamp, previous: Option<Recheck>\\) -> WallTime \\{\\s*let prior = previous\\.map\\(\\|old\\| \\(old\\.premise\\.0, old\\.wake\\.as_micros\\(\\)\\)\\);\\s*WallTime::from_micros\\(match self \\{\\s*Self::Unasked \\{ wall \\} => change_feed_step::fallback_wake\\(wall\\.as_micros\\(\\), premise\\.0, prior, None\\),\\s*Self::Witnessed \\{ lower, wall \\} => change_feed_step::translated_wake\\(wall\\.as_micros\\(\\), premise\\.0, lower\\.0\\),\\s*Self::Unwitnessed \\{ wall \\} => change_feed_step::fallback_wake\\(\\s*wall\\.as_micros\\(\\), premise\\.0, prior, Some\\(UNWITNESSED_RECHECK_MICROS\\),\\s*\\),\\s*\\}\\)"
       }
     },
     {

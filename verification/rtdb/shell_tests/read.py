@@ -100,6 +100,16 @@ class ReadShellTests(ShellCase):
             with self.subTest(original=original):
                 self.check_rejected_replacements("change-feed", law, original, (mutant,))
 
+    def test_only_a_fresh_keeper_sample_translates_a_stable_wake(self):
+        law = "stable observations translate only fresh keeper samples and retain matching wakes"
+        for original, mutant in (
+            ("(old.premise.0, old.wake.as_micros())", "(premise.0, old.wake.as_micros())"),
+            ("fallback_wake(wall.as_micros(), premise.0, prior, None)", "fallback_wake(wall.as_micros(), premise.0, None, None)"),
+            ("translated_wake(wall.as_micros(), premise.0, lower.0)", "translated_wake(wall.as_micros(), premise.0, premise.0)"),
+            ("prior, Some(UNWITNESSED_RECHECK_MICROS),", "prior, None,"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
     def test_native_change_receiver_counts_every_event_against_the_hard_cap(self):
         law = "the receiving page checks the same hard cap even for an indivisible delivery"
         for original, mutant in (

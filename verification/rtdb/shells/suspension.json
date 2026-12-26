@@ -452,7 +452,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a capability supplies its explicit erase right and expiry at writer order": "let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch,\\s+principal,\\s+submit,\\s+grant,\\s*visibility,\\s*turn,\\s*work,\\s*options,\\s*fences,\\s*order\\.custody_edep,\\s*write_admission,\\s*self\\.descendant_reader\\.clone\\(\\),\\s*&self\\.cancellation,\\s*\\)[\\s\\S]*?fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_typed::submit::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_typed::submit::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Erase\\),\\s+\\}\\)\\s+\\}"
+        "a capability supplies its explicit erase right and expiry at writer order": "let \\(epoch, serving\\) = authority_step::submission_epochs\\(self\\.writer_epoch, writer\\.epoch\\.0, basis_generation\\.is_some\\(\\)\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch,\\s+principal,\\s+submit,\\s+grant,\\s*visibility,\\s*turn,\\s*work,\\s*options,\\s*fences,\\s*order\\.custody_edep,\\s*write_admission,\\s*self\\.descendant_reader\\.clone\\(\\),\\s*&self\\.cancellation,\\s*\\)[\\s\\S]*?fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_typed::submit::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_typed::submit::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Erase\\),\\s+\\}\\)\\s+\\}"
       }
     },
     {
@@ -521,7 +521,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the hosted writer orders the same transaction that the suspended wake can classify": "(?s)let mut transaction = order\\.transaction\\.map_err\\(DataSubmitError::reason\\)\\?;\\s*let \\(visibility, write_admission\\) = self\\.submit_admission\\(transaction\\.required_rights\\(\\), order\\.client_admission_tag\\)\\?;\\s*let fences = std::mem::take\\(&mut transaction\\.fences\\);\\s*let mut submit = transaction\\.bind\\(writer\\.db_log\\);\\s*submit\\.resolve_literal_unions\\(\\);.*?let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit,"
+        "the hosted writer orders the same transaction that the suspended wake can classify": "(?s)let mut transaction = order\\.transaction\\.map_err\\(DataSubmitError::reason\\)\\?;\\s*let \\(visibility, write_admission\\) = self\\.submit_admission\\(transaction\\.required_rights\\(\\), order\\.client_admission_tag\\)\\?;\\s*let fences = std::mem::take\\(&mut transaction\\.fences\\);\\s*let mut submit = transaction\\.bind\\(writer\\.db_log\\);\\s*submit\\.resolve_literal_unions\\(\\);.*?let \\(epoch, serving\\) = authority_step::submission_epochs\\(self\\.writer_epoch, writer\\.epoch\\.0, basis_generation\\.is_some\\(\\)\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit,"
       }
     },
     {
