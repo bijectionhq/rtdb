@@ -1,4 +1,4 @@
-use crate::{lex, reply_step::{Envelope, Selection, advances, envelope, select_cut}};
+use crate::{lex, reply_step::{Envelope, Evidence, Selection, advances, envelope, page_evidence, select_cut}};
 use crate::{custody_observation::{Sent, observed}, refusal_step::read_dependency};
 use crate::request_step::{Scalar, required_features, same_scalar};
 use crate::refusal_step::{Cause, ReadError, diagnose, PAGE_BYTES, MESSAGE_SIZE};
@@ -66,9 +66,29 @@ fn exact_identity<T>(
     let selection = select_cut(cut, request, position, requested, timed);
     if let Envelope::Addressed(value) = reply {
         assert(outcome == Some(value));
-        if matches!(selection, Selection::Exact) {
+        if let Selection::Exact(at) = selection {
             assert(received@ == cut@ && cut@ == request@ && request@.len() == 16);
-            assert(position == requested && (position > 0 || !timed));
+            assert(at == position && at == requested && (position > 0 || !timed));
+        }
+    }
+}
+
+/// An agreeing footprint repeats the page's actual version or its exact negative horizon.
+fn selected_observation(
+    database: &[u8], request: &[u8], position: u64, requested: u64, timed: bool,
+    certificate: Option<bool>, sent: Sent, footprint: Sent,
+) {
+    let selection = select_cut(database, request, position, requested, timed);
+    if let Selection::Exact(at) = selection {
+        let evidence = page_evidence(certificate, at, sent);
+        let agrees = crate::custody_observation::agrees(sent, footprint);
+        if let Evidence::Observed(version) = evidence {
+            assert(certificate != Some(false));
+            assert(agrees ==> footprint == sent);
+            match version {
+                Some(v) => assert(sent == Sent::Version(v)),
+                None => assert(sent matches Sent::NoneThrough(looked) && requested <= looked),
+            }
         }
     }
 }

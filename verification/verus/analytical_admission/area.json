@@ -39,12 +39,34 @@
     "proof::laws::exact_identity": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::same_database": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::known_opening": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::page_evidence": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::laws::selected_observation": "verification/verus/analytical_admission/laws.rs",
     "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::reply_step::after_key": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::cursor_shape": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs"
   },
   "controls": {
+    "selected_horizon_reset": {
+      "defect": "The reader uses genesis to check the observation on a later selected page.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Selection::Exact(position)","replace":"Selection::Exact(0)"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"select_cut","category":"postcondition not satisfied"}]
+    },
+    "pre_read_rule_on_page": {
+      "defect": "A negative observation short of the selected cut escapes as an admitted page.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"match observed(sent, position)","replace":"match observed(sent, 0)"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
+    },
+    "observation_drops_version": {
+      "defect": "A stated custody version becomes absence even when the version is zero.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Ok(version) => Evidence::Observed(version),","replace":"Ok(_) => Evidence::Observed(None),"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
+    },
+    "certificate_bypasses_opening": {
+      "defect": "A malformed opening can pass when its observation otherwise covers the cut.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"if !known_opening(certificate) {","replace":"if !known_opening(None) {"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
+    },
     "protocol_error_retries_as_limit": {
       "defect": "A malformed limit or other protocol error shrinks the next page.",
       "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),","replace":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),\n            Self::Protocol(_) => true,"}],

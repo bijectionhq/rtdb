@@ -100,6 +100,24 @@ def primaryPayload (bytes : Nat) (rankedResume rankedMeta : Bool) : Prop :=
 
 def knownOpening (certificate : Option Bool) : Prop := certificate ≠ some false
 
+/-- Project the two custody arms separately.
+A page without either arm, or with both, supplies no usable observation. -/
+def pageEvidence (certificate : Option Bool) (position : Nat) (version through : Option Nat) : Prop :=
+  knownOpening certificate ∧
+    ((version ≠ none ∧ through = none) ∨
+      (version = none ∧ ∃ looked, through = some looked ∧ position ≤ looked))
+
+theorem selected_absence {database request : List UInt8} {position requested : Nat}
+    {timed : Bool} {certificate : Option Bool} {through : Option Nat}
+    (cut : exactCut database request position requested timed)
+    (evidence : pageEvidence certificate position none through) :
+    knownOpening certificate ∧ ∃ looked, through = some looked ∧ requested ≤ looked := by
+  obtain ⟨_, selected, _⟩ := cut
+  subst requested
+  simpa [pageEvidence] using evidence
+
+#print axioms selected_absence
+
 /-- A PrimaryRows refusal cannot acknowledge an order, a recorded cut or completed work. -/
 def refusedRead (effect : Int) (recorded : Bool) (work : Nat) : Prop :=
   effect = 1 ∧ recorded = false ∧ work = 0

@@ -4,7 +4,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::lex;
+use rtdb_value::{custody_observation::{Sent, observed}, lex};
 use std::cmp::Ordering;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -80,7 +80,7 @@ pub(super) fn envelope<T>(received: &[u8], requested: &[u8], outcome: Option<T>)
     ensures out == (certificate is None || certificate == Some(true)),
 ))]
 // lean-link: wire_evidence = RTDB.Read.WireEvidence.knownOpening
-pub(super) fn known_opening(certificate: Option<bool>) -> bool {
+fn known_opening(certificate: Option<bool>) -> bool {
     match certificate {
         None => true,
         Some(single_log) => single_log,
@@ -91,7 +91,7 @@ pub(super) fn known_opening(certificate: Option<bool>) -> bool {
 pub(super) enum Selection {
     Unavailable,
     TimedGenesis,
-    Exact,
+    Exact(u64),
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -100,6 +100,7 @@ pub(super) enum Selection {
         out is TimedGenesis <==> request@.len() == 16 && database@ == request@
             && position == requested && position == 0 && timed,
         (out is Exact) == select_cut_spec(database@, request@, position, requested, timed),
+        out matches Selection::Exact(at) ==> at == position && at == requested,
 ))]
 pub(super) fn select_cut(database: &[u8], request: &[u8], position: u64, requested: u64, timed: bool) -> Selection {
     let database_matches = same_database(database, request);
@@ -108,7 +109,48 @@ pub(super) fn select_cut(database: &[u8], request: &[u8], position: u64, request
     } else if position == 0 && timed {
         Selection::TimedGenesis
     } else {
-        Selection::Exact
+        Selection::Exact(position)
+    }
+}
+
+pub(super) enum Evidence {
+    UnknownOpening,
+    Insufficient,
+    Observed(Option<u64>),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.pageEvidence
+pub(super) open spec fn page_evidence_spec(
+    certificate: Option<bool>, position: u64, version: Option<u64>, through: Option<u64>,
+) -> bool {
+    certificate != Some(false) && (match through {
+        None => version is Some,
+        Some(looked) => version is None && position <= looked,
+    })
+}
+}
+
+/// A negative observation must cover the selected cut, even when no certificate was sent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is UnknownOpening <==> certificate == Some(false),
+        out is Insufficient <==> certificate != Some(false)
+            && !rtdb_value::custody_observation::covers(sent, position),
+        (out is Observed) == page_evidence_spec(certificate, position,
+            match sent { Sent::Version(v) => Some(v), _ => None },
+            match sent { Sent::NoneThrough(n) => Some(n), _ => None }),
+        out matches Evidence::Observed(Some(v)) ==> sent == Sent::Version(v),
+        out matches Evidence::Observed(None) ==> (sent matches Sent::NoneThrough(n) && position <= n),
+))]
+pub(super) fn page_evidence(certificate: Option<bool>, position: u64, sent: Sent) -> Evidence {
+    if !known_opening(certificate) {
+        return Evidence::UnknownOpening;
+    }
+    match observed(sent, position) {
+        Ok(version) => Evidence::Observed(version),
+        Err(_) => Evidence::Insufficient,
     }
 }
 

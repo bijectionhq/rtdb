@@ -2,7 +2,6 @@ use std::{convert::Infallible, sync::LazyLock};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_value::custody_observation::observed;
 use rtdb_wire::fields::{Rules, Schemas, adapter_extensions};
 
 use crate::{
@@ -11,7 +10,7 @@ use crate::{
 };
 
 mod reply_step;
-use reply_step::{Answer, Envelope, Selection};
+use reply_step::{Answer, Envelope, Evidence, Selection};
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 
@@ -53,18 +52,18 @@ impl TypedReadRequest {
             return Err(Protocol("expected one complete, committed PrimaryRows answer"));
         }
         let cut = page.cut.as_ref().ok_or(Protocol("missing cut"))?.told().map_err(|_| Protocol("invalid cut"))?;
-        match reply_step::select_cut(&cut.database, &self.database_id, cut.position, self.at, cut.time_micros.is_some()) {
+        let position = match reply_step::select_cut(&cut.database, &self.database_id, cut.position, self.at, cut.time_micros.is_some()) {
             Selection::Unavailable => return Err(ReadError::SelectionUnavailable),
             Selection::TimedGenesis => return Err(Protocol("genesis cannot have a commit time")),
-            Selection::Exact => {}
-        }
+            Selection::Exact(position) => position,
+        };
         let certificate = page.evidence.as_ref().and_then(|e| e.certificate.as_ref());
         let opening = certificate.map(|c| matches!(&c.opening, Some(wire::cut_certificate::Opening::SingleLog(_))));
-        if !reply_step::known_opening(opening) {
-            return Err(Protocol("unknown custody opening"));
-        }
-        let edep_evidence = observed(sent(page.edep_evidence.as_ref()), cut.position)
-            .map_err(|_| Protocol("missing or insufficient custody observation"))?;
+        let edep_evidence = match reply_step::page_evidence(opening, position, sent(page.edep_evidence.as_ref())) {
+            Evidence::UnknownOpening => return Err(Protocol("unknown custody opening")),
+            Evidence::Insufficient => return Err(Protocol("missing or insufficient custody observation")),
+            Evidence::Observed(version) => version,
+        };
         check_footprints(&page).map_err(Protocol)?;
         let answer = page.answers.into_iter().next().ok_or(Protocol("missing PrimaryRows answer"))?;
         let witnessed = answer.agrees_on_witness(false);
@@ -178,6 +177,6 @@ mod tests {
         assert!(matches!(select_cut(&[], &[], 0, 0, false), Selection::Unavailable));
         assert!(matches!(select_cut(selected, selected, 0, 1, true), Selection::Unavailable));
         assert!(matches!(select_cut(selected, selected, 0, 0, true), Selection::TimedGenesis));
-        assert!(matches!(select_cut(selected, selected, 0, 0, false), Selection::Exact));
+        assert!(matches!(select_cut(selected, selected, 0, 0, false), Selection::Exact(0)));
     }
 }

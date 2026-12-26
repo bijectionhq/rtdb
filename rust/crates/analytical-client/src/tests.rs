@@ -133,6 +133,9 @@ fn explicit_zeroes_survive_the_generated_request_and_system_from_requires_the_se
 
 #[test]
 fn a_present_footprint_must_repeat_the_exact_observation_even_for_absence() {
+    assert_eq!(admit(page(Base(0))).unwrap().edep_evidence, Some(0));
+    assert_eq!(admit(page(Base(u64::MAX))).unwrap().edep_evidence, Some(u64::MAX));
+    assert_eq!(admit(page(NoneThrough(9))).unwrap().edep_evidence, None);
     for observation in [Base(0), NoneThrough(9), NoneThrough(10)] {
         assert!(admit(page(observation.clone())).is_ok());
         let mut no_footprints = page(observation.clone());
@@ -148,7 +151,10 @@ fn a_present_footprint_must_repeat_the_exact_observation_even_for_absence() {
             assert!(admit(summary).is_err());
         }
     }
-    assert!(admit(page(NoneThrough(8))).is_err());
+    let mut short = page(NoneThrough(8));
+    assert_eq!(admit(short.clone()), Err(ReadError::Protocol("missing or insufficient custody observation")));
+    short.evidence.get_or_insert_with(Default::default).certificate = Some(Default::default());
+    assert_eq!(admit(short), Err(ReadError::Protocol("unknown custody opening")));
     let mut missing = page(Base(0));
     missing.edep_evidence = None;
     assert!(admit(missing).is_err());

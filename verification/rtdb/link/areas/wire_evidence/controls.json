@@ -133,6 +133,27 @@
     "theorem": "link_cursor_shape"
   },
   {
+    "name": "custody_absence_short_of_cut",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "Some(looked) => version is None && position <= looked,",
+    "replace": "Some(looked) => version is None && position >= looked,",
+    "theorem": "link_page_evidence_spec"
+  },
+  {
+    "name": "custody_same_cut_excluded",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "Some(looked) => version is None && position <= looked,",
+    "replace": "Some(looked) => version is None && position < looked,",
+    "theorem": "link_page_evidence_spec"
+  },
+  {
+    "name": "missing_custody_is_negative",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "None => version is Some,",
+    "replace": "None => version is None,",
+    "theorem": "link_page_evidence_spec"
+  },
+  {
     "name": "unknown_opening_passes",
     "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "find": "certificate is None || certificate == Some(true)",

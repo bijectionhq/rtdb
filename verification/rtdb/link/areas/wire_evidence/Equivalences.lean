@@ -108,6 +108,22 @@ theorem link_known_opening (certificate : Option Bool) :
   | none => simp [known_opening, knownOpening]
   | some single => cases single <;> simp [known_opening, knownOpening]
 
+theorem link_page_evidence_spec (certificate : Option Bool) (position : Nat) (version through : Option Nat) :
+    page_evidence_spec certificate position version through ↔ pageEvidence certificate position version through := by
+  cases version <;> cases through <;> simp [page_evidence_spec, pageEvidence, knownOpening]
+
+theorem admitted_absence {database request : List UInt8} {position requested : Nat}
+    {timed : Bool} {certificate : Option Bool} {through : Option Nat}
+    (cut : select_cut_spec database request position requested timed)
+    (evidence : page_evidence_spec certificate position none through) :
+    known_opening certificate ∧ ∃ looked, through = some looked ∧ requested ≤ looked := by
+  obtain ⟨opening, horizon⟩ := selected_absence ((link_select_cut_spec _ _ _ _ _).mp cut)
+    ((link_page_evidence_spec _ _ _ _).mp evidence)
+  exact ⟨(link_known_opening _).mpr opening, horizon⟩
+
+#print axioms link_page_evidence_spec
+#print axioms admitted_absence
+
 theorem link_read_envelope_spec (effect : Int) (recorded : Bool) (work : Nat) :
     read_envelope_spec effect recorded work ↔ refusedRead effect recorded work := by
   cases recorded <;> simp [read_envelope_spec, refusedRead, and_assoc]
