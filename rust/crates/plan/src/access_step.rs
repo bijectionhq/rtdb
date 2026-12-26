@@ -62,9 +62,57 @@ pub(crate) fn standing_claim(at_cut: bool, reads_ended_versions: bool) -> bool {
     at_cut && !reads_ended_versions
 }
 
+/// Only an unannotated UTF-8 run can be read as a plain identity cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (utf8 && outer_metadata == 0 && child_metadata == 0),
+))]
+pub(crate) fn plain_run(utf8: bool, outer_metadata: usize, child_metadata: usize) -> bool {
+    utf8 && outer_metadata == 0 && child_metadata == 0
+}
+
+/// Unknown extensions must remain distinct from an absent extension.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum IdentityTag { Plain, Uuid, Keyword, Other }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum IdentityRead { Uuid, Text, Keyword, TryInteger }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Uuid <==> (width == Some(16i32) && tag is Uuid),
+    out is Text <==> (utf8 && tag is Plain),
+    out is Keyword <==> (utf8 && tag is Keyword),
+    out is TryInteger <==> (!(width == Some(16i32) && tag is Uuid)
+        && !(utf8 && (tag is Plain || tag is Keyword))),
+))]
+pub(crate) fn identity_read(width: Option<i32>, utf8: bool, tag: IdentityTag) -> IdentityRead {
+    match tag {
+        IdentityTag::Uuid if matches!(width, Some(16)) => IdentityRead::Uuid,
+        IdentityTag::Plain if utf8 => IdentityRead::Text,
+        IdentityTag::Keyword if utf8 => IdentityRead::Keyword,
+        _ => IdentityRead::TryInteger,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identity_reads_require_both_physical_type_and_extension() {
+        assert!(plain_run(true, 0, 0));
+        assert!(!plain_run(false, 0, 0));
+        assert!(!plain_run(true, 1, 0));
+        assert!(!plain_run(true, 0, 1));
+        assert_eq!(identity_read(Some(16), false, IdentityTag::Uuid), IdentityRead::Uuid);
+        assert_eq!(identity_read(Some(15), false, IdentityTag::Uuid), IdentityRead::TryInteger);
+        assert_eq!(identity_read(Some(16), false, IdentityTag::Plain), IdentityRead::TryInteger);
+        assert_eq!(identity_read(None, true, IdentityTag::Plain), IdentityRead::Text);
+        assert_eq!(identity_read(None, true, IdentityTag::Keyword), IdentityRead::Keyword);
+        assert_eq!(identity_read(None, true, IdentityTag::Other), IdentityRead::TryInteger);
+    }
 
     #[test]
     fn large_expansions_keep_their_places_only_within_the_place_budget() {

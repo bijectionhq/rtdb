@@ -13,7 +13,9 @@
     "proof::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::disjunction_fits": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::reads_ended": "rust/crates/plan/src/access_step.rs",
-    "proof::access_step::standing_claim": "rust/crates/plan/src/access_step.rs"
+    "proof::access_step::standing_claim": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::plain_run": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs"
   },
   "controls": {
     "plan_access_coverage": {
@@ -114,6 +116,40 @@
         {
           "file": "rust/crates/plan/src/access_step.rs",
           "function": "standing_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_plain_run": {
+      "defect": "Discards child metadata when reading a run.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "utf8 && outer_metadata == 0 && child_metadata == 0\n}",
+          "replace": "utf8 && outer_metadata == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "plain_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_identity_read": {
+      "defect": "Treats every tagged binary width as a UUID.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "IdentityTag::Uuid if matches!(width, Some(16))",
+          "replace": "IdentityTag::Uuid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "identity_read",
           "category": "postcondition not satisfied"
         }
       ]

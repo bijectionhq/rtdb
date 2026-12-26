@@ -10,7 +10,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::access_step::{self, Coverage};
+use crate::access_step::{self, Coverage, IdentityRead, IdentityTag};
 use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, TemporalFilter, SystemCatalog};
 
 /// The bound parameter cells relevant to point access and routing.
@@ -416,18 +416,14 @@ fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -
         if cell.array.is_null(cell.row) {
             return None;
         }
-        let extension = match cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY) {
-            None => None,
-            Some(name) => Some(rtdb_columnar::ExtensionType::from_name(name)),
-        };
-        return match (cell.field.data_type(), extension, cast) {
-            (DataType::FixedSizeBinary(16), Some(Some(rtdb_columnar::ExtensionType::Uuid)), _) => cell
+        return match arrow_identity_read(&cell) {
+            IdentityRead::Uuid => cell
                 .array
                 .as_fixed_size_binary()
                 .value(cell.row)
                 .try_into()
                 .ok(),
-            (DataType::Utf8, None, true) => {
+            IdentityRead::Text if cast => {
                 match EntityId::uuid(cell.array.as_string::<i32>().value(cell.row)).ok()? {
                     EntityId::Uuid(bytes) => Some(bytes),
                     _ => None,
@@ -456,13 +452,31 @@ fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -
 
 fn identity_parameter_cell(cell: ArrowCell<'_>) -> Option<ArrowCell<'_>> {
     if let DataType::RunEndEncoded(_, child) = cell.field.data_type()
-        && child.data_type() == &DataType::Utf8
-        && cell.field.metadata().is_empty()
-        && child.metadata().is_empty()
+        && access_step::plain_run(
+            child.data_type() == &DataType::Utf8,
+            cell.field.metadata().len(),
+            child.metadata().len(),
+        )
     {
         return cell.physical().ok();
     }
     Some(cell)
+}
+
+fn arrow_identity_read(cell: &ArrowCell<'_>) -> IdentityRead {
+    let tag = match cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY) {
+        None => IdentityTag::Plain,
+        Some(name) => match rtdb_columnar::ExtensionType::from_name(name) {
+            Some(rtdb_columnar::ExtensionType::Uuid) => IdentityTag::Uuid,
+            Some(rtdb_columnar::ExtensionType::Keyword) => IdentityTag::Keyword,
+            _ => IdentityTag::Other,
+        },
+    };
+    let width = match cell.field.data_type() {
+        DataType::FixedSizeBinary(size) => Some(*size),
+        _ => None,
+    };
+    access_step::identity_read(width, cell.field.data_type() == &DataType::Utf8, tag)
 }
 
 fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
@@ -470,25 +484,21 @@ fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
     if cell.array.is_null(cell.row) {
         return None;
     }
-    let extension = match cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY) {
-        None => None,
-        Some(name) => Some(rtdb_columnar::ExtensionType::from_name(name)),
-    };
-    match (cell.field.data_type(), extension) {
-        (DataType::FixedSizeBinary(16), Some(Some(rtdb_columnar::ExtensionType::Uuid))) => Some(EntityId::Uuid(
+    match arrow_identity_read(&cell) {
+        IdentityRead::Uuid => Some(EntityId::Uuid(
             cell.array
                 .as_fixed_size_binary()
                 .value(cell.row)
                 .try_into()
                 .ok()?,
         )),
-        (DataType::Utf8, None) => Some(EntityId::String(
+        IdentityRead::Text => Some(EntityId::String(
             cell.array.as_string::<i32>().value(cell.row).to_owned(),
         )),
-        (DataType::Utf8, Some(Some(rtdb_columnar::ExtensionType::Keyword))) => Some(EntityId::Keyword(
+        IdentityRead::Keyword => Some(EntityId::Keyword(
             rtdb_value::id::Keyword::from_name(cell.array.as_string::<i32>().value(cell.row)),
         )),
-        _ => cell.signed_integer().map(EntityId::Integer),
+        IdentityRead::TryInteger => cell.signed_integer().map(EntityId::Integer),
     }
 }
 
