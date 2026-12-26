@@ -88,7 +88,7 @@ rust/crates/typed-memory	kernel	1567	170	0	45	0	62	2	686	560	42	22.28	165	17.10	
 rust/crates/unit-store	kernel	1312	166	7	93	0	122	0	451	393	80	31.70	167	19.90	0
 rust/crates/value	kernel	3038	835	140	256	0	406	0	718	502	181	52.27	973	41.32	14
 rust/crates/wire	kernel	190	58	0	1	0	8	0	58	46	19	47.20	51	40.80	0
-rust/crates/writer	kernel	6646	837	45	255	0	520	27	1717	2877	368	33.43	850	24.99	0
+rust/crates/writer	kernel	6646	837	45	255	0	513	27	1724	2877	368	33.43	850	24.99	0
 rust/crates/xtdb-wire	out-of-scope	203	0	0	0	0	0	0	0	203	0	-	0	-	0
 rust/crates/xtql	kernel	546	44	0	0	0	19	0	200	264	19	16.73	44	16.73	0
 rust/vendor/arrow-data	trusted	246	0	0	0	193	0	0	0	51	2	0.00	0	0.00	0

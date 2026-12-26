@@ -29001,6 +29001,13 @@ rust/crates/writer/src/due.rs	sealed_lsn	shell	projects due timing, owner scope 
 rust/crates/writer/src/due.rs	serialize	shell	passes the call on with its own arguments
 rust/crates/writer/src/due.rs	standing_index_stages	shell	reads registry stages and delivers expiry invitations to the reporter
 rust/crates/writer/src/flush_cut.rs	publication	shell	passes the call on with its own arguments
+rust/crates/writer/src/image_export.rs	answered_erases	shell	decodes the image ledger, delegates closure coverage to ImageErases::answered and translates Unmasked to the recovery anomaly
+rust/crates/writer/src/image_export.rs	export_base	shell	projects root coordinates, encodes the publication and loads its catalog closure
+rust/crates/writer/src/image_export.rs	export_open_erases	shell	loads the bounded open ledger, emits the incident from not_covered and returns encoded bytes with the last whole-row position
+rust/crates/writer/src/image_export.rs	export_park_image	shell	assembles a root-only image from the parked publication and delegates its deadlines and open ledger reads at that frontier
+rust/crates/writer/src/image_export.rs	uncommitted	shell	constructs the typed refusal for a position above the committed head
+rust/crates/writer/src/image_export.rs	unreachable_cut	shell	translates keeper scan errors to recovery anomalies and forwards underlying read errors
+rust/crates/writer/src/image_export.rs	unrooted	shell	attaches the recovery root anomaly code to the supplied diagnostic
 rust/crates/writer/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
 rust/crates/writer/src/opener.rs	admit_pending	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	aligned	shell	names the interpreters of this build
