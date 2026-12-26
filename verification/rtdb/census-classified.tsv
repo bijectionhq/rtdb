@@ -20030,6 +20030,7 @@ rust/crates/query-operators/src/batches.rs	partition	shell	Writes existing pages
 rust/crates/query-operators/src/batches.rs	prepare	shell	Buffers both inputs with side_budget and hands buffered inputs to the in-memory builder or partition writer
 rust/crates/query-operators/src/batches.rs	select	shell	Forwards batch fields and predicate bits to BatchKeyIndex::distinct without an additional key filter
 rust/crates/query-operators/src/batches.rs	validate_set_types	shell	Delegates each paired field type to rtdb_plan::validate_equality_types
+rust/crates/query-operators/src/column_table.rs	size_error	shell	Constructs the typed COLUMN_TABLE_SIZE refusal after a caller detects overflow
 rust/crates/query-operators/src/compiled.rs	declared	shell	Passes relation, width and mode to declared_parameter_types and wraps the result in Arc.
 rust/crates/query-operators/src/compiled.rs	emit	shell	Forwards the physical node, parameter types, memory and mode to EmittedRelation::emit.
 rust/crates/query-operators/src/compiled.rs	projection_has_computation	shell	Returns the supplied projection decision through the query’s OnceLock.
@@ -20258,6 +20259,8 @@ rust/crates/query-operators/src/join_spill.rs	size_error	shell	names the refusal
 rust/crates/query-operators/src/join_spill.rs	spilled_array	shell	passes the array of a column, or its charged copy
 rust/crates/query-operators/src/join_spill.rs	write_compacted_records	shell	copies the queued records into one frame
 rust/crates/query-operators/src/join_spill.rs	write_part	shell	writes one part as a record or as columns
+rust/crates/query-operators/src/join_storage.rs	size_error	shell	Constructs JOIN_SIZE for callers that rejected an index or allocation bound
+rust/crates/query-operators/src/join_storage.rs	slot_of	shell	Widens a hash and composes the slot_table word_hash and slot_hash contracts
 rust/crates/query-operators/src/keys/batch.rs	absent_hash	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	absent_page	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	admit_current_row	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
@@ -20361,6 +20364,12 @@ rust/crates/query-operators/src/keys/equality.rs	says	shell	one way to gather fo
 rust/crates/query-operators/src/keys/equality.rs	scalar	shell	hashes the key that its cell gives
 rust/crates/query-operators/src/keys/equality.rs	value	shell	hands `gather` the proved steps of a list and of a sum
 rust/crates/query-operators/src/lib.rs	admit_matches	shell	words the refusal that verified `join_sides::refuses_match` gives
+rust/crates/query-operators/src/lib.rs	broken	shell	Supplies QUERY_EXECUTION_FAILED for a caller-reported internal error
+rust/crates/query-operators/src/lib.rs	cardinality_violation	shell	Constructs the fixed CARDINALITY_VIOLATION reported by admit_matches
+rust/crates/query-operators/src/lib.rs	column_at	shell	Maps a missing batch column to ROW_WIDTH with the requested position
+rust/crates/query-operators/src/lib.rs	field_at	shell	Maps a missing schema field to RUNTIME_COLUMN with the requested position
+rust/crates/query-operators/src/lib.rs	invalid	shell	Forwards the caller’s typed code and wording to Anomaly::from_code
+rust/crates/query-operators/src/lib.rs	sole	shell	Maps a failed Arc::get_mut to SHARED_ALLOCATION_RESERVATION
 rust/crates/query-operators/src/list.rs	from_expressions	shell	Stores the supplied programs and execution context at offset zero with row_slice::page_width.
 rust/crates/query-operators/src/list.rs	from_packed	shell	Keeps the Arrow array with its backing at offset zero with row_slice::page_width.
 rust/crates/query-operators/src/list.rs	from_series	shell	Attaches the series and its reservation at offset zero with row_slice::page_width.
@@ -20422,6 +20431,7 @@ rust/crates/query-operators/src/mark.rs	rows_with_keys	shell	thin mark operator 
 rust/crates/query-operators/src/mark.rs	select_key_source	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	settled	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	value	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
+rust/crates/query-operators/src/materialized.rs	cancelled	shell	Constructs the fixed QUERY_CANCELLED anomaly for the replay state
 rust/crates/query-operators/src/materialized.rs	new	shell	opens the spilled file for reading
 rust/crates/query-operators/src/reduction.rs	add	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query-operators/src/reduction.rs	add_decimal	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
@@ -20863,6 +20873,7 @@ rust/crates/query-operators/src/window.rs	tell_reuse	shell	sets one counter wher
 rust/crates/query-operators/src/window.rs	validate	shell	passes the keys to validate_distinct_types
 rust/crates/query-operators/src/window.rs	window_size	shell	names the refusal of an inventory that is too large
 rust/crates/query-operators/src/window.rs	with_input_order	shell	binds the partition column and opens the sort unless the input keeps its order
+rust/crates/query-operators/src/window/order.rs	from_plan	shell	Reserves the size decided by window_step::order_storage and keeps the planner keys with their reservation
 rust/crates/query-operators/src/window/top_k.rs	cmp	shell	Delegates to the stored candidate order without comparing the batch payload
 rust/crates/query-operators/src/window/top_k.rs	eq	shell	Delegates to the stored candidate order without comparing the batch payload
 rust/crates/query-operators/src/window/top_k.rs	from_plan	shell	Copies the planned count and order only when window_step::admits_heap accepts the runtime bounds
