@@ -322,8 +322,11 @@ impl Retention {
     }
 
     pub(super) fn same_register(&self, next: &Self) -> bool {
-        Arc::ptr_eq(&self.holds.0, &next.holds.0) && Arc::ptr_eq(&self.done.0, &next.done.0)
-            && Arc::ptr_eq(&self.refused.0, &next.refused.0) && self.closed == next.closed
+        retention_step::shared_pin_maps(
+            Arc::ptr_eq(&self.holds.0, &next.holds.0),
+            Arc::ptr_eq(&self.done.0, &next.done.0),
+            Arc::ptr_eq(&self.refused.0, &next.refused.0),
+        ) && self.closed == next.closed
     }
 
     pub(super) fn install_witness(&mut self, time: Timestamp) {
@@ -737,12 +740,15 @@ impl MemoryDatabase {
     ) -> Result<Option<Vec<u8>>> {
         if self.retention.armed.is_empty() { return Ok(None); }
         let request = Self::settling_request(principal, retry_key);
-        if !self.retention.armed.contains_key(&request) || proposal.retention.armed.contains_key(&request) { return Ok(None); }
-        if self.id != proposal.id || self.head != proposal.head || self.state.ancestry != proposal.state.ancestry {
-            return Err(super::snapshot::invalid());
+        match retention_step::refused_pin_record(
+            self.retention.armed.contains_key(&request), proposal.retention.armed.contains_key(&request),
+            self.id == proposal.id, self.head, proposal.head, self.state.ancestry == proposal.state.ancestry,
+        ) {
+            retention_step::RefusedPins::Unchanged => Ok(None),
+            retention_step::RefusedPins::Invalid => Err(super::snapshot::invalid()),
+            // A different in-place edit may share the same head and ancestry.
+            retention_step::RefusedPins::Capture => proposal.journal_register(self.register_basis()?),
         }
-        // Capture the exact post-image. Another in-place edit can have the same head and ancestry.
-        proposal.journal_register(self.register_basis()?)
     }
 
     /// Settles the pins armed on the submission from its receipt (`rtdb_history::history_pin::settle_pin`).

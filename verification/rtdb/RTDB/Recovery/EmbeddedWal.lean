@@ -84,6 +84,20 @@ def controlHeader (action kind : UInt8) (sameParent sameWitness : Bool) : Prop :
 def registerBasis (sameDatabase sameWitness : Bool) (prior current : Nat) : Prop :=
   sameDatabase = true ∧ sameWitness = true ∧ prior = current
 
+/-- Capturing a refused request's pin image requires its removal on the original head. -/
+def refusedPinImage (armed remains sameDatabase : Bool) (head proposed : Nat)
+    (sameParent : Bool) : Prop :=
+  armed = true ∧ remains = false ∧ sameDatabase = true ∧ head = proposed ∧ sameParent = true
+
+theorem refusal_capture_once {armed remains sameDatabase sameParent : Bool} {head proposed : Nat}
+    (captured : refusedPinImage armed remains sameDatabase head proposed sameParent) :
+    head = proposed ∧ ∀ next, ¬ refusedPinImage remains next sameDatabase head proposed sameParent := by
+  obtain ⟨_, gone, _, fixed, _⟩ := captured
+  refine ⟨fixed, ?_⟩
+  simp [refusedPinImage, gone]
+
+#print axioms refusal_capture_once
+
 def advancedEntry (expectedParent : Bool) (time : Option Int) : Option Int :=
   if expectedParent then time else none
 

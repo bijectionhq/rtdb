@@ -4433,8 +4433,8 @@ rust/crates/typed-memory/src/memory/predecessor_step.rs	rust/crates/typed-memory
 rust/crates/typed-memory/src/memory/purge.rs	rust/crates/typed-memory	kernel+test	122	0	0	5	0	4	0	111	1	1	0	0	-
 rust/crates/typed-memory/src/memory/purge_step.rs	rust/crates/typed-memory	kernel	26	18	8	0	0	0	0	0	0	0	26	0	w24_c01_steps;w9_typed_mem_steps
 rust/crates/typed-memory/src/memory/reads.rs	rust/crates/typed-memory	kernel	10	0	0	0	0	3	0	7	0	0	0	0	-
-rust/crates/typed-memory/src/memory/retention.rs	rust/crates/typed-memory	kernel+test	84	0	0	13	0	4	0	63	2	2	0	0	-
-rust/crates/typed-memory/src/memory/retention_step.rs	rust/crates/typed-memory	kernel+test	29	16	7	0	0	0	0	0	2	4	23	0	w7_typed_mem_steps
+rust/crates/typed-memory/src/memory/retention.rs	rust/crates/typed-memory	kernel+test	84	0	0	13	0	0	0	67	2	2	0	0	-
+rust/crates/typed-memory/src/memory/retention_step.rs	rust/crates/typed-memory	kernel+test	33	17	8	0	0	0	0	0	3	5	25	0	w7_typed_mem_steps
 rust/crates/typed-memory/src/memory/snapshot.rs	rust/crates/typed-memory	kernel	63	0	0	3	0	6	0	53	0	1	0	0	-
 rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs	rust/crates/typed-memory	kernel+test	29	23	0	0	0	0	0	0	3	3	23	0	w15_c09_steps
 rust/crates/typed-memory/src/memory/source.rs	rust/crates/typed-memory	kernel+test	35	0	0	3	0	1	1	29	1	0	0	0	-

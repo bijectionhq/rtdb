@@ -24,6 +24,8 @@
     {
       "paths": ["rust/crates/typed-memory/src/memory/retention.rs"],
       "require": {
+        "stationary pin settlement captures the proposal against the original register": "let request = Self::settling_request\\(principal, retry_key\\);\\s*match retention_step::refused_pin_record\\(\\s*self\\.retention\\.armed\\.contains_key\\(&request\\), proposal\\.retention\\.armed\\.contains_key\\(&request\\),\\s*self\\.id == proposal\\.id, self\\.head, proposal\\.head, self\\.state\\.ancestry == proposal\\.state\\.ancestry,\\s*\\) \\{\\s*retention_step::RefusedPins::Unchanged => Ok\\(None\\),\\s*retention_step::RefusedPins::Invalid => Err\\(super::snapshot::invalid\\(\\)\\),\\s*(?://[^\\n]*\\s*)?retention_step::RefusedPins::Capture => proposal\\.journal_register\\(self\\.register_basis\\(\\)\\?\\),",
+        "register reuse compares all three shared maps and the closed names": "retention_step::shared_pin_maps\\(\\s*Arc::ptr_eq\\(&self\\.holds\\.0, &next\\.holds\\.0\\),\\s*Arc::ptr_eq\\(&self\\.done\\.0, &next\\.done\\.0\\),\\s*Arc::ptr_eq\\(&self\\.refused\\.0, &next\\.refused\\.0\\),\\s*\\) && self\\.closed == next\\.closed",
         "embedded feed refuses through the same close register": "if self\\.retention\\.closed\\.rejects\\(&name, request\\.until, self\\.retention\\.lapse_bound\\(\\)\\) \\{\\s+return Err\\(closed_refusal\\(&name\\)\\);"
       }
     },

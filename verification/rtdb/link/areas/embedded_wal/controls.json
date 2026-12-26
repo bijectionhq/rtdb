@@ -1,5 +1,12 @@
 [
   {
+    "name": "pin_refusal_crosses_databases",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "armed && !remains && same_database && head == proposed && same_parent",
+    "replace": "armed && !remains && head == proposed && same_parent",
+    "theorem": "link_refused_pin_image"
+  },
+  {
     "name": "birth_forced_above_parent",
     "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "find": "Some(latest) => latest <= stamp",

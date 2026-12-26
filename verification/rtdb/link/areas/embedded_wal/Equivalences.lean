@@ -5,6 +5,13 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_refused_pin_image (armed remains sameDatabase : Bool) (head proposed : Nat) (sameParent : Bool) :
+    refused_pin_image armed remains sameDatabase head proposed sameParent ↔
+      EmbeddedWal.refusedPinImage armed remains sameDatabase head proposed sameParent := by
+  cases remains <;> simp [refused_pin_image, EmbeddedWal.refusedPinImage, and_assoc]
+
+#print axioms link_refused_pin_image
+
 theorem link_child_stamp_spec (inherited parent : Option Int) (stamp : Int) :
     child_stamp_spec inherited parent stamp ↔ EmbeddedWal.childStamp inherited parent stamp := by
   cases inherited <;> cases parent <;>

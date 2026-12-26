@@ -358,6 +358,57 @@ pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -
     settles_on_refusal && request_refused
 }
 
+/// A changed hold, completion or refusal root requires a clock register image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (holds && done && refused),
+))]
+pub(super) fn shared_pin_maps(holds: bool, done: bool, refused: bool) -> bool {
+    refused && done && holds
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RefusedPins { Unchanged, Invalid, Capture }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.refusedPinImage
+pub(super) open spec fn refused_pin_image(
+    armed: bool, remains: bool, same_database: bool, head: u64, proposed: u64, same_parent: bool,
+) -> bool {
+    armed && !remains && same_database && head == proposed && same_parent
+}
+}
+
+/// Only a removal from the original stationary proposal can settle this request.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Unchanged) == (!armed || remains),
+    (out is Invalid) == (armed && !remains && (!same_database || head != proposed || !same_parent)),
+    (out is Capture) == refused_pin_image(armed, remains, same_database, head, proposed, same_parent),
+))]
+pub(super) fn refused_pin_record(
+    armed: bool, remains: bool, same_database: bool, head: u64, proposed: u64, same_parent: bool,
+) -> RefusedPins {
+    if !armed || remains { RefusedPins::Unchanged }
+    else if !same_database || head != proposed || !same_parent { RefusedPins::Invalid }
+    else { RefusedPins::Capture }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_pin_refusal_captures_only_the_original_stationary_register() {
+    use RefusedPins::*;
+    assert!(matches!(refused_pin_record(false, false, false, 1, 2, false), Unchanged));
+    assert!(matches!(refused_pin_record(true, true, true, 1, 1, true), Unchanged));
+    assert!(matches!(refused_pin_record(true, false, false, 1, 1, true), Invalid));
+    assert!(matches!(refused_pin_record(true, false, true, 1, 2, true), Invalid));
+    assert!(matches!(refused_pin_record(true, false, true, 1, 1, false), Invalid));
+    assert!(matches!(refused_pin_record(true, false, true, u64::MAX, u64::MAX, true), Capture));
+    assert!(shared_pin_maps(true, true, true));
+    assert!(!shared_pin_maps(true, true, false));
+    assert!(!shared_pin_maps(true, false, true));
+    assert!(!shared_pin_maps(false, true, true));
+}
+
 /// Checks whether a requested reclaim floor lies at or below `head`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> requested <= head,

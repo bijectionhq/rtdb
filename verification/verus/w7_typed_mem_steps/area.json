@@ -97,6 +97,9 @@
     "proof::retention_step::release_pin_action": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::pin_feed_refused_check": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::reclaim_requested_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::shared_pin_maps": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::refused_pin_record": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::laws::definite_refusal_captures_once": "verification/verus/w7_typed_mem_steps/laws.rs",
     "proof::retention_step::snapshot_pin_in_bounds": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::tells_no_more_reaction": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::first_told_version": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -126,6 +129,21 @@
     "proof::decided_step::should_apply_reactions": "rust/crates/typed-memory/src/memory/decided_step.rs"
   },
   "controls": {
+    "capture_despite_forked_ancestry": {
+      "defect": "A proposal that lost its parent may capture a pin settlement.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "head != proposed || !same_parent { RefusedPins::Invalid }", "replace": "head != proposed { RefusedPins::Invalid }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "function": "refused_pin_record", "category": "postcondition not satisfied"}]
+    },
+    "clock_loses_refusals": {
+      "defect": "A changed refusal map can be elided from the clock record.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "refused && done && holds", "replace": "done && holds"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "function": "shared_pin_maps", "category": "postcondition not satisfied"}]
+    },
+    "deferred_attempt_settles": {
+      "defect": "A deferral can be mistaken for a definite pin refusal.",
+      "mutate": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "find": "pin_settlement_outcome(false, false, deferred, unknown)", "replace": "pin_settlement_outcome(false, false, false, unknown)"}],
+      "expect": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "function": "definite_refusal_captures_once", "category": "assertion failed"}]
+    },
     "child_loses_parent_order": {
       "defect": "A branch at an old cut ignores its parent's later causal stamp.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "Some(next) => Some(later_time(parent, next)),", "replace": "Some(next) => Some(next),"}],

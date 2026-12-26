@@ -102798,6 +102798,8 @@
         "rtdb_typed_memory::memory::retention_step::observed_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::pin_feed_refused_check": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::reclaim_requested_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::refused_pin_record": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::shared_pin_maps": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::release_pin_action": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::retained_floor_step": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::sealed_bounds_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -104222,6 +104224,18 @@
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "find": "Some(start) => stamp >= start",
           "replace": "Some(start) => stamp > start"
+        },
+        "pin_refusal_moves_head": {
+          "function": "rtdb_typed_memory::memory::retention_step::refused_pin_record",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "!same_database || head != proposed || !same_parent { RefusedPins::Invalid }",
+          "replace": "!same_database || !same_parent { RefusedPins::Invalid }"
+        },
+        "clock_omits_changed_completions": {
+          "function": "rtdb_typed_memory::memory::retention_step::shared_pin_maps",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "refused && done && holds",
+          "replace": "refused && holds"
         },
         "child_skips_parent_stamp": {
           "function": "rtdb_typed_memory::memory::retention_step::child_stamp",

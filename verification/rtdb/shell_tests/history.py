@@ -10,6 +10,19 @@ from shell_tests.base import ShellCase
 
 
 class HistoryShellTests(ShellCase):
+    def test_refused_pins_keep_the_original_register_and_exact_post_image(self):
+        record = "stationary pin settlement captures the proposal against the original register"
+        reuse = "register reuse compares all three shared maps and the closed names"
+        for law, original, mutant in (
+            (record, "proposal.retention.armed.contains_key(&request)", "false"),
+            (record, "self.head, proposal.head, self.state.ancestry", "self.head, self.head, self.state.ancestry"),
+            (record, "proposal.journal_register(self.register_basis()?)", "self.journal_register(self.register_basis()?)"),
+            (record, "proposal.journal_register(self.register_basis()?)", "proposal.journal_register(proposal.register_basis()?)"),
+            (reuse, "Arc::ptr_eq(&self.refused.0, &next.refused.0)", "true"),
+            (reuse, " && self.closed == next.closed", ""),
+        ):
+            self.check_rejected_replacements("pin-floor", law, original, (mutant,))
+
     def test_retirement_keeps_each_cursor_once_under_the_recorded_policy(self):
         cursor = "retirement source uniqueness uses both cursor coordinates and the previous hash"
         policy = "retirement readback pairs both policy fields and validates every lane"

@@ -17,6 +17,22 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The request was armed and no submission was decided.
+/// Only a definite refusal removes its arming on this proposal.
+fn definite_refusal_captures_once(deferred: bool, unknown: bool, head: u64) {
+    let action = submissions_step::pin_settlement_outcome(false, false, deferred, unknown);
+    let remains = match action {
+        submissions_step::PinSettlementAction::NoOp => true,
+        submissions_step::PinSettlementAction::RefuseRequest => false,
+        submissions_step::PinSettlementAction::SettlePrimary |
+        submissions_step::PinSettlementAction::SettleNonPrimary => { assert(false); false },
+    };
+    let record = retention_step::refused_pin_record(true, remains, true, head, head, true);
+    assert((record is Capture) == (!deferred && !unknown));
+    let retry = retention_step::refused_pin_record(remains, remains, true, head, head, true);
+    assert(retry is Unchanged);
+}
+
 fn birth_covers_both_clocks(held: i64, parent: Option<i64>) {
     let child = retention_step::child_stamp(Some(held), parent);
     let first = retention_step::extend_family_order(parent, child);
