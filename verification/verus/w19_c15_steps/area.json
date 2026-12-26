@@ -28,6 +28,8 @@
     "proof::write_step::next_offset": "rust/crates/format/src/parquet/write_step.rs",
     "proof::write_step::flush_due": "rust/crates/format/src/parquet/write_step.rs",
     "proof::write_step::remaining_rows": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::batches_step::set_selection": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::set_progress": "rust/crates/query-operators/src/batches_step.rs",
     "proof::batches_step::unnest_input": "rust/crates/query-operators/src/batches_step.rs",
     "proof::batches_step::child_span": "rust/crates/query-operators/src/batches_step.rs",
     "proof::batches_step::expansion": "rust/crates/query-operators/src/batches_step.rs",
@@ -87,6 +89,16 @@
     "proof::laws::an_issuer_is_reported_at_most_once": "verification/verus/w19_c15_steps/laws.rs"
   },
   "controls": {
+    "set_all_drops_repeats": {
+      "defect": "The ALL path visits only the first copy and leaves the build side unconsumed.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"if all { every(state, true) } else { first(state, false) }","replace":"if all { first(state, false) } else { every(state, true) }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"set_selection","category":"postcondition not satisfied"}]
+    },
+    "set_drops_output": {
+      "defect": "A run advances without returning the selected page.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"    (next, page)","replace":"    (next, None)"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"set_progress","category":"postcondition not satisfied"}]
+    },
     "unnest_loses_column_position": {
       "defect": "A bound list always reads the first input column.",
       "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"Some(at) => UnnestInput::Column(at),\n        None if list","replace":"Some(at) => UnnestInput::Column(0),\n        None if list"}],

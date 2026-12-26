@@ -126,6 +126,67 @@ pub(crate) fn side_budget(limit: usize) -> usize {
     limit / 2
 }
 
+/// An active run owns the two key indices. Its continuation exists only on disk.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum SetState<I, R, P> {
+    Inputs(I),
+    Run { run: R, remaining: Option<P> },
+    Partitions(P),
+    Done,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 == page,
+    out.0 is Run <==> page is Some,
+    out.0 is Done <==> page is None && remaining is None,
+    out.0 is Partitions <==> page is None && remaining is Some,
+    out.0 matches SetState::Run { run: active, remaining: rest } ==> active == run && rest == remaining,
+    out.0 matches SetState::Partitions(parts) ==> remaining == Some(parts),
+))]
+pub(crate) fn set_progress<I, R, P, T>(
+    run: R, remaining: Option<P>, page: Option<T>,
+) -> (SetState<I, R, P>, Option<T>) {
+    let next = match page {
+        Some(_) => SetState::Run { run, remaining },
+        None => match remaining {
+            Some(parts) => SetState::Partitions(parts),
+            None => SetState::Done,
+        },
+    };
+    (next, page)
+}
+
+/// Only ALL consumes a right occurrence, and only ALL visits repeated left occurrences.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        call_requires(every, (state, true)),
+        call_requires(first, (state, false)),
+    ensures
+        all ==> call_ensures(every, (state, true), out),
+        !all ==> call_ensures(first, (state, false), out),
+))]
+pub(crate) fn set_selection<S, T, A: FnOnce(S, bool) -> T, D: FnOnce(S, bool) -> T>(
+    all: bool, state: S, every: A, first: D,
+) -> T {
+    if all { every(state, true) } else { first(state, false) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn set_runs_keep_their_indices_until_exhausted() {
+    use SetState::{Done, Partitions, Run};
+    let step = set_progress::<(), u8, u8, u8>;
+    assert_eq!(step(7, None, Some(9)), (Run { run: 7, remaining: None }, Some(9)));
+    assert_eq!(step(7, Some(8), Some(9)), (Run { run: 7, remaining: Some(8) }, Some(9)));
+    assert_eq!(step(7, Some(8), None), (Partitions(8), None));
+    assert_eq!(step(7, None, None), (Done, None));
+    let every = |n, consume| (n, consume);
+    let first = |_, consume| (1, consume);
+    assert_eq!(set_selection(true, 3, every, first), (3, true));
+    assert_eq!(set_selection(false, 3, every, first), (1, false));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if size as int + 512 <= usize::MAX { Some((size + 512) as usize) } else { None },
 ))]

@@ -194,12 +194,7 @@ fn validate_set_types(runtime: &EmittedRelation) -> Result<()> {
     Ok(())
 }
 
-enum SetState {
-    Inputs([BoxBatchCursor; 2]),
-    Memory(SetRun),
-    Disk { partitions: HashPartitions<2>, current: Option<SetRun> },
-    Done,
-}
+type SetState = batches_step::SetState<[BoxBatchCursor; 2], SetRun, HashPartitions<2>>;
 
 struct SetRun {
     left: BoxBatchCursor,
@@ -249,7 +244,8 @@ impl BatchSet {
         let left = hash_spill::buffer(left, &left_layout, side, work, &self.spill).await?;
         let (left, right) = match (left, right) {
             (BufferedInput::Memory(left), BufferedInput::Memory(right)) => {
-                return self.build([left.open(), right.open()]).await.map(SetState::Memory);
+                let run = self.build([left.open(), right.open()]).await?;
+                return Ok(SetState::Run { run, remaining: None });
             }
             inputs => inputs,
         };
@@ -267,7 +263,7 @@ impl BatchSet {
         let left = partition(left, left_layout.clone()).await?;
         let right = partition(right, right_layout.clone()).await?;
         let partitions = HashPartitions::new([left, right], [left_layout, right_layout], self.spill.clone(), limit, work.memory())?;
-        Ok(SetState::Disk { partitions, current: None })
+        Ok(SetState::Partitions(partitions))
     }
 
     async fn next(&mut self, run: &mut SetRun) -> Result<Option<ColumnBatch>> {
@@ -278,17 +274,23 @@ impl BatchSet {
             validate_set_types(&self.runtime)?;
             let selection = PredicateSelection::build(batch.len, memory, |bits| {
                 let intersect = self.operator == SetOperator::Intersect;
-                if self.all {
-                    for row in 0..batch.len {
-                        context.check_cancelled_at(row)?;
-                        bits.append(join_sides::keeps_member(intersect, run.built.matches(&batch, row, self.shape[0], true, context)?));
-                    }
-                    Ok(())
-                } else {
-                    run.seen.distinct(&batch, self.shape[0], bits, context, self.runtime.child(0)?.schema(), |hash, key| {
-                        Ok(join_sides::keeps_member(intersect, run.built.matches_key(hash, key, false, context)?))
-                    })
-                }
+                let shape = self.shape[0];
+                batches_step::set_selection(self.all, (&mut *run, bits),
+                    |(run, bits), consume| {
+                        rtdb_value::walks::each(&mut (&mut run.built, bits), 0..batch.len, |(built, bits), row| {
+                            context.check_cancelled_at(row)?;
+                            let matched = built.matches(&batch, row, shape, consume, context)?;
+                            bits.append(join_sides::keeps_member(intersect, matched));
+                            Ok(())
+                        })
+                    },
+                    |(run, bits), consume| {
+                        run.seen.distinct(&batch, shape, bits, context, self.runtime.child(0)?.schema(), |hash, key| {
+                            let matched = run.built.matches_key(hash, key, consume, context)?;
+                            Ok(join_sides::keeps_member(intersect, matched))
+                        })
+                    },
+                )
             })?;
             if !selection.is_empty() { return batch.select_predicate(&selection, memory).map(Some); }
         }
@@ -303,24 +305,18 @@ impl BatchCursor for BatchSet {
         loop {
             match state {
                 SetState::Inputs(inputs) => state = self.prepare(inputs).await?,
-                SetState::Memory(mut run) => {
-                    let batch = self.next(&mut run).await?;
-                    if batch.is_some() { self.state = SetState::Memory(run); }
-                    return Ok(batch);
-                }
-                SetState::Disk { mut partitions, current } => {
-                    let mut run = match current {
-                        Some(run) => run,
-                        None => {
-                            let Some(inputs) = partitions.next(self.context.as_ref()).await? else { return Ok(None); };
-                            self.build(inputs).await?
-                        }
-                    };
-                    if let Some(batch) = self.next(&mut run).await? {
-                        self.state = SetState::Disk { partitions, current: Some(run) };
-                        return Ok(Some(batch));
+                SetState::Run { mut run, remaining } => {
+                    let page = self.next(&mut run).await?;
+                    let (next, page) = batches_step::set_progress(run, remaining, page);
+                    if page.is_some() {
+                        self.state = next;
+                        return Ok(page);
                     }
-                    state = SetState::Disk { partitions, current: None };
+                    state = next;
+                }
+                SetState::Partitions(mut partitions) => {
+                    let Some(inputs) = partitions.next(self.context.as_ref()).await? else { return Ok(None); };
+                    state = SetState::Run { run: self.build(inputs).await?, remaining: Some(partitions) };
                 }
                 SetState::Done => return Ok(None),
             }
