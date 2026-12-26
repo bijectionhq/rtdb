@@ -133,6 +133,15 @@ theorem selected_expiry_never_skips (place id : Nat) :
     (expiryEntry (some true) place id = .malformed ↔ ¬ expiryAddress place id) := by
   by_cases fits : place ≤ 65535 ∧ 0 < id <;> simp [expiryEntry, expiryAddress, fits]
 
+theorem expiry_skips_only_unselected_rows (admitted : Option Bool) (place id : Nat) :
+    expiryEntry admitted place id = .skip ↔ ¬ expirySelected admitted := by
+  cases admitted with
+  | none => simp [expiryEntry, expirySelected]
+  | some present =>
+    cases present with
+    | false => simp [expiryEntry, expirySelected]
+    | true => simp [expirySelected, (selected_expiry_never_skips place id).1]
+
 theorem splitting_a_window_keeps_every_expiry {basis middle last expiry : Int}
     (ordered : basis ≤ middle) (bounded : middle ≤ last) :
     expired expiry basis (some last) ↔

@@ -2280,6 +2280,12 @@ class TransactionShellTests(ShellCase):
              "*table == receipts, posts_units(table)", "true, posts_units(table)"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
              "effects.iter().all(is_posted)", "effects.iter().any(is_posted)"),
+            ("the marker check uses the exact schema and table bytes",
+             "marker_step::is_marker(table.schema.as_bytes(), table.table.as_bytes())", 'marker_step::is_marker(b"xt", table.table.as_bytes())'),
+            ("the marker row names the digest of the supplied unit",
+             "EntityId::Binary(UnitDigest::of(unit).0.to_vec())", "EntityId::Binary(unit.to_vec())"),
+            ("recorded row units come from the supplied attachment cell",
+             "marker_step::listed_units(attached(units, <[u8]>::to_vec))", "marker_step::listed_units(None)"),
             ("untyped authoring preserves unreadable attachment evidence",
              "attached(units, |_| ()).map(|listed| listed.len())", "Some(attached(units, |_| ()).unwrap_or_default().len())"),
         ):

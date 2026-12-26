@@ -4177,7 +4177,8 @@ rust/crates/tx/src/claim_step.rs	rust/crates/tx	kernel+test	13	3	7	0	0	0	0	0	2	1
 rust/crates/tx/src/decide.rs	rust/crates/tx	kernel+test	34	0	0	7	0	1	0	8	16	2	0	0	-
 rust/crates/tx/src/decide_step.rs	rust/crates/tx	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w22_c12_steps
 rust/crates/tx/src/ended_label_step.rs	rust/crates/tx	kernel+test	10	0	3	0	0	0	0	0	4	3	3	0	-
-rust/crates/tx/src/erased_units.rs	rust/crates/tx	kernel+test	14	0	0	0	0	3	0	2	9	0	0	0	-
+rust/crates/tx/src/erased_units.rs	rust/crates/tx	kernel+test	15	0	0	1	0	0	0	4	10	0	0	0	-
+rust/crates/tx/src/erased_units/marker_step.rs	rust/crates/tx	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	w26_c10_steps
 rust/crates/tx/src/erased_units/posting.rs	rust/crates/tx	kernel+test	4	0	3	0	0	0	0	0	1	0	3	0	-
 rust/crates/tx/src/errors.rs	rust/crates/tx	kernel	4	0	0	0	0	1	0	3	0	0	0	0	-
 rust/crates/tx/src/family.rs	rust/crates/tx	kernel+test	38	0	0	0	0	2	0	33	3	0	0	0	-

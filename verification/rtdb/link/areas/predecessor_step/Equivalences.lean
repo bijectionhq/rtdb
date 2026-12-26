@@ -99,6 +99,7 @@ theorem link_decision (admitted : Option Bool) (place id : Nat) :
 #print axioms link_addressable
 #print axioms link_decision
 #print axioms Predecessor.selected_expiry_never_skips
+#print axioms Predecessor.expiry_skips_only_unselected_rows
 
 def editOf : Predecessor.Edit → EditAt
   | .before => .Before

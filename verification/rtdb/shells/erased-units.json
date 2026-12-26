@@ -515,6 +515,9 @@
         "rust/crates/tx/src/erased_units.rs"
       ],
       "require": {
+        "the marker check uses the exact schema and table bytes": "fn is_marker_table\\(table: &TableRef\\) -> bool \\{\\s*marker_step::is_marker\\(table\\.schema\\.as_bytes\\(\\), table\\.table\\.as_bytes\\(\\)\\)\\s*\\}",
+        "the marker row names the digest of the supplied unit": "fn marker_id\\(unit: &\\[u8\\]\\) -> EntityId \\{\\s*EntityId::Binary\\(UnitDigest::of\\(unit\\)\\.0\\.to_vec\\(\\)\\)\\s*\\}",
+        "recorded row units come from the supplied attachment cell": "fn row_units\\(units: Option<&Value>\\) -> Vec<Vec<u8>> \\{\\s*marker_step::listed_units\\(attached\\(units, <\\[u8\\]>::to_vec\\)\\)\\s*\\}",
         "untyped authoring preserves unreadable attachment evidence": "fn names_no_unit\\(units: Option<&Value>\\) -> bool \\{\\s*posting::no_units\\(attached\\(units, \\|_\\| \\(\\)\\)\\.map\\(\\|listed\\| listed\\.len\\(\\)\\)\\)\\s*\\}"
       }
     }
