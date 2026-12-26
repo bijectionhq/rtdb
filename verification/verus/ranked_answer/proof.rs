@@ -5,6 +5,9 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/typed/src/maintained/ranked_answer/layout_step.rs"]
 mod layout_step;
 
+#[path = "../../../rust/crates/text/src/score/counts.rs"]
+mod counts;
+
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
 
@@ -35,7 +38,7 @@ mod maintained {
     }
     pub mod text_top_k {
         pub enum TextCorpusMode { Exact, PublishedEpoch }
-        pub struct TextStatistics { pub documents: i128, pub length: i128, pub frequencies: Vec<i128> }
+        pub use crate::counts::TextStatistics;
     }
     pub mod fused_top_k {
         pub struct FusedTopEntry<R> {

@@ -15,10 +15,38 @@
     "proof::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::around": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::contains": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextStatistics::valid": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::centered_on": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::admits_counts": "rust/crates/text/src/score/counts.rs",
     "proof::counts::valid_counts": "rust/crates/text/src/score/counts.rs",
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "the_wrong_total_is_validated": {
+      "defect": "The check swaps document count and total length when validating term frequencies.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs", "find":"valid_counts(self.documents, self.length, &self.frequencies)", "replace":"valid_counts(self.length, self.documents, &self.frequencies)"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs", "function":"valid", "category":"postcondition not satisfied"}]
+    },
+    "a_band_uses_the_wrong_axis": {
+      "defect": "The length band is centered on the corpus document count.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs", "find":"let length = CountBand::around(center.length, divisor);", "replace":"let length = CountBand::around(center.documents, divisor);"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs", "function":"centered_on", "category":"postcondition not satisfied"}]
+    },
+    "every_term_uses_the_first_band": {
+      "defect": "The first frequency determines the drift allowed for every query term.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs", "find":"CountBand::around(center.frequencies[at], divisor)", "replace":"CountBand::around(center.frequencies[0], divisor)"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs", "function":"centered_on", "category":"invariant not satisfied at end of loop body"}]
+    },
+    "a_witness_for_another_query_is_admitted": {
+      "defect": "Consistent counts and bands can bypass the term count of the original read.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs", "find":"now.frequencies.len() == terms && self.documents.contains(now.documents)", "replace":"self.documents.contains(now.documents)"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs", "function":"admits_counts", "category":"postcondition not satisfied"}]
+    },
+    "invalid_counts_hide_inside_wide_bands": {
+      "defect": "A term in more documents than the corpus contains is admitted.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs", "find":"now.valid() && now.frequencies.len()", "replace":"now.frequencies.len()"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs", "function":"admits_counts", "category":"postcondition not satisfied"}]
+    },
     "a_zero_length_center_is_accepted": {
       "defect": "An empty corpus length can be used as the average denominator in normalization.",
       "mutate": [

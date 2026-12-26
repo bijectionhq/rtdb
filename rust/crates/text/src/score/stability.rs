@@ -7,7 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::counts::{CountBand, can_center, valid_counts, within_bands};
+pub use super::counts::TextStatistics;
+use super::counts::{CountBand, TextBounds, can_center};
+#[cfg(test)]
+use super::counts::{valid_counts, within_bands};
 use super::weights::{contribution, idf};
 
 /// By how much, relative to itself, a computed logarithm is widened. `libm::log` errs by less than one unit in the last
@@ -19,19 +22,7 @@ use super::weights::{contribution, idf};
 /// runs the same operations. The manifest pins the release: a new one needs this bound checked again.
 const LOG_SLACK: f64 = 4.0 * f64::EPSILON;
 
-/// Corpus totals for scoring or an exact stability witness, with frequencies in the read's term order.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TextStatistics {
-    pub documents: i128,
-    pub length: i128,
-    pub frequencies: Vec<i128>,
-}
-
 impl TextStatistics {
-    fn valid(&self) -> bool {
-        valid_counts(self.documents, self.length, &self.frequencies)
-    }
-
     pub fn average(&self) -> f64 {
         if self.documents == 0 { 0.0 } else { self.length as f64 / self.documents as f64 }
     }
@@ -62,13 +53,6 @@ pub struct TextStability {
     bounds: Option<TextBounds>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct TextBounds {
-    documents: CountBand,
-    length: CountBand,
-    frequencies: Vec<CountBand>,
-}
-
 impl TextStability {
     /// `candidates` holds the retained prefix first, in current rank order, then every outsider in any order.
     /// Equal scoring inputs preserve their tie order across the box. A prefix member and a distinct
@@ -80,7 +64,7 @@ impl TextStability {
             Some(TextBounds { documents: all, length: all, frequencies: vec![all; center.frequencies.len()] })
         } else if can_center(center.documents, center.length, &center.frequencies) {
             [64, 128, 256, 512, 1024, 2048, 4096].into_iter()
-                .map(|divisor| TextBounds::around(&center, divisor))
+                .map(|divisor| TextBounds::centered_on(&center, divisor))
                 .find(|bounds| bounds.proves_order(candidates, prefix))
         } else {
             None
@@ -93,23 +77,15 @@ impl TextStability {
     /// The scorer reads the document count, each frequency and the rounded average, and each is compared as the scorer reads
     /// it.
     pub fn contains(&self, now: &TextStatistics) -> bool {
-        now.valid() && now.frequencies.len() == self.center.frequencies.len() && match &self.bounds {
-            None => self.center == *now,
-            Some(bounds) => bounds.documents.contains(now.documents)
-                && bounds.average().contains(&now.average())
-                && within_bands(&now.frequencies, &bounds.frequencies),
+        match &self.bounds {
+            None => now.valid() && self.center == *now,
+            Some(bounds) => bounds.admits_counts(now, self.center.frequencies.len())
+                && bounds.average().contains(&now.average()),
         }
     }
 }
 
 impl TextBounds {
-    fn around(center: &TextStatistics, divisor: i128) -> Self {
-        let documents = CountBand::around(center.documents, divisor);
-        let length = CountBand::around(center.length, divisor);
-        let frequencies = center.frequencies.iter().map(|&frequency| CountBand::around(frequency, divisor)).collect();
-        Self { documents, length, frequencies }
-    }
-
     fn average(&self) -> std::ops::RangeInclusive<f64> {
         self.length.min as f64 / self.documents.max as f64
             ..=self.length.max as f64 / self.documents.min.max(1) as f64
@@ -185,9 +161,29 @@ mod tests {
     }
 
     #[test]
+    fn integer_witnesses_preserve_term_order_and_refuse_invalid_corpora() {
+        let center = TextStatistics { documents: 200, length: 10_000, frequencies: vec![0, 64, 200] };
+        let bounds = TextBounds::centered_on(&center, 64);
+        assert_eq!(bounds.documents, CountBand { min: 197, max: 203 });
+        assert_eq!(bounds.length, CountBand { min: 9844, max: 10156 });
+        assert_eq!(bounds.frequencies, vec![
+            CountBand { min: 0, max: 1 }, CountBand { min: 63, max: 65 }, CountBand { min: 197, max: 203 },
+        ]);
+        assert!(bounds.admits_counts(&center, 3));
+        assert!(!bounds.admits_counts(&center, 2));
+        assert!(!bounds.admits_counts(&TextStatistics { documents: 199, ..center.clone() }, 3));
+        assert!(!bounds.admits_counts(&TextStatistics { documents: 204, ..center.clone() }, 3));
+        assert!(!bounds.admits_counts(&TextStatistics { frequencies: vec![64, 0, 200], ..center.clone() }, 3));
+        assert!(!bounds.admits_counts(&TextStatistics { length: -1, ..center.clone() }, 3));
+        let exact = TextStability { center: center.clone(), bounds: None };
+        assert!(exact.contains(&center));
+        assert!(!exact.contains(&TextStatistics { length: 10_001, ..center }));
+    }
+
+    #[test]
     fn every_corpus_in_the_box_scores_strictly_inside_the_bounds() {
         let center = TextStatistics { documents: 200, length: 10_000, frequencies: vec![30, 150] };
-        let bounds = TextBounds::around(&center, 64);
+        let bounds = TextBounds::centered_on(&center, 64);
         for frequencies in [vec![(0, 1)], vec![(1, 7)], vec![(0, 3), (1, 20)]] {
             let candidate = TextCandidate { length: 40, frequencies };
             let (lower, upper) = bounds.score(&candidate).unwrap();
@@ -210,7 +206,7 @@ mod tests {
     #[test]
     fn a_stability_witness_with_missing_or_surplus_bands_requires_a_recheck() {
         let center = TextStatistics { documents: 200, length: 10_000, frequencies: vec![30, 150] };
-        let mut bounds = TextBounds::around(&center, 64);
+        let mut bounds = TextBounds::centered_on(&center, 64);
         let admits = |bounds| TextStability { center: center.clone(), bounds: Some(bounds) }.contains(&center);
         assert!(admits(bounds.clone()));
         bounds.frequencies.push(CountBand::around(0, 64));

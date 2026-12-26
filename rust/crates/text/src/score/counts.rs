@@ -5,8 +5,26 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Corpus totals in the read's term order, shared by scoring, ranked snapshots and stability witnesses.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub struct TextStatistics {
+    pub documents: i128,
+    pub length: i128,
+    pub frequencies: Vec<i128>,
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub(super) struct TextBounds {
+    pub(super) documents: CountBand,
+    pub(super) length: CountBand,
+    pub(super) frequencies: Vec<CountBand>,
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub(super) struct CountBand {
     pub(super) min: i128,
     pub(super) max: i128,
@@ -17,16 +35,24 @@ verus! {
 pub(super) open spec fn radius(value: int, divisor: int) -> int {
     if value < 0 || value / divisor < 1 { 1 } else { value / divisor }
 }
+
+pub(super) open spec fn band_at(band: CountBand, value: int, divisor: int) -> bool {
+    let r = radius(value, divisor);
+    &&& band.min == if value < r { 0int } else { value - r }
+    &&& band.max == if value + r > i128::MAX { i128::MAX as int } else { value + r }
 }
 
+pub(super) open spec fn valid(stats: &TextStatistics) -> bool {
+    stats.documents >= 0 && stats.length >= 0 && forall|i: int| 0 <= i < stats.frequencies@.len()
+        ==> 0 <= #[trigger] stats.frequencies@[i] <= stats.documents
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CountBand {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires divisor > 0,
-        ensures ({
-            let r = radius(value as int, divisor as int);
-            &&& out.min == if value < r { 0int } else { value as int - r }
-            &&& out.max == if value as int + r > i128::MAX { i128::MAX as int } else { value as int + r }
-        }),
+        ensures band_at(out, value as int, divisor as int),
     ))]
     pub(super) fn around(value: i128, divisor: i128) -> Self {
         let quotient = if value < 0 {
@@ -119,4 +145,55 @@ pub(super) fn idf_documents(documents: i128, frequency: i128) -> i128 {
 ))]
 pub(super) fn can_center(documents: i128, length: i128, frequencies: &[i128]) -> bool {
     documents > 0 && length > 0 && valid_counts(documents, length, frequencies)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl TextStatistics {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == valid(self)))]
+    pub(super) fn valid(&self) -> bool {
+        valid_counts(self.documents, self.length, &self.frequencies)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl TextBounds {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires divisor > 0,
+        ensures
+            band_at(out.documents, center.documents as int, divisor as int),
+            band_at(out.length, center.length as int, divisor as int),
+            out.frequencies@.len() == center.frequencies@.len(),
+            forall|i: int| 0 <= i < out.frequencies@.len() ==>
+                band_at(#[trigger] out.frequencies@[i], center.frequencies@[i] as int, divisor as int),
+    ))]
+    pub(super) fn centered_on(center: &TextStatistics, divisor: i128) -> Self {
+        let documents = CountBand::around(center.documents, divisor);
+        let length = CountBand::around(center.length, divisor);
+        let mut frequencies = Vec::with_capacity(center.frequencies.len());
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                divisor > 0,
+                frequencies@.len() <= center.frequencies@.len(),
+                forall|i: int| 0 <= i < frequencies@.len() ==>
+                    band_at(#[trigger] frequencies@[i], center.frequencies@[i] as int, divisor as int),
+            decreases center.frequencies@.len() - frequencies@.len(),
+        ))]
+        while frequencies.len() < center.frequencies.len() {
+            let at = frequencies.len();
+            frequencies.push(CountBand::around(center.frequencies[at], divisor));
+        }
+        Self { documents, length, frequencies }
+    }
+
+    /// The integer checks of a live witness. The caller also checks the scorer's rounded average.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (
+        valid(now) && now.frequencies@.len() == terms && self.frequencies@.len() == terms
+        && self.documents.min <= now.documents <= self.documents.max
+        && forall|i: int| 0 <= i < terms ==>
+            self.frequencies@[i].min <= #[trigger] now.frequencies@[i] <= self.frequencies@[i].max
+    )))]
+    pub(super) fn admits_counts(&self, now: &TextStatistics, terms: usize) -> bool {
+        now.valid() && now.frequencies.len() == terms && self.documents.contains(now.documents)
+            && within_bands(&now.frequencies, &self.frequencies)
+    }
 }

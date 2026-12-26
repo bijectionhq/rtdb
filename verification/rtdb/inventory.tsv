@@ -5443,6 +5443,7 @@ rust/crates/text/src/query/expr.rs	text_reach	verus	keep	r-w1-core	How a ranked 
 rust/crates/text/src/query/query_step.rs	w18_c10_steps	verus	keep	r-w1-core	W18-C10: Pure decisions for join-order plans, directory answers, node openings, text phrases, derived codecs and read allocations. (w18_c10_steps)	design	active
 rust/crates/text/src/query/syntax.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	inferred	active
 rust/crates/text/src/query/syntax/syntax_step.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	design	active
+rust/crates/text/src/score/counts.rs	ranked_answer	verus	keep	r-w1-core	Production signed corpus statistics committed by the ranked snapshot (ranked_answer)	design	active
 rust/crates/text/src/score/counts.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
 rust/crates/text/src/score/epoch.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
 rust/crates/text/src/score/stability.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	inferred	active

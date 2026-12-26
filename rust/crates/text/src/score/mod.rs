@@ -6,6 +6,7 @@ use crate::query::Query;
 use self::{stability::TextStatistics, weights::Weights};
 
 #[allow(clippy::indexing_slicing, reason = "The frequency scan checks the slice bound before each read.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counts;
 pub mod epoch;
 pub mod stability;

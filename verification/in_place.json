@@ -60908,6 +60908,15 @@
         "rtdb_text::query::syntax::syntax_step::starts_operand": "rust/crates/text/src/query/syntax/syntax_step.rs",
         "rtdb_text::query::syntax::syntax_step::wildcard_fits": "rust/crates/text/src/query/syntax/syntax_step.rs",
         "rtdb_text::query::syntax::syntax_step::within": "rust/crates/text/src/query/syntax/syntax_step.rs",
+        "rtdb_text::score::counts::CountBand::around": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::CountBand::contains": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextBounds::admits_counts": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextBounds::centered_on": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextStatistics::valid": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::can_center": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::valid_counts": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::within_bands": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::spec::declaration": "rust/crates/text/src/spec.rs",
         "rtdb_text::text_step::analyzer_extent": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::ascii_token": "rust/crates/text/src/text_step.rs",
@@ -60922,6 +60931,60 @@
         "rtdb_text::text_step::placed": "rust/crates/text/src/text_step.rs"
       },
       "controls": {
+        "a_corpus_can_have_negative_length": {
+          "function": "rtdb_text::score::counts::valid_counts",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if documents < 0 || length < 0",
+          "replace": "if documents < 0"
+        },
+        "a_corpus_can_have_no_documents": {
+          "function": "rtdb_text::score::counts::can_center",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "documents > 0 && length > 0 && valid_counts",
+          "replace": "documents >= 0 && length > 0 && valid_counts"
+        },
+        "a_corpus_frequency_ignores_its_band": {
+          "function": "rtdb_text::score::counts::within_bands",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if !bands[at].contains(frequencies[at]) { return false; }",
+          "replace": "if !bands[at].contains(frequencies[at]) { return true; }"
+        },
+        "a_corpus_may_have_a_negative_document_count": {
+          "function": "rtdb_text::score::counts::TextStatistics::valid",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "valid_counts(self.documents, self.length, &self.frequencies)",
+          "replace": "valid_counts(self.length, self.length, &self.frequencies)"
+        },
+        "a_corpus_uses_the_wrong_document_count": {
+          "function": "rtdb_text::score::counts::idf_documents",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if documents < frequency { frequency } else { documents }\n}",
+          "replace": "frequency\n}"
+        },
+        "a_frequency_band_excludes_its_first_count": {
+          "function": "rtdb_text::score::counts::CountBand::contains",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "{ self.min <= value &&",
+          "replace": "{ self.min < value &&"
+        },
+        "a_frequency_band_forgets_its_floor": {
+          "function": "rtdb_text::score::counts::CountBand::around",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if quotient < 1 { 1 }",
+          "replace": "if quotient < 1 { 0 }"
+        },
+        "a_live_box_ignores_the_document_band": {
+          "function": "rtdb_text::score::counts::TextBounds::admits_counts",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "terms && self.documents.contains(now.documents)",
+          "replace": "terms"
+        },
+        "a_live_box_swaps_its_totals": {
+          "function": "rtdb_text::score::counts::TextBounds::centered_on",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "Self { documents, length, frequencies }",
+          "replace": "Self { documents: length, length: documents, frequencies }"
+        },
         "a_negation_is_ignored": {
           "function": "rtdb_text::query::expr::Expr::matches",
           "file": "rust/crates/text/src/query/expr.rs",
