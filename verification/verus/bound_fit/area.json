@@ -11,6 +11,8 @@
     "rust/crates/fold-core/src/erasure/policy.rs"
   ],
   "required_functions": {
+    "proof::laws::a_late_erase_is_in_every_later_window": "verification/verus/bound_fit/laws.rs",
+    "proof::laws::a_longer_bound_is_counted_for_no_less": "verification/verus/bound_fit/laws.rs",
     "proof::bound_step::recorded_budget": "rust/crates/fold-core/src/erasure/bound_step.rs",
     "proof::bound_step::inflight_cutoff": "rust/crates/fold-core/src/erasure/bound_step.rs",
     "proof::bound_step::bounded_micros": "rust/crates/fold-core/src/erasure/bound_step.rs",
@@ -25,6 +27,40 @@
     "proof::laws::an_erase_is_collected_after_the_last_work_that_misses_it": "verification/verus/bound_fit/laws.rs"
   },
   "controls": {
+    "a_late_erase_forgets_the_window_budget": {
+      "defect": "The collection uses the rewrite deadline alone and can omit an already due erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "find": "let key = collection_key(erase_by, rewrite, window);\n    let due = collects(key, end);",
+          "replace": "let key = collection_key(erase_by, rewrite, 0);\n    let due = collects(key, end);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "function": "a_late_erase_is_in_every_later_window",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_longer_bound_must_count_for_strictly_more": {
+      "defect": "The law excludes equal budgets after saturation.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "find": "assert(first <= second);",
+          "replace": "assert(first < second);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "function": "a_longer_bound_is_counted_for_no_less",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "unrepresentable_budget_gives_maximum_grace": {
       "defect": "A duration that cannot be recorded grants the largest delivery budget.",
       "mutate": [

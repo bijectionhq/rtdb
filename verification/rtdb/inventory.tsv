@@ -1937,8 +1937,6 @@ rust/crates/fold-core/src/erasure/mask_step.rs	restored_wake	verus	keep	r-w1-cor
 rust/crates/fold-core/src/erasure/missed_step.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
 rust/crates/fold-core/src/erasure/named_walk.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 rust/crates/fold-core/src/erasure/policy.rs	bound_fit	verus	keep	r-w2-fold	An erase is collected after the last work that misses it, and its rewrite lands by the legal deadline	design	active
-rust/crates/fold-core/src/erasure/policy.rs	w19_c01_steps	verus	keep	r-w1-core	W19-C01: Pure decisions for erase windows, catalog page layouts, masked events, flush cuts and image exports. (w19_c01_steps)	inferred	active
-rust/crates/fold-core/src/erasure/policy/policy_step.rs	w19_c01_steps	verus	keep	r-w1-core	W19-C01: Pure decisions for erase windows, catalog page layouts, masked events, flush cuts and image exports. (w19_c01_steps)	design	active
 rust/crates/fold-core/src/erasure/posting_step.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/fold-core/src/erasure/posting_step.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/fold-core/src/erasure/posting_step.rs	resolved_posting	verus	keep	r-w1-core	a resolution finds each posting whose version no entry has to name (resolved_posting)	design	active

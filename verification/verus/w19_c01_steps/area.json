@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for erase windows, catalog page layouts, masked events, flush cuts and image exports.",
+  "summary": "Pure decisions for catalog page layouts, masked events, flush cuts and image exports.",
   "caller_sources": [
-    "rust/crates/fold-core/src/erasure/policy.rs",
     "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
     "rust/crates/fold-persisted/src/erasure.rs",
     "rust/crates/writer/src/flush_cut.rs",
@@ -15,8 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::policy_step::is_collected": "rust/crates/fold-core/src/erasure/policy/policy_step.rs",
-    "proof::policy_step::whole_micros": "rust/crates/fold-core/src/erasure/policy/policy_step.rs",
     "proof::codec_step::format_of": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
     "proof::codec_step::has_tail": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
     "proof::codec_step::inline_fault": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
@@ -40,8 +37,6 @@
     "proof::export_step::reaches": "rust/crates/writer/src/image_export/export_step.rs",
     "proof::export_step::tenure_of": "rust/crates/writer/src/image_export/export_step.rs",
     "proof::export_step::deadlines_from": "rust/crates/writer/src/image_export/export_step.rs",
-    "proof::laws::a_late_erase_is_in_every_later_window": "verification/verus/w19_c01_steps/laws.rs",
-    "proof::laws::a_longer_bound_is_counted_for_no_less": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::a_cut_leaves_room_for_another": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::a_cut_that_is_due_stays_due": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::a_later_cut_precedes_no_more_files": "verification/verus/w19_c01_steps/laws.rs",

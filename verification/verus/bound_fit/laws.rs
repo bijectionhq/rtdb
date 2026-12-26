@@ -1,6 +1,6 @@
 //! What bounds that fit give an erase.
 
-use crate::{bound_step::{admits_regime, collection_key, collects}, timestamp::Timestamp};
+use crate::{bound_step::{admits_regime, bounded_micros, collection_key, collects}, timestamp::Timestamp};
 use vstd::prelude::*;
 
 verus! {
@@ -37,6 +37,28 @@ fn a_later_window_keeps_a_due_erase(key: Timestamp, earlier: Timestamp, later: O
         let kept = collects(key, later);
         assert(kept);
     }
+}
+
+/// BOUND-FIT-4: a collection already late at the start is selected even if the window end overflows.
+fn a_late_erase_is_in_every_later_window(
+    erase_by: Timestamp, rewrite: u128, window: u128, start: Timestamp, end: Option<Timestamp>,
+)
+    requires
+        erase_by.0 <= start.0 + rewrite + window,
+        end matches Some(last) ==> start.0 <= last.0,
+{
+    let key = collection_key(erase_by, rewrite, window);
+    let due = collects(key, end);
+    assert(due);
+}
+
+/// BOUND-FIT-5: saturation may collapse two planning budgets, but cannot reverse their order.
+fn a_longer_bound_is_counted_for_no_less(short: u128, long: u128)
+    requires short <= long,
+{
+    let first = bounded_micros(short);
+    let second = bounded_micros(long);
+    assert(first <= second);
 }
 
 }
