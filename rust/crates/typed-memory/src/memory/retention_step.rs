@@ -40,6 +40,14 @@ pub enum ReleasePinAction {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= old,
+        out == {
+            let bound = if requested <= min_blocker { requested } else { min_blocker };
+            let limit = match reaction {
+                Some(r) => if r < bound { r } else { bound },
+                None => bound,
+            };
+            if old < limit { limit } else { old }
+        },
         (requested >= old && min_blocker >= old && (reaction matches Some(r) ==> r >= old))
             ==> (out <= requested && out <= min_blocker && (reaction matches Some(r) ==> out <= r)),
         out == old || out == requested || out == min_blocker || (reaction matches Some(r) && out == r),

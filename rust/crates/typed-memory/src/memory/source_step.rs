@@ -15,6 +15,8 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some(total) ==> (total as int == charged as int + bytes as int),
+        (charged as int + bytes as int <= u64::MAX as int && charged as int + bytes as int <= usize::MAX as int)
+            ==> out is Some,
         (charged as int + bytes as int > u64::MAX as int || charged as int + bytes as int > usize::MAX as int)
             ==> out is None,
 ))]

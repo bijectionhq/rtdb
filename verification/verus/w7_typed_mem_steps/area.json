@@ -1062,6 +1062,57 @@
         }
       ]
     },
+    "w7_retention_retained_floor_step_rejects_progress": {
+      "defect": "Never advances a collectible floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "    if old >= clamped { old } else { clamped }",
+          "replace": "    old"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "retained_floor_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_source_budget_checked_total_rejects_progress": {
+      "defect": "Rejects an exactly representable charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "        if sum <= usize::MAX as u64 {",
+          "replace": "        if sum < usize::MAX as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "budget_checked_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_submissions_next_cut_position_rejects_progress": {
+      "defect": "Rejects a first cut without a previous timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "        Some(prev) => time > prev,\n        None => true,",
+          "replace": "        Some(prev) => time > prev,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "next_cut_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w7_retention_floor_can_regress": {
       "defect": "Returns clamped floor even when below old.",
       "mutate": [

@@ -42,6 +42,8 @@ pub enum PinSettlementAction {
         ),
         (head == u64::MAX || (last_time matches Some(prev) && time <= prev))
             ==> out is None,
+        (head < u64::MAX && (last_time matches Some(prev) ==> time > prev))
+            ==> out is Some,
 ))]
 pub fn next_cut_position(head: u64, last_time: Option<i64>, time: i64) -> Option<u64> {
     if head == u64::MAX {

@@ -118,6 +118,16 @@ fn memory_retention_source_and_decided_invariants_hold(
 ) {
     let floor = retention_step::retained_floor_step(old, requested, min_blocker, reaction);
     assert(floor >= old);
+    let repeated = retention_step::retained_floor_step(floor, requested, min_blocker, reaction);
+    assert(repeated == floor);
+    let total = source_step::budget_checked_total(charged, room);
+    if let Some(held) = total {
+        let remaining = source_step::budget_release_keep(held, room);
+        assert(remaining as int == charged as int);
+    } else {
+        assert(charged as int + room as int > u64::MAX as int
+            || charged as int + room as int > usize::MAX as int);
+    }
     let headroom = source_step::budget_headroom(room, ceiling, charged);
     assert(headroom <= room);
     let dc = decided_step::decided_coherent(true, 0, true, true, false, false, true);
@@ -126,6 +136,10 @@ fn memory_retention_source_and_decided_invariants_hold(
     assert(pf is KeyConflict);
     if let Some(next) = submissions_step::next_cut_position(head, last_time, time) {
         assert(next == head + 1u64);
+        let retry = submissions_step::next_cut_position(next, Some(time), time);
+        assert(retry is None);
+    } else {
+        assert(head == u64::MAX || (last_time matches Some(prev) && time <= prev));
     }
     if let Some(cut) = retention_step::sealed_complete_cut(requested, old) {
         assert(cut > old && cut < requested);
