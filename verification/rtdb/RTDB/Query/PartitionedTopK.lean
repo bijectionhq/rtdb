@@ -1,4 +1,5 @@
 import Std
+import RTDB.Query.Semantics
 
 namespace RTDB.Query.PartitionedTopK
 
@@ -77,6 +78,29 @@ theorem ordered_page_survives_partition_pruning (rows : List Row) (offset fetch 
   unfold prunedPage
   rw [global_top_k_survives_partition_pruning rows (offset + fetch) ordered]
 
+/-- The heap bound includes the offset, while the consumer takes only the requested count. -/
+theorem pruned_page_is_slice (rows : List Row) (offset fetch : Nat)
+    (ordered : descendingScores rows) :
+    prunedPage rows offset fetch = Semantics.slice offset (some fetch) rows := by
+  rw [ordered_page_survives_partition_pruning rows offset fetch ordered]
+  change _ = (rows.drop offset).take fetch
+  rw [List.take_drop]
+
+/-- At every page boundary the residual bounds from RowSlice give exactly the unreturned suffix. -/
+theorem pruned_page_across_batches (page rest : List Row) (offset fetch : Nat)
+    (ordered : descendingScores (page ++ rest)) :
+    prunedPage (page ++ rest) offset fetch =
+      Semantics.slice offset (some fetch) page ++
+        Semantics.slice (Semantics.offsetAfter offset page.length)
+          (Semantics.fetchAfter offset (some fetch) page.length) rest := by
+  rw [pruned_page_is_slice _ _ _ ordered]
+  exact Semantics.slice_append offset (some fetch) page rest
+
+theorem fetch_alone_discards_a_requested_row :
+    let rows : List Row := [⟨0, 2, 0⟩, ⟨0, 1, 1⟩]
+    Semantics.slice 1 (some 1) (rows.filter (keeps rows 1)) ≠ prunedPage rows 1 1 := by
+  decide
+
 theorem tied_rows_remain_eligible :
     keeps [⟨0, 1, 0⟩, ⟨0, 1, 1⟩] 1 ⟨0, 1, 1⟩ = true := by decide
 
@@ -86,6 +110,9 @@ theorem an_offset_keeps_the_following_row :
 #print axioms prefix_row_survives_partition_pruning
 #print axioms global_top_k_survives_partition_pruning
 #print axioms ordered_page_survives_partition_pruning
+#print axioms pruned_page_is_slice
+#print axioms pruned_page_across_batches
+#print axioms fetch_alone_discards_a_requested_row
 #print axioms tied_rows_remain_eligible
 #print axioms an_offset_keeps_the_following_row
 
