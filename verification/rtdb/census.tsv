@@ -2614,6 +2614,7 @@ rust/crates/lang/src/pg_catalog.rs	rust/crates/lang	kernel+test	12	0	0	0	0	11	0	
 rust/crates/lang/src/places.rs	rust/crates/lang	kernel+test	9	6	0	0	0	0	0	0	2	1	6	0	places
 rust/crates/lang/src/privilege_words.rs	rust/crates/lang	kernel+test	6	3	0	0	0	0	0	0	1	2	3	0	privilege_words
 rust/crates/lang/src/regex.rs	rust/crates/lang	kernel+test	19	0	0	0	0	12	0	0	6	1	0	0	-
+rust/crates/lang/src/regex_work.rs	rust/crates/lang	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	regex_work
 rust/crates/lang/src/row_codes.rs	rust/crates/lang	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
 rust/crates/lang/src/row_failure.rs	rust/crates/lang	kernel	1	1	0	0	0	0	0	0	0	0	1	0	row_failure
 rust/crates/lang/src/series.rs	rust/crates/lang	kernel	16	0	0	0	0	14	0	0	0	2	0	0	-

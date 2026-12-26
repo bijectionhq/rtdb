@@ -1,0 +1,50 @@
+{
+  "summary": "Replacement search work starts at a capped linear allowance. Each admitted search consumes its full suffix including the end position. The caller supplies the input length and the next match offset.",
+  "caller_sources": ["rust/crates/lang/src/regex.rs"],
+  "flags": ["--no-external-by-default"],
+  "required_functions": {
+    "proof::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs"
+  },
+  "controls": {
+    "double_the_input_allowance": {
+      "defect": "Replacement can spend twice the per-byte allowance.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "size.saturating_mul(128)",
+        "replace": "size.saturating_mul(256)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "search_budget",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "free_end_position": {
+      "defect": "An empty suffix can be searched without spending any work.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "Some(remaining - suffix - 1)",
+        "replace": "Some(remaining - suffix)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "charge_search",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "reject_the_last_position": {
+      "defect": "An empty match at the end of the input is refused even with work left.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "if start > size {",
+        "replace": "if start >= size {"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "charge_search",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

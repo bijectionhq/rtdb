@@ -15,6 +15,7 @@ use rtdb_value::{
 };
 
 use crate::errors::{INVALID_PATTERN, INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT};
+use crate::regex_work::{charge_search, search_budget};
 
 /// Maximum pattern byte length admitted by RTDB.
 pub const PATTERN_BYTES: usize = 64 * 1024;
@@ -23,8 +24,6 @@ const QUERY_NFA_LIMIT: usize = 256 * 1024;
 const QUERY_DFA_LIMIT: usize = 64 * 1024;
 const QUERY_NEST_LIMIT: u32 = 128;
 const QUERY_PROGRAM_BYTES: usize = 2 * (QUERY_NFA_LIMIT + QUERY_DFA_LIMIT);
-const REPLACEMENT_BASE_WORK_BYTES: usize = 64 * 1024 * 1024;
-const REPLACEMENT_WORK_PER_INPUT_BYTE: usize = 128;
 
 /// SQL LIKE over BINARY: `%` is any number of bytes, `_` is one byte, and every other byte is itself.
 pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
@@ -211,11 +210,9 @@ impl<'a> CompiledReplacement<'a> {
         let mut start = 0;
         // A single search is linear, but repeated searches can rescan the remaining suffix.
         // Bound cumulative search length by a linear function of the input length.
-        let mut remaining_work = REPLACEMENT_BASE_WORK_BYTES
-            .saturating_add(text.len().saturating_mul(REPLACEMENT_WORK_PER_INPUT_BYTE));
+        let mut remaining_work = search_budget(text.len());
         while start <= text.len() {
-            remaining_work = remaining_work
-                .checked_sub(text.len() - start + 1)
+            remaining_work = charge_search(remaining_work, text.len(), start)
                 .ok_or_else(|| pattern_limit("REGEXP_REPLACE exceeds its search work limit"))?;
             let Some(found) = regex.captures_read_at(&mut captures, text, start) else {
                 break;

@@ -3662,6 +3662,8 @@ rust/crates/lang/src/operator_type.rs	operator_type	verus	keep	r-w4-query	Planne
 rust/crates/lang/src/overload_choice.rs	overload_choice	verus	keep	r-w4-query	A row takes only an overload that admits the types of its arguments, and is refused where none does (overload_choice).	design	active
 rust/crates/lang/src/places.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
 rust/crates/lang/src/privilege_words.rs	privilege_words	verus	keep	r-w4-query	An inquiry about privileges is true exactly where the connection holds one that it lists, and refused exactly where a word is none of its kind of object (privilege_words).	design	active
+rust/crates/lang/src/regex.rs	regex_work	verus	keep	r-w4-query	Each replacement search spends its suffix plus one position from a capped linear allowance (regex_work).	design	active
+rust/crates/lang/src/regex_work.rs	regex_work	verus	keep	r-w4-query	Each replacement search spends its suffix plus one position from a capped linear allowance (regex_work).	design	active
 rust/crates/lang/src/row_codes.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 rust/crates/lang/src/row_failure.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 rust/crates/lang/src/series.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
@@ -15042,6 +15044,10 @@ verification/verus/refused_read/laws.rs	-	verus	keep	r-w1-core	What a refused re
 verification/verus/refused_read/laws.rs	refused_read	verus	keep	r-w1-core	What a refused read says of a position	design	active
 verification/verus/refused_read/proof.rs	-	verus	keep	r-w1-core	What a refused read says of a position	design	active
 verification/verus/refused_read/proof.rs	refused_read	verus	keep	r-w1-core	What a refused read says of a position	design	active
+verification/verus/regex_work/area.json	-	verus	keep	r-w4-query	Each replacement search spends its suffix plus one position from a capped linear allowance (regex_work).	design	active
+verification/verus/regex_work/area.json	regex_work	verus	keep	r-w4-query	Each replacement search spends its suffix plus one position from a capped linear allowance (regex_work).	design	active
+verification/verus/regex_work/proof.rs	-	verus	keep	r-w4-query	Each replacement search spends its suffix plus one position from a capped linear allowance (regex_work).	design	active
+verification/verus/regex_work/proof.rs	regex_work	verus	keep	r-w4-query	Each replacement search spends its suffix plus one position from a capped linear allowance (regex_work).	design	active
 verification/verus/region_answer/area.json	-	verus	keep	r-w11-adapter	RTDB.Read.ReturnedRegion a_replaced_region_answers_only_within_the_bound/a_region_that_returns_answers_nothing: a cell that another region replaced answers no read once its node could learn of it, and one that cannot reach the witness answers for a bounded time	design	active
 verification/verus/region_answer/area.json	region_answer	verus	keep	r-w11-adapter	RTDB.Read.ReturnedRegion a_replaced_region_answers_only_within_the_bound/a_region_that_returns_answers_nothing: a cell that another region replaced answers no read once its node could learn of it, and one that cannot reach the witness answers for a bounded time	design	active
 verification/verus/region_answer/laws.rs	-	verus	keep	r-w11-adapter	RTDB.Read.ReturnedRegion a_replaced_region_answers_only_within_the_bound/a_region_that_returns_answers_nothing: a cell that another region replaced answers no read once its node could learn of it, and one that cannot reach the witness answers for a bounded time	design	active
