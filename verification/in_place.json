@@ -36921,6 +36921,7 @@
         "rtdb_format::fsst::stream::Symbol::slice": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::Symbol::take": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::advance": "rust/crates/format/src/fsst/stream.rs",
+        "rtdb_format::fsst::stream::emit": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::finished": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::read": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::row": "rust/crates/format/src/fsst/stream.rs",
@@ -38383,6 +38384,12 @@
           "file": "rust/crates/format/src/fsst_step.rs",
           "find": "Some((bit as usize + 1, mask ^ (1u8 << bit)))",
           "replace": "Some((bit as usize + 1, 0u8))"
+        },
+        "fsst_hit_consumes_only_first_byte": {
+          "function": "rtdb_format::fsst::stream::emit",
+          "file": "rust/crates/format/src/fsst/stream.rs",
+          "find": "write(out, slot, first);\n            after",
+          "replace": "write(out, slot, first);\n            literal_tail"
         },
         "fsst_full_symbol_refused": {
           "function": "rtdb_format::fsst::stream::Symbol::take",

@@ -14453,6 +14453,7 @@ rust/crates/format/src/event_file.rs	sniff_reader_format	shell	lacks_bytes and f
 rust/crates/format/src/event_file.rs	unknown_format	shell	names the refusal of an unknown format
 rust/crates/format/src/float_xor.rs	decode	shell	converts read_values output to IEEE floats using from_bits and maps errors
 rust/crates/format/src/float_xor.rs	misread	shell	Renders a float stream decoding fault using its reason and the XOR stream code.
+rust/crates/format/src/fsst.rs	append	shell	Looks up the lengths selected by longest, passing the first dictionary hit and its Symbol::take tail to emit for coding and cursor advancement.
 rust/crates/format/src/fsst.rs	compare	shell	passes all decoded pieces to stream::advance and stream::finished while visit checks the remaining tokens
 rust/crates/format/src/fsst.rs	compress	shell	Allocates a buffer and passes the input to append.
 rust/crates/format/src/fsst.rs	decode	shell	passes the selected encoded row to the dictionary decoder
