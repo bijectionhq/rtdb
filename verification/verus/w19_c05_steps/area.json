@@ -30,6 +30,10 @@
     "proof::verdict_step::project": "rust/crates/adapter-api/src/status/verdict/step.rs",
     "proof::verdict_step::final_request": "rust/crates/adapter-api/src/status/verdict/step.rs",
     "proof::status_admission::whole_status": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::projects_exchange": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::body_root": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::metadata_effect": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::laws::exchange_projection_is_scoped": "verification/verus/w19_c05_steps/laws.rs",
     "proof::status_admission::inspected_route": "rust/crates/adapter-api/src/status/admission/step.rs",
     "proof::status_admission::select_header": "rust/crates/adapter-api/src/status/admission/step.rs",
     "proof::status_admission::status_route": "rust/crates/adapter-api/src/status/admission/step.rs",
@@ -122,6 +126,21 @@
     "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs"
   },
   "controls": {
+    "project_an_unanswered_exchange": {
+      "defect": "A sole send can settle without an answer.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"may_settle(closed, matches!(route, Route::RetryUnverifiable | Route::Unanswered))","replace":"may_settle(closed, matches!(route, Route::RetryUnverifiable))"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"projects_exchange","category":"postcondition not satisfied"}]
+    },
+    "unasked_root_supplements_detail": {
+      "defect": "A body-only decision acquires an unadmitted root.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"if matches!(route, Route::BodyOrRoot) { metadata }","replace":"if matches!(route, Route::Body | Route::BodyOrRoot) { metadata }"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"body_root","category":"postcondition not satisfied"}]
+    },
+    "a_lost_completion_settles": {
+      "defect": "A nonapplication tag makes an intrinsically unresolved reason a definite refusal.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"Effect::Admit if unresolved => Effect::Unknown,","replace":"Effect::Admit if unresolved => Effect::Admit,"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"metadata_effect","category":"postcondition not satisfied"}]
+    },
     "replace_first_header": {
       "defect": "A second ordinary header silently supplants the first.",
       "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"Some(value) => Header::Keep(value),","replace":"Some(_) => Header::Keep(next),"}],

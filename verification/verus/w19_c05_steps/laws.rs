@@ -5,6 +5,19 @@ use crate::{anomaly_step, arguments_step, backfill_span, backfill_step, collecto
 
 verus! {
 
+/// Neither a feed grant nor an independent sole send can settle key-relative or recorded evidence.
+fn exchange_projection_is_scoped(
+    read: bool, granted: bool, route: crate::status_admission::Route, closed: bool,
+    covered: bool, relative: bool, recorded: bool, open_effect: bool,
+) {
+    let scoped = crate::status_admission::projects_exchange(read, granted, route, closed);
+    let detail = crate::verdict_step::project(covered, relative, recorded, open_effect);
+    assert(scoped && detail ==> !closed && !relative && !recorded && open_effect && covered);
+    assert(scoped ==> read == granted);
+    assert(scoped && read ==> route is ReplyEffect);
+    assert(route is Unanswered || route is RetryUnverifiable ==> !scoped);
+}
+
 /// An unverifiable header decides the position even if a decoded detail names a different one.
 fn header_owns_the_receipt(count: usize, position: Option<u64>, body: Option<u64>) {
     let whole = crate::status_admission::whole_status(count, true, true, true);

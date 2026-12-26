@@ -74,13 +74,13 @@ impl Evidence {
     /// The caller supplies one independently observed fact. A feed grant covers
     /// only an open detail, never a conflicting metadata effect or a lost source.
     pub fn projection(&self, exchange: Exchange) -> Option<Detail> {
-        match (self.operation, exchange) {
-            (Operation::Read, Exchange::GrantedFeed) if matches!(self.route, Route::ReplyEffect) => {},
-            (Operation::MayHaveApplied, Exchange::OnlySend | Exchange::Create) => {},
-            _ => return None,
-        }
-        let unresolved = matches!(self.route, Route::RetryUnverifiable | Route::Unanswered);
-        if !step::may_settle(self.error.as_ref().is_some_and(key_is_closed), unresolved) {
+        let granted = match exchange {
+            Exchange::GrantedFeed => true,
+            Exchange::OnlySend | Exchange::Create => false,
+        };
+        if !step::projects_exchange(
+            self.operation == Operation::Read, granted, self.route, self.error.as_ref().is_some_and(key_is_closed),
+        ) {
             return None;
         }
         let reply = exchange.projection(self.reply.as_ref()?)?;
@@ -112,9 +112,7 @@ impl Evidence {
             },
             Route::UndoneDetailMissing => Decision::UndoneDetailMissing { different: reply.is_some() },
             Route::Body | Route::BodyOrRoot => match reply {
-                Some(reply) => Decision::Body(Detail {
-                    reply, root: if matches!(route, Route::BodyOrRoot) { error } else { None },
-                }),
+                Some(reply) => Decision::Body(Detail { reply, root: step::body_root(route, error) }),
                 None => Decision::Unanswered,
             },
             Route::Unanswered => Decision::Unanswered,
@@ -134,14 +132,14 @@ pub fn admit_metadata(error: error_wire::Error) -> Decision {
         step::KeyFailure::Inspect => {},
     }
     let Ok(effect) = Effect::try_from(error_effect(&error)) else { return Decision::Unanswered };
-    match step::effect(effect == Effect::NotApplied, kind == Kind::ConflictForkDiscardSelected, error_decides_the_fork(&error)) {
+    let unresolved = matches!(kind, Kind::Unspecified | Kind::UnavailableOutcomeUnknown |
+        Kind::InterruptedEquivocated | Kind::InterruptedCompletionUnknown);
+    match step::metadata_effect(
+        effect == Effect::NotApplied, kind == Kind::ConflictForkDiscardSelected, error_decides_the_fork(&error), unresolved,
+    ) {
         step::Effect::Ended => Decision::ForkEnded,
         step::Effect::Unknown => Decision::UnsettledMetadata(error),
-        step::Effect::Admit => match kind {
-            Kind::Unspecified | Kind::UnavailableOutcomeUnknown | Kind::InterruptedEquivocated |
-            Kind::InterruptedCompletionUnknown => Decision::UnsettledMetadata(error),
-            _ => Decision::Metadata { kind, error },
-        },
+        step::Effect::Admit => Decision::Metadata { kind, error },
     }
 }
 

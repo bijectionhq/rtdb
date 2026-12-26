@@ -316,6 +316,27 @@ pub(super) fn may_settle(closed: bool, unresolved: bool) -> bool {
     !closed && !unresolved
 }
 
+/// A feed grant speaks only for a read with an open detail.
+/// A sole send or a create speaks only for a write whose key and evidence permit settlement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !closed && (if read { granted && route is ReplyEffect }
+        else { !granted && !(route is RetryUnverifiable) && !(route is Unanswered) }),
+))]
+pub(super) fn projects_exchange(read: bool, granted: bool, route: Route, closed: bool) -> bool {
+    if read != granted || (granted && !matches!(route, Route::ReplyEffect)) {
+        return false;
+    }
+    may_settle(closed, matches!(route, Route::RetryUnverifiable | Route::Unanswered))
+}
+
+/// Only an admitted root fallback can accompany a decisive detail.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if route is BodyOrRoot { metadata } else { None },
+))]
+pub(super) fn body_root<T>(route: Route, metadata: Option<T>) -> Option<T> {
+    if matches!(route, Route::BodyOrRoot) { metadata } else { None }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == priority_spec(metadata_closed, detail_closed, read, deadline),
 ))]
@@ -372,6 +393,19 @@ pub(super) fn effect(not_applied: bool, discarded: bool, decides_fork: bool) -> 
         Effect::Admit
     } else {
         Effect::Unknown
+    }
+}
+
+/// An intrinsically unresolved reason cannot be lowered to a definite refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ended <==> !not_applied && discarded,
+    out is Admit <==> !unresolved && (not_applied || (!discarded && decides_fork)),
+    out is Unknown <==> (not_applied || !discarded) && (unresolved || (!not_applied && !decides_fork)),
+))]
+pub(super) fn metadata_effect(not_applied: bool, discarded: bool, decides_fork: bool, unresolved: bool) -> Effect {
+    match effect(not_applied, discarded, decides_fork) {
+        Effect::Admit if unresolved => Effect::Unknown,
+        verdict => verdict,
     }
 }
 

@@ -86,6 +86,23 @@ fn only_complete_evidence_can_explain_the_exchange() {
 }
 
 #[test]
+fn definitive_effect_cannot_settle_an_unknown_reason_or_supply_an_unasked_root() {
+    use super::step::{Route, body_root};
+    for kind in [ErrorKind::Unspecified, ErrorKind::UnavailableOutcomeUnknown,
+        ErrorKind::InterruptedEquivocated, ErrorKind::InterruptedCompletionUnknown] {
+        let metadata = Error {
+            kind: kind as i32,
+            diagnostics: Some(ErrorDiagnostics { effect: OutcomeEffect::NotApplied.into(), ..Default::default() }),
+            ..Default::default()
+        };
+        assert!(matches!(super::admit_metadata(metadata), Decision::UnsettledMetadata(_)));
+    }
+    assert_eq!(body_root(Route::Body, Some(0)), None);
+    assert_eq!(body_root(Route::BodyOrRoot, Some(0)), Some(0));
+    assert_eq!(body_root(Route::BodyOrRoot, None::<u64>), None);
+}
+
+#[test]
 fn status_routes_admit_the_effect_before_the_reason() {
     use super::step::{ErrorView, ReplyView, Route, status_route};
 

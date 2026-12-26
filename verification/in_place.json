@@ -237,13 +237,16 @@
         "rtdb_adapter_api::pool_relay::route_step::ingress_only": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
         "rtdb_adapter_api::pool_relay::route_step::owner_feed": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
         "rtdb_adapter_api::pool_relay::route_step::pool_feature": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+        "rtdb_adapter_api::status::admission::step::body_root": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::effect": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::fork_body": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::inspected_route": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::key_failure": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::may_settle": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::metadata_effect": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::metadata_only": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::priority": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::projects_exchange": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::receipt_position": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::select_header": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::status_route": "rust/crates/adapter-api/src/status/admission/step.rs",
@@ -2600,6 +2603,27 @@
           "find": "{ None } else { Some(revision) }",
           "replace": "{ Some(0) } else { Some(revision) }",
           "defect": "States the revision zero."
+        },
+        "status_admission_cross_exchange": {
+          "function": "rtdb_adapter_api::status::admission::step::projects_exchange",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "if read != granted || (granted && !matches!(route, Route::ReplyEffect)) {",
+          "replace": "if granted && !matches!(route, Route::ReplyEffect) {",
+          "defect": "Allow a feed grant to speak for a write."
+        },
+        "status_admission_drop_root": {
+          "function": "rtdb_adapter_api::status::admission::step::body_root",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "if matches!(route, Route::BodyOrRoot) { metadata } else { None }",
+          "replace": "None",
+          "defect": "Suppress the admitted root fallback."
+        },
+        "status_admission_erase_terminal_fork": {
+          "function": "rtdb_adapter_api::status::admission::step::metadata_effect",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "match effect(not_applied, discarded, decides_fork) {",
+          "replace": "match effect(not_applied, false, decides_fork) {",
+          "defect": "Discarding a fork no longer ends the fork."
         },
         "status_admission_skip_closed_header": {
           "function": "rtdb_adapter_api::status::admission::step::select_header",
