@@ -45958,6 +45958,8 @@
         "rtdb_sql::json_step::JsonAccess::operator": "rust/crates/sql/src/json_step.rs",
         "rtdb_sql::json_step::JsonAccess::takes_path": "rust/crates/sql/src/json_step.rs",
         "rtdb_sql::json_step::JsonAccess::returns_text": "rust/crates/sql/src/json_step.rs",
+        "rtdb_sql::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_append_compatible": "rust/crates/sql/src/sql_step.rs",
@@ -46074,6 +46076,18 @@
           "file": "rust/crates/sql/src/json_step.rs",
           "find": "matches!(self, Self::FieldText | Self::PathText)",
           "replace": "matches!(self, Self::Field | Self::FieldText | Self::PathText)"
+        },
+        "protocol_parser_steps_accepts_arity": {
+          "function": "rtdb_sql::sql_step::accepts_arity",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "count >= 3 && count <= 6",
+          "replace": "count >= 3 && count <= 7"
+        },
+        "protocol_parser_steps_temporal_call_precision_ok": {
+          "function": "rtdb_sql::sql_step::temporal_call_precision_ok",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "None => current_timestamp,",
+          "replace": "None => true,"
         },
         "decimal_erases_declared_scale": {
           "function": "rtdb_sql::sql_step::sql_decimal_spec",

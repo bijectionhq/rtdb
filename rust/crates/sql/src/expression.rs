@@ -18,7 +18,7 @@ use crate::column_bindings::{ColumnBindings, HiddenColumn};
 use crate::literal_admission::LiteralAdmission;
 use crate::plan_ids::PlanIds;
 use crate::planning_diagnostic::PlanningReport;
-use crate::sql_step::{self, RegexpArgKind};
+use crate::sql_step::{self, RegexpArgKind, ScalarArity, accepts_arity};
 use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -1253,14 +1253,14 @@ impl ScalarName {
         let name = self.spelling();
         match self {
             Self::Series(_) => {
-                if (2..=3).contains(&count) {
+                if accepts_arity(ScalarArity::TwoOrThree, count) {
                     Ok(())
                 } else {
                     Err(error(format!("Function {name} requires two or three arguments")))
                 }
             }
             Self::PgSleep | Self::PgSleepFor => {
-                if count == 1 {
+                if accepts_arity(ScalarArity::Unary, count) {
                     Ok(())
                 } else {
                     Err(error(format!("Function {name} requires one argument")))
@@ -1268,19 +1268,19 @@ impl ScalarName {
             }
             Self::Builtin(id) => match id {
                 B::RangeBins => {
-                    if (2..=3).contains(&count) {
+                    if accepts_arity(ScalarArity::TwoOrThree, count) {
                         Ok(())
                     } else {
                         Err(error("RANGE_BINS requires a stride, period and optional origin"))
                     }
                 }
-                B::RegexpReplace if !(3..=6).contains(&count) => {
+                B::RegexpReplace if !accepts_arity(ScalarArity::RegexpReplace, count) => {
                     Err(grammar_rejected("REGEXP_REPLACE argument count"))
                 }
                 B::PeriodOverlaps => Ok(()),
-                B::Coalesce if count == 0 => Err(grammar_rejected("COALESCE with no arguments")),
-                B::CosineDistance if count != 2 => Err(error("COSINE_DISTANCE requires two arguments")),
-                B::Concat | B::Str | B::Least | B::Greatest if count == 0 => {
+                B::Coalesce if !accepts_arity(ScalarArity::Nonempty, count) => Err(grammar_rejected("COALESCE with no arguments")),
+                B::CosineDistance if !accepts_arity(ScalarArity::Binary, count) => Err(error("COSINE_DISTANCE requires two arguments")),
+                B::Concat | B::Str | B::Least | B::Greatest if !accepts_arity(ScalarArity::Nonempty, count) => {
                     Err(error(format!("Function {name} arity mismatch: expected at least 1 argument")))
                 }
                 _ => Ok(()),
@@ -1361,13 +1361,13 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
     };
     match name {
         B::CurrentTimestamp | B::CurrentTime | B::LocalTime | B::LocalTimestamp => {
-            let empty_ok = name == B::CurrentTimestamp;
-            if (args.is_empty() && !empty_ok) || (!args.is_empty() && !arg_expr(0).is_some_and(is_precision)) {
+            let first_unsigned = args.first().map(|arg| matches!(arg, ast::CallArg::Expr(e) if is_precision(e)));
+            if !sql_step::temporal_call_precision_ok(name == B::CurrentTimestamp, first_unsigned) {
                 return Err(error("Temporal precision requires an unsigned integer literal"));
             }
         }
         B::DateTrunc => {
-            if !(2..=3).contains(&args.len()) {
+            if !accepts_arity(ScalarArity::TwoOrThree, args.len()) {
                 return Err(error("DATE_TRUNC requires two or three arguments"));
             }
             trunc_field(arg_expr(0).ok_or_else(|| error("Invalid DATE_TRUNC field"))?)?;

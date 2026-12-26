@@ -65,6 +65,65 @@ pub(crate) enum ExtendedShape {
     Prepare,
 }
 
+/// SQL grammar restrictions checked before resolving an overload.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ScalarArity {
+    Unary,
+    Binary,
+    TwoOrThree,
+    RegexpReplace,
+    Nonempty,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match rule {
+        ScalarArity::Unary => count == 1,
+        ScalarArity::Binary => count == 2,
+        ScalarArity::TwoOrThree => count == 2 || count == 3,
+        ScalarArity::RegexpReplace => 3 <= count && count <= 6,
+        ScalarArity::Nonempty => count > 0,
+    },
+))]
+pub(crate) fn accepts_arity(rule: ScalarArity, count: usize) -> bool {
+    match rule {
+        ScalarArity::Unary => count == 1,
+        ScalarArity::Binary => count == 2,
+        ScalarArity::TwoOrThree => count >= 2 && count <= 3,
+        ScalarArity::RegexpReplace => count >= 3 && count <= 6,
+        ScalarArity::Nonempty => count != 0,
+    }
+}
+
+/// With no arguments only CURRENT_TIMESTAMP supplies its own precision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ((first_unsigned is None && current_timestamp) || first_unsigned == Some(true)),
+))]
+pub(crate) fn temporal_call_precision_ok(current_timestamp: bool, first_unsigned: Option<bool>) -> bool {
+    match first_unsigned {
+        None => current_timestamp,
+        Some(valid) => valid,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn scalar_grammar_checks_both_ends_and_missing_precision() {
+    use ScalarArity::*;
+    for count in 0..=7 {
+        assert_eq!(accepts_arity(Unary, count), count == 1);
+        assert_eq!(accepts_arity(Binary, count), count == 2);
+        assert_eq!(accepts_arity(TwoOrThree, count), matches!(count, 2 | 3));
+        assert_eq!(accepts_arity(RegexpReplace, count), (3..=6).contains(&count));
+        assert_eq!(accepts_arity(Nonempty, count), count > 0);
+    }
+    assert!(temporal_call_precision_ok(true, None));
+    assert!(!temporal_call_precision_ok(false, None));
+    assert!(!temporal_call_precision_ok(true, Some(false)));
+    assert!(temporal_call_precision_ok(false, Some(true)));
+}
+
 /// Whether `prepare_in` received exactly one SQL statement.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count == 1))]
 pub(crate) fn single_prepared_statement_ok(count: usize) -> bool {

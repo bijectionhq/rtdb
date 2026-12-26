@@ -112,6 +112,8 @@
     "proof::flight_step::end_transaction_action": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::resource_owner_matches": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::sql_cast_decimal_valid": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
@@ -1461,6 +1463,40 @@
         {
           "file": "rust/crates/sql/src/sql_step.rs",
           "function": "sql_decimal_spec",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "regexp_accepts_seventh_argument": {
+      "defect": "REGEXP_REPLACE admits a seventh argument.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "count >= 3 && count <= 6",
+          "replace": "count >= 3 && count <= 7"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "accepts_arity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_precision_on_local_time": {
+      "defect": "LOCALTIME accepts a missing precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "None => current_timestamp,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "temporal_call_precision_ok",
           "category": "postcondition not satisfied"
         }
       ]
