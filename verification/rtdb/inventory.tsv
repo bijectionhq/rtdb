@@ -4501,6 +4501,7 @@ rust/crates/lang/src/cast.rs	widening	verus	keep	r-w4-query	A cast of an integer
 rust/crates/lang/src/cast_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1..8: pure verified decision steps and state machines for plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service) (w10_plsx_steps)	design	active
 rust/crates/lang/src/cast_table.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
 rust/crates/lang/src/catalog.rs	overload_choice	verus	keep	r-w4-query	A row takes only an overload that admits the types of its arguments, and is refused where none does (overload_choice).	design	active
+rust/crates/lang/src/catalog.rs	sql_calls	verus	keep	r-w4-query	The overload policy uses the bitwise identity set to skip literal nulls (sql_calls).	design	active
 rust/crates/lang/src/catalog.rs	volatility	verus	keep	r-w4-query	Combining two expressions preserves the higher volatility and only stable or immutable values pass the stability predicate (volatility).	design	active
 rust/crates/lang/src/catalog.rs	w12_qtqtls_steps	verus	keep	r-w1-core	W12-QTQTLS: pure Verus decision steps and state machines for query (context), typed-memory (memory/deadlines), lang (functions/collection, value_ops, catalog), sql (bind), query-operators (expression_execution), and typed (maintained/fused_top_k, query/window) (w12_qtqtls_steps)	inferred	active
 rust/crates/lang/src/catalog_step.rs	w12_qtqtls_steps	verus	keep	r-w1-core	W12-QTQTLS: pure Verus decision steps and state machines for query (context), typed-memory (memory/deadlines), lang (functions/collection, value_ops, catalog), sql (bind), query-operators (expression_execution), and typed (maintained/fused_top_k, query/window) (w12_qtqtls_steps)	design	active
@@ -4598,6 +4599,7 @@ rust/crates/lang/src/regex_work.rs	regex_work	verus	keep	r-w4-query	Regex flags 
 rust/crates/lang/src/regex_work.rs	w20_c15_steps	verus	keep	r-w4-query	Regex patterns, capture indices and replacement capacity use the same checked bounds as the live evaluator (w20_c15_steps)	design	active
 rust/crates/lang/src/row_codes.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 rust/crates/lang/src/row_failure.rs	row_failure	verus	keep	r-w4-query	Only an exact name match anywhere in the list and an eligible kind reach the inner row result. Both paths preserve the entire failure (row_failure).	design	active
+rust/crates/lang/src/scalar_id.rs	sql_calls	verus	keep	r-w4-query	Session-sensitive comparisons and bitwise operations are exact sets of scalar identities and never include extensions (sql_calls).	design	active
 rust/crates/lang/src/series.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/lang/src/series.rs	date_shift	verus	keep	r-w4-query	Series use the finest unit, retain exact endpoint instants and refuse out-of-range timestamp ticks (date_shift)	design	active
 rust/crates/lang/src/series.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
@@ -6071,6 +6073,7 @@ rust/crates/sql/src/control.rs	w16_c09_steps	verus	keep	r-w1-core	W16-C09: Pure 
 rust/crates/sql/src/control_step.rs	w16_c09_steps	verus	keep	r-w1-core	W16-C09: Pure decisions for tests in stages, control commands, feed pages, requests, disposal evidence and edges against a box. (w16_c09_steps)	design	active
 rust/crates/sql/src/expression.rs	aggregate_inputs	verus	keep	r-w4-query	A decimal SUM has every digit that its width holds, and MIN and MAX compare one kind of time (aggregate_inputs).	design	active
 rust/crates/sql/src/expression.rs	protocol_parser_steps	verus	keep	r-w1-core	Pure decision, wire-format, epoch-bounds, ticket-validation, and AST/type-resolution steps carved from text-epochs, xtql, pg-codec, flight-sql, and sql (protocol_parser_steps)	inferred	active
+rust/crates/sql/src/expression.rs	sql_calls	verus	keep	r-w4-query	The SQL binder hides bitwise operator calls by identity (sql_calls).	design	active
 rust/crates/sql/src/expression.rs	sql_infix	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active
 rust/crates/sql/src/expression.rs	w19_c07_steps	verus	keep	r-w1-core	W19-C07: Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages. (w19_c07_steps)	inferred	active
 rust/crates/sql/src/expression.rs	w20_c04_steps	verus	keep	r-w1-core	SQL call arguments, aggregate names, wildcard and quantifier admission, exact SUM projection and the sole WITHIN GROUP sort key (w20_c04_steps).	inferred	active
@@ -18173,6 +18176,10 @@ verification/verus/spill_frames/area.json	-	verus	keep	r-w4-query	A page of a sp
 verification/verus/spill_frames/area.json	spill_frames	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
 verification/verus/spill_frames/proof.rs	-	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
 verification/verus/spill_frames/proof.rs	spill_frames	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
+verification/verus/sql_calls/area.json	-	verus	keep	r-w4-query	Controls for SQL binding and scalar classification (sql_calls).	design	active
+verification/verus/sql_calls/area.json	sql_calls	verus	keep	r-w4-query	Controls for SQL binding and scalar classification (sql_calls).	design	active
+verification/verus/sql_calls/proof.rs	-	verus	keep	r-w4-query	Mount the scalar identities used by the binder (sql_calls).	design	active
+verification/verus/sql_calls/proof.rs	sql_calls	verus	keep	r-w4-query	Mount the scalar identities used by the binder (sql_calls).	design	active
 verification/verus/sql_ident/area.json	-	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 verification/verus/sql_ident/area.json	sql_ident	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 verification/verus/sql_ident/proof.rs	-	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active

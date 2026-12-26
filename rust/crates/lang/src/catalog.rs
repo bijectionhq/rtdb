@@ -26,9 +26,7 @@ use crate::overload_choice::{Fit, choose};
 use crate::types::{is_integer_scalar, is_numeric_scalar, is_temporal_scalar, least_upper_bound};
 use crate::volatility::Volatility;
 
-/// Stable host-assigned identity for an extension callable supplied through pass A's seam.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct ExtensionFnId(pub u64);
+pub use crate::scalar_id::{ExtensionFnId, ScalarId};
 
 /// Built-in effect kind awaited by operators through pass G's effect port (Pass I M12a).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -43,78 +41,7 @@ pub enum EffectId {
     Extension(ExtensionFnId),
 }
 
-/// Closed identity for every scalar callable (builtins + host extensions).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum ScalarId {
-    // Arithmetic & math
-    Add, Sub, Mul, Div, Mod, Negate,
-    Abs, Ceil, Floor, Round, Power, Sqrt, Exp, Ln, Log, Log10,
-    Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh,
-    Greatest, Least, Double, MetaDouble, RealAsDouble, DoubleAsReal,
-    SqlSqrt, SqlExp, SqlLn, SqlLog10, SqlLog, SqlPower, SqlSin, SqlCos, SqlTan, SqlAsin, SqlAcos, SqlRound,
-    // Comparison & predicates
-    Eq, NotEq, Lt, LtEq, Gt, GtEq, StrictEq, SameValue, NullEq, DistinctFrom,
-    Compare, CompareNullsFirst, CompareNullsLast, SqlCompare, IdEqAny,
-    IsNull, IsTrue, IsFalse, Not,
-    Boolean, BooleanPred, NilPred, NumberPred, IntegerPred, FloatPred, KeywordPred, ListPred, MapPred, FalsePred,
-    TruePred, StringPred, UuidPred, SetPred,
-    // Bitwise
-    BitAnd, BitOr, BitXor, BitNot, BitShiftLeft, BitShiftRight,
-    // String & regex
-    Concat, Length, OctetLength, Lower, Upper, Trim, Ltrim, Rtrim,
-    Substring, Overlay, DefaultOverlayLength, Position, OctetPosition, Replace, SqlReplace, SqlOverlay, Reverse, SplitPart, StringToArray,
-    Format, QuoteIdent, ParseIdent, Like, Ilike, LikeRegex, RegexpReplace, Str, SqlFormat, SqlStr,
-    // Temporal
-    CurrentTimestamp, CurrentDate, CurrentTime, CurrentTimezone,
-    LocalDate, LocalTime, LocalTimestamp,
-    DateTrunc, DateBin, Extract, SqlSecond, SqlEpoch, Age, RangeBins, EpochNanosBe, AtTimeZone,
-    // Period
-    Period, PeriodLower, PeriodUpper, LowerInf, UpperInf,
-    PeriodContains, PeriodEquals, PeriodOverlaps,
-    PeriodStrictlyContains, PeriodStrictlyOverlaps,
-    PeriodPrecedes, PeriodStrictlyPrecedes, PeriodImmediatelyPrecedes,
-    PeriodSucceeds, PeriodStrictlySucceeds, PeriodImmediatelySucceeds,
-    PeriodLags, PeriodStrictlyLags, PeriodImmediatelyLags,
-    PeriodLeads, PeriodStrictlyLeads, PeriodImmediatelyLeads,
-    // Collection, URI, Keyword, Patch, Series, Row-numbering
-    Nth, GetField, Cardinality, ArrayLength, ArrayLower, ArrayUpper, SqlArrayLength, SqlArrayLower, SqlArrayUpper, TrimArray, SqlTrimArray, Set,
-    Coalesce, Nullif,
-    Keyword, LocalName, Namespace,
-    UriScheme, UriUserInfo, UriHost, UriPort, UriPath, UriQuery, UriFragment,
-    Patch, EntitySortKey, GenerateSeries, IntegerSeriesCardinality, IntegerSeriesNth, RowNumber, LocalRowNumber,
-    // Session / catalog info
-    CurrentUser, CurrentDatabase, CurrentSchema, CurrentSchemas, CurrentSetting,
-    Version, XtVersion, SnapshotToken,
-    FormatType, ColDescription, PgIndexamHasProperty,
-    PgGetExpr, PgGetIndexdef, PgGetUserbyid, PgTableIsVisible,
-    HasTablePrivilege, HasSchemaPrivilege, HasAnyColumnPrivilege,
-    // Search & vector
-    Match, SearchScore, SearchLength, SearchTokenCount, SearchTerms, SearchTermMatches, SearchCorpusFingerprint, RankAdmittedCount,
-    CosineDistance, CosineDistanceF32,
-    // Spatial (pure rtdb-geometry)
-    SpatialMatch, SpatialDistance,
-    StContains, StIntersects, StWithin, StDistance, StArea, StLength, StAsText, StGeomFromText,
-    // Volatile & effects
-    Random, GenRandomUuid,
-    Sleep,
-    // Host extension
-    Extension(ExtensionFnId),
-}
-
 impl ScalarId {
-    /// The comparisons by name, whose overloads are immutable although a date or a local timestamp beside an instant is
-    /// placed in the session zone, and DATE_BIN, which measures from its origin in that zone where one of both has none.
-    /// Their immutability keeps a write's claims narrow; no value of theirs holds in another session.
-    pub fn compares_in_session_zone(self) -> bool {
-        matches!(self, Self::NullEq | Self::DistinctFrom | Self::Compare | Self::CompareNullsFirst | Self::CompareNullsLast
-            | Self::SqlCompare | Self::IdEqAny | Self::Greatest | Self::Least | Self::Nullif | Self::DateBin)
-    }
-
-    pub fn is_bitwise(self) -> bool {
-        matches!(self, Self::BitAnd | Self::BitOr | Self::BitXor | Self::BitNot
-            | Self::BitShiftLeft | Self::BitShiftRight)
-    }
-
     /// Canonical spelling used by EXPLAIN and diagnostics (no stored spelling on plans, Pass I M9).
     pub fn canonical_name(self) -> &'static str {
         for &(id, name) in SCALAR_CANONICAL_NAMES {

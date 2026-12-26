@@ -2824,7 +2824,7 @@ rust/crates/lang/src/calendar_fields.rs	rust/crates/lang	kernel+test	14	9	0	0	0	
 rust/crates/lang/src/cast.rs	rust/crates/lang	kernel+test	99	0	0	2	0	0	0	90	7	0	0	0	-
 rust/crates/lang/src/cast_step.rs	rust/crates/lang	kernel	18	16	0	0	0	0	0	0	0	2	16	0	w10_plsx_steps
 rust/crates/lang/src/cast_table.rs	rust/crates/lang	kernel	7	5	0	0	0	0	0	0	0	2	5	0	cast_table
-rust/crates/lang/src/catalog.rs	rust/crates/lang	kernel+test	85	0	0	5	0	0	0	64	1	15	0	0	-
+rust/crates/lang/src/catalog.rs	rust/crates/lang	kernel+test	82	0	0	5	0	0	0	62	1	14	0	0	-
 rust/crates/lang/src/catalog_step.rs	rust/crates/lang	kernel	17	12	0	0	0	0	0	0	0	5	12	0	w12_qtqtls_steps
 rust/crates/lang/src/collection_step.rs	rust/crates/lang	kernel	22	12	0	0	0	0	0	0	0	10	12	0	w12_qtqtls_steps
 rust/crates/lang/src/common_type.rs	rust/crates/lang	kernel	9	7	0	0	0	0	0	0	0	2	7	0	common_type;operator_row;operator_type
@@ -2879,6 +2879,7 @@ rust/crates/lang/src/regex_step.rs	rust/crates/lang	kernel+test	11	2	5	0	0	0	0	0
 rust/crates/lang/src/regex_work.rs	rust/crates/lang	kernel+test	20	13	0	0	0	0	0	0	6	1	13	0	regex_work;w20_c15_steps
 rust/crates/lang/src/row_codes.rs	rust/crates/lang	kernel+test	5	0	0	0	0	0	0	2	3	0	0	0	-
 rust/crates/lang/src/row_failure.rs	rust/crates/lang	kernel	6	5	0	0	0	0	0	0	0	1	5	0	row_failure
+rust/crates/lang/src/scalar_id.rs	rust/crates/lang	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	sql_calls
 rust/crates/lang/src/series.rs	rust/crates/lang	kernel	13	0	0	0	0	4	0	7	0	2	0	0	-
 rust/crates/lang/src/series_args_step.rs	rust/crates/lang	kernel+test	10	5	0	0	0	0	0	0	4	1	5	0	w20_c11_steps
 rust/crates/lang/src/series_members.rs	rust/crates/lang	kernel+test	22	13	0	0	0	0	0	0	5	4	13	0	series_members;w19_c15_steps;w20_c11_steps

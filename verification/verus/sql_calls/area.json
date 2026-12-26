@@ -1,0 +1,28 @@
+{
+  "summary": "The catalog and SQL binder use scalar identities to recognize bitwise operators and comparisons that depend on the session zone.",
+  "caller_sources": [
+    "rust/crates/lang/src/catalog.rs",
+    "rust/crates/sql/src/expression.rs"
+  ],
+  "flags": [
+    "--edition", "2024",
+    "--no-external-by-default",
+    "--verify-module", "scalar_id"
+  ],
+  "required_functions": {
+    "proof::scalar_id::ScalarId::compares_in_session_zone": "rust/crates/lang/src/scalar_id.rs",
+    "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs"
+  },
+  "controls": {
+    "fold_date_bin_across_sessions": {
+      "defect": "A date bin evaluated in one zone can be reused after a change of session zone.",
+      "mutate": [{"file": "rust/crates/lang/src/scalar_id.rs", "find": " | Self::Nullif | Self::DateBin)", "replace": " | Self::Nullif)"}],
+      "expect": [{"file": "rust/crates/lang/src/scalar_id.rs", "function": "compares_in_session_zone", "category": "postcondition not satisfied"}]
+    },
+    "hide_logical_not": {
+      "defect": "Logical NOT is mistaken for bitwise inversion.",
+      "mutate": [{"file": "rust/crates/lang/src/scalar_id.rs", "find": "Self::BitXor | Self::BitNot", "replace": "Self::BitXor | Self::Not"}],
+      "expect": [{"file": "rust/crates/lang/src/scalar_id.rs", "function": "is_bitwise", "category": "postcondition not satisfied"}]
+    }
+  }
+}

@@ -96,6 +96,8 @@ mod regex_work;
 mod row_codes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_failure;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scalar_id;
 pub mod series;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_args_step;

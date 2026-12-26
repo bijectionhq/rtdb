@@ -55427,6 +55427,8 @@
         "rtdb_lang::row_failure::listed": "rust/crates/lang/src/row_failure.rs",
         "rtdb_lang::row_failure::place_failure": "rust/crates/lang/src/row_failure.rs",
         "rtdb_lang::row_failure::scope": "rust/crates/lang/src/row_failure.rs",
+        "rtdb_lang::scalar_id::ScalarId::compares_in_session_zone": "rust/crates/lang/src/scalar_id.rs",
+        "rtdb_lang::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs",
         "rtdb_lang::series_args_step::inclusive_flag": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::null_series": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::operands": "rust/crates/lang/src/series_args_step.rs",
@@ -57210,6 +57212,18 @@
           "file": "rust/crates/lang/src/series_step.rs",
           "find": "    start_signed && end_signed && stride_signed\n",
           "replace": "    start_signed && end_signed\n"
+        },
+        "scalar_fold_date_bin_across_sessions": {
+          "function": "rtdb_lang::scalar_id::ScalarId::compares_in_session_zone",
+          "file": "rust/crates/lang/src/scalar_id.rs",
+          "find": " | Self::Nullif | Self::DateBin)",
+          "replace": " | Self::Nullif)"
+        },
+        "scalar_hide_logical_not": {
+          "function": "rtdb_lang::scalar_id::ScalarId::is_bitwise",
+          "file": "rust/crates/lang/src/scalar_id.rs",
+          "find": "Self::BitXor | Self::BitNot",
+          "replace": "Self::BitXor | Self::Not"
         },
         "series_ignore_explicit_stride": {
           "function": "rtdb_lang::series_args_step::operands",
