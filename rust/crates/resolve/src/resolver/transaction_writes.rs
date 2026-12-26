@@ -8,6 +8,11 @@ use rtdb_value::id::RowIids;
 
 use super::{ResolveContext, check_table, check_writer_table};
 
+#[path = "transaction_writes_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transaction_writes_step;
+use transaction_writes_step::{self as step, LocalityRefusal, Placing};
+
 pub(super) struct TransactionWrites<'a> {
     pub(super) buffer: TransactionBuffer<Snapshot>,
     /// What the record of the transaction may still take.
@@ -45,20 +50,31 @@ impl<'a> TransactionWrites<'a> {
 /// reads from the row's document, `None` where the document has none.
 /// Refuses [`crate::errors::PLACEMENT_LOCALITY`] for a locality value that is absent, null or of a type no id takes.
 pub(super) fn document_iid(rows: &RowIids, id: EntityIdRef<'_>, locality: impl FnOnce(&str) -> Result<Option<Value>>) -> Result<Iid> {
-    if rows.class().is_home() { return Ok(id.iid_in(rows.table_iids())); }
-    let id = id.into_owned();
-    let locality = match rows.locality_column() {
-        Some(column) => Some(locality_value(rows.table_iids().table(), column, locality(column)?)?),
-        None => None,
-    };
-    rows.of(&id, locality.as_ref()).ok_or_else(|| Anomaly::from_code(crate::errors::LOCALITY_UNKEYED, "A placed row's iid was keyed without its locality value"))
+    match step::placing(rows.class().is_home(), rows.locality_column()) {
+        Placing::Home => Ok(id.iid_in(rows.table_iids())),
+        Placing::ByColumn(column) => {
+            let id = id.into_owned();
+            let locality = locality_value(rows.table_iids().table(), column, locality(column)?)?;
+            placed_iid(rows, &id, Some(&locality))
+        }
+        Placing::ById => placed_iid(rows, &id.into_owned(), None),
+    }
+}
+
+fn placed_iid(rows: &RowIids, id: &EntityId, locality: Option<&EntityId>) -> Result<Iid> {
+    rows.of(id, locality).ok_or_else(|| Anomaly::from_code(crate::errors::LOCALITY_UNKEYED, "A placed row's iid was keyed without its locality value"))
 }
 
 /// The locality value `value`, read from `table`'s locality column `column`, places a row at, as the writer keys it:
 /// refuses [`crate::errors::PLACEMENT_LOCALITY`] for a value that is absent, null or of a type no id takes.
 pub(super) fn locality_value(table: &TableRef, column: &str, value: Option<Value>) -> Result<EntityId> {
-    let value = value.filter(|value| !matches!(value, Value::Null | Value::Undefined))
-        .ok_or_else(|| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY, format!("A write to {table} needs its locality column {column}")))?;
-    value.owned_entity_id().map_err(|_| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
-        format!("The locality column {column} of {table} holds a value no id takes")))
+    let stated = value.filter(|value| step::states_place(matches!(value, Value::Null), matches!(value, Value::Undefined)));
+    step::locality_id(stated.map(|value| value.owned_entity_id())).map_err(|refusal| locality_refused(table, column, &refusal))
+}
+
+fn locality_refused(table: &TableRef, column: &str, refusal: &LocalityRefusal) -> Anomaly {
+    Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY, match refusal {
+        LocalityRefusal::Needed => format!("A write to {table} needs its locality column {column}"),
+        LocalityRefusal::Untyped => format!("The locality column {column} of {table} holds a value no id takes"),
+    })
 }

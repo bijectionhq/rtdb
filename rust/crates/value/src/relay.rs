@@ -10,11 +10,18 @@
 //! The arithmetic is Logkeeper's (`logkeeper_law::{RelayWitness, rate_max_elapsed_us, counted_within_us}`); this
 //! module only fixes the rate X-5 admits and converts units.
 
+#[path = "relay_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod relay_step;
+use relay_step as step;
+
 use std::time::Duration;
 
 pub use logkeeper_law::RelayWitness;
 
-use crate::lapse::micros_up;
+fn micros_up(counted: Duration) -> u64 {
+    step::counted_us(counted.as_secs(), counted.subsec_nanos())
+}
 
 /// The slowest rate Premise ledger X-5 admits a host's monotonic clock, two thirds of true time, as Logkeeper's rate
 /// bound: `1_000_000 - 333_334 = 666_666` counted µs per true million, just under two thirds, so a count never stands
@@ -55,6 +62,17 @@ pub fn release_allowance(witness: &RelayWitness, counted: Duration, fence_us: i6
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relay_rounding_agrees_with_lease_precision_at_carries_and_overflow() {
+        for counted in [
+            Duration::ZERO, Duration::from_nanos(1), Duration::from_nanos(1_000),
+            Duration::new(1, 999_999_999), Duration::from_micros(u64::MAX),
+            Duration::from_micros(u64::MAX) + Duration::from_nanos(1), Duration::MAX,
+        ] {
+            assert_eq!(micros_up(counted), crate::lapse::micros_up(counted));
+        }
+    }
 
     #[test]
     fn a_hop_delivers_only_for_a_count_within_the_carried_window() {

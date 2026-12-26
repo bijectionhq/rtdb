@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 
 use super::Membership;
 
+#[path = "population_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod population_step;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AdvertisedRole {
@@ -47,6 +51,17 @@ pub enum AdvertisedStanding {
     Ended,
 }
 
+impl From<population_step::Standing> for AdvertisedStanding {
+    fn from(standing: population_step::Standing) -> Self {
+        match standing {
+            population_step::Standing::Current => Self::Current,
+            population_step::Standing::Draining => Self::Draining,
+            population_step::Standing::Lapsed => Self::Lapsed,
+            population_step::Standing::Ended => Self::Ended,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdvertisedMember {
@@ -65,21 +80,13 @@ pub struct AdvertisedMember {
 
 impl AdvertisedMember {
     fn of(record: MemberRecord, now: Millis) -> Self {
-        let standing = if record.evidence.is_some() {
-            AdvertisedStanding::Ended
-        } else if record.expires_at_millis <= now {
-            AdvertisedStanding::Lapsed
-        } else if record.draining() {
-            AdvertisedStanding::Draining
-        } else {
-            AdvertisedStanding::Current
-        };
+        let standing = population_step::standing(record.evidence.is_some(), record.expires_at_millis, now, record.draining());
         Self {
             role: AdvertisedRole::from(&record.role),
             node: record.node,
             instance: record.instance,
             revision: record.revision,
-            standing,
+            standing: AdvertisedStanding::from(standing),
             expires_at_millis: record.expires_at_millis,
             evidence: record.evidence,
         }
@@ -114,18 +121,27 @@ impl Membership {
     /// Reads `pool`'s population from its members' own records, and those the published log names besides.
     pub async fn population(records: &ControlRecords, pool: &Pool, wall: &dyn WallClock, clock: &dyn Monotonic) -> Result<PoolPopulation> {
         if pool.as_str() == rtdb_identity::CONTROL_POOL {
-            let roster = records.read_control_roster().await?;
-            let now = rtdb_cell_records::timing::wall_millis(wall);
-            return Ok(PoolPopulation {
-                pool: pool.clone(),
-                read_at_millis: now,
-                membership: 0,
-                complete: roster.is_some(),
-                unread: Vec::new(),
-                members: roster.iter().flat_map(|roster| roster.value.members())
-                    .map(|record| AdvertisedMember::of(record, now)).collect(),
-            });
+            Self::control_population(records, pool, wall).await
+        } else {
+            Self::data_population(records, pool, wall, clock).await
         }
+    }
+
+    async fn control_population(records: &ControlRecords, pool: &Pool, wall: &dyn WallClock) -> Result<PoolPopulation> {
+        let roster = records.read_control_roster().await?;
+        let now = rtdb_cell_records::timing::wall_millis(wall);
+        Ok(PoolPopulation {
+            pool: pool.clone(),
+            read_at_millis: now,
+            membership: 0,
+            complete: roster.is_some(),
+            unread: Vec::new(),
+            members: roster.iter().flat_map(|roster| roster.value.members())
+                .map(|record| AdvertisedMember::of(record, now)).collect(),
+        })
+    }
+
+    async fn data_population(records: &ControlRecords, pool: &Pool, wall: &dyn WallClock, clock: &dyn Monotonic) -> Result<PoolPopulation> {
         let before = Self::published(records, pool).await?;
         let known = before.iter().flat_map(|view| view.adverts.iter()).map(|advert| advert.node.clone()).collect();
         let census = records.list_members(pool, MemberCensusRequest::Enumerate(known), clock).await?;
@@ -139,7 +155,7 @@ impl Membership {
         Ok(PoolPopulation {
             pool: pool.clone(),
             read_at_millis: now,
-            membership: before.map(|view| view.through()).filter(|through| Some(*through) == after).unwrap_or(0),
+            membership: population_step::stood_through(before.map(|view| view.through()), after),
             complete: census.coverage.is_complete(),
             unread: census.unresolved.into_iter().collect(),
             members,

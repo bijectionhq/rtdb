@@ -1,5 +1,9 @@
 //! How large the sections of the roots are that this node writes, for the operator's gauge.
 
+#[path = "root_sizes_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod root_sizes_step;
+
 use std::{collections::BTreeMap, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 
 use rtdb_fold_persisted::catalog::{RootSection, SectionSizes};
@@ -19,14 +23,20 @@ impl RootSizes {
     /// The place of one opened database. It counts from its first root until it is dropped.
     pub fn enter(self: &Arc<Self>) -> DatabaseRootSizes {
         let mut open = self.open();
-        let id = open.next;
-        open.next = open.next.wrapping_add(1);
+        let (id, next) = root_sizes_step::reserve(open.next);
+        open.next = next;
         DatabaseRootSizes { node: Arc::clone(self), id }
     }
 
     /// The bytes of `section` in the root where it is largest, of the newest root of each database that is open to write here.
     pub fn largest(&self, section: RootSection) -> usize {
-        self.open().sizes.values().map(|sizes| sizes.bytes(section)).max().unwrap_or(0)
+        let open = self.open();
+        let mut held = None;
+        for sizes in open.sizes.values() {
+            held = root_sizes_step::observe(held, sizes.bytes(section));
+            if root_sizes_step::complete(held) { break; }
+        }
+        root_sizes_step::gauge(held)
     }
 
     fn open(&self) -> MutexGuard<'_, Open> { self.0.lock().unwrap_or_else(PoisonError::into_inner) }

@@ -1,5 +1,9 @@
 //! Brackets a park with its due reports under the writer turn.
 
+#[path = "parking_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod parking_step;
+
 use rtdb_store::register::Db;
 use rtdb_value::error::{Result, behind_what_stands};
 use super::*;
@@ -27,7 +31,8 @@ impl LifecycleActs {
     pub async fn park_seat(&self, db: Db, expected: &std::sync::Arc<crate::seat::Seat>) -> Result<Option<SealOutcome>> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        if !tenancy.held().is_some_and(|seated| std::sync::Arc::ptr_eq(&seated.seat, expected)) {
+        let same = tenancy.held().map(|seated| std::sync::Arc::ptr_eq(&seated.seat, expected));
+        if !parking_step::same_seat(same) {
             return Ok(None);
         }
         self.park_locked(db, &tenancy).await.map(Some)
@@ -48,29 +53,31 @@ impl LifecycleActs {
     pub(crate) async fn park_left(&self, db: Db) -> Result<()> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        if !tenancy.is_left() { return Ok(()); }
+        if parking_step::skip_claimed(tenancy.is_left()) { return Ok(()); }
         self.park_unserved_locked(db, &tenancy).await
     }
 
     pub(super) async fn park_unserved_locked(&self, db: Db, tenancy: &Tenancy) -> Result<()> {
-        if !self.residency.has_unserved_seat(db) { return Ok(()); }
+        if parking_step::skip_served(self.residency.has_unserved_seat(db)) { return Ok(()); }
         let parked = self.park_locked(db, tenancy).await;
-        if parked.is_err() && self.residency.has_unserved_seat(db) { self.release_locked(db, tenancy).await; }
+        let recheck = parking_step::recheck_on_failure(&parked).then(|| self.residency.has_unserved_seat(db));
+        if parking_step::release(recheck) { self.release_locked(db, tenancy).await; }
         parked.map(drop)
     }
 
     /// [`Self::park`] for a caller that already holds `tenancy`'s turn.
     pub(super) async fn park_locked(&self, db: Db, tenancy: &Tenancy) -> Result<SealOutcome> {
-        if self.settle_incident(db, tenancy).await? {
+        if !parking_step::read_head(self.settle_incident(db, tenancy).await?) {
             return Err(quarantined_during("park"));
         }
         let (version, _, current) = self.heads.read_standing(db).await?;
-        if let Standing::Ended(_) = current {
+        if !parking_step::derive_park(matches!(current, Standing::Ended(_))) {
             return Err(ended(db));
         }
         current.require_not_resuming()?;
         let parked = self.heads.derive(db, Disposition::Parked).await?;
-        let plan = SealPlan::for_park(parked, SealOp::Park { expected_version: version, standing: current }, version + 1);
+        let (expected_version, next) = parking_step::seal_versions(version);
+        let plan = SealPlan::for_park(parked, SealOp::Park { expected_version, standing: current }, next);
         self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await
     }
 }

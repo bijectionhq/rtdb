@@ -1,5 +1,10 @@
 //! The cell's account authority. Control publishes one permanent register per cell account.
 
+#[path = "accounts_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod accounts_step;
+use accounts_step as step;
+
 use async_trait::async_trait;
 use rtdb_store::register::{
     Cell, GrantClass, NumberedEdit, Register, RegisterFamily, RegisterKey, RegisterStore, WriteDiscipline, decode_envelope,
@@ -16,8 +21,14 @@ pub const CELL_ACCOUNTS: RegisterFamily = RegisterFamily::new(
     1,
 );
 
-const DEFAULT_PAGE_SIZE: u32 = 100;
-const MAX_PAGE_SIZE: u32 = 256;
+use step::MAX_PAGE_SIZE;
+
+fn listed_account(key: &str, prefix: &str, home: &AccountId) -> Option<AccountId> {
+    let start = step::suffix_start(key.as_bytes(), prefix.as_bytes())?;
+    let account = AccountId::parse(key.get(start..)?).ok()?;
+    let is_home = &account == home;
+    step::listed(account, is_home)
+}
 
 pub fn account_key(cell: &str, account: &AccountId) -> Result<RegisterKey> {
     CELL_ACCOUNTS.key(cell, &[account.as_str()])
@@ -57,17 +68,14 @@ impl AccountRecords {
 
     /// Reads the current values of at most `limit` permanent registers strictly after `after`.
     pub async fn list(&self, home: &AccountId, after: Option<&AccountId>, limit: u32) -> Result<CellAccountPage> {
-        if limit > MAX_PAGE_SIZE {
-            return Err(Anomaly::from_code(crate::issuer_records::errors::CELL_ACCOUNT_PAGE_SIZE,
-                format!("Cell account page size exceeds {MAX_PAGE_SIZE}")));
-        }
-        let limit = (if limit == 0 { DEFAULT_PAGE_SIZE } else { limit }) as usize;
+        let limit = step::page_limit(limit).ok_or_else(|| Anomaly::from_code(
+            crate::issuer_records::errors::CELL_ACCOUNT_PAGE_SIZE, format!("Cell account page size exceeds {MAX_PAGE_SIZE}"),
+        ))?;
         let prefix = self.register.prefix(self.cell.as_str(), &[])?;
         let after = after.map(|account| account_key(self.cell.as_str(), account)).transpose()?;
         let listed = self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit).await?;
         let account_of = |key: &String| {
-            key.strip_prefix(prefix.as_str()).and_then(|id| AccountId::parse(id).ok())
-                .filter(|account| account != home)
+            listed_account(key, prefix.as_str(), home)
                 .ok_or_else(|| Anomaly::from_code(crate::issuer_records::errors::CELL_ACCOUNT_RECORD,
                     "Invalid key in the cell's cell account registers"))
         };
@@ -98,6 +106,16 @@ mod tests {
     use std::num::NonZeroU64;
 
     use super::*;
+
+    #[test]
+    fn only_a_member_key_under_the_cell_prefix_can_resume_a_page() {
+        let home = AccountId::parse("111111111111").unwrap();
+        let other = AccountId::parse("012345678901").unwrap();
+        assert_eq!(listed_account("a/012345678901", "a/", &home), Some(other));
+        for key in ["a", "a/", "b/012345678901", "a/111111111111", "a/☃"] {
+            assert_eq!(listed_account(key, "a/", &home), None);
+        }
+    }
 
     #[tokio::test]
     async fn cell_accounts_are_independent_and_a_late_open_cannot_undo_close() {

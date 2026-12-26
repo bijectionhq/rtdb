@@ -1,0 +1,398 @@
+{
+  "summary": "Pure decisions for BM25 term weights, birth-root protection, row placement, stored refusals, first-expiry searches and pool key orders.",
+  "caller_sources": [
+    "rust/crates/text/src/score/mod.rs",
+    "rust/crates/erasure/src/passes/collection/root_objects.rs",
+    "rust/crates/fold-persisted/src/live/transaction/placement.rs",
+    "rust/crates/tx/src/family/refusal.rs",
+    "rust/crates/typed/src/read/first_expiry.rs",
+    "rust/crates/cell-records/src/records/pool_kek.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::operand_step::weigh_operand": "rust/crates/text/src/score/operand_step.rs",
+    "proof::root_objects_step::below_cut": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+    "proof::root_objects_step::is_checkpoint": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+    "proof::root_objects_step::reference_of": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+    "proof::root_objects_step::unreferenced_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+    "proof::placement_step::placed_or_home": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
+    "proof::placement_step::stated": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
+    "proof::refusal_step::ordinal": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+    "proof::refusal_step::optional_ordinal": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+    "proof::refusal_step::owner_fits": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+    "proof::refusal_step::indices_rise": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+    "proof::refusal_step::disclosure": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+    "proof::first_expiry_step::within_places": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::places_sought": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::search_end": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::range_passed": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::key_after": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::confirmed": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::sooner": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::read_charge": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::pool_kek_step::successor": "rust/crates/cell-records/src/records/pool_kek/pool_kek_step.rs",
+    "proof::pool_kek_step::told_before": "rust/crates/cell-records/src/records/pool_kek/pool_kek_step.rs",
+    "proof::pool_kek_step::ordered": "rust/crates/cell-records/src/records/pool_kek/pool_kek_step.rs",
+    "proof::pool_kek_step::settled": "rust/crates/cell-records/src/records/pool_kek/pool_kek_step.rs",
+    "proof::laws::a_later_weight_replaces_the_earlier": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::a_child_with_its_own_root_protects_none": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::only_a_lost_child_is_kept_by_an_orphaned_reference": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::a_pass_below_a_higher_cut_takes_no_less": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::a_row_without_a_locality_value_has_the_empty_key": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::a_stated_bound_has_contributors_in_order": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::a_full_answer_is_past_the_limit": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::the_first_expiry_ignores_the_order_of_rows": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::a_row_that_does_not_count_moves_no_expiry": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::no_key_lies_between_the_last_and_the_next": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::a_generation_follows_only_one": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::a_settled_exchange_tells_the_order_that_stands": "verification/verus/w25_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c04_operand_weigh_operand": {
+      "defect": "Leaves a scored term without its weight.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/operand_step.rs",
+          "find": "weights[term] = bits;",
+          "replace": "weights[term] = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/operand_step.rs",
+          "function": "weigh_operand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_roots_below_cut": {
+      "defect": "Takes the root at the position that a bounded pass must keep.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "find": "Some(at) => at < before,",
+          "replace": "Some(at) => at <= before,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "function": "below_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_roots_is_checkpoint": {
+      "defect": "Takes a checkpoint of another root at the same position for the newest root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "find": "    held == through && same_root\n}",
+          "replace": "    held == through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "function": "is_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_roots_reference_of": {
+      "defect": "Gives up the root of a born child that lost its records.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "find": "Some(false) => Reference::Orphaned,",
+          "replace": "Some(false) => Reference::Unread,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "function": "reference_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_roots_unreferenced_root": {
+      "defect": "Keeps the root of another database as one of this database.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "find": "if owned { Ok(Some(root)) } else { Ok(None) }",
+          "replace": "Ok(Some(root))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "function": "unreferenced_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_placement_placed_or_home": {
+      "defect": "Gives a placed row the key of home.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
+          "find": "        Some(placed) => placed,\n        None => (Vec::new(), home),",
+          "replace": "        Some((_, cell)) => (Vec::new(), cell),\n        None => (Vec::new(), home),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
+          "function": "placed_or_home",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_placement_stated": {
+      "defect": "Takes a null for a locality value.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
+          "find": "    if absent { None } else { Some(value) }\n}",
+          "replace": "    Some(value)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
+          "function": "stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_refusal_ordinal": {
+      "defect": "Stores every ordinal as the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "find": "    index as u64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_refusal_optional_ordinal": {
+      "defect": "Drops the mutation of a duplicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "find": "Some(index) => Some(ordinal(index)),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "function": "optional_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_refusal_owner_fits": {
+      "defect": "Refuses an owner of the greatest length.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "find": "    bytes <= limit\n}",
+          "replace": "    bytes < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "function": "owner_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_refusal_indices_rise": {
+      "defect": "Accepts contributors that are out of order.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "function": "indices_rise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_refusal_disclosure": {
+      "defect": "Takes a bound with parts left out for one withheld.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "find": "        None => if bare { Disclosure::Withheld } else { Disclosure::Malformed },\n        Some(full)",
+          "replace": "        None => Disclosure::Withheld,\n        Some(full)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
+          "function": "disclosure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_expiry_within_places": {
+      "defect": "Refuses a selection of exactly the greatest number of places.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "find": "    count <= limit\n}",
+          "replace": "    count < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "function": "within_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_expiry_places_sought": {
+      "defect": "Asks for no place above the limit, so too many look like enough.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "find": "if limit == usize::MAX { limit } else { limit + 1 }",
+          "replace": "limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "function": "places_sought",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_expiry_search_end": {
+      "defect": "Searches past the first expiry already found.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "find": "        Some(at) => Some(at),\n",
+          "replace": "        Some(_) => end,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "function": "search_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_expiry_range_passed": {
+      "defect": "Ends the search of a place that has no upper key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "find": "    upper_bytes != 0 && reached\n",
+          "replace": "    reached\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "function": "range_passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_expiry_key_after": {
+      "defect": "Skips the keys that follow the last one directly.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "find": "    next.push(0);\n",
+          "replace": "    next.push(1);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "function": "key_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_expiry_confirmed": {
+      "defect": "Takes the expiry of a row that the selection leaves out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "find": "if nominated && valid { expires } else { None }",
+          "replace": "if nominated { expires } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "function": "confirmed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_expiry_sooner": {
+      "defect": "Keeps the later of two expiries.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "find": "if other < one { Some(other) } else { Some(one) }",
+          "replace": "Some(one)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "function": "sooner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_expiry_read_charge": {
+      "defect": "Releases what was held before the read as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "find": "if charged > before { charged - before } else { 0 }",
+          "replace": "charged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+          "function": "read_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

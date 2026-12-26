@@ -3,6 +3,9 @@ use super::*;
 use rtdb_value::id::{Locality, PlacedBy, locality};
 use std::borrow::Cow;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placement_step;
+
 /// The iid a row of `table`, placed by `class`, is keyed under (SHARD-v1 §7): its 16-byte iid at `Home`, otherwise
 /// its place, taken from its locality value, then twelve bytes of its entity digest. A row placed by `_id` takes its
 /// locality value from `id`; any other row from its put's `document`.
@@ -18,10 +21,7 @@ pub fn row_iid(
 }
 
 fn column_locality_id(value: &Value) -> Result<Option<EntityId>> {
-    match value {
-        Value::Null | Value::Undefined => Ok(None),
-        value => value.owned_entity_id().map(Some),
-    }
+    placement_step::stated(matches!(value, Value::Null | Value::Undefined), value).map(Value::owned_entity_id).transpose()
 }
 
 /// The locality value that places a row of `table` under `class` (SHARD-v1 §7), the one derivation [`row_iid`] and
@@ -71,10 +71,12 @@ pub fn sql_cell(
 pub fn sql_placed(
     keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
 ) -> Result<(Vec<u8>, rtdb_value::cell::Cell)> {
-    let Some(locality) = locality_value(table, class, id, document)? else { return Ok((Vec::new(), rtdb_value::cell::Cell::Home)) };
-    let place = keys.place_of(class, &locality);
-    let iid = keys.table(table).at(place, id);
-    Ok((locality.handle_bytes(), rtdb_value::cell::Cell::of(place, &iid)))
+    let placed = locality_value(table, class, id, document)?.map(|locality| {
+        let place = keys.place_of(class, &locality);
+        let iid = keys.table(table).at(place, id);
+        (locality.handle_bytes(), rtdb_value::cell::Cell::of(place, &iid))
+    });
+    Ok(placement_step::placed_or_home(placed, rtdb_value::cell::Cell::Home))
 }
 
 /// Locates the row IID place named by a canonical SQL place key.

@@ -10,6 +10,9 @@ use members::{Closing, closing, shared};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod members;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod review_step;
+use review_step::Told;
 
 /// What the next erase in the order waits for.
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +41,14 @@ enum HeldBy {
     ClosedUnits,
 }
 
+/// The databases of `scope` that the settlement of `receipt` does not count.
+fn late_members(receipt: &ArchivedPurge, scope: &[Uuid]) -> Vec<Uuid> {
+    let counted = receipt.evidence.durable_settlement.as_ref();
+    scope.iter().copied().filter(|database| {
+        review_step::is_late(counted.map(|counted| counted.members.contains_key(&DatabaseId::from_uuid(*database))))
+    }).collect()
+}
+
 impl Reclamation<'_> {
     /// Raises through which erase the ledger of `issuer` is settled ([`settled`]). Where the policy lets the ledger forget, it
     /// retires those erases too, and tells the metrics of the first one that has to wait.
@@ -53,10 +64,10 @@ impl Reclamation<'_> {
             return Ok(Collected::default());
         };
         let retired = self.review_in_order(issuer, Some(enabled), &mut held).await;
-        match held {
-            Some((position, by)) => self.retirement_waits(issuer, position, by).await,
-            None if retired.is_ok() => self.storage.pending_retirements().settled(issuer),
-            None => {}
+        match review_step::telling(held, retired.is_ok()) {
+            Told::Waits((position, by)) => self.retirement_waits(issuer, position, by).await,
+            Told::Settled => self.storage.pending_retirements().settled(issuer),
+            Told::Nothing => {}
         }
         retired
     }
@@ -79,28 +90,34 @@ impl Reclamation<'_> {
     async fn join_reviewed(
         &self, receipt: &ArchivedPurge, issuer: Uuid, position: u64, scope: &[Uuid], images: &mut BTreeMap<u64, BTreeSet<Uuid>>,
     ) -> Result<Vec<Joined>> {
-        let counted = receipt.evidence.durable_settlement.as_ref();
-        let late: Vec<Uuid> = scope.iter().copied()
-            .filter(|database| counted.is_none_or(|counted| !counted.members.contains_key(&DatabaseId::from_uuid(*database)))).collect();
+        let late = late_members(receipt, scope);
         if late.is_empty() { return Ok(Vec::new()); }
-        let store = self.storage.store().as_ref();
-        let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
-        let mut proven = BTreeMap::new();
-        for at in images.keys().copied().collect::<Vec<_>>() {
-            let evidence = records.evidence(issuer, at).await?;
-            let joins = crate::passes::erasure::walks::Joins::unwalked(store, scope, &evidence).await?;
-            for database in &late {
-                if joins.clean.contains(database) || evidence.walks.contains_key(database) { proven.entry(*database).or_insert(at); }
-            }
-        }
-        let disposals = CollectionRecords::new(store);
+        let proven = self.proven_births(issuer, scope, &late, images.keys().copied().collect()).await?;
+        let disposals = CollectionRecords::new(self.storage.store().as_ref());
         let mut joined = Vec::with_capacity(late.len());
         for database in late {
             let at = proven.get(&database).copied();
             joined.push(Joined { ended: disposals.disposal_settled(database).await?.is_some(), proven: at.is_some() });
-            images.entry(at.unwrap_or(position)).or_default().insert(database);
+            images.entry(review_step::read_beside(at, position)).or_default().insert(database);
         }
         Ok(joined)
+    }
+
+    /// The first of `erases` whose passes prove the birth of each of the `late` databases that any of them proves.
+    async fn proven_births(&self, issuer: Uuid, scope: &[Uuid], late: &[Uuid], erases: Vec<u64>) -> Result<BTreeMap<Uuid, u64>> {
+        let store = self.storage.store().as_ref();
+        let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
+        let mut proven = BTreeMap::new();
+        for at in erases {
+            let evidence = records.evidence(issuer, at).await?;
+            let joins = crate::passes::erasure::walks::Joins::unwalked(store, scope, &evidence).await?;
+            for database in late {
+                if review_step::is_proven(joins.clean.contains(database), evidence.walks.contains_key(database)) {
+                    proven.entry(*database).or_insert(at);
+                }
+            }
+        }
+        Ok(proven)
     }
 
     /// Reviews the erases of `issuer` in their order, up to the first that waits. The readings and their order are those of
@@ -117,14 +134,16 @@ impl Reclamation<'_> {
         let records = crate::settlement::ErasureRecords::new(store, domain, issuer, self.storage.masking_marks());
         let mut previous = retirement::frontier(store, domain, issuer).await?;
         if enabled.is_some() && let Some(record) = previous {
-            for position in erase_ledger::stored_positions(store, domain, issuer).await?.into_iter().take_while(|at| *at <= record.through) {
+            let stored = erase_ledger::stored_positions(store, domain, issuer).await?;
+            let passed = review_step::passed_entries(&stored, Some(record.through));
+            for position in stored.into_iter().take(passed) {
                 retirement::remove(store, objects, domain, issuer, position).await?;
                 result.deleted += 1;
             }
         }
         let (mut positions, _) = self.storage.purge_positions(issuer).await?;
         if enabled.is_none() && let Some(standing) = settled::frontier(store, domain, issuer).await? {
-            positions.retain(|position| *position > standing.through);
+            positions.retain(|position| !review_step::is_passed(*position, Some(standing.through)));
         }
         let collector = crate::Collector::over(self.storage, self.time.clone());
         // Exact invitations review later cuts independently of this ordered prefix.

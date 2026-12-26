@@ -1,0 +1,490 @@
+{
+  "summary": "Pure decisions for certificate ends, served claims, spatial operators, unheld segments, entity history builds and row cells.",
+  "caller_sources": [
+    "rust/crates/effects/src/lib.rs",
+    "rust/crates/cell/src/peer/served_claims.rs",
+    "rust/crates/geometry/src/predicates/operation.rs",
+    "rust/crates/reclaim-ledger/src/segment_description.rs",
+    "rust/crates/value/src/cell.rs",
+    "rust/crates/catalog/src/derived/entity_history.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::certificate_end_step::earlier": "rust/crates/effects/src/certificate_end_step.rs",
+    "proof::served_claims_step::wait_seconds": "rust/crates/cell/src/peer/served_claims_step.rs",
+    "proof::served_claims_step::fits_lease": "rust/crates/cell/src/peer/served_claims_step.rs",
+    "proof::served_claims_step::reused": "rust/crates/cell/src/peer/served_claims_step.rs",
+    "proof::served_claims_step::asked_nodes": "rust/crates/cell/src/peer/served_claims_step.rs",
+    "proof::served_claims_step::heard": "rust/crates/cell/src/peer/served_claims_step.rs",
+    "proof::served_claims_step::forgets": "rust/crates/cell/src/peer/served_claims_step.rs",
+    "proof::served_claims_step::gives_up": "rust/crates/cell/src/peer/served_claims_step.rs",
+    "proof::served_claims_step::text": "rust/crates/cell/src/peer/served_claims_step.rs",
+    "proof::operation_step::SpatialOperation::arity": "rust/crates/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::result": "rust/crates/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::reads_metric": "rust/crates/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::has_converse": "rust/crates/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::converse": "rust/crates/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::transposed": "rust/crates/geometry/src/predicates/operation_step.rs",
+    "proof::segment_description_step::proof_key": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+    "proof::segment_description_step::recall": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+    "proof::segment_description_step::is_asked": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+    "proof::segment_description_step::told": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+    "proof::segment_description_step::asks_archive": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+    "proof::segment_description_step::segment_of": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+    "proof::segment_description_step::or_keepers": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+    "proof::cell_step::at_place": "rust/crates/value/src/cell_step.rs",
+    "proof::cell_step::cell_of": "rust/crates/value/src/cell_step.rs",
+    "proof::entity_history_step::format_generation": "rust/crates/catalog/src/derived/entity_history_step.rs",
+    "proof::entity_history_step::ended_early": "rust/crates/catalog/src/derived/entity_history_step.rs"
+  },
+  "controls": {
+    "w25_c09_certificate_end_earlier": {
+      "defect": "Expires a certificate only at its end, as if no clock were behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/certificate_end_step.rs",
+          "find": "Some(at as i64) } else",
+          "replace": "Some(end) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/certificate_end_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_served_claims_wait_seconds": {
+      "defect": "Waits a whole minute for each node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "find": "pub(super) const fn wait_seconds(wait: Wait) -> u64 {\n    match wait {\n        Wait::Keep => 3,",
+          "replace": "pub(super) const fn wait_seconds(wait: Wait) -> u64 {\n    match wait {\n        Wait::Keep => 60,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "function": "wait_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_served_claims_fits_lease": {
+      "defect": "Lets the last answer come as the lease ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "find": "* 3 < lease as u128",
+          "replace": "* 3 <= lease as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "function": "fits_lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_served_claims_reused": {
+      "defect": "Ranks the nodes by a stale membership.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "find": "pub(super) fn reused<T>(held: Option<T>, fresh: bool) -> Option<T> {\n    if fresh { held } else { None }",
+          "replace": "pub(super) fn reused<T>(held: Option<T>, fresh: bool) -> Option<T> {\n    held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "function": "reused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_served_claims_asked_nodes": {
+      "defect": "Asks every ranked node, however many there are.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "find": "pub(super) fn asked_nodes(ranked: usize, candidates: usize) -> usize {\n    if ranked < candidates { ranked } else { candidates }",
+          "replace": "pub(super) fn asked_nodes(ranked: usize, candidates: usize) -> usize {\n    ranked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "function": "asked_nodes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_served_claims_heard": {
+      "defect": "Takes the answer to another request for a kept claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "find": "pub(super) fn heard<E>(reply: Reply<E>) -> Heard<E> {\n    match reply {\n        Reply::Kept => Heard::Kept,\n        Reply::Refused(error) | Reply::Unreached(error) => Heard::Failed(error),\n        Reply::AnotherAnswer => Heard::Mistaken,",
+          "replace": "pub(super) fn heard<E>(reply: Reply<E>) -> Heard<E> {\n    match reply {\n        Reply::Kept => Heard::Kept,\n        Reply::Refused(error) | Reply::Unreached(error) => Heard::Failed(error),\n        Reply::AnotherAnswer => Heard::Kept,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "function": "heard",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_served_claims_forgets": {
+      "defect": "Keeps the membership whose nodes all failed, and drops the one that served.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "find": "-> bool { !kept }",
+          "replace": "-> bool { kept }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "function": "forgets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_served_claims_gives_up": {
+      "defect": "Refuses while attempts are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "find": "-> bool { !another_attempt }",
+          "replace": "-> bool { another_attempt }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "function": "gives_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_served_claims_text": {
+      "defect": "Says of a mistaken node that the pool has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "find": "        Fault::AnotherAnswer => \"The node answered another request\",\n",
+          "replace": "        Fault::AnotherAnswer => \"No node of the pool keeps this reader's served claims\",\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/served_claims_step.rs",
+          "function": "text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_operation_arity": {
+      "defect": "Asks an unknown test for two operands.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "find": "            Self::IsUnknown => 1,\n",
+          "replace": "            Self::IsUnknown => 2,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "function": "arity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_operation_result": {
+      "defect": "Reads a classification as a truth value.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "find": "            Self::Classify => SpatialResultKind::Classification,\n",
+          "replace": "            Self::Classify => SpatialResultKind::Boolean,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "function": "result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_operation_reads_metric": {
+      "defect": "Prepares topology for a distance.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "find": "Self::Distance | Self::CenterDistance | Self::IsUnknown => true,",
+          "replace": "Self::Distance | Self::CenterDistance | Self::IsUnknown => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "function": "reads_metric",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_operation_has_converse": {
+      "defect": "Exchanges the operands of a classification.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "find": "            Self::Classify | Self::IsUnknown => false,\n",
+          "replace": "            Self::Classify | Self::IsUnknown => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "function": "has_converse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_operation_converse": {
+      "defect": "Leaves a containment as it is when its operands are exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "find": "            Self::Contains => Self::Within,\n",
+          "replace": "            Self::Contains => Self::Contains,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "function": "converse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_operation_transposed": {
+      "defect": "Returns the operation itself for exchanged operands.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "find": "{ Some(self.converse()) }",
+          "replace": "{ Some(self) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "function": "transposed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_segment_description_proof_key": {
+      "defect": "Names the proofs of all extents of a segment alike.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "find": "-> (u128, u64) { (segment, end) }",
+          "replace": "-> (u128, u64) { (segment, 0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "function": "proof_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_segment_description_recall": {
+      "defect": "Reuses a proof of another base.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "find": "pub(super) fn recall(held: Option<u64>, asked: u64) -> Recall {\n    match held {\n        None => Recall::Unknown,\n        Some(base) => if base == asked { Recall::Proven } else { Recall::Contradicted },",
+          "replace": "pub(super) fn recall(held: Option<u64>, asked: u64) -> Recall {\n    match held {\n        None => Recall::Unknown,\n        Some(_) => Recall::Proven,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "function": "recall",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_segment_description_is_asked": {
+      "defect": "Takes a proof of the segment at another base.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "find": "found.0 == asked.0 && found.1 == asked.1",
+          "replace": "found.0 == asked.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "function": "is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_segment_description_told": {
+      "defect": "Takes an answer without a segment for a description.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "find": "pub(super) fn told(described: bool) -> Told {\n    if described { Told::Described } else { Told::Nothing }",
+          "replace": "pub(super) fn told(described: bool) -> Told {\n    Told::Described"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_segment_description_asks_archive": {
+      "defect": "Puts the archive in place of a refusal that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "find": "        Told::Described | Told::Refused => false,\n",
+          "replace": "        Told::Described | Told::Refused => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "function": "asks_archive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_segment_description_segment_of": {
+      "defect": "Loses the genesis that a destroyed segment left.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "find": "pub(super) fn segment_of<T>(archived: Archived<T>) -> Option<T> {\n    match archived {\n        Archived::Undropped(segment) => Some(segment),\n        Archived::Tombstoned(opened) => opened,",
+          "replace": "pub(super) fn segment_of<T>(archived: Archived<T>) -> Option<T> {\n    match archived {\n        Archived::Undropped(segment) => Some(segment),\n        Archived::Tombstoned(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "function": "segment_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_segment_description_or_keepers": {
+      "defect": "Turns a refusal of the keepers into no segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "find": "        None => keepers,\n",
+          "replace": "        None => Ok(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+          "function": "or_keepers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_cell_at_place": {
+      "defect": "Compares three bytes of a place.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cell_step.rs",
+          "find": " && row[3] == prefix[3]\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cell_step.rs",
+          "function": "at_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_cell_cell_of": {
+      "defect": "Sends every placed row to the first cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cell_step.rs",
+          "find": "pub(super) fn cell_of(place: Place, number: u64) -> Cell {\n    match place {\n        Place::Home => Cell::Home,\n        Place::At(_) => Cell::At(number),",
+          "replace": "pub(super) fn cell_of(place: Place, number: u64) -> Cell {\n    match place {\n        Place::Home => Cell::Home,\n        Place::At(_) => Cell::At(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cell_step.rs",
+          "function": "cell_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_entity_history_format_generation": {
+      "defect": "Writes the present format under the generation before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/derived/entity_history_step.rs",
+          "find": "-> u32 { 2 }",
+          "replace": "-> u32 { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/derived/entity_history_step.rs",
+          "function": "format_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c09_entity_history_ended_early": {
+      "defect": "Goes on after its caller cancelled it.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/derived/entity_history_step.rs",
+          "find": "    if cancelled { Some(\"Entity history build cancelled\") } else { None }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/derived/entity_history_step.rs",
+          "function": "ended_early",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

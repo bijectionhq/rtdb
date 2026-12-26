@@ -4,10 +4,15 @@
 //! of them, without work or a cut, so the refusal tells nothing of rows that they may not read. The log has the cause. It keeps the
 //! custody evidence that every refusal of a read owes (R103).
 
+#[path = "continuation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod continuation_step;
+
 use rtdb_database::read_progress::ERASED_SINCE_BASIS;
 use rtdb_typed::read::{PageLoss, PageTold, ReadReport, page_told};
 use tonic::Status;
 
+use continuation_step::Event;
 use super::{
     Verb,
     proto::{Empty, Refusal, refusal::Reason},
@@ -16,15 +21,15 @@ use super::{
 
 /// What `reason` says of the state behind a page, if it says something of it. Every reason is listed, so a new one is judged
 /// where it is added.
-fn page_loss(reason: &Reason) -> Option<PageLoss> {
+fn page_event(reason: &Reason) -> Event {
     use Reason::*;
     match reason {
-        Busy(busy) => busy_loss(&busy.code),
+        Busy(busy) => continuation_step::busy_event(busy.code.as_bytes(), ERASED_SINCE_BASIS.name.as_bytes()),
         // An entry retires only after its erase, so a page that needs one is older than an erase.
-        ReadOvertaken(_) | EraseRetired(_) => Some(PageLoss::Erased),
-        CutRetired(_) | BasisRetired(_) | HistoryLost(_) | InvalidReadWitness(_) => Some(PageLoss::Retired),
-        Undone(_) | IncarnationChanged(_) => Some(PageLoss::Restored),
-        RankedContinuationStale(_) => Some(PageLoss::Differs),
+        ReadOvertaken(_) | EraseRetired(_) => Event::Erase,
+        CutRetired(_) | BasisRetired(_) | HistoryLost(_) | InvalidReadWitness(_) => Event::Retire,
+        Undone(_) | IncarnationChanged(_) => Event::Restore,
+        RankedContinuationStale(_) => Event::Stale,
         Unavailable(_) | ReplicationDiffers(_) | Cancelled(_) | Internal(_) | UnrecordableDecision(_)
         | SealUnavailable(_) | RetryHistoryLost(_) | RetryAnotherPlace(_) | KeyMissing(_) | RetryUnverifiable(_)
         | KeyExpired(_) | Fenced(_) | WriterEpochStale(_) | LogRegressed(_) | HistoryTruncated(_) | Gone(_) | Moved(_)
@@ -52,13 +57,12 @@ fn page_loss(reason: &Reason) -> Option<PageLoss> {
         | ForkDiscardSelected(_) | ForkIdSpent(_) | BirthEndedUnborn(_) | BirthPoolUncovered(_) | RestoreGivenUp(_)
         | PoolHeadReplayHistoryLoss(_) | InvalidMutation(_) | IncompatibleDefinition(_) | IndexBuilding(_)
         | StageHeld(_) | HoldUnfound(_) | Erased(_) | Expired(_) | RowAbsent(_) | Duplicate(_) | CapacityExceeded(_)
-        | PoolNotEmpty(_) | PoolClosed(_) | GrantRootRotationStale(_) | EpochMismatch(_) => None,
+        | PoolNotEmpty(_) | PoolClosed(_) | GrantRootRotationStale(_) | EpochMismatch(_) => Event::Unrelated,
     }
 }
 
-/// Of all that a busy database answers, only an erase since the basis ends a page.
-fn busy_loss(code: &str) -> Option<PageLoss> {
-    (code == ERASED_SINCE_BASIS.name).then_some(PageLoss::Erased)
+fn page_loss(reason: &Reason) -> Option<PageLoss> {
+    continuation_step::loss(page_event(reason), PageLoss::Erased, PageLoss::Retired, PageLoss::Restored, PageLoss::Differs)
 }
 
 /// The reason that leaves for `reason`. A page that ended reports no work.
@@ -93,7 +97,7 @@ pub(crate) fn told_status(verb: Verb, continues: bool, status: Status) -> Status
     let loss = refusal.reason.as_ref().and_then(page_loss);
     match page_told(continues, loss) {
         PageTold::AsItIs => status,
-        PageTold::BeginAgain => status_from_refusal(told(verb, continues, refusal), "This page cannot be continued. Begin the read again."),
+        PageTold::BeginAgain => status_from_refusal(told(verb, continues, refusal), continuation_step::restart_message()),
     }
 }
 

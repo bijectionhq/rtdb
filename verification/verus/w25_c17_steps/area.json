@@ -1,0 +1,951 @@
+{
+  "summary": "Provider diagnostics, move seals, session identity, history builds, lineage projection and literal decoding.",
+  "caller_sources": [
+    "rust/crates/blob/src/profile.rs",
+    "rust/crates/cell/src/lifecycle/acts/movement.rs",
+    "rust/crates/lang/src/env.rs",
+    "rust/crates/maintenance/src/derived_lane.rs",
+    "rust/crates/writer/src/pipeline/erasure/adoption.rs",
+    "rust/crates/xtql/src/literal.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::profile_step::unversioned": "rust/crates/blob/src/profile_step.rs",
+    "proof::profile_step::versioned": "rust/crates/blob/src/profile_step.rs",
+    "proof::profile_step::no_holds": "rust/crates/blob/src/profile_step.rs",
+    "proof::profile_step::retention": "rust/crates/blob/src/profile_step.rs",
+    "proof::profile_step::remote": "rust/crates/blob/src/profile_step.rs",
+    "proof::profile_step::local_files": "rust/crates/blob/src/profile_step.rs",
+    "proof::profile_step::observed_name": "rust/crates/blob/src/profile_step.rs",
+    "proof::profile_step::port_name": "rust/crates/blob/src/profile_step.rs",
+    "proof::movement_step::adoption_pools": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+    "proof::movement_step::marking_pools": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+    "proof::movement_step::successor": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+    "proof::movement_step::adoption_versions": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+    "proof::movement_step::name_record": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+    "proof::movement_step::adoption_result": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+    "proof::movement_step::refusal_result": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+    "proof::movement_step::quarantine_verb": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+    "proof::env_step::root_language": "rust/crates/lang/src/env_step.rs",
+    "proof::env_step::root_region": "rust/crates/lang/src/env_step.rs",
+    "proof::env_step::default_schema": "rust/crates/lang/src/env_step.rs",
+    "proof::env_step::locale_fields": "rust/crates/lang/src/env_step.rs",
+    "proof::env_step::public_lookup": "rust/crates/lang/src/env_step.rs",
+    "proof::env_step::change_path": "rust/crates/lang/src/env_step.rs",
+    "proof::env_step::anonymous": "rust/crates/lang/src/env_step.rs",
+    "proof::env_step::statement_identity": "rust/crates/lang/src/env_step.rs",
+    "proof::derived_lane_step::needs_build": "rust/crates/maintenance/src/derived_lane_step.rs",
+    "proof::derived_lane_step::retire_history": "rust/crates/maintenance/src/derived_lane_step.rs",
+    "proof::derived_lane_step::scratch_limit": "rust/crates/maintenance/src/derived_lane_step.rs",
+    "proof::derived_lane_step::metadata_budget": "rust/crates/maintenance/src/derived_lane_step.rs",
+    "proof::derived_lane_step::can_publish": "rust/crates/maintenance/src/derived_lane_step.rs",
+    "proof::derived_lane_step::definition_version": "rust/crates/maintenance/src/derived_lane_step.rs",
+    "proof::derived_lane_step::read_pattern": "rust/crates/maintenance/src/derived_lane_step.rs",
+    "proof::derived_lane_step::input_bytes": "rust/crates/maintenance/src/derived_lane_step.rs",
+    "proof::adoption_step::empty_evidence": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "proof::adoption_step::start_path": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "proof::adoption_step::needs_child": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "proof::adoption_step::accepts_edge": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "proof::adoption_step::remaining": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "proof::adoption_step::project_cut": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "proof::adoption_step::parent_step": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "proof::adoption_step::finish_path": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "proof::literal_step::operator": "rust/crates/xtql/src/literal_step.rs",
+    "proof::literal_step::decimal_width": "rust/crates/xtql/src/literal_step.rs",
+    "proof::literal_step::sign_padding": "rust/crates/xtql/src/literal_step.rs",
+    "proof::literal_step::sign_byte": "rust/crates/xtql/src/literal_step.rs",
+    "proof::literal_step::is_digit": "rust/crates/xtql/src/literal_step.rs",
+    "proof::literal_step::short_year": "rust/crates/xtql/src/literal_step.rs",
+    "proof::literal_step::short_month": "rust/crates/xtql/src/literal_step.rs",
+    "proof::literal_step::time_separator": "rust/crates/xtql/src/literal_step.rs",
+    "proof::literal_step::time_scale": "rust/crates/xtql/src/literal_step.rs",
+    "proof::literal_step::complete": "rust/crates/xtql/src/literal_step.rs",
+    "proof::literal_step::duration_months_allowed": "rust/crates/xtql/src/literal_step.rs",
+    "proof::laws::providing_a_port_removes_the_observation": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::laws::both_guards_use_the_same_route": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::laws::two_adoptions_advance_twice": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::laws::replacing_a_public_path_keeps_the_asker": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::laws::obsolete_owners_need_new_history": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::laws::more_input_never_reduces_scratch": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::laws::the_required_edge_is_the_last_checked": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::laws::projection_is_independent_of_cut_order": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::laws::exact_width_has_no_padding": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::laws::padding_fills_the_width": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::laws::a_separator_cannot_repeat": "verification/verus/w25_c17_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c17_profile_unversioned": {
+      "defect": "Reports missing versions under a different capability.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "find": "    Report::Observed(Capability::Versions, observed)\n",
+          "replace": "    Report::Observed(Capability::Holds, observed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "function": "unversioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_profile_versioned": {
+      "defect": "Labels the versions port as a different capability.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "find": "    Report::Opaque(Capability::Versions)\n",
+          "replace": "    Report::Opaque(Capability::Holds)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "function": "versioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_profile_no_holds": {
+      "defect": "Reports missing holds under a different capability.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "find": "    Report::Observed(Capability::Holds, observed)\n",
+          "replace": "    Report::Observed(Capability::Files, observed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "function": "no_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_profile_retention": {
+      "defect": "Labels the holds port as a different capability.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "find": "    Report::Opaque(Capability::Holds)\n",
+          "replace": "    Report::Opaque(Capability::Files)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "function": "retention",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_profile_remote": {
+      "defect": "Reports missing files under a different capability.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "find": "    Report::Observed(Capability::Files, observed)\n",
+          "replace": "    Report::Observed(Capability::Versions, observed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "function": "remote",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_profile_local_files": {
+      "defect": "Labels the files port as a different capability.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "find": "    Report::Opaque(Capability::Files)\n",
+          "replace": "    Report::Opaque(Capability::Versions)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "function": "local_files",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_profile_observed_name": {
+      "defect": "Uses the retention label for locality in observed_name.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "find": "    match capability {\n        Capability::Versions => \"Unversioned\",\n        Capability::Holds => \"None\",\n        Capability::Files => \"Remote\",\n    }\n",
+          "replace": "    match capability {\n        Capability::Versions => \"Unversioned\",\n        Capability::Holds => \"None\",\n        Capability::Files => \"None\",\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "function": "observed_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_profile_port_name": {
+      "defect": "Uses the retention label for locality in port_name.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "find": "    match capability {\n        Capability::Versions => \"Versioned(..)\",\n        Capability::Holds => \"Retention(..)\",\n        Capability::Files => \"LocalFiles(..)\",\n    }\n",
+          "replace": "    match capability {\n        Capability::Versions => \"Versioned(..)\",\n        Capability::Holds => \"Retention(..)\",\n        Capability::Files => \"Retention(..)\",\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/profile_step.rs",
+          "function": "port_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_movement_adoption_pools": {
+      "defect": "Checks adoption in the reverse direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "find": "    (peer, here)\n",
+          "replace": "    (here, peer)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "function": "adoption_pools",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_movement_marking_pools": {
+      "defect": "Marks the destination as the source.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "find": "    (here, peer)\n",
+          "replace": "    (peer, here)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "function": "marking_pools",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_movement_successor": {
+      "defect": "Reuses the source version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "find": "    source + 1\n",
+          "replace": "    source\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_movement_adoption_versions": {
+      "defect": "Exchanges the expected and new versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "find": "    if source == u64::MAX { None } else { Some((source, successor(source))) }\n",
+          "replace": "    if source == u64::MAX { None } else { Some((successor(source), source)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "function": "adoption_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_movement_name_record": {
+      "defect": "Omits the record for a named move.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "find": "    match name {\n        Some(n) => Some((n, from)),\n        None => None,\n    }\n",
+          "replace": "    match name {\n        Some(_) => None,\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "function": "name_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_movement_adoption_result": {
+      "defect": "Reports equivocation as a move to position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "find": "    match position {\n        Some(lsn) => Ok(lsn),\n        None => Err(Quarantine::Adoption),\n    }\n",
+          "replace": "    match position {\n        Some(lsn) => Ok(lsn),\n        None => Ok(0),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "function": "adoption_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_movement_refusal_result": {
+      "defect": "Acknowledges a refusal without a seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "find": "    if sealed { Ok(()) } else { Err(Quarantine::Refusal) }\n",
+          "replace": "    if sealed { Err(Quarantine::Refusal) } else { Ok(()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "function": "refusal_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_movement_quarantine_verb": {
+      "defect": "Attributes a refused move to adoption.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "find": "    match action {\n        Quarantine::Adoption => \"pool adopt\",\n        Quarantine::Refusal => \"move refusal\",\n    }\n",
+          "replace": "    match action {\n        Quarantine::Adoption => \"pool adopt\",\n        Quarantine::Refusal => \"pool adopt\",\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "function": "quarantine_verb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_env_root_language": {
+      "defect": "Substitutes fr for en.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "find": "    \"en\"\n",
+          "replace": "    \"fr\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "function": "root_language",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_env_root_region": {
+      "defect": "Substitutes GB for US.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "find": "    \"US\"\n",
+          "replace": "    \"GB\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "function": "root_region",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_env_default_schema": {
+      "defect": "Substitutes private for public.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "find": "    \"public\"\n",
+          "replace": "    \"private\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "function": "default_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_env_locale_fields": {
+      "defect": "Exchanges the language and region.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "find": "    (language, region, String::new(), String::new())\n",
+          "replace": "    (region, language, String::new(), String::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "function": "locale_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_env_public_lookup": {
+      "defect": "Drops the admitted principal from a public lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "find": "    let mut path = Vec::new();\n    path.push(schema);\n    (user, path)\n",
+          "replace": "    let mut path = Vec::new();\n    path.push(schema);\n    (None, path)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "function": "public_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_env_change_path": {
+      "defect": "Keeps the previous search path.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "find": "    (user, replacement)\n",
+          "replace": "    (user, _old_path)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "function": "change_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_env_anonymous": {
+      "defect": "Invents an empty account for internal work.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "find": "    (None, Vec::new())\n",
+          "replace": "    (Some(String::new()), Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "function": "anonymous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_env_statement_identity": {
+      "defect": "Reports the server version as the database name.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "find": "    (principal, database, version)\n",
+          "replace": "    (principal, version, database)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/env_step.rs",
+          "function": "statement_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_derived_lane_needs_build": {
+      "defect": "Rebuilds only covered tries.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "find": "    !covered\n",
+          "replace": "    covered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "function": "needs_build",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_derived_lane_retire_history": {
+      "defect": "Keeps an obsolete owner view.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "find": "    format != Some(expected) || !owner || ordinal != builtin\n",
+          "replace": "    format != Some(expected) || ordinal != builtin\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "function": "retire_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_derived_lane_scratch_limit": {
+      "defect": "Omits scratch framing headroom.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "find": "    let charge = input_bytes(data, metadata) * 2 + 1_048_576;\n    if charge > u64::MAX as u128 { u64::MAX } else { charge as u64 }\n",
+          "replace": "    let charge = input_bytes(data, metadata) * 2;\n    if charge > u64::MAX as u128 { u64::MAX } else { charge as u64 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "function": "scratch_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_derived_lane_metadata_budget": {
+      "defect": "Chooses the larger metadata allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "find": "    let share = available / 8;\n    if cap <= share { cap } else { share }\n",
+          "replace": "    let share = available / 8;\n    if cap <= share { share } else { cap }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "function": "metadata_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_derived_lane_can_publish": {
+      "defect": "Publishes a build for a superseded view.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "find": "    matches!(owner, Some(true))\n",
+          "replace": "    matches!(owner, Some(false))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "function": "can_publish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_derived_lane_definition_version": {
+      "defect": "Records version zero for all encodings.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "find": "    format as i64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "function": "definition_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_derived_lane_read_pattern": {
+      "defect": "Omits the history read pattern.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "find": "    1\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "function": "read_pattern",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_derived_lane_input_bytes": {
+      "defect": "Undercharges the metadata input.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "find": "    data as u128 + metadata as u128\n",
+          "replace": "    data as u128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/derived_lane_step.rs",
+          "function": "input_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_adoption_empty_evidence": {
+      "defect": "Discards evidence of a single probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "find": "    probes == 0\n",
+          "replace": "    probes <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "function": "empty_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_adoption_start_path": {
+      "defect": "Waives an ancestor different from the starting point.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "find": "    remaining(required, database)\n",
+          "replace": "    required\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "function": "start_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_adoption_needs_child": {
+      "defect": "Skips the child check on the required prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "find": "    required.is_some()\n",
+          "replace": "    required.is_none()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "function": "needs_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_adoption_accepts_edge": {
+      "defect": "Accepts a missing indexed child.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "find": "    required.is_none() || child == Some(true)\n",
+          "replace": "    required.is_none() || child == Some(false)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "function": "accepts_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_adoption_remaining": {
+      "defect": "Stops checking links at a different parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "find": "    if required == Some(parent) { None } else { required }\n",
+          "replace": "    if required == Some(parent) { required } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_adoption_project_cut": {
+      "defect": "Projects the later of two cuts.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "find": "    if bound <= inherited { bound } else { inherited }\n",
+          "replace": "    if bound >= inherited { bound } else { inherited }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "function": "project_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_adoption_parent_step": {
+      "defect": "Forgets the requested cut after passing the edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "find": "    if accepts_edge(required, child) {\n        Some((remaining(required, parent), project_cut(bound, inherited)))\n    } else {\n        None\n    }\n",
+          "replace": "    if accepts_edge(required, child) {\n        Some((remaining(required, parent), inherited))\n    } else {\n        None\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "function": "parent_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_adoption_finish_path": {
+      "defect": "Returns a path that missed its required ancestor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "find": "    if required.is_none() { Some(path) } else { None }\n",
+          "replace": "    if required.is_some() { Some(path) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+          "function": "finish_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_operator": {
+      "defect": "Multiplies instead of dividing.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    match byte {\n        b'+' => Some(Operator::Add),\n        b'*' => Some(Operator::Multiply),\n        b'-' => Some(Operator::Subtract),\n        b'/' => Some(Operator::Divide),\n        _ => None,\n    }\n",
+          "replace": "    match byte {\n        b'+' => Some(Operator::Add),\n        b'*' => Some(Operator::Multiply),\n        b'-' => Some(Operator::Subtract),\n        b'/' => Some(Operator::Multiply),\n        _ => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "operator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_decimal_width": {
+      "defect": "Counts half bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    (bits / 8) as usize\n",
+          "replace": "    (bits / 4) as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "decimal_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_sign_padding": {
+      "defect": "Rejects an exact width coefficient.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    if used <= width { Some(width - used) } else { None }\n",
+          "replace": "    if used < width { Some(width - used) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "sign_padding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_sign_byte": {
+      "defect": "Reverses sign extension.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    if negative { 255 } else { 0 }\n",
+          "replace": "    if negative { 0 } else { 255 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "sign_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_is_digit": {
+      "defect": "Excludes zero in abbreviated dates.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    byte >= b'0' && byte <= b'9'\n",
+          "replace": "    byte > b'0' && byte <= b'9'\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "is_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_short_year": {
+      "defect": "Ignores the last year digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    bytes.len() == 4 && is_digit(bytes[0]) && is_digit(bytes[1])\n        && is_digit(bytes[2]) && is_digit(bytes[3])\n",
+          "replace": "    bytes.len() == 4 && is_digit(bytes[0]) && is_digit(bytes[1])\n        && is_digit(bytes[2]) && is_digit(bytes[2])\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "short_year",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_short_month": {
+      "defect": "Accepts a non-digit at the end of a month.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    short_year(year) && is_digit(tens) && is_digit(ones)\n",
+          "replace": "    short_year(year) && is_digit(tens)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "short_month",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_time_separator": {
+      "defect": "Accepts a second time separator.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    !time && start == offset\n",
+          "replace": "    start == offset\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "time_separator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_time_scale": {
+      "defect": "Treats hours as minutes.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    if hours { 3_600_000_000_000 } else { 60_000_000_000 }\n",
+          "replace": "    if hours { 60_000_000_000 } else { 60_000_000_000 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "time_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_complete": {
+      "defect": "Accepts trailing digits without a unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    start == length\n",
+          "replace": "    start <= length\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c17_literal_duration_months_allowed": {
+      "defect": "Admits positive calendar months in a duration.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    months == 0\n",
+          "replace": "    months >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "function": "duration_months_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

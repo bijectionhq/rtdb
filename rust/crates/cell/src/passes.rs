@@ -7,6 +7,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cadence;
 mod driver;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -18,14 +20,7 @@ use tokio::time::{Interval, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use cadence::{Cadence, CadenceAct, CadenceNews, CadenceSource};
-
-/// What ends the rest of a job.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Due {
-    Pass,
-    /// No pass will be due any more, and the job ends.
-    Over,
-}
+pub(crate) use due_step::Due;
 
 /// One job, and what it carries from one pass to the next.
 pub(crate) trait Job: Send {
@@ -45,11 +40,7 @@ struct JobDesk<J>(J);
 
 impl<J: Job> Sources<Cadence, CadenceNews> for JobDesk<J> {
     fn sources(&mut self, _: &Cadence) -> Vec<(CadenceSource, BoxFuture<'_, CadenceNews>)> {
-        let due = self.0.due().map(|due| match due {
-            Due::Pass => CadenceNews::Due,
-            Due::Over => CadenceNews::Over,
-        });
-        vec![(CadenceSource::Due, due.boxed())]
+        vec![(CadenceSource::Due, self.0.due().map(due_step::news_of).boxed())]
     }
 }
 
@@ -172,7 +163,7 @@ where
     P: Future<Output = ()> + Send,
 {
     async fn due(&mut self) -> Due {
-        if !std::mem::take(&mut self.at_once) { self.clock.sleep(self.rest).await; }
+        if due_step::rests_first(&mut self.at_once) { self.clock.sleep(self.rest).await; }
         Due::Pass
     }
 

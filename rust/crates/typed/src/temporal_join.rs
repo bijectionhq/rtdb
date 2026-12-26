@@ -14,6 +14,10 @@ use std::ops::Range;
 mod spans;
 use spans::{Met, meet};
 
+#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index and sum in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_step;
+
 /// Ordered, disjoint effective slices. Payloads stay with their owner.
 pub struct Timeline {
     spans: Vec<ValidTime>,
@@ -60,7 +64,7 @@ impl Timeline {
 
     /// Contiguous right offsets in effective order, without clipping rows.
     pub fn overlap(&self, window: ValidTime) -> Result<Range<usize>> {
-        if window.to.is_some_and(|end| end <= window.from) {
+        if !join_step::is_window(window) {
             return Err(invalid());
         }
         let (first, end) = spans::overlap(&self.spans, window);
@@ -76,48 +80,75 @@ impl Timeline {
         mode: Mode,
         budget: &mut B,
     ) -> Result<Vec<AlignedSlice>> {
-        let mut out: Vec<AlignedSlice> = Vec::new();
-        let mut charged = 0u64;
-        let unit = size_of::<AlignedSlice>() as u64;
-        let mut emit = |slice: AlignedSlice, budget: &mut B| -> Result<()> {
-            if left_alone(mode, true)
-                && let Some(last) = out.last_mut()
-                && last.left == slice.left
-                && last.right.is_none()
-                && last.valid.to == Some(slice.valid.from)
-            {
-                last.valid.to = slice.valid.to;
-                return Ok(());
-            }
-            if let Err(err) = budget.charge(unit) {
-                budget.release(charged);
-                return Err(err);
-            }
-            charged = charged.saturating_add(unit);
-            out.push(slice);
-            Ok(())
-        };
-
-        let mut r = 0usize;
-        for (l, left_span) in self.spans.iter().enumerate() {
-            while right.spans.get(r).and_then(|span| span.to).is_some_and(|end| end <= left_span.from) {
-                r += 1;
-            }
-            let mut cursor = Some(left_span.from);
-            let mut j = r;
-            while let Some(from) = cursor {
-                let Met { alone, both, rest } = meet(from, left_span.to, right.spans.get(j).copied());
-                if let Some(valid) = alone.filter(|_| left_alone(mode, false)) {
-                    emit(AlignedSlice { valid, left: l, right: None }, budget)?;
-                }
-                if let Some(valid) = both.filter(|_| shows_right(mode) || left_alone(mode, true)) {
-                    emit(AlignedSlice { valid, left: l, right: shows_right(mode).then_some(j) }, budget)?;
-                }
-                cursor = rest;
-                j += 1;
-            }
+        let mut emission = Emission { out: Vec::new(), charged: 0, mode, budget };
+        let mut first = 0usize;
+        for (left, span) in self.spans.iter().enumerate() {
+            first = join_step::first_open(&right.spans, first, span.from);
+            emission.share(left, *span, &right.spans, first)?;
         }
-        Ok(out)
+        Ok(emission.out)
+    }
+}
+
+/// The slices of one join so far, and what they were charged.
+struct Emission<'a, B> {
+    out: Vec<AlignedSlice>,
+    charged: u64,
+    mode: Mode,
+    budget: &'a mut B,
+}
+
+impl<B: Admission> Emission<'_, B> {
+    /// Shares out one left row with the right rows from `first` on.
+    fn share(&mut self, left: usize, span: ValidTime, right: &[ValidTime], first: usize) -> Result<()> {
+        let (mut cursor, mut at) = (Some(span.from), first);
+        while let Some(from) = cursor {
+            let met = meet(from, span.to, right.get(at).copied());
+            self.emit_met(left, at, &met)?;
+            cursor = met.rest;
+            at = join_step::next_offset(at);
+        }
+        Ok(())
+    }
+
+    /// Emits what the mode keeps of a left row and the right row `at` that it met.
+    fn emit_met(&mut self, left: usize, at: usize, met: &Met) -> Result<()> {
+        let (alone, shows_right) = (left_alone(self.mode, false), shows_right(self.mode));
+        if let Some(valid) = met.alone.filter(|_| alone) {
+            self.emit(AlignedSlice { valid, left, right: None })?;
+        }
+        let kept = join_step::emits_met(shows_right, left_alone(self.mode, true));
+        if let Some(valid) = met.both.filter(|_| kept) {
+            self.emit(AlignedSlice { valid, left, right: join_step::right_offset(shows_right, at) })?;
+        }
+        Ok(())
+    }
+
+    fn emit(&mut self, slice: AlignedSlice) -> Result<()> {
+        if self.lengthens_last(&slice) { return Ok(()); }
+        self.charge()?;
+        self.out.push(slice);
+        Ok(())
+    }
+
+    /// Puts `slice` onto the last one where it goes on there, which charges nothing.
+    fn lengthens_last(&mut self, slice: &AlignedSlice) -> bool {
+        let merges = left_alone(self.mode, true);
+        let Some(last) = self.out.last_mut() else { return false };
+        let goes_on = join_step::goes_on(merges, last.left == slice.left, last.right.is_some(), last.valid.to, slice.valid.from);
+        if goes_on { last.valid = join_step::lengthened(last.valid, slice.valid); }
+        goes_on
+    }
+
+    /// Charges one slice. A refusal gives back all that the join was charged.
+    fn charge(&mut self) -> Result<()> {
+        let unit = size_of::<AlignedSlice>() as u64;
+        if let Err(refused) = self.budget.charge(unit) {
+            self.budget.release(self.charged);
+            return Err(refused);
+        }
+        self.charged = join_step::total_charge(self.charged, unit);
+        Ok(())
     }
 }
 

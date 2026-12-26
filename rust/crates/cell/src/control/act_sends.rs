@@ -1,8 +1,13 @@
 //! The sends of one lifecycle act to the nodes of its pool, one after another.
 
+#[path = "act_sends_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod act_sends_step;
+
 use rtdb_cell_records::records::LifecycleOutcome;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::outcome::{Outcome, Standing, Turn};
+use rtdb_value::outcome::{Fate, Turn};
+use act_sends_step::{Delivery, Retry as ActRetry, Trail};
 
 use crate::lifecycle::dispatch_unavailable;
 use crate::peer::Answer;
@@ -12,8 +17,7 @@ use super::repeat_ask::{ActHeard, act_fate};
 /// What the nodes asked so far left of the act. A node may have applied it although a later one refuses it, so the call
 /// ends with that said.
 pub(super) struct ActSends {
-    standing: Standing,
-    last: Option<Anomaly>,
+    trail: Trail<Anomaly>,
 }
 
 /// What a node's answer lets control do next.
@@ -27,7 +31,7 @@ pub(super) enum Next {
 
 impl ActSends {
     pub(super) fn new() -> Self {
-        Self { standing: Standing::Clean, last: None }
+        Self { trail: act_sends_step::fresh() }
     }
 
     /// Takes the answer of one node. The dialer marks each error that came after it sent the act, so an unmarked one was
@@ -40,35 +44,57 @@ impl ActSends {
             }, refusal),
             Ok(_) => (ActHeard::Unanswered,
                 Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else")),
-            Err(error) if error.prior_use_unknown() => (ActHeard::Unanswered, error),
-            Err(error) => (ActHeard::Unsent, error),
+            Err(error) => {
+                let heard = match act_sends_step::delivery(error.prior_use_unknown()) {
+                    Delivery::Unanswered => ActHeard::Unanswered,
+                    Delivery::Unsent => ActHeard::Unsent,
+                };
+                (heard, error)
+            }
         };
-        let answered = Outcome::<LifecycleOutcome, Anomaly>::undecided(act_fate(heard), error);
-        let earlier = self.standing;
-        self.standing = earlier.after(&answered);
-        match answered.retry_boundary() {
-            Ok(outcome) => Next::Acted(outcome),
-            // The error speaks for its own send. Only the doubt of an earlier one is added to it.
-            Err((Turn::Stop, error)) => Next::End(earlier.settle(error, Anomaly::with_prior_use_unknown)),
-            // Another node gets the same act unchanged.
-            Err((Turn::Again | Turn::SameKey, error)) => {
-                self.last = Some(earlier.settle(error, Anomaly::with_prior_use_unknown));
+        self.undecided(act_fate(heard), error)
+    }
+
+    fn undecided(&mut self, fate: Fate, error: Anomaly) -> Next {
+        // Only the doubt of an earlier send is added to this error.
+        let error = self.settled(error);
+        let doubtful = act_sends_step::after(self.trail.doubtful, matches!(fate, Fate::Unknown { .. }));
+        let turn = match fate.turn() {
+            Turn::Stop => ActRetry::Stop,
+            Turn::Again => ActRetry::Again,
+            Turn::SameKey => ActRetry::SameKey,
+        };
+        match act_sends_step::route(turn, error) {
+            Err(error) => {
+                self.trail.doubtful = doubtful;
+                Next::End(error)
+            }
+            Ok(error) => {
+                self.trail = act_sends_step::remember(doubtful, error);
                 Next::Ask
             }
         }
     }
 
+    fn settled(&self, error: Anomaly) -> Anomaly {
+        if act_sends_step::needs_mark(self.trail.doubtful, error.prior_use_unknown()) {
+            error.with_prior_use_unknown()
+        } else {
+            error
+        }
+    }
+
     /// The error that the last node asked gave.
-    pub(super) fn last(&self) -> Option<&Anomaly> { self.last.as_ref() }
+    pub(super) fn last(&self) -> Option<&Anomaly> { act_sends_step::last(&self.trail) }
 
     /// The end of a call whose time ran out.
     pub(super) fn expired(self) -> Anomaly {
-        self.standing.settle(dispatch_unavailable(), Anomaly::with_prior_use_unknown)
+        self.settled(dispatch_unavailable())
     }
 
     /// The end of a call that has no further node to ask.
     pub(super) fn exhausted(self) -> Anomaly {
-        match self.last {
+        match act_sends_step::exhausted(self.trail) {
             Some(error) => error,
             None => dispatch_unavailable(),
         }

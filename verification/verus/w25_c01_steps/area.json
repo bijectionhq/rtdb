@@ -1,0 +1,783 @@
+{
+  "summary": "Pure decisions for step meters, expiry entries, terminal revocations, clock records, batch removals and walks of fired databases.",
+  "caller_sources": [
+    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/fold-persisted/src/expiry_entries.rs",
+    "rust/crates/fold-persisted/src/history/principal_revocations.rs",
+    "rust/crates/typed-memory/src/memory/controls.rs",
+    "rust/crates/typed/src/judge.rs",
+    "rust/crates/cell/src/head_access/fired_databases.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::sample_step::started": "rust/crates/host/src/metrics/sample_step.rs",
+    "proof::sample_step::credited": "rust/crates/host/src/metrics/sample_step.rs",
+    "proof::sample_step::turned_to": "rust/crates/host/src/metrics/sample_step.rs",
+    "proof::sample_step::stepped": "rust/crates/host/src/metrics/sample_step.rs",
+    "proof::sample_step::shown": "rust/crates/host/src/metrics/sample_step.rs",
+    "proof::sample_step::tally_started": "rust/crates/host/src/metrics/sample_step.rs",
+    "proof::sample_step::tally_credited": "rust/crates/host/src/metrics/sample_step.rs",
+    "proof::sample_step::tally_stepped": "rust/crates/host/src/metrics/sample_step.rs",
+    "proof::sample_step::tally_shown": "rust/crates/host/src/metrics/sample_step.rs",
+    "proof::expiry_entries_step::is_bounded": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::expiry_entries_step::states_end": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::expiry_entries_step::stated_end": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::expiry_entries_step::end_seen": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::expiry_entries_step::visible_with": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::expiry_entries_step::page_bound": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::expiry_entries_step::row_bound": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::expiry_entries_step::typed_key": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+    "proof::principal_revocations_step::stands_before": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "proof::principal_revocations_step::may_follow": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "proof::principal_revocations_step::neighbours_climb": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "proof::principal_revocations_step::states_rows": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "proof::principal_revocations_step::is_principal": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "proof::principal_revocations_step::is_revocation": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "proof::principal_revocations_step::names_row": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "proof::principal_revocations_step::required": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+    "proof::clock_step::control_code": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "proof::clock_step::clock_move": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "proof::clock_step::carries_register": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "proof::clock_step::all_held": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "proof::clock_step::register_of_clock": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "proof::clock_step::may_fire": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "proof::clock_step::published_at": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "proof::fired_databases_step::entries_wanted": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+    "proof::fired_databases_step::stands_within": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+    "proof::fired_databases_step::walk_ends": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+    "proof::fired_databases_step::first_untold": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+    "proof::fired_databases_step::resumes_at": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+    "proof::fired_databases_step::page_keeps": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+    "proof::removals::names": "rust/crates/typed/src/judge/removals.rs",
+    "proof::removals::is_told": "rust/crates/typed/src/judge/removals.rs",
+    "proof::removals::expired_at": "rust/crates/typed/src/judge/removals.rs",
+    "proof::removals::all_due": "rust/crates/typed/src/judge/removals.rs",
+    "proof::laws::a_code_names_one_control": "verification/verus/w25_c01_steps/laws.rs",
+    "proof::laws::no_principal_stands_before_itself": "verification/verus/w25_c01_steps/laws.rs",
+    "proof::laws::the_order_of_principals_passes_on": "verification/verus/w25_c01_steps/laws.rs",
+    "proof::laws::no_deadline_is_told_twice": "verification/verus/w25_c01_steps/laws.rs",
+    "proof::laws::a_close_shows_the_open_step_for_good": "verification/verus/w25_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c01_sample_started": {
+      "defect": "Starts every meter in step 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "find": "previous: turn.previous, position: turn.position }\n}\n\n/// The meter once a value",
+          "replace": "previous: turn.previous, position: 0 }\n}\n\n/// The meter once a value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "function": "started",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_sample_credited": {
+      "defect": "Shows the open step as if it had ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "find": "    Meter { total, current, previous: meter.previous,",
+          "replace": "    Meter { total, current, previous: current,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "function": "credited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_sample_turned_to": {
+      "defect": "Shows the step that goes on for the one that ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "find": "    Meter { total, current: turn.current, previous: turn.previous,",
+          "replace": "    Meter { total, current: turn.current, previous: turn.current,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "function": "turned_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_sample_stepped": {
+      "defect": "Lets a poll cut the total to the open step.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "find": "turned_to(meter.total, values_rolled(",
+          "replace": "turned_to(meter.current, values_rolled("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "function": "stepped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_sample_shown": {
+      "defect": "Gives a reader of steps the total.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "find": "reading(step, meter.previous, meter.total)",
+          "replace": "reading(!step, meter.previous, meter.total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_sample_tally_started": {
+      "defect": "Starts every meter of pairs at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "find": "opened(now, no_values(zero))",
+          "replace": "opened(0, no_values(zero))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "function": "tally_started",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_sample_tally_credited": {
+      "defect": "Leaves the new value out.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "find": "current: tallied(turn.current.0, sum),",
+          "replace": "current: turn.current,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "function": "tally_credited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_sample_tally_stepped": {
+      "defect": "Takes the shown pair for the counted one.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "find": "closing, turn.previous, turn.current, no_values",
+          "replace": "closing, turn.current, turn.previous, no_values"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "function": "tally_stepped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_sample_tally_shown": {
+      "defect": "Shows the pair of the open step.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "find": "    turn.previous\n",
+          "replace": "    turn.current\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "function": "tally_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_expiry_is_bounded": {
+      "defect": "Takes the empty key for an upper end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "    upper_bytes > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "is_bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_expiry_states_end": {
+      "defect": "Reads an end from a null.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "    !null\n",
+          "replace": "    null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "states_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_expiry_stated_end": {
+      "defect": "Takes a cell without an instant for a version without an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "None => Err(()),\n    }\n}\n\n/// What a version",
+          "replace": "None => Ok(None),\n    }\n}\n\n/// What a version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "stated_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_expiry_end_seen": {
+      "defect": "Takes an unreadable end for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "Err(_) => EndSeen::Unread,",
+          "replace": "Err(_) => EndSeen::Never,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "end_seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_expiry_visible_with": {
+      "defect": "Lets a later tombstone hide a visible put.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "    visible || put\n",
+          "replace": "    put\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "visible_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_expiry_page_bound": {
+      "defect": "Reads a page without a bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "    Some(wanted)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "page_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_expiry_row_bound": {
+      "defect": "Reads no row at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "    Some(1)\n",
+          "replace": "    Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "row_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_expiry_typed_key": {
+      "defect": "Refuses the binary key too.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "find": "Some(key) => Ok(key),",
+          "replace": "Some(_) => Err(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
+          "function": "typed_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_revocations_stands_before": {
+      "defect": "Turns the order of the principals around.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "return one[at] < other[at];",
+          "replace": "return one[at] > other[at];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "function": "stands_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_revocations_may_follow": {
+      "defect": "Refuses the first row of a checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "function": "may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_revocations_neighbours_climb": {
+      "defect": "Takes rows of two cells into one edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "    one_cell && stands_before(left, right)\n",
+          "replace": "    stands_before(left, right)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "function": "neighbours_climb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_revocations_states_rows": {
+      "defect": "Writes a checkpoint without a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "    rows > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "function": "states_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_revocations_is_principal": {
+      "defect": "Takes a principal of any length.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "    bytes == 32\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "function": "is_principal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_revocations_is_revocation": {
+      "defect": "Takes a revocation id of any length.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "    bytes == 16\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "function": "is_revocation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_revocations_names_row": {
+      "defect": "Leaves the revocation id unchecked.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "    is_principal(principal) && is_revocation(revocation)\n",
+          "replace": "    is_principal(principal)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "function": "names_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_revocations_required": {
+      "defect": "Refuses a field that is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "Some(value) => Ok(value),",
+          "replace": "Some(_) => Err(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_clock_control_code": {
+      "defect": "Names a register record as a firing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "find": "-> u8 {\n    match control {\n        Control::Register => 1,\n        Control::Firing => 2,\n        Control::Collection => 3,\n        Control::Clock => 4,\n    }\n}\n\n/// The lower",
+          "replace": "-> u8 {\n    match control {\n        Control::Register => 2,\n        Control::Firing => 2,\n        Control::Collection => 3,\n        Control::Clock => 4,\n    }\n}\n\n/// The lower"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "function": "control_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_clock_clock_move": {
+      "defect": "Installs a clock that does not move the witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "find": "    if advances { Some(offered) } else { None }\n",
+          "replace": "    Some(offered)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "function": "clock_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_clock_carries_register": {
+      "defect": "Leaves a changed register out of the record.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "find": "    !same_register\n",
+          "replace": "    same_register\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "function": "carries_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_clock_all_held": {
+      "defect": "Retires a receipt that is not held.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "function": "all_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_clock_register_of_clock": {
+      "defect": "Takes a register that no instant witnessed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "function": "register_of_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_clock_may_fire": {
+      "defect": "Fires the deadlines of a terminal database only.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "find": "    !terminal\n",
+          "replace": "    terminal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "function": "may_fire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_clock_published_at": {
+      "defect": "Publishes no register that has a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "find": "(Some(position), Some(time)) => Some((position, time)),",
+          "replace": "(Some(_), Some(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+          "function": "published_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_fired_entries_wanted": {
+      "defect": "Reads nothing while the page may still examine entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "find": "    } else {\n        listing\n    }",
+          "replace": "    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "function": "entries_wanted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_fired_stands_within": {
+      "defect": "Forgets the entry that a position stands at.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "find": "Some(timer) => Some((db, timer)),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "function": "stands_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_fired_walk_ends": {
+      "defect": "Ends the walk while names are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "find": "    !more\n",
+          "replace": "    more\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "function": "walk_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_fired_first_untold": {
+      "defect": "Passes a database that the page does not tell of.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "find": "return Some(at);",
+          "replace": "return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "function": "first_untold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_fired_resumes_at": {
+      "defect": "Passes the dues of a fork that was never read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "find": "    if from_first { first } else { behind }\n",
+          "replace": "    if from_first { behind } else { first }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "function": "resumes_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_fired_page_keeps": {
+      "defect": "Keeps the dues of the withheld database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "find": "    db < withheld\n",
+          "replace": "    db <= withheld\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "function": "page_keeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_removals_names": {
+      "defect": "Asks for the deadlines of a table that is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "find": "Takes::Table => if gone.table { Names::Nothing } else { Names::Table },",
+          "replace": "Takes::Table => Names::Table,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_removals_is_told": {
+      "defect": "Tells the deadlines of a row that is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "find": "Names::Row | Names::Table | Names::Ended => !row_gone && !ended,",
+          "replace": "Names::Row | Names::Table | Names::Ended => !ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "function": "is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_removals_expired_at": {
+      "defect": "Folds a live row as an expired one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "find": "Some(end) => if end <= now { Some(end) } else { None },",
+          "replace": "Some(end) => Some(end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "function": "expired_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c01_removals_all_due": {
+      "defect": "Takes an entry before its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "find": "        if deadlines[next] > now { return false; }",
+          "replace": "        if deadlines[next] > now { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "function": "all_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

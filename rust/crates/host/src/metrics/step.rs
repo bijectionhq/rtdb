@@ -10,27 +10,26 @@ mod turn_step;
 #[path = "counter_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counter_step;
+#[path = "sample_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sample_step;
 
-use carry_step::reading;
-use counter_step::{no_values, opened, pairs_rolled, reader_rolls, tallied, values_rolled};
+use counter_step::reader_rolls;
 use rollover_step::wrapping_sum;
+use sample_step::{Meter, credited, shown, started, stepped, tally_credited, tally_shown, tally_started, tally_stepped};
 use turn_step::{Observation, Turn, observation};
 
 #[derive(Clone, Copy)]
-pub(crate) struct Counter { total: f64, current: f64, previous: f64, position: i64 }
+pub(crate) struct Counter { meter: Meter<f64> }
 impl Counter {
-    pub(crate) fn new(now: i64) -> Self {
-        let Turn { previous, current, position } = opened(now, 0.0);
-        Self { total: 0.0, current, previous, position }
+    pub(crate) fn new(now: i64) -> Self { Self { meter: started(now, 0.0) } }
+    pub(crate) fn add(&mut self, amount: u64) {
+        self.meter = credited(self.meter, self.meter.total + amount as f64, self.meter.current + amount as f64);
     }
-    pub(crate) fn add(&mut self, amount: u64) { self.total += amount as f64; self.current += amount as f64; }
-    pub(crate) fn poll(&mut self, now: i64, closing: bool) {
-        let Turn { previous, current, position } = values_rolled(self.position, now, closing, self.previous, self.current, 0.0);
-        (self.previous, self.current, self.position) = (previous, current, position);
-    }
+    pub(crate) fn poll(&mut self, now: i64, closing: bool) { self.meter = stepped(self.meter, now, closing, 0.0); }
     pub(crate) fn value(&mut self, now: i64, step: bool) -> f64 {
-        if reader_rolls(step, self.position) { self.poll(now, false); }
-        reading(step, self.previous, self.total)
+        if reader_rolls(step, self.meter.position) { self.poll(now, false); }
+        shown(self.meter, step)
     }
 }
 
@@ -51,19 +50,15 @@ impl ObservedCounter {
 pub(crate) trait Number: Copy + Default { fn add(self, other: Self) -> Self; }
 impl Number for i64 { fn add(self, other: Self) -> Self { wrapping_sum(self, other) } }
 impl Number for f64 { fn add(self, other: Self) -> Self { self + other } }
-pub(crate) struct Pair<T> { current: (i64, T), previous: (i64, T), position: i64 }
+pub(crate) struct Pair<T> { turn: Turn<(i64, T)> }
 impl<T: Number> Pair<T> {
-    pub(crate) fn new(now: i64) -> Self {
-        let Turn { previous, current, position } = opened(now, no_values(T::default()));
-        Self { current, previous, position }
+    pub(crate) fn new(now: i64) -> Self { Self { turn: tally_started(now, T::default()) } }
+    pub(crate) fn add(&mut self, value: T) { self.turn = tally_credited(&self.turn, self.turn.current.1.add(value)); }
+    pub(crate) fn poll(&mut self, now: i64, closing: bool) { self.turn = tally_stepped(&self.turn, now, closing, T::default()); }
+    pub(crate) fn value(&mut self, now: i64) -> (i64, T) {
+        self.poll(now, false);
+        tally_shown(&self.turn)
     }
-    pub(crate) fn add(&mut self, value: T) { self.current = tallied(self.current.0, self.current.1.add(value)); }
-    pub(crate) fn poll(&mut self, now: i64, closing: bool) {
-        let empty = no_values(T::default());
-        let Turn { previous, current, position } = pairs_rolled(self.position, now, closing, self.previous, self.current, empty);
-        (self.previous, self.current, self.position) = (previous, current, position);
-    }
-    pub(crate) fn value(&mut self, now: i64) -> (i64, T) { self.poll(now, false); self.previous }
 }
 
 #[cfg(test)]

@@ -1,3 +1,7 @@
+#[path = "admission_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
+
 use rtdb_log::segment_log::SeatedLog;
 use rtdb_store::register::Db;
 use super::grant::{WriterAdmission, scope_step};
@@ -11,7 +15,8 @@ pub(super) struct AdmissionState {
 
 impl Default for AdmissionState {
     fn default() -> Self {
-        Self { suspension: WriterAdmission::Serving { retired_through: 0 }, quarantined: false }
+        let (retired_through, quarantined) = admission_step::initial_state();
+        Self { suspension: WriterAdmission::Serving { retired_through }, quarantined }
     }
 }
 
@@ -28,10 +33,10 @@ impl Admission {
     }
 
     pub(super) fn require_clear(state: &AdmissionState, db: Db) -> Result<()> {
-        if state.quarantined {
+        if let Some(database) = admission_step::refused_database(state.quarantined, db) {
             return Err(Anomaly::from_code(
                 crate::errors::WRITER_QUARANTINED,
-                format!("Database {db} is quarantined after a writer equivocation"),
+                admission_step::quarantine_message(&database.to_string()),
             ));
         }
         Ok(())

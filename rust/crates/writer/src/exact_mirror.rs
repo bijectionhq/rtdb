@@ -1,5 +1,10 @@
 //! A verified read head and the evidence needed to use it without the writer lock.
 
+#[path = "exact_mirror_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod exact_mirror_step;
+use exact_mirror_step as step;
+
 use std::sync::{Arc, OnceLock, RwLock};
 
 use logkeeper_contract::Lsn;
@@ -83,10 +88,12 @@ impl ExactQuorumMirror {
     /// The mirrored head, when it covers `basis` and a fresh probe can confirm it.
     /// Its cuts read as the confirmed path's do only while the log holds no masking record past `committed_lsn`.
     pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
-        let fresh = self.fresh.clone()?;
-        let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
-        let state = guard.as_ref()?;
-        if basis.database_id() != state.database_id || !basis.order(state.head.applied.cut().basis).is_some_and(|order| order.is_le()) {
+        let fresh = step::fresh_probe(self.fresh.clone()).ok()?;
+        let guard = self.snapshot.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = step::installed_head(guard.as_ref()).ok()?;
+        if step::check_database(u128::from_be_bytes(basis.database_id()), u128::from_be_bytes(state.database_id)).is_err()
+            || step::check_basis(basis.order(state.head.applied.cut().basis)).is_err()
+        {
             return None;
         }
         let committed_lsn = state.committed_lsn;

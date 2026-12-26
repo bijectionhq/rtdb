@@ -1,6 +1,10 @@
 //! The builds of a database's intrinsic entity history, one for each live trie, and the records that a trie outgrew.
 //! `jobs/domain.rs` offers and runs them as jobs.
 
+#[path = "derived_lane_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod derived_lane_step;
+
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -47,7 +51,9 @@ pub fn plan_derived_jobs(snapshot: &PartitionValue) -> Vec<DerivedJob> {
     let catalog = snapshot.trie_catalog();
     snapshot.table_catalog().entries().flat_map(|entry| {
         catalog.current_tries(&entry.table).into_iter()
-            .filter(|trie| !trie.covers_derived(ENTITY_HISTORY_DESCRIPTOR.id, DerivedOrigin::Intrinsic, ENTITY_HISTORY_DESCRIPTOR.format))
+            .filter(|trie| derived_lane_step::needs_build(trie.covers_derived(
+                ENTITY_HISTORY_DESCRIPTOR.id, DerivedOrigin::Intrinsic, ENTITY_HISTORY_DESCRIPTOR.format,
+            )))
             .map(|trie| DerivedJob { table: entry.table.clone(), trie: trie.key.clone(), owner_view: trie.owner_view() })
     }).collect()
 }
@@ -59,22 +65,23 @@ pub fn uncovered_records(snapshot: &PartitionValue) -> BTreeMap<TableRef, Vec<Re
         for trie in snapshot.trie_catalog().iter_tries(&entry.table) {
             let resolved_view = trie.owner_view();
             for (record, object) in trie.derived_files() {
-                let Ok(kind) = record.kind().parse::<KindId>() else { continue };
-                if kind == ENTITY_HISTORY_DESCRIPTOR.id {
-                    if record.typed_format_generation() == Some(ENTITY_HISTORY_DESCRIPTOR.format)
-                        && record.typed_owner_view() == resolved_view
-                        && record.definition_ordinal() == BUILT_IN_ARTEFACT_ORDINAL
-                    {
-                        continue;
-                    }
-                } else if !rtdb_fold_persisted::index::sql::maintained_kind(&kind) {
-                    continue;
-                }
+                if !should_retire(record, &resolved_view) { continue; }
                 retirements.entry(entry.table.clone()).or_default().insert(Retirement::File(object.name));
             }
         }
     }
     retirements.into_iter().map(|(table, set)| (table, set.into_iter().collect())).collect()
+}
+
+fn should_retire(record: &ArtefactRecord, view: &OwnerView) -> bool {
+    let Ok(kind) = record.kind().parse::<KindId>() else { return false };
+    if kind != ENTITY_HISTORY_DESCRIPTOR.id {
+        return rtdb_fold_persisted::index::sql::maintained_kind(&kind);
+    }
+    derived_lane_step::retire_history(
+        record.typed_format_generation().map(|format| format.get()), ENTITY_HISTORY_DESCRIPTOR.format.get(),
+        &record.typed_owner_view() == view, record.definition_ordinal(), BUILT_IN_ARTEFACT_ORDINAL,
+    )
 }
 
 async fn stage_owner_history(
@@ -106,13 +113,13 @@ async fn stage_owner_history(
         None => store.head(&metadata_key).await?.size,
     };
     // There is at most one plaintext copy of each input. Leave room for scratch sealing and its block framing.
-    let scratch_limit = size.saturating_add(metadata_size).saturating_mul(2).saturating_add(1 << 20);
+    let scratch_limit = derived_lane_step::scratch_limit(size, metadata_size);
     let spill = ScratchRegion::in_directory(&std::env::temp_dir(), scratch_limit).map_err(crate::invalid)?;
     let metadata_object = catalog_entry.metadata_object()
         .ok_or_else(|| crate::invalid("The intrinsic history job's metadata object records no digest"))?;
     let metadata = open_metadata(
         store, &metadata_key, &metadata_object, &spill, metadata_size, memory,
-        &memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(memory.limit_bytes() / 8)), cancellation, None,
+        &memory.scope_with_limit(derived_lane_step::metadata_budget(RETAINED_INPUT_METADATA_BYTES, memory.limit_bytes())), cancellation, None,
     ).await.map_err(|error| metadata_told(store, &metadata_key, error))?;
     let input = PrimaryData::cached(
         store, &key, expected.as_ref(), &spill, size,
@@ -123,19 +130,29 @@ async fn stage_owner_history(
     let work = move || {
         input.read(&mem, &token, |mut input| {
             input.hold_to(&metadata, &mem)?;
-            let pages = (0..input.reader.page_count()).map(|page| {
-                if token.is_cancelled() { return Err(crate::closed()); }
-                Ok((u32::try_from(page).map_err(crate::invalid)?, read_event_page(&mut input.reader, page, &mem)?))
-            });
-            let output = ScratchRegion::new(u64::MAX).and_then(|region| region.create()).map_err(crate::invalid)?;
-            let (output, receipt) = EntityHistoryBuilder.build(output, owner_digest, pages, &mem)?;
-            let file = output.finish().map_err(crate::invalid)?;
-            if token.is_cancelled() { return Err(crate::closed()); }
-            Ok((file, receipt.encode()))
+            write_history(&mut input.reader, owner_digest, &mem, &token)
         })
     };
     // All that the build reads is the data file.
     run_offloaded(monotonic.as_ref(), work).await.map_err(of_data)
+}
+
+fn write_history(
+    reader: &mut rtdb_format::EventFile,
+    owner: [u8; 32],
+    memory: &Arc<MemoryBudget>,
+    token: &CancellationToken,
+) -> Result<(ScratchFile, Vec<u8>)> {
+    let pages = (0..reader.page_count()).map(|page| {
+        if token.is_cancelled() { return Err(crate::closed()); }
+        let number = u32::try_from(page).map_err(crate::invalid)?;
+        Ok((number, read_event_page(reader, page, memory)?))
+    });
+    let output = ScratchRegion::new(u64::MAX).and_then(|region| region.create()).map_err(crate::invalid)?;
+    let (output, receipt) = EntityHistoryBuilder.build(output, owner, pages, memory)?;
+    let file = output.finish().map_err(crate::invalid)?;
+    if token.is_cancelled() { return Err(crate::closed()); }
+    Ok((file, receipt.encode()))
 }
 
 /// Builds intrinsic history and publishes through the same pinned owner view.
@@ -166,8 +183,8 @@ pub async fn build_derived_job(
     // Publish only while `over` still matches this database's resolved view of the owner (X8''', X8'''').
     let current = snapshots.snapshot();
     let still_matches_view = current.trie_catalog().trie(&job.table, &job.trie)
-        .is_some_and(|trie| trie.owner_view() == job.owner_view);
-    if !still_matches_view {
+        .map(|trie| trie.owner_view() == job.owner_view);
+    if !derived_lane_step::can_publish(still_matches_view) {
         return Ok(None);
     }
 
@@ -177,13 +194,13 @@ pub async fn build_derived_job(
         kind: Some(descriptor.id.to_string()),
         definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),
         encoding: Some(descriptor.format.to_string()),
-        definition_version: Some(i64::from(descriptor.format.get())),
+        definition_version: Some(derived_lane_step::definition_version(descriptor.format.get())),
         stats: Some(receipt),
         file_size: Some(i64::try_from(file.len()).map_err(crate::invalid)?),
         build_id: Some(build_id.as_bytes().to_vec()),
         owner_view: job.owner_view.as_wire().map(str::to_owned),
         format_generation: Some(descriptor.format.get()),
-        read_pattern: Some(1),
+        read_pattern: Some(derived_lane_step::read_pattern()),
         scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
         ..Default::default()
     };

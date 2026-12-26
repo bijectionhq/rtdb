@@ -1,6 +1,10 @@
 //! Immutable per-session evaluation environment (`SessionEnv`, `DeclaredLocale`, `ServerIdentity`)
 //! shared across query execution, control handling, and static DML resolution.
 
+#[path = "env_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod env_step;
+
 pub mod version;
 
 use std::sync::Arc;
@@ -23,21 +27,12 @@ pub struct DeclaredLocale {
 
 impl DeclaredLocale {
     pub fn root() -> Self {
-        Self {
-            language: "en".into(),
-            region: "US".into(),
-            script: String::new(),
-            variant: String::new(),
-        }
+        Self::new(env_step::root_language(), env_step::root_region())
     }
 
     pub fn new(language: impl rtdb_value::error::Wording, region: impl rtdb_value::error::Wording) -> Self {
-        Self {
-            language: language.worded(),
-            region: region.worded(),
-            script: String::new(),
-            variant: String::new(),
-        }
+        let (language, region, script, variant) = env_step::locale_fields(language.worded(), region.worded());
+        Self { language, region, script, variant }
     }
 }
 
@@ -72,14 +67,21 @@ impl Asker {
 
     /// A request that has no search path of its own, so its names are looked up in `public`.
     pub fn in_public(user: Option<&str>) -> Self {
-        Self { user: user.map(str::to_owned), search_path: vec!["public".to_owned()] }
+        let (user, search_path) = env_step::public_lookup(user.map(str::to_owned), env_step::default_schema().to_owned());
+        Self { user, search_path }
     }
 
     /// The same user, whose names are looked up on `search_path`.
-    pub fn looking_in(self, search_path: &[String]) -> Self { Self { user: self.user, search_path: search_path.to_vec() } }
+    pub fn looking_in(self, search_path: &[String]) -> Self {
+        let (user, search_path) = env_step::change_path(self.user, self.search_path, search_path.to_vec());
+        Self { user, search_path }
+    }
 
     /// The node's own work. A statement that asks for its user or its search path is refused there.
-    pub fn nobody() -> Self { Self { user: None, search_path: Vec::new() } }
+    pub fn nobody() -> Self {
+        let (user, search_path) = env_step::anonymous();
+        Self { user, search_path }
+    }
 }
 
 /// Immutable per-session evaluation environment held behind an `Arc` and replaced whole on `SET`.
@@ -158,6 +160,9 @@ impl SessionEnv {
         names: &'a dyn CatalogNamePort,
         entropy: Option<&'a dyn Entropy>,
     ) -> EvalContext<'a> {
+        let (principal, database, server_version) = env_step::statement_identity(
+            self.asker.user.as_deref(), &self.database, &self.server_identity.version,
+        );
         EvalContext {
             timezone: self.timezone.clone(),
             statement_instant,
@@ -168,10 +173,10 @@ impl SessionEnv {
             names,
             text_scores: None,
             snapshot_token: None,
-            principal: self.asker.user.as_deref(),
-            database: &self.database,
+            principal,
+            database,
             search_path: &self.asker.search_path,
-            server_version: &self.server_identity.version,
+            server_version,
         }
     }
 }

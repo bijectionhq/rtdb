@@ -9,6 +9,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[path = "unit_evidence_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod unit_evidence_step;
+use unit_evidence_step as step;
+
 /// What the read of the units of a row gave.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
@@ -42,7 +47,7 @@ pub enum Evidence {
 ))]
 pub const fn evidence(met: Met) -> Evidence {
     match met {
-        Met::Units => Evidence::Judged,
+        Met::Units => step::completed_read(false),
         Met::Damaged => Evidence::Aside,
         Met::NoAnswer => Evidence::Again,
     }
@@ -52,17 +57,23 @@ pub const fn evidence(met: Met) -> Evidence {
 /// alone, so a rewrite without these rows is judged again.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Judged <==> damaged == 0, out is Aside <==> damaged > 0))]
 pub const fn of_rows(damaged: usize) -> Evidence {
-    if damaged == 0 { Evidence::Judged } else { Evidence::Aside }
+    step::rows_read(if damaged == 0 { None } else { Some(damaged) })
 }
 
 /// Whether a unit may be ruled out of the file, and an erase that searches it be told as complete.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> evidence is Judged))]
-pub const fn settles(evidence: Evidence) -> bool { matches!(evidence, Evidence::Judged) }
+pub const fn settles(evidence: Evidence) -> bool {
+    let judged = { matches!(evidence, Evidence::Judged) };
+    step::settles_search(step::answered(evidence, judged))
+}
 
 /// Whether a file that owes the removal of erased rows after its deadline has the database refuse writes. No rewrite takes a file
 /// that is set aside, so refusing writes would not help it and would never end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(evidence is Aside)))]
-pub const fn holds_writes(evidence: Evidence) -> bool { !matches!(evidence, Evidence::Aside) }
+pub const fn holds_writes(evidence: Evidence) -> bool {
+    let enforceable = { !matches!(evidence, Evidence::Aside) };
+    step::blocks_writes(step::answered(evidence, enforceable))
+}
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {

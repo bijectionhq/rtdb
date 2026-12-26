@@ -15,7 +15,12 @@ use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod overlay;
 
-use overlay::{Entry, Excess, Unsound};
+use overlay::{Entry, Excess, Overlay, Unsound};
+
+#[path = "page_view_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_view_step;
+use page_view_step::{self as step, Slot};
 
 /// Basis-point denominator (`10_000` = 100%) which a setting of the patch share may not exceed.
 pub const PATCH_RATIO_DENOMINATOR: u64 = 10_000;
@@ -60,7 +65,7 @@ impl<'a> UnitSource<'a> {
 impl PageView {
     /// `base` read through `pages`, refusing an empty overlay, which is no view but the unit itself.
     pub fn new(base: ObjectKey, pages: BTreeMap<u32, PatchPage>) -> Result<Self> {
-        if pages.is_empty() || Self::parse(&base)?.is_some() {
+        if step::is_empty_overlay(pages.len()) || Self::parse(&base)?.is_some() {
             return Err(Error::InvalidKey(format!("{base} is no base of a page view")));
         }
         Ok(Self { base, pages })
@@ -72,25 +77,9 @@ impl PageView {
 
     /// The cache key identifying this base unit and overlay.
     pub fn key(&self) -> Result<ObjectKey> {
-        let mut patches: Vec<&ObjectKey> = Vec::new();
-        let mut entries = Vec::with_capacity(self.pages.len());
-        for (page, patch) in &self.pages {
-            let index = match patches.iter().position(|known| *known == &patch.patch) {
-                Some(index) => index,
-                None => {
-                    patches.push(&patch.patch);
-                    patches.len() - 1
-                }
-            };
-            let index = u16::try_from(index).map_err(|_| malformed("an overlay names too many patches"))?;
-            entries.push(Entry { page: *page, patch: index, patch_page: patch.page });
-        }
+        let (patches, entries) = numbered(&self.pages)?;
         let patches: Vec<&[u8]> = patches.into_iter().map(|patch| patch.as_str().as_bytes()).collect();
-        let bytes = overlay::write(&patches, &entries).map_err(|excess| malformed(match excess {
-            Excess::Patches => "an overlay names too many patches",
-            Excess::Key => "a patch key is too long",
-            Excess::Pages => "an overlay names too many pages",
-        }))?;
+        let bytes = overlay::write(&patches, &entries).map_err(|excess| malformed(excess_reason(excess)))?;
         ObjectKey::new(format!("{}{VIEW_SEPARATOR}{}", self.base, URL_SAFE_NO_PAD.encode(bytes)))
     }
 
@@ -98,26 +87,65 @@ impl PageView {
     pub fn parse(key: &ObjectKey) -> Result<Option<Self>> {
         let Some((base, encoded)) = key.as_str().split_once(VIEW_SEPARATOR) else { return Ok(None) };
         let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| malformed("a view key's overlay is not base64"))?;
-        let overlay = overlay::read(&bytes).map_err(|why| malformed(match why {
-            Unsound::Encoding => "a view key's overlay has an unknown encoding",
-            Unsound::Truncated => "a view key's overlay is truncated",
-            Unsound::Trailing => "a view key's overlay has trailing bytes",
-            Unsound::Repeated => "an overlay names one patch twice",
-            Unsound::Twice => "an overlay names one page twice",
-            Unsound::Pages => "an overlay's pages do not ascend",
-            Unsound::Unnamed => "an overlaid page names no patch",
-            Unsound::Patches => "an overlay's patches are not in the order of their first use",
-            Unsound::Unused => "no overlaid page names a patch",
-        }))?;
-        let patches = overlay.patches.into_iter().map(|patch| {
-            ObjectKey::new(std::str::from_utf8(patch).map_err(|_| malformed("a patch key is not text"))?)
-        }).collect::<Result<Vec<_>>>()?;
-        let mut pages = BTreeMap::new();
-        for entry in overlay.entries {
-            let patch = patches.get(usize::from(entry.patch)).ok_or_else(|| malformed("an overlaid page names no patch"))?;
-            pages.insert(entry.page, PatchPage { patch: patch.clone(), page: entry.patch_page });
-        }
+        let overlay = overlay::read(&bytes).map_err(|why| malformed(unsound_reason(why)))?;
+        let pages = patched_pages(overlay)?;
         Ok(Some(Self::new(ObjectKey::new(base)?, pages)?))
+    }
+}
+
+/// The patches of an overlay in the order of their first use, and its entries by their numbers.
+fn numbered(pages: &BTreeMap<u32, PatchPage>) -> Result<(Vec<&ObjectKey>, Vec<Entry>)> {
+    let mut patches: Vec<&ObjectKey> = Vec::new();
+    let mut entries = Vec::with_capacity(pages.len());
+    for (page, patch) in pages {
+        let at = match step::patch_slot(patches.iter().position(|known| *known == &patch.patch), patches.len()) {
+            Slot::Known(at) => at,
+            Slot::Next(at) => {
+                patches.push(&patch.patch);
+                at
+            }
+        };
+        let number = step::patch_number(at).ok_or_else(|| malformed("an overlay names too many patches"))?;
+        entries.push(Entry { page: *page, patch: number, patch_page: patch.page });
+    }
+    Ok((patches, entries))
+}
+
+/// The pages that an overlay names, each with the key of its patch.
+fn patched_pages(overlay: Overlay<'_>) -> Result<BTreeMap<u32, PatchPage>> {
+    let patches = overlay.patches.into_iter().map(patch_key).collect::<Result<Vec<_>>>()?;
+    let mut pages = BTreeMap::new();
+    for entry in overlay.entries {
+        let patch = step::named_patch(entry.patch, patches.len()).and_then(|at| patches.get(at))
+            .ok_or_else(|| malformed("an overlaid page names no patch"))?;
+        pages.insert(entry.page, PatchPage { patch: patch.clone(), page: entry.patch_page });
+    }
+    Ok(pages)
+}
+
+fn patch_key(patch: &[u8]) -> Result<ObjectKey> {
+    ObjectKey::new(std::str::from_utf8(patch).map_err(|_| malformed("a patch key is not text"))?)
+}
+
+fn excess_reason(excess: Excess) -> &'static str {
+    match excess {
+        Excess::Patches => "an overlay names too many patches",
+        Excess::Key => "a patch key is too long",
+        Excess::Pages => "an overlay names too many pages",
+    }
+}
+
+fn unsound_reason(why: Unsound) -> &'static str {
+    match why {
+        Unsound::Encoding => "a view key's overlay has an unknown encoding",
+        Unsound::Truncated => "a view key's overlay is truncated",
+        Unsound::Trailing => "a view key's overlay has trailing bytes",
+        Unsound::Repeated => "an overlay names one patch twice",
+        Unsound::Twice => "an overlay names one page twice",
+        Unsound::Pages => "an overlay's pages do not ascend",
+        Unsound::Unnamed => "an overlaid page names no patch",
+        Unsound::Patches => "an overlay's patches are not in the order of their first use",
+        Unsound::Unused => "no overlaid page names a patch",
     }
 }
 

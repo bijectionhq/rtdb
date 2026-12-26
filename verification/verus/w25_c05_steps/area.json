@@ -1,0 +1,511 @@
+{
+  "summary": "Pure decisions for released answers, last words on erases, root byte estimates, known settings, frame bytes and due reports.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/release.rs",
+    "rust/crates/erasure/src/passes/collection/last_word.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs",
+    "rust/crates/session/src/settings/known.rs",
+    "rust/crates/typed/src/series_frames.rs",
+    "rust/crates/cell-records/src/records/due_reports.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::release_step::with_release": "rust/crates/adapter-server/src/protocol/release_step.rs",
+    "proof::release_step::holds_release": "rust/crates/adapter-server/src/protocol/release_step.rs",
+    "proof::release_step::taken": "rust/crates/adapter-server/src/protocol/release_step.rs",
+    "proof::last_word_step::nothing_open": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+    "proof::last_word_step::joined": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+    "proof::last_word_step::relative": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+    "proof::last_word_step::unless_absent": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+    "proof::last_word_step::settled_end": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+    "proof::root_bytes_step::added": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::root_bytes_step::times": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::root_bytes_step::with_lengths": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::root_bytes_step::entry_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::root_bytes_step::edit_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::root_bytes_step::block_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::root_bytes_step::with_mask": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::root_bytes_step::with_field": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::root_bytes_step::mark_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::root_bytes_step::manifest_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::root_bytes_step::fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes_step.rs",
+    "proof::known_step::begins_with": "rust/crates/session/src/settings/known_step.rs",
+    "proof::known_step::contains": "rust/crates/session/src/settings/known_step.rs",
+    "proof::known_step::of_application": "rust/crates/session/src/settings/known_step.rs",
+    "proof::known_step::is_kept": "rust/crates/session/src/settings/known_step.rs",
+    "proof::known_step::abbreviates": "rust/crates/session/src/settings/known_step.rs",
+    "proof::known_step::truth": "rust/crates/session/src/settings/known_step.rs",
+    "proof::known_step::says": "rust/crates/session/src/settings/known_step.rs",
+    "proof::known_step::is_unlimited": "rust/crates/session/src/settings/known_step.rs",
+    "proof::known_step::verdict": "rust/crates/session/src/settings/known_step.rs",
+    "proof::series_frames_step::header_bytes": "rust/crates/typed/src/series_frames_step.rs",
+    "proof::series_frames_step::added": "rust/crates/typed/src/series_frames_step.rs",
+    "proof::series_frames_step::with_numbers": "rust/crates/typed/src/series_frames_step.rs",
+    "proof::series_frames_step::column_bytes": "rust/crates/typed/src/series_frames_step.rs",
+    "proof::series_frames_step::held_or_most": "rust/crates/typed/src/series_frames_step.rs",
+    "proof::series_frames_step::frame_end": "rust/crates/typed/src/series_frames_step.rs",
+    "proof::series_frames_step::present": "rust/crates/typed/src/series_frames_step.rs",
+    "proof::due_reports_step::told": "rust/crates/cell-records/src/records/due_reports_step.rs",
+    "proof::due_reports_step::attempted": "rust/crates/cell-records/src/records/due_reports_step.rs",
+    "proof::laws::no_reply_leaves_without_its_frame": "verification/verus/w25_c05_steps/laws.rs",
+    "proof::laws::waiting_ignores_the_order_of_lines": "verification/verus/w25_c05_steps/laws.rs",
+    "proof::laws::the_issuer_is_no_relative": "verification/verus/w25_c05_steps/laws.rs",
+    "proof::laws::the_estimate_ignores_the_order_of_parts": "verification/verus/w25_c05_steps/laws.rs",
+    "proof::laws::a_part_less_still_fits": "verification/verus/w25_c05_steps/laws.rs",
+    "proof::laws::both_counts_agree_where_neither_is_cut": "verification/verus/w25_c05_steps/laws.rs",
+    "proof::laws::beginnings_nest": "verification/verus/w25_c05_steps/laws.rs",
+    "proof::laws::no_list_excuses_a_bearing": "verification/verus/w25_c05_steps/laws.rs",
+    "proof::laws::the_last_frame_ends_last": "verification/verus/w25_c05_steps/laws.rs",
+    "proof::laws::an_ended_database_applies_nothing": "verification/verus/w25_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c05_release_with_release": {
+      "defect": "Drops the release and the closure check of an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "find": "    (reply, Some((release, closure)))\n}\n\n/// Whether",
+          "replace": "    (reply, None)\n}\n\n/// Whether"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "function": "with_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_release_holds_release": {
+      "defect": "Says that a refusal holds a release.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "function": "holds_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_release_taken": {
+      "defect": "Tells a lapsed answer as a lost one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "find": "        Some(Err(error)) => Taken::Refused(error),\n        None => Taken::Lost,\n",
+          "replace": "        Some(Err(_)) => Taken::Lost,\n        None => Taken::Lost,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_last_word_nothing_open": {
+      "defect": "Waits for a pass although no line is open.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "find": "-> Open {\n    Open { issuer: false, pass: false, elsewhere: false }\n}\n\n/// One more",
+          "replace": "-> Open {\n    Open { issuer: false, pass: true, elsewhere: false }\n}\n\n/// One more"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "function": "nothing_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_last_word_joined": {
+      "defect": "Forgets that an earlier line waits for a pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "find": "pass: held.pass || found.pass",
+          "replace": "pass: found.pass"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_last_word_relative": {
+      "defect": "Takes the issuer for its relative.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "find": "if database != issuer {",
+          "replace": "if database == issuer {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "function": "relative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_last_word_unless_absent": {
+      "defect": "Reads any failure as absence.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "find": "        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Ok(None) } else { Err(error) },\n    }\n}\n\n/// A lost",
+          "replace": "        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Err(error) } else { Ok(None) },\n    }\n}\n\n/// A lost"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "function": "unless_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_last_word_settled_end": {
+      "defect": "Loses the deadline of a settled log.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "find": "Some(until) => Some((end, until))",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "function": "settled_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_known_begins_with": {
+      "defect": "Takes a longer text for a beginning.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "    if part.len() > whole.len() { return false; }\n",
+          "replace": "    if part.len() > whole.len() { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "function": "begins_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_known_contains": {
+      "defect": "Finds a byte that is not there.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "        at += 1;\n    }\n    false\n}\n",
+          "replace": "        at += 1;\n    }\n    true\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_known_of_application": {
+      "defect": "Gives the server's own names to the application.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "contains(name, 46) && !begins_with(name, own)",
+          "replace": "contains(name, 46)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "function": "of_application",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_known_is_kept": {
+      "defect": "Refuses the settings of a family.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "    application || identity || listed || family\n",
+          "replace": "    application || identity || listed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "function": "is_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_known_abbreviates": {
+      "defect": "Refuses the shortest beginning of a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "value.len() >= least && begins_with",
+          "replace": "value.len() > least && begins_with"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "function": "abbreviates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_known_truth": {
+      "defect": "Reads no as yes.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "if no { Some(false) }",
+          "replace": "if no { Some(true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "function": "truth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_known_says": {
+      "defect": "Takes the opposite value.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "Some(value) => value == wanted",
+          "replace": "Some(value) => value != wanted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "function": "says",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_known_is_unlimited": {
+      "defect": "Takes a timeout that no transaction keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "        Ok(Some(_)) => false,\n",
+          "replace": "        Ok(Some(_)) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "function": "is_unlimited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_known_verdict": {
+      "defect": "Takes a value that the session does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "find": "pub(crate) fn verdict<T>(stands: Option<(T, bool)>, kept: bool) -> Verdict<T> {\n    match stands {\n        Some((only, same)) => if same {",
+          "replace": "pub(crate) fn verdict<T>(stands: Option<(T, bool)>, kept: bool) -> Verdict<T> {\n    match stands {\n        Some((only, same)) => if !same {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/known_step.rs",
+          "function": "verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_series_frames_header_bytes": {
+      "defect": "Counts a byte for an empty header.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "find": "    header as u64\n",
+          "replace": "    if header == 0 { 1 } else { header as u64 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "function": "header_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_series_frames_added": {
+      "defect": "Leaves out the bytes that it adds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "find": "Some(total + more) } else",
+          "replace": "Some(total) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "function": "added",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_series_frames_with_numbers": {
+      "defect": "Forgets the bytes before the numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "find": "Some(numbers) => added(total, numbers)",
+          "replace": "Some(numbers) => Some(numbers)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "function": "with_numbers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_series_frames_column_bytes": {
+      "defect": "Leaves out the numbers of a column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "find": "with_numbers(named, samples, width)",
+          "replace": "Some(named)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "function": "column_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_series_frames_held_or_most": {
+      "defect": "Tells a frame too large to count as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "find": "        None => u64::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "function": "held_or_most",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_series_frames_frame_end": {
+      "defect": "Cuts the last frame at the origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "find": "        None => i64::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "function": "frame_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_series_frames_present": {
+      "defect": "Tells a number that is NaN.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "find": "if nan { None } else { number }",
+          "replace": "number"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "function": "present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_due_reports_told": {
+      "defect": "Tells a report as applied after its row was taken back.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/due_reports_step.rs",
+          "find": "    if ended { return Told::Ignored; }\n    match",
+          "replace": "    match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/due_reports_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c05_due_reports_attempted": {
+      "defect": "Drops the record that a report wins with.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/due_reports_step.rs",
+          "find": "Some((record, superseded)) => (Some(record), superseded)",
+          "replace": "Some((_, superseded)) => (None, superseded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/due_reports_step.rs",
+          "function": "attempted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

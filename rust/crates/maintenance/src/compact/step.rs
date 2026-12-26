@@ -18,6 +18,11 @@ use resolution_step as resolution;
 mod cohort_step;
 use cohort_step::{self as step, Action};
 
+#[path = "visit_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod visit_step;
+use visit_step as visit;
+
 pub(crate) struct MergeStep {
     states: EntityState<AdmittedPolygonCalculator>,
     last_prunable_time: Option<i64>,
@@ -47,13 +52,19 @@ impl MergeStep {
             })
         })?
         else {
-            return Ok(Found::Merged { behind: true, erase, until: None });
+            return Ok(merged(erase, None));
         };
-        let marker = erase || same_time_erase();
+        let marker = visit::marker(erase, visit::asks_cohort(erase).then(same_time_erase));
         // A same-time cohort needs one output while file precedence resolves its operation order.
-        let until = seen.current_until(marker, event.position.map(|_| event.system_from.0));
-        Ok(Found::Merged { behind: false, erase, until })
+        let until = seen.current_until(marker, visit::tied_time(event.position.is_some(), event.system_from.0));
+        Ok(merged(erase, Some(until)))
     }
+}
+
+/// `answer` is `None` for an event that an erase met before covers.
+fn merged(erase: bool, answer: Option<Option<i64>>) -> Found {
+    let (behind, erase, until) = visit::merged(erase, answer);
+    Found::Merged { behind, erase, until }
 }
 
 /// Page and trie order group consecutive events of the same IID.
@@ -80,7 +91,7 @@ struct SameTimeState {
 pub(crate) fn needs_same_time_resolution(events: &[PageEvent]) -> bool {
     let ordered = events.is_sorted_by(|left, right| left.iid < right.iid);
     let exceptional = resolution::inspect_exceptions(ordered, events.len()) && events.iter().any(|event| step::exceptional(
-        event.op == EventOp::Erase, event.valid_time.is_empty(), event.system_from == Timestamp::MAX,
+        event.op == EventOp::Erase, event.valid_time.is_empty(), visit::at_last_time(event.system_from.0),
     ));
     step::needs_scan(ordered, exceptional)
 }

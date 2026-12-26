@@ -8,9 +8,14 @@ use rtdb_effects::HeldSince;
 use super::*;
 use crate::passes::{Due, Job, Unfinished, run_job, ticks};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod revocation_carry_step;
+
 const CARRY_EVERY: Duration = Duration::from_secs(60);
 /// The carries that fail before an operator hears of it.
 const CARRY_FAILS_FOR: Duration = Duration::from_secs(3 * 60);
+
+const _: () = assert!(revocation_carry_step::tries_again_first(CARRY_EVERY.as_secs(), CARRY_FAILS_FOR.as_secs()));
 
 struct RevocationCarry<'a> {
     plane: &'a ControlPlane,

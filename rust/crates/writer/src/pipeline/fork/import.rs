@@ -24,6 +24,10 @@
 //! stands ([`answered_erases`]). An erase of whole rows is never in the family head, so it refuses the image until it has its
 //! receipt. No check sees an erase above the certified cut, or one that was not acknowledged when the image was made. The section "What a region recovery promises" of `dev/architecture/storage.md` says what closes those.
 
+#[path = "import_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod import_step;
+
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{
@@ -184,20 +188,23 @@ impl WriterCore {
 
 /// The base publication the image's state opened from.
 fn opened_publish(state: &Committed) -> Result<rtdb_catalog::publish::RootPublish> {
-    state.root.as_ref().map(|root| root.root_publish.clone())
-        .ok_or_else(|| mismatch("The image's state has no base publication"))
+    import_step::publication(state.root.as_ref())
+        .map(|root| root.root_publish.clone())
+        .map_err(|()| mismatch("The image's state has no base publication"))
 }
 
 /// Refuses an erase that the source issued and the family head of `image` does not hold with every unit it closed.
 /// An erase of whole rows closes no unit, so no family head can hold it and it is always refused.
 /// An entry that resolves or continues another erase passes: its rows are owed under that erase.
 fn require_sealed_erase(image: &CertifiedImage, erase: &rtdb_catalog::OwedNotice) -> Result<()> {
-    if !erase.resolves().is_empty() || erase.part_of().is_some() { return Ok(()); }
-    let sealed = !erase.units().is_empty() && image.closures().iter().any(|closure| {
-        closure.issuer == image.database() && closure.position == erase.at().0
-            && erase.units().iter().all(|unit| closure.erase.units.contains(unit))
+    let need = import_step::obligation(erase.resolves().len(), erase.part_of().is_some());
+    let found = import_step::search(need, erase.units().len()) && image.closures().iter().any(|closure| {
+        let source = import_step::issuer(image.database().as_u128(), closure.issuer.as_u128());
+        let position = import_step::at_erase(erase.at().0, closure.position);
+        import_step::candidate(source, position)
+            && import_step::complete(erase.units().iter().position(|unit| !closure.erase.units.contains(unit)))
     });
-    if sealed { return Ok(()); }
+    if import_step::accept(need, found) { return Ok(()); }
     Err(Anomaly::from_code(crate::errors::RECOVERY_ERASE_UNSEALED, format!(
         "The image holds an erase at version {} that its family head does not, so the other databases of the family would show its rows",
         erase.at().0,

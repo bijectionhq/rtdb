@@ -1,5 +1,11 @@
+#[path = "literal_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "The year check guards each digit by the four-byte length.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod literal_step;
+
 use crate::{Edn, EdnKind, error, xtql_step::{self, IntervalVariant}};
 use bigdecimal::BigDecimal;
+use literal_step::Operator;
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use num_traits::{ToPrimitive, Zero};
@@ -12,15 +18,22 @@ pub(crate) fn value(form: &Edn) -> Result<Value> {
         EdnKind::Bool(value) => Value::Bool(*value),
         EdnKind::Integer(value) => Value::I64(*value),
         EdnKind::Float(value) => Value::F64(*value),
-        EdnKind::Decimal(value) => decimal(value)?,
-        EdnKind::BigInteger(value) => Value::I64(BigInt::from_str(value).ok().and_then(|value| value.to_i64()).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Integer exceeds signed 64 bits"))?),
-        EdnKind::Ratio(_) => return Err(error(crate::errors::INVALID_LITERAL, "XTDB vectors do not support ratio objects")),
         EdnKind::String(value) => Value::Utf8(value.clone()),
         EdnKind::Keyword(value) => Value::Keyword(Keyword::from_name(value)),
-        EdnKind::Character(_) => return Err(error(crate::errors::INVALID_LITERAL, "XTDB vectors do not support character objects")),
         EdnKind::Tagged { tag, value: literal } => tagged(tag, literal)?,
-        _ => return Err(error(crate::errors::INVALID_LITERAL, "Form is an expression rather than a literal value")),
+        kind => return extended_value(kind),
     })
+}
+
+fn extended_value(kind: &EdnKind) -> Result<Value> {
+    match kind {
+        EdnKind::Decimal(value) => decimal(value),
+        EdnKind::BigInteger(value) => BigInt::from_str(value).ok().and_then(|value| value.to_i64())
+            .map(Value::I64).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Integer exceeds signed 64 bits")),
+        EdnKind::Ratio(_) => Err(error(crate::errors::INVALID_LITERAL, "XTDB vectors do not support ratio objects")),
+        EdnKind::Character(_) => Err(error(crate::errors::INVALID_LITERAL, "XTDB vectors do not support character objects")),
+        _ => Err(error(crate::errors::INVALID_LITERAL, "Form is an expression rather than a literal value")),
+    }
 }
 
 /// A constant rational form can be rendered directly to text without placing a ratio in a vector.
@@ -47,34 +60,41 @@ fn rational_value(form: &Edn) -> Result<Option<BigRational>> {
     let value = match &form.kind {
         EdnKind::Integer(value) => BigRational::from_integer((*value).into()),
         EdnKind::BigInteger(value) | EdnKind::Ratio(value) => value.parse().map_err(|_| error(crate::errors::INVALID_LITERAL, "Invalid rational literal"))?,
-        EdnKind::List(parts) => {
-            let Some((operator, inputs)) = parts.split_first() else { return Ok(None); };
-            let Some(operator @ ("+" | "-" | "*" | "/")) = operator.symbol() else { return Ok(None); };
-            let Some(inputs) = inputs.iter().map(rational_value).collect::<Result<Option<Vec<_>>>>()? else { return Ok(None); };
-            let mut inputs = inputs.into_iter();
-            let divide = |left: BigRational, right: BigRational| {
-                if right.is_zero() { return Err(error(rtdb_lang::errors::DIVISION_BY_ZERO, "data exception - division by zero")); }
-                within_limit(left / right)
-            };
-            match operator {
-                "+" => inputs.try_fold(BigRational::zero(), |left, right| within_limit(left + right))?,
-                "*" => inputs.try_fold(BigRational::from_integer(1.into()), |left, right| within_limit(left * right))?,
-                "-" | "/" => {
-                    let Some(first) = inputs.next() else { return Ok(None); };
-                    if inputs.len() == 0 {
-                        if operator == "-" { -first } else { divide(BigRational::from_integer(1.into()), first)? }
-                    } else if operator == "-" {
-                        inputs.try_fold(first, |left, right| within_limit(left - right))?
-                    } else {
-                        inputs.try_fold(first, divide)?
-                    }
-                }
-                _ => return Err(error(crate::errors::INVALID_LITERAL, "Invalid rational operator")),
-            }
-        }
+        EdnKind::List(parts) => return rational_list(parts),
         _ => return Ok(None),
     };
     Ok(Some(value))
+}
+
+fn rational_list(parts: &[Edn]) -> Result<Option<BigRational>> {
+    let Some((head, inputs)) = parts.split_first() else { return Ok(None); };
+    let Some([byte]) = head.symbol().map(str::as_bytes) else { return Ok(None); };
+    let Some(operator) = literal_step::operator(*byte) else { return Ok(None); };
+    let Some(values) = inputs.iter().map(rational_value).collect::<Result<Option<Vec<_>>>>()? else { return Ok(None); };
+    rational_fold(operator, values)
+}
+
+fn divide(left: BigRational, right: BigRational) -> Result<BigRational> {
+    if right.is_zero() { return Err(error(rtdb_lang::errors::DIVISION_BY_ZERO, "data exception - division by zero")); }
+    within_limit(left / right)
+}
+
+fn rational_fold(operator: Operator, values: Vec<BigRational>) -> Result<Option<BigRational>> {
+    let mut inputs = values.into_iter();
+    let one = || BigRational::from_integer(1.into());
+    let result = match operator {
+        Operator::Add => inputs.try_fold(BigRational::zero(), |left, right| within_limit(left + right))?,
+        Operator::Multiply => inputs.try_fold(one(), |left, right| within_limit(left * right))?,
+        Operator::Subtract => {
+            let Some(first) = inputs.next() else { return Ok(None); };
+            if inputs.len() == 0 { -first } else { inputs.try_fold(first, |left, right| within_limit(left - right))? }
+        }
+        Operator::Divide => {
+            let Some(first) = inputs.next() else { return Ok(None); };
+            if inputs.len() == 0 { divide(one(), first)? } else { inputs.try_fold(first, divide)? }
+        }
+    };
+    Ok(Some(result))
 }
 
 fn decimal(text: &str) -> Result<Value> {
@@ -86,10 +106,10 @@ fn decimal(text: &str) -> Result<Value> {
     let (precision, bit_width) = xtql_step::decimal_storage_layout(digits)
         .ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Decimal precision exceeds 64 digits"))?;
     let coefficient_bytes = coefficient.to_signed_bytes_be();
-    let width = usize::from(bit_width / 8);
-    let padding = width.checked_sub(coefficient_bytes.len()).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Decimal coefficient exceeds physical width"))?;
+    let width = literal_step::decimal_width(bit_width);
+    let padding = literal_step::sign_padding(width, coefficient_bytes.len()).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Decimal coefficient exceeds physical width"))?;
     let mut bytes = Vec::with_capacity(width);
-    bytes.resize(padding, if coefficient.sign() == Sign::Minus { 255 } else { 0 });
+    bytes.resize(padding, literal_step::sign_byte(coefficient.sign() == Sign::Minus));
     bytes.extend_from_slice(&coefficient_bytes);
     Ok(Value::Decimal(DecimalValue::new(bytes, precision, scale, bit_width)?))
 }
@@ -102,15 +122,14 @@ fn string(form: &Edn) -> Result<&str> {
 fn tagged(tag: &str, form: &Edn) -> Result<Value> {
     match tag {
         "uuid" => uuid::Uuid::parse_str(string(form)?).map(|value| Value::Uuid(*value.as_bytes())).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string())),
-        "bytes" => {
-            let value = string(form)?;
-            if !xtql_step::hex_bytes_valid(value.len(), value.is_ascii()) { return Err(error(crate::errors::INVALID_LITERAL, "Byte literal must contain pairs of hexadecimal digits")); }
-            Ok(Value::Binary(value.as_bytes().chunks(2).map(|pair| {
-                let digits = std::str::from_utf8(pair).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))?;
-                u8::from_str_radix(digits, 16).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))
-            }).collect::<Result<_>>()?))
-        }
+        "bytes" => binary_value(form),
         "xt/uri" => { let text = string(form)?; rtdb_value::uri::UriParts::parse(text)?; Ok(Value::Uri(text.into())) },
+        _ => temporal_value(tag, form),
+    }
+}
+
+fn temporal_value(tag: &str, form: &Edn) -> Result<Value> {
+    match tag {
         "xt/date" | "xt/local-date" => {
             let date = rtdb_value::calendar::CivilDate::parse_iso(string(form)?)?;
             Ok(Value::calendar_date(date, rtdb_value::calendar::DateUnit::Day))
@@ -123,85 +142,109 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         "xt/time" => {
             Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(string(form)?)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
         }
-        "inst" => {
-            let text = string(form)?;
-            let full_date = match text.as_bytes() {
-                [year @ .., b'-', m1, m2] if year.len() == 4 && year.iter().all(u8::is_ascii_digit)
-                    && m1.is_ascii_digit() && m2.is_ascii_digit() => Some(format!("{text}-01")),
-                year if year.len() == 4 && year.iter().all(u8::is_ascii_digit) => Some(format!("{text}-01-01")),
-                _ => None,
-            };
-            let instant = rtdb_value::sql_time::parse_sql_timestamp_instant(full_date.as_deref().unwrap_or(text), "UTC")?;
-            let (value, unit) = instant.exact_ticks()?;
-            Ok(Value::instant(value, unit, "UTC"))
-        }
-        "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => {
-            let text = string(form)?;
-            let (instant, zone) = rtdb_value::sql_time::parse_sql_zoned_datetime(text)?;
-            let timezone = if tag == "xt/instant" {
-                "UTC".into()
-            } else if matches!(tag, "xt/offset-date-time" | "xt/odt") {
-                zone.offset_at(instant.seconds())?.to_string()
-            } else {
-                zone.to_string()
-            };
-            let (value, unit) = instant.exact_ticks()?;
-            Ok(Value::instant(value, unit, timezone))
-        }
-        "xt/duration" => {
-            let IsoParts { months, days, nanos, components } = iso_interval(string(form)?)?;
-            if !xtql_step::duration_components_valid(components, months) {
-                return Err(error(crate::errors::INVALID_LITERAL, if components == 0 { "Incomplete ISO duration" } else { "Duration cannot contain calendar months" }));
-            }
-            let too_long = || error(crate::errors::INVALID_LITERAL, "Duration exceeds a 64-bit count of its precision");
-            let nanos = days.checked_mul(86_400_000_000_000).and_then(|day_nanos| day_nanos.checked_add(nanos)).ok_or_else(too_long)?;
-            let (value, unit) = exact_ticks(nanos).ok_or_else(too_long)?;
-            Ok(Value::Duration { value, unit })
-        }
+        "inst" => utc_instant(form),
+        "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => zoned_instant(tag, form),
+        _ => span_value(tag, form),
+    }
+}
+
+fn span_value(tag: &str, form: &Edn) -> Result<Value> {
+    match tag {
+        "xt/duration" => duration(form),
         "xt/interval" => {
             let IsoParts { months, days, nanos, .. } = iso_interval(string(form)?)?;
             let overflow = |_| interval_overflow();
             Ok(interval(i32::try_from(months).map_err(overflow)?, i32::try_from(days).map_err(overflow)?, i64::try_from(nanos).map_err(overflow)?))
         }
-        "xt/period-duration" => {
-            let Some([period, duration]) = form.vector() else { return Err(error(crate::errors::INVALID_LITERAL, "Period-duration requires two strings")); };
-            let IsoParts { months, days, .. } = iso_interval(string(period)?)?;
-            let IsoParts { months: duration_months, days: duration_days, nanos, .. } = iso_interval(string(duration)?)?;
-            if duration_months != 0 { return Err(error(crate::errors::INVALID_LITERAL, "Duration cannot contain calendar months")); }
-            // A PeriodDuration reaches past what an interval vector holds; the reference raises the
-            // projection's overflow error when it emits such a literal.
-            let overflow = |_| expression_overflow();
-            let months = i32::try_from(months).map_err(overflow)?;
-            let days = i32::try_from(days).map_err(overflow)?;
-            let nanoseconds = duration_days.checked_mul(86_400_000_000_000).and_then(|day_nanos| day_nanos.checked_add(nanos)).ok_or_else(expression_overflow)?;
-            let nanoseconds = i64::try_from(nanoseconds).map_err(overflow)?;
-            Ok(match xtql_step::interval_variant_kind(months, days, nanoseconds, true) {
-                IntervalVariant::YearMonth => Value::IntervalYearMonth(months),
-                IntervalVariant::MonthDayMicro => Value::IntervalMonthDayMicro { months, days, nanoseconds },
-                IntervalVariant::MonthDayNano => Value::IntervalMonthDayNano { months, days, nanoseconds },
-            })
-        }
-        "xt/tstz-range" => {
-            let Some([lower, upper]) = form.vector() else { return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range requires two endpoints")); };
-            let endpoint = |form: &Edn| -> Result<Option<i64>> {
-                if matches!(form.kind, EdnKind::Nil) { return Ok(None); }
-                let (value, unit) = match &form.kind {
-                    EdnKind::String(value) => rtdb_value::sql_time::parse_sql_zoned_datetime(value)?.0.exact_ticks()?,
-                    _ => match value(form)? {
-                        Value::Timestamp { value, unit, .. } => (value, unit),
-                        _ => return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be temporal")),
-                    },
-                };
-                if unit != TimeUnit::Microsecond {
-                    return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be a whole microsecond"));
-                }
-                Ok(Some(value))
-            };
-            Period::new(endpoint(lower)?, endpoint(upper)?).map(Value::TimestampTzRange)
-                .ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Timestamp range must start before it ends"))
-        }
+        "xt/period-duration" => period_duration(form),
+        "xt/tstz-range" => timestamp_range(form),
         _ => Err(error(crate::errors::UNKNOWN_TAG, format!("No supported XTDB value reader for #{tag}"))),
     }
+}
+
+fn binary_value(form: &Edn) -> Result<Value> {
+    let value = string(form)?;
+    if !xtql_step::hex_bytes_valid(value.len(), value.is_ascii()) { return Err(error(crate::errors::INVALID_LITERAL, "Byte literal must contain pairs of hexadecimal digits")); }
+    Ok(Value::Binary(value.as_bytes().chunks(2).map(|pair| {
+        let digits = std::str::from_utf8(pair).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))?;
+        u8::from_str_radix(digits, 16).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))
+    }).collect::<Result<_>>()?))
+}
+
+fn utc_instant(form: &Edn) -> Result<Value> {
+    let text = string(form)?;
+    let full_date = match text.as_bytes() {
+        [year @ .., b'-', m1, m2] if literal_step::short_month(year, *m1, *m2) => Some(format!("{text}-01")),
+        year if literal_step::short_year(year) => Some(format!("{text}-01-01")),
+        _ => None,
+    };
+    let instant = rtdb_value::sql_time::parse_sql_timestamp_instant(full_date.as_deref().unwrap_or(text), "UTC")?;
+    let (value, unit) = instant.exact_ticks()?;
+    Ok(Value::instant(value, unit, "UTC"))
+}
+
+fn zoned_instant(tag: &str, form: &Edn) -> Result<Value> {
+    let text = string(form)?;
+    let (instant, zone) = rtdb_value::sql_time::parse_sql_zoned_datetime(text)?;
+    let timezone = if tag == "xt/instant" {
+        "UTC".into()
+    } else if matches!(tag, "xt/offset-date-time" | "xt/odt") {
+        zone.offset_at(instant.seconds())?.to_string()
+    } else {
+        zone.to_string()
+    };
+    let (value, unit) = instant.exact_ticks()?;
+    Ok(Value::instant(value, unit, timezone))
+}
+
+fn duration(form: &Edn) -> Result<Value> {
+    let IsoParts { months, days, nanos, components } = iso_interval(string(form)?)?;
+    if !xtql_step::duration_components_valid(components, months) {
+        return Err(error(crate::errors::INVALID_LITERAL, if components == 0 { "Incomplete ISO duration" } else { "Duration cannot contain calendar months" }));
+    }
+    let too_long = || error(crate::errors::INVALID_LITERAL, "Duration exceeds a 64-bit count of its precision");
+    let nanos = days.checked_mul(86_400_000_000_000).and_then(|day_nanos| day_nanos.checked_add(nanos)).ok_or_else(too_long)?;
+    let (value, unit) = exact_ticks(nanos).ok_or_else(too_long)?;
+    Ok(Value::Duration { value, unit })
+}
+
+fn period_duration(form: &Edn) -> Result<Value> {
+    let Some([period, duration]) = form.vector() else { return Err(error(crate::errors::INVALID_LITERAL, "Period-duration requires two strings")); };
+    let IsoParts { months, days, .. } = iso_interval(string(period)?)?;
+    let IsoParts { months: duration_months, days: duration_days, nanos, .. } = iso_interval(string(duration)?)?;
+    if !literal_step::duration_months_allowed(duration_months) { return Err(error(crate::errors::INVALID_LITERAL, "Duration cannot contain calendar months")); }
+    // A PeriodDuration reaches past what an interval vector holds; the reference raises the
+    // projection's overflow error when it emits such a literal.
+    let overflow = |_| expression_overflow();
+    let months = i32::try_from(months).map_err(overflow)?;
+    let days = i32::try_from(days).map_err(overflow)?;
+    let nanoseconds = duration_days.checked_mul(86_400_000_000_000).and_then(|day_nanos| day_nanos.checked_add(nanos)).ok_or_else(expression_overflow)?;
+    let nanoseconds = i64::try_from(nanoseconds).map_err(overflow)?;
+    Ok(match xtql_step::interval_variant_kind(months, days, nanoseconds, true) {
+        IntervalVariant::YearMonth => Value::IntervalYearMonth(months),
+        IntervalVariant::MonthDayMicro => Value::IntervalMonthDayMicro { months, days, nanoseconds },
+        IntervalVariant::MonthDayNano => Value::IntervalMonthDayNano { months, days, nanoseconds },
+    })
+}
+
+fn timestamp_range(form: &Edn) -> Result<Value> {
+    let Some([lower, upper]) = form.vector() else { return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range requires two endpoints")); };
+    let endpoint = |form: &Edn| -> Result<Option<i64>> {
+        if matches!(form.kind, EdnKind::Nil) { return Ok(None); }
+        let (value, unit) = match &form.kind {
+            EdnKind::String(value) => rtdb_value::sql_time::parse_sql_zoned_datetime(value)?.0.exact_ticks()?,
+            _ => match value(form)? {
+                Value::Timestamp { value, unit, .. } => (value, unit),
+                _ => return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be temporal")),
+            },
+        };
+        if unit != TimeUnit::Microsecond {
+            return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be a whole microsecond"));
+        }
+        Ok(Some(value))
+    };
+    Period::new(endpoint(lower)?, endpoint(upper)?).map(Value::TimestampTzRange)
+        .ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Timestamp range must start before it ends"))
 }
 
 fn interval(months: i32, days: i32, nanoseconds: i64) -> Value {
@@ -217,18 +260,15 @@ struct IsoParts { months: i128, days: i128, nanos: i128, components: usize }
 
 /// `P` and `PT` read as zero, since `Interval.ZERO` prints as `P`.
 fn iso_interval(text: &str) -> Result<IsoParts> {
-    let (sign, text) = if let Some(text) = text.strip_prefix('-') { (-1i128, text) } else { (1, text.strip_prefix('+').unwrap_or(text)) };
+    let (sign, text) = interval_sign(text);
     let text = text.strip_prefix('P').ok_or_else(|| error(crate::errors::INVALID_LITERAL, "ISO interval requires P"))?;
     let mut time = false;
     let mut start = 0;
-    let mut months = 0i128;
-    let mut days = 0i128;
-    let mut nanos = 0i128;
-    let mut components = 0;
+    let mut parts = IsoParts { months: 0, days: 0, nanos: 0, components: 0 };
     let mut previous = None;
     for (offset, ch) in text.char_indices() {
         if ch == 'T' {
-            if time || start != offset { return Err(error(crate::errors::INVALID_LITERAL, "Invalid ISO interval time separator")); }
+            if !literal_step::time_separator(time, start, offset) { return Err(error(crate::errors::INVALID_LITERAL, "Invalid ISO interval time separator")); }
             time = true;
             start = offset + 1;
         } else if ch.is_ascii_alphabetic() {
@@ -236,32 +276,44 @@ fn iso_interval(text: &str) -> Result<IsoParts> {
             let rank = xtql_step::iso_unit_rank(time, ch as u8).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Invalid ISO interval unit"))?;
             if !xtql_step::iso_rank_strictly_increasing(previous, rank) { return Err(error(crate::errors::INVALID_LITERAL, "Repeated or out-of-order interval component")); }
             previous = Some(rank);
-            let integer = || number.parse::<i128>().map_err(|_| error(crate::errors::INVALID_LITERAL, "Invalid interval component"));
-            match (time, ch) {
-                (false, 'Y') => months = months.checked_add(integer()?.checked_mul(12).ok_or_else(interval_overflow)?).ok_or_else(interval_overflow)?,
-                (false, 'M') => months = months.checked_add(integer()?).ok_or_else(interval_overflow)?,
-                (false, 'W') => days = days.checked_add(integer()?.checked_mul(7).ok_or_else(interval_overflow)?).ok_or_else(interval_overflow)?,
-                (false, 'D') => days = days.checked_add(integer()?).ok_or_else(interval_overflow)?,
-                (true, 'H' | 'M') => {
-                    let unit = if ch == 'H' { 3_600_000_000_000 } else { 60_000_000_000 };
-                    nanos = nanos.checked_add(integer()?.checked_mul(unit).ok_or_else(interval_overflow)?).ok_or_else(interval_overflow)?;
-                }
-                (true, 'S') => {
-                    if number.split_once('.').or_else(|| number.split_once(',')).is_some_and(|(_, fraction)| !xtql_step::iso_seconds_fraction_valid(fraction.len())) {
-                        return Err(error(crate::errors::INVALID_LITERAL, "Interval seconds allow at most nine fractional digits"));
-                    }
-                    let number = BigDecimal::from_str(&number.replace(',', ".")).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))?;
-                    let component = (number * BigDecimal::from(1_000_000_000i64)).to_i128().ok_or_else(interval_overflow)?;
-                    nanos = nanos.checked_add(component).ok_or_else(interval_overflow)?;
-                }
-                _ => return Err(error(crate::errors::INVALID_LITERAL, "Invalid ISO interval unit")),
-            }
-            components += 1;
+            add_component(&mut parts, time, ch, number)?;
+            parts.components += 1;
             start = offset + ch.len_utf8();
         }
     }
-    if start != text.len() { return Err(error(crate::errors::INVALID_LITERAL, "Incomplete ISO interval")); }
+    if !literal_step::complete(start, text.len()) { return Err(error(crate::errors::INVALID_LITERAL, "Incomplete ISO interval")); }
+    let IsoParts { months, days, nanos, components } = parts;
     Ok(IsoParts { months: months * sign, days: days * sign, nanos: nanos * sign, components })
+}
+
+fn interval_sign(text: &str) -> (i128, &str) {
+    if let Some(rest) = text.strip_prefix('-') { (-1, rest) } else { (1, text.strip_prefix('+').unwrap_or(text)) }
+}
+
+fn add_component(parts: &mut IsoParts, time: bool, ch: char, number: &str) -> Result<()> {
+    let integer = || number.parse::<i128>().map_err(|_| error(crate::errors::INVALID_LITERAL, "Invalid interval component"));
+    match (time, ch) {
+        (false, 'Y') => parts.months = parts.months.checked_add(integer()?.checked_mul(12).ok_or_else(interval_overflow)?).ok_or_else(interval_overflow)?,
+        (false, 'M') => parts.months = parts.months.checked_add(integer()?).ok_or_else(interval_overflow)?,
+        (false, 'W') => parts.days = parts.days.checked_add(integer()?.checked_mul(7).ok_or_else(interval_overflow)?).ok_or_else(interval_overflow)?,
+        (false, 'D') => parts.days = parts.days.checked_add(integer()?).ok_or_else(interval_overflow)?,
+        (true, 'H' | 'M') => {
+            let unit = literal_step::time_scale(ch == 'H');
+            parts.nanos = parts.nanos.checked_add(integer()?.checked_mul(unit).ok_or_else(interval_overflow)?).ok_or_else(interval_overflow)?;
+        }
+        (true, 'S') => parts.nanos = parts.nanos.checked_add(seconds_component(number)?).ok_or_else(interval_overflow)?,
+        _ => return Err(error(crate::errors::INVALID_LITERAL, "Invalid ISO interval unit")),
+    }
+    Ok(())
+}
+
+fn seconds_component(number: &str) -> Result<i128> {
+    let fraction = number.split_once('.').or_else(|| number.split_once(','));
+    if fraction.is_some_and(|(_, digits)| !xtql_step::iso_seconds_fraction_valid(digits.len())) {
+        return Err(error(crate::errors::INVALID_LITERAL, "Interval seconds allow at most nine fractional digits"));
+    }
+    let decimal = BigDecimal::from_str(&number.replace(',', ".")).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))?;
+    (decimal * BigDecimal::from(1_000_000_000i64)).to_i128().ok_or_else(interval_overflow)
 }
 
 fn interval_overflow() -> rtdb_value::error::Anomaly { error(crate::errors::INVALID_LITERAL, "Interval exceeds its physical representation") }

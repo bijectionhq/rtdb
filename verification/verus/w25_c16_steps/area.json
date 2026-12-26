@@ -1,0 +1,762 @@
+{
+  "summary": "Pure decisions for page refusals, parking, recovery certificates, missed units, writer admission and relay path separation.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/continuation.rs",
+    "rust/crates/cell/src/lifecycle/acts/parking.rs",
+    "rust/crates/keys/src/family_head/recovery/verified.rs",
+    "rust/crates/maintenance/src/held_units.rs",
+    "rust/crates/writer/src/pipeline/admission.rs",
+    "rust/crates/adapter-api/src/pool_relay.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::continuation_step::same_code": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+    "proof::continuation_step::busy_event": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+    "proof::continuation_step::is_erase": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+    "proof::continuation_step::is_retired": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+    "proof::continuation_step::is_restored": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+    "proof::continuation_step::is_stale": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+    "proof::continuation_step::loss": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+    "proof::continuation_step::restart_message": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+    "proof::parking_step::same_seat": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+    "proof::parking_step::skip_claimed": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+    "proof::parking_step::skip_served": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+    "proof::parking_step::recheck_on_failure": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+    "proof::parking_step::release": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+    "proof::parking_step::read_head": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+    "proof::parking_step::derive_park": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+    "proof::parking_step::seal_versions": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+    "proof::verified_step::found": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "proof::verified_step::pair": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "proof::verified_step::restorable": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "proof::verified_step::with_census": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "proof::verified_step::missing_image": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "proof::verified_step::unique_bucket": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "proof::verified_step::manifest_position": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "proof::verified_step::suffix_gap": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "proof::held_units_step::has_evidence": "rust/crates/maintenance/src/held_units_step.rs",
+    "proof::held_units_step::sample_open": "rust/crates/maintenance/src/held_units_step.rs",
+    "proof::held_units_step::keep_closed": "rust/crates/maintenance/src/held_units_step.rs",
+    "proof::held_units_step::row_missed": "rust/crates/maintenance/src/held_units_step.rs",
+    "proof::held_units_step::row_charge": "rust/crates/maintenance/src/held_units_step.rs",
+    "proof::held_units_step::finish_row": "rust/crates/maintenance/src/held_units_step.rs",
+    "proof::held_units_step::readable_units": "rust/crates/maintenance/src/held_units_step.rs",
+    "proof::held_units_step::has_misses": "rust/crates/maintenance/src/held_units_step.rs",
+    "proof::admission_step::initial_retirement": "rust/crates/writer/src/pipeline/admission_step.rs",
+    "proof::admission_step::initial_quarantine": "rust/crates/writer/src/pipeline/admission_step.rs",
+    "proof::admission_step::initial_state": "rust/crates/writer/src/pipeline/admission_step.rs",
+    "proof::admission_step::clear": "rust/crates/writer/src/pipeline/admission_step.rs",
+    "proof::admission_step::refused_database": "rust/crates/writer/src/pipeline/admission_step.rs",
+    "proof::admission_step::database_label": "rust/crates/writer/src/pipeline/admission_step.rs",
+    "proof::admission_step::quarantine_reason": "rust/crates/writer/src/pipeline/admission_step.rs",
+    "proof::admission_step::quarantine_message": "rust/crates/writer/src/pipeline/admission_step.rs",
+    "proof::pool_relay_step::same_path": "rust/crates/adapter-api/src/pool_relay_step.rs",
+    "proof::pool_relay_step::contains": "rust/crates/adapter-api/src/pool_relay_step.rs",
+    "proof::pool_relay_step::disjoint": "rust/crates/adapter-api/src/pool_relay_step.rs",
+    "proof::pool_relay_step::unique": "rust/crates/adapter-api/src/pool_relay_step.rs",
+    "proof::pool_relay_step::family_paths": "rust/crates/adapter-api/src/pool_relay_step.rs",
+    "proof::pool_relay_step::owner_paths": "rust/crates/adapter-api/src/pool_relay_step.rs",
+    "proof::pool_relay_step::distinct_features": "rust/crates/adapter-api/src/pool_relay_step.rs",
+    "proof::pool_relay_step::family_feature": "rust/crates/adapter-api/src/pool_relay_step.rs",
+    "proof::laws::busy_erase_has_the_same_cause_as_overtaking": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::only_erasure_maps_to_the_erase_cause": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::a_replacement_or_missing_seat_cannot_be_parked": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::releasing_a_failed_park_requires_a_fresh_unserved_seat": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::quarantine_stops_both_admission_and_park": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::fresh_admission_can_read_the_standing": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::every_issued_position_is_contiguous": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::an_insertion_point_never_pairs_with_a_live_bucket": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::two_misses_charge_one_row_even_when_the_sample_is_full": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::the_order_of_units_does_not_change_the_row_charge": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::an_owner_feed_cannot_name_a_family_route": "verification/verus/w25_c16_steps/laws.rs",
+    "proof::laws::separation_is_symmetric": "verification/verus/w25_c16_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c16_continuation_same_code": {
+      "defect": "Accepts a different length as an exact match.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "find": "    if left.len() != right.len() { return false; }\n",
+          "replace": "    if left.len() != right.len() { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "function": "same_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_continuation_busy_event": {
+      "defect": "Attributes ordinary contention to an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "find": "    Event::Busy(same_code(code, erase_code))\n",
+          "replace": "    Event::Busy(!same_code(code, erase_code))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "function": "busy_event",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_continuation_is_erase": {
+      "defect": "Ignores an erase reported through the busy code.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "find": "    matches!(event, Event::Erase | Event::Busy(true))\n",
+          "replace": "    matches!(event, Event::Erase)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "function": "is_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_continuation_is_retired": {
+      "defect": "Treats restoration as loss of retained history.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "find": "    matches!(event, Event::Retire)\n",
+          "replace": "    matches!(event, Event::Restore)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "function": "is_retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_continuation_is_restored": {
+      "defect": "Treats retirement as a restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "find": "    matches!(event, Event::Restore)\n",
+          "replace": "    matches!(event, Event::Retire)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "function": "is_restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_continuation_is_stale": {
+      "defect": "Reports unrelated refusals as cursor mismatches.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "find": "    matches!(event, Event::Stale)\n",
+          "replace": "    matches!(event, Event::Unrelated)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "function": "is_stale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_continuation_loss": {
+      "defect": "Loses the distinction between restore and retirement in the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "find": "    else if is_restored(event) { Some(restore) }\n",
+          "replace": "    else if is_restored(event) { Some(retire) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "function": "loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_continuation_restart_message": {
+      "defect": "Asks the reader to reuse the stale page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "find": "    \"This page cannot be continued. Begin the read again.\"\n",
+          "replace": "    \"This page cannot be continued. Retry this page.\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "function": "restart_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_parking_same_seat": {
+      "defect": "Parks a replacement seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "find": "    matches!(held, Some(true))\n",
+          "replace": "    matches!(held, Some(false))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "function": "same_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_parking_skip_claimed": {
+      "defect": "Skips the seat check when the last user has left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "find": "    !left\n",
+          "replace": "    left\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "function": "skip_claimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_parking_skip_served": {
+      "defect": "Parks only seats that are in service.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "find": "    !unserved\n",
+          "replace": "    unserved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "function": "skip_served",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_parking_recheck_on_failure": {
+      "defect": "Rechecks the seat only after success.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "find": "    parked.is_err()\n",
+          "replace": "    parked.is_ok()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "function": "recheck_on_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_parking_release": {
+      "defect": "Releases a seat that entered service after the failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "find": "    matches!(recheck, Some(true))\n",
+          "replace": "    matches!(recheck, Some(false))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_parking_read_head": {
+      "defect": "Reads through a settled incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "find": "    !quarantined\n",
+          "replace": "    quarantined\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "function": "read_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_parking_derive_park": {
+      "defect": "Derives a park for a terminal database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "find": "    !ended\n",
+          "replace": "    ended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "function": "derive_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_parking_seal_versions": {
+      "defect": "Reuses the observed standing version for the seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "find": "    (version, version + 1)\n",
+          "replace": "    (version, version)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
+          "function": "seal_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_held_units_has_evidence": {
+      "defect": "Reads pages only without evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "find": "    !empty\n",
+          "replace": "    empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "function": "has_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_held_units_sample_open": {
+      "defect": "Takes one open digest beyond the sample limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "find": "    count < limit\n",
+          "replace": "    count <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "function": "sample_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_held_units_keep_closed": {
+      "defect": "Places a closing unit in the bounded open sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "find": "    if closes { Some(true) }\n",
+          "replace": "    if closes { Some(false) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "function": "keep_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_held_units_row_missed": {
+      "defect": "Forgets the first miss in a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "find": "    previous || missing\n",
+          "replace": "    previous && missing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "function": "row_missed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_held_units_row_charge": {
+      "defect": "Never counts affected rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "find": "    if missed { 1 } else { 0 }\n",
+          "replace": "    if missed { 0 } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "function": "row_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_held_units_finish_row": {
+      "defect": "Leaves the count unchanged on a miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "find": "    rows + row_charge(missed)\n",
+          "replace": "    rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "function": "finish_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_held_units_readable_units": {
+      "defect": "Skips every readable row.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "find": "    match answer { Ok(units) => Some(units), Err(_) => None }\n",
+          "replace": "    match answer { Ok(units) => None, Err(_) => None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "function": "readable_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_held_units_has_misses": {
+      "defect": "Reports only files without misses.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "find": "    rows != 0\n",
+          "replace": "    rows == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "function": "has_misses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_admission_initial_retirement": {
+      "defect": "Retires the first epoch before any resume.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "find": "    0\n",
+          "replace": "    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "function": "initial_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_admission_initial_quarantine": {
+      "defect": "Quarantines a new admission before any incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "find": "    false\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "function": "initial_quarantine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_admission_initial_state": {
+      "defect": "Inverts the initial quarantine flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "find": "    (initial_retirement(), initial_quarantine())\n",
+          "replace": "    (initial_retirement(), !initial_quarantine())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "function": "initial_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_admission_clear": {
+      "defect": "Admits only quarantined databases.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "find": "    !quarantined\n",
+          "replace": "    quarantined\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "function": "clear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_admission_refused_database": {
+      "defect": "Attaches the database to an allowed request.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "find": "    if clear(quarantined) { None } else { Some(database) }\n",
+          "replace": "    if !clear(quarantined) { None } else { Some(database) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "function": "refused_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_admission_database_label": {
+      "defect": "Omits the quarantined database identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "find": "    label.push_str(database);\n",
+          "replace": "    label.push_str(\"unknown\");\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "function": "database_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_admission_quarantine_reason": {
+      "defect": "Misstates the reason for quarantine.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "find": "    \" is quarantined after a writer equivocation\"\n",
+          "replace": "    \" is quarantined after a writer suspension\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "function": "quarantine_reason",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_admission_quarantine_message": {
+      "defect": "Describes a quarantined database as serving.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "find": "    label.push_str(quarantine_reason());\n",
+          "replace": "    label.push_str(\" is serving\");\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/admission_step.rs",
+          "function": "quarantine_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_pool_relay_same_path": {
+      "defect": "Fails to recognize an identical path.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "find": "    true\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "function": "same_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_pool_relay_contains": {
+      "defect": "Requires a path to equal both members of a pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "find": "    same_path(path, pair.0) || same_path(path, pair.1)\n",
+          "replace": "    same_path(path, pair.0) && same_path(path, pair.1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_pool_relay_disjoint": {
+      "defect": "Accepts one shared route between two classes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "find": "    !contains(a.0, b) && !contains(a.1, b)\n",
+          "replace": "    !contains(a.0, b) || !contains(a.1, b)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "function": "disjoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_pool_relay_unique": {
+      "defect": "Accepts aliases at any nonempty path.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "find": "    !same_path(pair.0, pair.1)\n",
+          "replace": "    !pair.0.is_empty() || !same_path(pair.0, pair.1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "function": "unique",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_pool_relay_family_paths": {
+      "defect": "Allows the scan to alias the capability probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "find": "    unique(private) && unique(exchanges) && disjoint(private, exchanges)\n",
+          "replace": "    unique(exchanges) && disjoint(private, exchanges)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "function": "family_paths",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_pool_relay_owner_paths": {
+      "defect": "Allows a family member exchange through the owner allowlist.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "find": "    unique(feeds) && disjoint(feeds, private) && disjoint(feeds, exchanges)\n",
+          "replace": "    unique(feeds) && disjoint(feeds, private)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "function": "owner_paths",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_pool_relay_distinct_features": {
+      "defect": "Accepts one feature name for both relay grants.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "find": "    !owner.is_empty() && !family.is_empty() && !same_path(owner, family)\n",
+          "replace": "    !owner.is_empty() && !family.is_empty()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "function": "distinct_features",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c16_pool_relay_family_feature": {
+      "defect": "Publishes the scan name for the exchange capability.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "find": "    \"typed.family-member-relay\"\n",
+          "replace": "    \"typed.family-scan\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "function": "family_feature",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

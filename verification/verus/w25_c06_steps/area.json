@@ -1,0 +1,361 @@
+{
+  "summary": "Pure decisions for interval joins, diagnostic charges, admitted writes, rebuild drains and ordered erase reviews.",
+  "caller_sources": [
+    "rust/crates/typed/src/temporal_join.rs",
+    "rust/crates/format/src/diagnostic.rs",
+    "rust/crates/session/src/scoped_writer.rs",
+    "rust/crates/cell-records/src/fences/rebuild.rs",
+    "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::join_step::is_over": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::join_step::is_window": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::join_step::first_open": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::join_step::goes_on": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::join_step::lengthened": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::join_step::total_charge": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::join_step::emits_met": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::join_step::right_offset": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::join_step::next_offset": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::parts_step::plain_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
+    "proof::parts_step::text_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
+    "proof::parts_step::slot_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
+    "proof::parts_step::own_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
+    "proof::parts_step::message_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
+    "proof::parts_step::with_part": "rust/crates/format/src/diagnostic/parts_step.rs",
+    "proof::parts_step::base_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
+    "proof::admission_step::is_unrecorded": "rust/crates/session/src/scoped_writer/admission_step.rs",
+    "proof::admission_step::admitted": "rust/crates/session/src/scoped_writer/admission_step.rs",
+    "proof::drain_step::is_own": "rust/crates/cell-records/src/fences/rebuild/drain_step.rs",
+    "proof::review_step::is_passed": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "proof::review_step::passed_entries": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "proof::review_step::is_late": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "proof::review_step::is_proven": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "proof::review_step::read_beside": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "proof::review_step::telling": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "proof::laws::an_ended_version_stays_behind": "verification/verus/w25_c06_steps/laws.rs",
+    "proof::laws::joined_windows_hold_an_instant": "verification/verus/w25_c06_steps/laws.rs",
+    "proof::laws::charges_add_up": "verification/verus/w25_c06_steps/laws.rs",
+    "proof::laws::a_reserved_part_is_never_free": "verification/verus/w25_c06_steps/laws.rs",
+    "proof::laws::an_empty_message_is_charged_like_none": "verification/verus/w25_c06_steps/laws.rs",
+    "proof::laws::a_frontier_passes_a_prefix": "verification/verus/w25_c06_steps/laws.rs",
+    "proof::laws::a_later_frontier_passes_as_much": "verification/verus/w25_c06_steps/laws.rs",
+    "proof::laws::a_failed_review_never_settles": "verification/verus/w25_c06_steps/laws.rs",
+    "proof::laws::a_recorded_permit_only_admits": "verification/verus/w25_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c06_join_is_over": {
+      "defect": "Ends a version only behind its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "    match end { Some(end) => end <= at, None => false }\n}\n\n/// Whether a window",
+          "replace": "    match end { Some(end) => end < at, None => false }\n}\n\n/// Whether a window"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_join_is_window": {
+      "defect": "Takes an empty window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "    !is_over(window.to, window.from)\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "is_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_join_first_open": {
+      "defect": "Stops at a version that has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "{ return next; }",
+          "replace": "{ return start; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "first_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_join_goes_on": {
+      "defect": "Joins two slices over a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "&& !paired && end == from,",
+          "replace": "&& !paired && end <= from,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_join_lengthened": {
+      "defect": "Leaves the end of the last slice where it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "{ from: held.from, to: next.to }",
+          "replace": "{ from: held.from, to: held.to }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "lengthened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_join_total_charge": {
+      "defect": "Forgets the slice that was charged last.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "{ charged + unit } else",
+          "replace": "{ charged } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "total_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_join_emits_met": {
+      "defect": "Drops the matched part of a semi join.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "    shows_right || keeps_matched\n",
+          "replace": "    shows_right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "emits_met",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_join_right_offset": {
+      "defect": "Names a right row in a mode that shows none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "    if shows_right { Some(at) } else { None }\n",
+          "replace": "    Some(at)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "right_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_join_next_offset": {
+      "defect": "Meets the same right row again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "{ at + 1 } else { at }",
+          "replace": "{ at } else { at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "next_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_admission_is_unrecorded": {
+      "defect": "Lets a client tag through that no Permit stands behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/scoped_writer/admission_step.rs",
+          "find": "    tagged && !recorded\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/scoped_writer/admission_step.rs",
+          "function": "is_unrecorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_admission_admitted": {
+      "defect": "Drops the provenance of an admitted request.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/scoped_writer/admission_step.rs",
+          "find": "else { Ok(provenance) }",
+          "replace": "else { Ok(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/scoped_writer/admission_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_drain_is_own": {
+      "defect": "Takes a mark that is gone for the own one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/rebuild/drain_step.rs",
+          "find": "{ Some(same) => same, None => false }",
+          "replace": "{ Some(same) => same, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/rebuild/drain_step.rs",
+          "function": "is_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_review_is_passed": {
+      "defect": "Reviews the erase at the frontier again.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "find": "Some(through) => position <= through, None => false }\n}\n\n/// How many",
+          "replace": "Some(through) => position < through, None => false }\n}\n\n/// How many"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "function": "is_passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_review_passed_entries": {
+      "defect": "Removes nothing where the frontier ends inside the ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "find": "{ return count; }",
+          "replace": "{ return 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "function": "passed_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_review_is_late": {
+      "defect": "Takes every database for counted where the receipt has no settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "find": "{ Some(counted) => !counted, None => true }",
+          "replace": "{ Some(counted) => !counted, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "function": "is_late",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_review_is_proven": {
+      "defect": "Asks for a walk of a database that the passes found clean.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "find": "    clean || walked\n",
+          "replace": "    walked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "function": "is_proven",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_review_read_beside": {
+      "defect": "Reads the images beside the reviewed erase though an earlier one proved the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "find": "{ Some(at) => at, None => position }",
+          "replace": "{ Some(_) => position, None => position }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "function": "read_beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c06_review_telling": {
+      "defect": "Tells a failed review as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "find": "        None => if reviewed { Told::Settled } else { Told::Nothing },\n    }\n}\n\n#[cfg(test)]",
+          "replace": "        None => Told::Settled,\n    }\n}\n\n#[cfg(test)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "function": "telling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

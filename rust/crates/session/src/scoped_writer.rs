@@ -7,6 +7,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{ServingScope, serving::WritePort};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
+
 pub enum TransactionWriter<'a> {
     Unscoped { writer: WritePort<'a>, namespace: [u8; 32] },
     Scoped { writer: WritePort<'a>, scope: ServingScope },
@@ -29,9 +32,8 @@ impl NativeWrite {
     /// The request with the provenance of the Permit that admitted its writes. A client tag without that provenance
     /// is refused before ordering.
     pub(crate) fn admitted_by(self, provenance: Option<rtdb_domain::admission::PermitProvenance>) -> Result<Self> {
-        if provenance.is_none() && self.0.carries_client_tag() {
-            return Err(rtdb_auth::unrecorded_write_admission());
-        }
+        let provenance = admission_step::admitted(provenance, self.0.carries_client_tag())
+            .map_err(|()| rtdb_auth::unrecorded_write_admission())?;
         Ok(Self(self.0.with_permit_provenance(provenance)?))
     }
 }
@@ -70,14 +72,19 @@ impl TransactionWriter<'_> {
         }
     }
 
+    /// The writer, and the namespace in which it keeps the receipts of this one.
+    fn receipt_home(&self) -> (&WritePort<'_>, [u8; 32]) {
+        match self {
+            Self::Unscoped { writer, namespace } => (writer, *namespace),
+            Self::Scoped { writer, scope } => (writer, scope.receipt_namespace),
+        }
+    }
+
     /// Refuses unless the log holds the receipt that this very `request` got under `key`.
     pub(crate) async fn require_recorded(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, request: &NativeWrite, cancellation: &CancellationToken,
     ) -> Result<()> {
-        let (writer, namespace) = match self {
-            Self::Unscoped { writer, namespace } => (writer, *namespace),
-            Self::Scoped { writer, scope } => (writer, scope.receipt_namespace),
-        };
+        let (writer, namespace) = self.receipt_home();
         let place = writer.place_of(request.0.anchor());
         writer.require_recorded(key, namespace, place, request.0.recorded_fingerprint(place)?, cancellation).await
     }

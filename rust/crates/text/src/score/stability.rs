@@ -13,6 +13,10 @@ use super::counts::{Climb, CountBand, TextBounds, can_center, climb, divisors, k
 use super::counts::{valid_counts, within_bands};
 use super::weights::{contribution, idf};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stability_step;
+use stability_step::Boxing;
+
 /// By how much, relative to itself, a computed logarithm is widened. `libm::log` errs by less than one unit in the last
 /// place, so its results for two arguments can stand the wrong way round by two such units. Four hold them, with the
 /// rounding of the widening itself.
@@ -38,9 +42,9 @@ impl TextStatistics {
     }
 
     pub fn accumulate(&mut self, part: Self) {
-        self.documents += part.documents;
-        self.length += part.length;
-        for (total, local) in self.frequencies.iter_mut().zip(part.frequencies) { *total += local; }
+        self.documents = stability_step::raised(self.documents, part.documents);
+        self.length = stability_step::raised(self.length, part.length);
+        for (total, local) in self.frequencies.iter_mut().zip(part.frequencies) { *total = stability_step::raised(*total, local); }
     }
 }
 
@@ -65,15 +69,11 @@ impl TextStability {
     /// scoring input must have strictly separated score intervals wherever their order matters.
     pub fn centered(center: TextStatistics, candidates: &[TextCandidate], prefix: usize) -> Self {
         let prefix = retained(prefix, candidates.len());
-        let bounds = if candidates.is_empty() {
-            let all = CountBand { min: 0, max: i128::MAX };
-            Some(TextBounds { documents: all, length: all, frequencies: vec![all; center.frequencies.len()] })
-        } else if can_center(center.documents, center.length, &center.frequencies) {
-            divisors().into_iter()
-                .map(|divisor| TextBounds::centered_on(&center, divisor))
-                .find(|bounds| bounds.proves_order(candidates, prefix))
-        } else {
-            None
+        let centers = can_center(center.documents, center.length, &center.frequencies);
+        let bounds = match stability_step::boxing(candidates.len(), centers) {
+            Boxing::Unbounded => Some(TextBounds::unbounded(center.frequencies.len())),
+            Boxing::Narrowed => TextBounds::widest_proving(&center, candidates, prefix),
+            Boxing::Exact => None,
         };
         Self { center, bounds }
     }
@@ -93,6 +93,20 @@ impl TextStability {
 }
 
 impl TextBounds {
+    /// Every corpus with this number of terms.
+    fn unbounded(terms: usize) -> Self {
+        let (min, max) = stability_step::every_count();
+        let all = CountBand { min, max };
+        Self { documents: all, length: all, frequencies: vec![all; terms] }
+    }
+
+    /// The widest box around `center` that proves the order of the retained `prefix`.
+    fn widest_proving(center: &TextStatistics, candidates: &[TextCandidate], prefix: usize) -> Option<Self> {
+        divisors().into_iter()
+            .map(|divisor| Self::centered_on(center, divisor))
+            .find(|bounds| bounds.proves_order(candidates, prefix))
+    }
+
     fn average(&self) -> std::ops::RangeInclusive<f64> {
         let ((short, many), (long, few)) = self.average_corners();
         short as f64 / many as f64..=long as f64 / few as f64
@@ -106,10 +120,8 @@ impl TextBounds {
         let mut upper = 0.0;
         for &(term, frequency) in &candidate.frequencies {
             let band = self.frequencies.get(term)?;
-            let lowest_idf = match self.lowest_idf_counts(*band) {
-                None => 0.0,
-                Some((documents, held)) => idf(documents, held),
-            };
+            let counted = self.lowest_idf_counts(*band).map(|(documents, held)| idf(documents, held));
+            let lowest_idf = stability_step::lower_weight(counted, 0.0);
             lower += contribution(lowest_idf * (1.0 - LOG_SLACK), Some(*average.start()), frequency, candidate.length);
             let (documents, held) = self.highest_idf_counts(*band);
             let highest_idf = idf(documents, held) * (1.0 + LOG_SLACK);
@@ -121,12 +133,20 @@ impl TextBounds {
     fn proves_order(&self, candidates: &[TextCandidate], prefix: usize) -> bool {
         let (prefix, outsiders) = candidates.split_at(prefix);
         let Some((last, retained)) = prefix.split_last() else { return true; };
-        let Some((lower, mut upper)) = self.score(last) else { return false; };
-        for outsider in outsiders {
+        let Some((lower, upper)) = self.score(last) else { return false; };
+        self.keeps_outside(last, lower, outsiders) && self.keeps_ranks(last, upper, retained)
+    }
+
+    /// Whether each outsider ties with the last retained candidate or scores below it.
+    fn keeps_outside(&self, last: &TextCandidate, lower: f64, outsiders: &[TextCandidate]) -> bool {
+        outsiders.iter().all(|outsider| {
             let tied = outsider == last;
-            let below = if tied { None } else { self.score(outsider).map(|(_, outside)| lower > outside) };
-            if !keeps_order(tied, below) { return false; }
-        }
+            keeps_order(tied, if tied { None } else { self.score(outsider).map(|(_, outside)| lower > outside) })
+        })
+    }
+
+    /// Whether each retained candidate, from the last to the first, ties with the one below it or scores above it.
+    fn keeps_ranks(&self, last: &TextCandidate, mut upper: f64, retained: &[TextCandidate]) -> bool {
         let mut next = last;
         for candidate in retained.iter().rev() {
             let tied = candidate == next;

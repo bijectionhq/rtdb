@@ -4,6 +4,10 @@
 //! back, and also where it cannot say how far the lost one had come. Then every descendant keeps refusing until a person
 //! decides.
 
+#[path = "lost_mark_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lost_mark_step;
+
 use super::{*, unread::{read_record, write_record}};
 
 const RECORD_FORMAT: u8 = 1;
@@ -45,13 +49,24 @@ fn incident_key(database: Uuid) -> Result<ObjectKey> {
 impl LostMark {
     pub async fn of(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
         let Some((record, _)) = read_record::<Self>(store, &incident_key(database)?, RECORD_FORMAT).await? else { return Ok(None) };
-        if record.database != database { return Err(malformed()); }
+        if !lost_mark_step::belongs_to(record.database.as_u128(), database.as_u128()) { return Err(malformed()); }
         Ok(Some(record))
     }
 
     /// The erase whose rows a descendant can show, until its entry is back or a person removes this record.
     pub fn unsettled_silence(&self) -> Option<u64> {
-        match self.outcome { Outcome::Undecided => self.silent, Outcome::Restored { .. } => None }
+        lost_mark_step::unsettled(self.outcome == Outcome::Undecided, self.silent)
+    }
+
+    // The lookup already checked the database. Only an undecided incident can repeat.
+    fn repeats(&self, known: &Self) -> bool {
+        lost_mark_step::repeat_loss(
+            lost_mark_step::same_writer(self.writer_epoch, known.writer_epoch),
+            lost_mark_step::same_log(self.told_through, known.told_through, self.owed, known.owed),
+            lost_mark_step::same_ledger(self.newest_entry, known.newest_entry, self.retired, known.retired),
+            lost_mark_step::same_erase(self.silent, known.silent),
+            known.outcome == Outcome::Undecided,
+        )
     }
 
     /// Stores the incident and answers whether its writer has to report it. A loss that no writer can decide is found again
@@ -60,9 +75,10 @@ impl LostMark {
     /// loss comes back. A mark that a writer puts back is a new incident each time, because it was there in between.
     pub async fn record(&self, store: &UnitStore) -> Result<bool> {
         // A stored record that does not read is replaced or refused by the write, as before a first one.
-        if self.outcome == Outcome::Undecided && Self::of(store, self.database).await.is_ok_and(|known| known.as_ref() == Some(self)) {
-            return Ok(false);
-        }
+        let undecided = self.outcome == Outcome::Undecided;
+        let repeated = undecided && Self::of(store, self.database).await
+            .is_ok_and(|known| known.is_some_and(|previous| self.repeats(&previous)));
+        if !lost_mark_step::report(undecided, repeated) { return Ok(false); }
         write_record(store, &incident_key(self.database)?, RECORD_FORMAT, self).await?;
         Ok(true)
     }

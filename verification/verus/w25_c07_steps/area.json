@@ -1,0 +1,372 @@
+{
+  "summary": "Pure decisions for the trie path of a range, the region and posture of a domain key, the clock of a signed total, the population of a pool and the attachment of a database.",
+  "caller_sources": [
+    "rust/crates/format/src/log_record/scope.rs",
+    "rust/crates/s3/src/key_bucket.rs",
+    "rust/crates/typed/src/total_basis.rs",
+    "rust/crates/cell-membership/src/membership/population.rs",
+    "rust/crates/database/src/attached/driver.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::scope_step::last_cell": "rust/crates/format/src/log_record/scope_step.rs",
+    "proof::scope_step::path_levels": "rust/crates/format/src/log_record/scope_step.rs",
+    "proof::scope_step::digit_at": "rust/crates/format/src/log_record/scope_step.rs",
+    "proof::scope_step::shared_levels": "rust/crates/format/src/log_record/scope_step.rs",
+    "proof::scope_step::shared_path": "rust/crates/format/src/log_record/scope_step.rs",
+    "proof::key_bucket_step::part_start": "rust/crates/s3/src/key_bucket_step.rs",
+    "proof::key_bucket_step::part_end": "rust/crates/s3/src/key_bucket_step.rs",
+    "proof::key_bucket_step::region_span": "rust/crates/s3/src/key_bucket_step.rs",
+    "proof::key_bucket_step::spans_regions": "rust/crates/s3/src/key_bucket_step.rs",
+    "proof::key_bucket_step::serves": "rust/crates/s3/src/key_bucket_step.rs",
+    "proof::key_bucket_step::is_symmetric": "rust/crates/s3/src/key_bucket_step.rs",
+    "proof::total_basis_step::is_measured": "rust/crates/typed/src/total_basis_step.rs",
+    "proof::total_basis_step::clock_of": "rust/crates/typed/src/total_basis_step.rs",
+    "proof::total_basis_step::is_open": "rust/crates/typed/src/total_basis_step.rs",
+    "proof::population_step::is_lapsed": "rust/crates/cell-membership/src/membership/population_step.rs",
+    "proof::population_step::standing": "rust/crates/cell-membership/src/membership/population_step.rs",
+    "proof::population_step::stood_through": "rust/crates/cell-membership/src/membership/population_step.rs",
+    "proof::driver_step::attaching": "rust/crates/database/src/attached/driver_step.rs",
+    "proof::driver_step::counted_slots": "rust/crates/database/src/attached/driver_step.rs",
+    "proof::laws::the_path_of_a_range_leads_to_both_its_bounds": "verification/verus/w25_c07_steps/laws.rs",
+    "proof::laws::a_shared_start_narrows": "verification/verus/w25_c07_steps/laws.rs",
+    "proof::laws::colons_never_decrease": "verification/verus/w25_c07_steps/laws.rs",
+    "proof::laws::a_later_part_follows_more_colons": "verification/verus/w25_c07_steps/laws.rs",
+    "proof::laws::a_part_of_an_arn_is_at_one_place": "verification/verus/w25_c07_steps/laws.rs",
+    "proof::laws::a_lapsed_member_stays_lapsed": "verification/verus/w25_c07_steps/laws.rs",
+    "proof::laws::a_census_stands_under_one_version_either_way": "verification/verus/w25_c07_steps/laws.rs",
+    "proof::laws::a_followed_total_keeps_its_clock": "verification/verus/w25_c07_steps/laws.rs",
+    "proof::laws::a_foreign_reservation_learns_nothing": "verification/verus/w25_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c07_scope_last_cell": {
+      "defect": "Names the first cell of a range as its last.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "find": "Some((end - 1) as u64)",
+          "replace": "Some(first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "function": "last_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_scope_path_levels": {
+      "defect": "Cuts the path of a cell at the depth of a place.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "find": "{ 32 } else { 16 }",
+          "replace": "{ 16 } else { 32 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "function": "path_levels",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_scope_digit_at": {
+      "defect": "Reads one bit of a digit of two.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "find": "((cell >> shift) & 3u64) as u8",
+          "replace": "((cell >> shift) & 1u64) as u8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "function": "digit_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_scope_shared_levels": {
+      "defect": "Forgets the digits that two cells share.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "find": "return level;",
+          "replace": "return 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "function": "shared_levels",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_scope_shared_path": {
+      "defect": "Forgets the digits that two paths share.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "find": "return at;",
+          "replace": "return 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "function": "shared_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_key_bucket_part_start": {
+      "defect": "Takes the first part of an ARN for each other one.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "find": "    Some(at)\n",
+          "replace": "    Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "function": "part_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_key_bucket_part_end": {
+      "defect": "Leaves every part of an ARN that another one follows empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "find": "return at;",
+          "replace": "return start;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "function": "part_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_key_bucket_region_span": {
+      "defect": "Counts the account and the key to the region.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "find": "Some((start, part_end(arn, start)))",
+          "replace": "Some((start, arn.len()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "function": "region_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_key_bucket_spans_regions": {
+      "defect": "Takes a key of which KMS says nothing for one of many regions.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "function": "spans_regions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_key_bucket_serves": {
+      "defect": "Trusts a key that is switched off.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "find": "    switched_on && state_enabled\n",
+          "replace": "    switched_on || state_enabled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_key_bucket_is_symmetric": {
+      "defect": "Takes an asymmetric key for a symmetric one.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "find": "    encrypts && default_spec\n",
+          "replace": "    encrypts || default_spec\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/key_bucket_step.rs",
+          "function": "is_symmetric",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_total_basis_is_measured": {
+      "defect": "Drops the sums of a total without groups.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_basis_step.rs",
+          "find": "    groups > 0 || sums > 0\n",
+          "replace": "    groups > 0 && sums > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_basis_step.rs",
+          "function": "is_measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_total_basis_clock_of": {
+      "defect": "Reads a total without a frame at the start of time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_basis_step.rs",
+          "find": "None => cut,",
+          "replace": "None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_basis_step.rs",
+          "function": "clock_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_total_basis_is_open": {
+      "defect": "Counts rows in an empty window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_basis_step.rs",
+          "find": "    width > 0\n",
+          "replace": "    width >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_basis_step.rs",
+          "function": "is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_population_is_lapsed": {
+      "defect": "Keeps a lease at the instant that ends it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/population_step.rs",
+          "find": "    expires_at <= now\n",
+          "replace": "    expires_at < now\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/population_step.rs",
+          "function": "is_lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_population_standing": {
+      "defect": "Lists a lapsed member as one that drains.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/population_step.rs",
+          "find": "        Standing::Lapsed\n",
+          "replace": "        Standing::Draining\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/population_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_population_stood_through": {
+      "defect": "Names a version for a census that the log moved under.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/population_step.rs",
+          "find": "{ first } else { 0 }",
+          "replace": "{ first } else { second }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/population_step.rs",
+          "function": "stood_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_driver_attaching": {
+      "defect": "Opens a database that is open already.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/attached/driver_step.rs",
+          "find": "Some(database) => Attaching::Confirm(database),",
+          "replace": "Some(_) => Attaching::Open,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/attached/driver_step.rs",
+          "function": "attaching",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c07_driver_counted_slots": {
+      "defect": "Takes the share of one slot whatever the limit is.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/attached/driver_step.rs",
+          "find": "{ 1 } else { limit }",
+          "replace": "{ 1 } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/attached/driver_step.rs",
+          "function": "counted_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

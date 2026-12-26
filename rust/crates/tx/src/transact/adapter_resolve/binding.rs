@@ -2,15 +2,20 @@
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod binding_step;
+pub(super) use binding_step::BindingUnitStatus;
+use binding_step::Standing;
+
 pub(super) fn unit_binding_state(view: &View<'_>, rows: &[typed::Row], time: Timestamp, point: Option<rtdb_typed::erase::binding::BindingPoint>)
     -> Result<rtdb_typed::erase::binding::BindingState>
 {
     use rtdb_typed::erase::binding::{BindingState, stored_unit};
     let Some(unit) = stored_unit(rows, time.0, point).map_err(|_| invalid_record())? else { return Ok(BindingState::Vacant); };
-    match binding_unit_state(view, unit)? {
-        BindingUnitStatus::Closed => Ok(BindingState::Vacant),
-        BindingUnitStatus::Freezing => Ok(BindingState::Freezing),
-        BindingUnitStatus::Open => Ok(BindingState::Live(unit)),
+    match binding_step::standing(binding_unit_state(view, unit)?) {
+        Standing::Vacant => Ok(BindingState::Vacant),
+        Standing::Freezing => Ok(BindingState::Freezing),
+        Standing::Live => Ok(BindingState::Live(unit)),
     }
 }
 
@@ -36,8 +41,8 @@ pub async fn probe_single_log_descendant_bindings(
     let def = Defined::fresh(binding::definition());
     let (results, _) = super::super::read_until(head, buffers, admission, BTreeSet::new(), |reads| {
         super::super::receipts::lookup_view(reads, head, |view| {
-            if view.meta().table(&table).is_none() {
-                return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);
+            if let Some(count) = binding_step::answered_unread(view.meta().table(&table).is_some(), bindings.len()) {
+                return Ok(vec![DescendantBindingProbe::NotLive; count]);
             }
             all_read(bindings.iter().map(|binding| {
                 let key = binding.key();
@@ -61,13 +66,9 @@ fn read_binding_probe(
         .map_err(|_| invalid_record())
 }
 
-pub(super) enum BindingUnitStatus { Open, Freezing, Closed }
-
 pub(super) fn binding_unit_state(view: &View<'_>, unit: rtdb_typed::erase::binding::BoundUnit) -> Result<BindingUnitStatus> {
-    if erased_unit(view, &unit.bytes())? {
-        return Ok(BindingUnitStatus::Closed);
-    }
-    Ok(BindingUnitStatus::Open)
+    let erased = erased_unit(view, &unit.bytes())?;
+    Ok(binding_step::unit_status(erased))
 }
 
 pub(in crate::transact) fn require_vacant_unit_binding(

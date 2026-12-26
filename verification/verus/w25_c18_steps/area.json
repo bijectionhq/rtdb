@@ -1,0 +1,762 @@
+{
+  "summary": "Served log exits, deadline reads, lost marks, loss askers, root warnings and per-open root gauges.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/served_logs.rs",
+    "rust/crates/cell/src/head_access/listed_deadlines.rs",
+    "rust/crates/lineage/src/lineage/lost_mark.rs",
+    "rust/crates/log/src/scoped_head/replaced_members.rs",
+    "rust/crates/writer/src/pipeline/flush/root_size.rs",
+    "rust/crates/writer/src/root_sizes.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::served_logs_step::reject_statement": "rust/crates/cell-records/src/records/served_logs_step.rs",
+    "proof::served_logs_step::check_row": "rust/crates/cell-records/src/records/served_logs_step.rs",
+    "proof::served_logs_step::may_surrender": "rust/crates/cell-records/src/records/served_logs_step.rs",
+    "proof::served_logs_step::given_up": "rust/crates/cell-records/src/records/served_logs_step.rs",
+    "proof::served_logs_step::node_start": "rust/crates/cell-records/src/records/served_logs_step.rs",
+    "proof::served_logs_step::won": "rust/crates/cell-records/src/records/served_logs_step.rs",
+    "proof::served_logs_step::write_at": "rust/crates/cell-records/src/records/served_logs_step.rs",
+    "proof::served_logs_step::exchange_result": "rust/crates/cell-records/src/records/served_logs_step.rs",
+    "proof::listed_deadlines_step::within_limit": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+    "proof::listed_deadlines_step::read_database": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+    "proof::listed_deadlines_step::read_budget": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+    "proof::listed_deadlines_step::wrong_pool": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+    "proof::listed_deadlines_step::propagate_lineage": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+    "proof::listed_deadlines_step::skip_fork": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+    "proof::listed_deadlines_step::already_followed": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+    "proof::listed_deadlines_step::seen_at": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+    "proof::lost_mark_step::belongs_to": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::same_writer": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::same_erase": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::same_log": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::same_ledger": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::repeat_loss": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::unsettled": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+    "proof::lost_mark_step::report": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+    "proof::replaced_members_step::increment": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+    "proof::replaced_members_step::next_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+    "proof::replaced_members_step::keep_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+    "proof::replaced_members_step::same_pool": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+    "proof::replaced_members_step::same_scope": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+    "proof::replaced_members_step::same_database": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+    "proof::replaced_members_step::can_ask": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+    "proof::replaced_members_step::previous_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+    "proof::root_size_step::fits": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+    "proof::root_size_step::add_bytes": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+    "proof::root_size_step::root_bytes": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+    "proof::root_size_step::large_page": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+    "proof::root_size_step::page_notice": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+    "proof::root_size_step::memory_notice": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+    "proof::root_size_step::unreadable": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+    "proof::root_size_step::raise_incident": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+    "proof::root_sizes_step::next_open": "rust/crates/writer/src/root_sizes_step.rs",
+    "proof::root_sizes_step::advance": "rust/crates/writer/src/root_sizes_step.rs",
+    "proof::root_sizes_step::reserve": "rust/crates/writer/src/root_sizes_step.rs",
+    "proof::root_sizes_step::raises": "rust/crates/writer/src/root_sizes_step.rs",
+    "proof::root_sizes_step::larger": "rust/crates/writer/src/root_sizes_step.rs",
+    "proof::root_sizes_step::observe": "rust/crates/writer/src/root_sizes_step.rs",
+    "proof::root_sizes_step::complete": "rust/crates/writer/src/root_sizes_step.rs",
+    "proof::root_sizes_step::gauge": "rust/crates/writer/src/root_sizes_step.rs",
+    "proof::laws::winning_again_keeps_the_exit_time": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::a_new_stamp_wins": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::a_live_members_logs_cannot_be_given_up": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::an_armed_slot_is_seen_no_later_than_a_fired_slot": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::silence_stops_even_a_followed_read": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::suppressing_a_repeat_does_not_hide_silence": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::different_databases_never_share_an_asker": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::both_handle_counters_wrap_without_reusing_the_current_id": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::two_open_roots_contribute_in_either_order": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::a_saturated_gauge_cannot_grow": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::the_total_covers_the_larger_part": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::a_large_part_implies_a_memory_notice_without_room": "verification/verus/w25_c18_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c18_listed_deadlines_within_limit": {
+      "defect": "Accepts a page that omitted a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "find": "    beyond == 0\n",
+          "replace": "    beyond != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "function": "within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_listed_deadlines_read_database": {
+      "defect": "Reads past the silence limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "find": "    silent != 0\n",
+          "replace": "    silent == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "function": "read_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_listed_deadlines_read_budget": {
+      "defect": "Starts a retry loop after too many silent databases.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "find": "    if read_database(silent) { Some(attempts) } else { None }\n",
+          "replace": "    Some(attempts)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "function": "read_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_listed_deadlines_wrong_pool": {
+      "defect": "Rejects a head in the requested pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "find": "    !same\n",
+          "replace": "    same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "function": "wrong_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_listed_deadlines_propagate_lineage": {
+      "defect": "Propagates a missing birth as a page failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "find": "    !unresolved\n",
+          "replace": "    unresolved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "function": "propagate_lineage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_listed_deadlines_skip_fork": {
+      "defect": "Reads the rows of a quarantined fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "find": "    match standing {\n        Ok(quarantined) => quarantined,\n        Err(invalid) => invalid,\n    }\n",
+          "replace": "    match standing {\n        Ok(quarantined) => !quarantined,\n        Err(invalid) => invalid,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "function": "skip_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_listed_deadlines_already_followed": {
+      "defect": "Grants a free open when no follower exists.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "find": "    match known {\n        None => false,\n        Some(active) => active,\n    }\n",
+          "replace": "    match known {\n        None => true,\n        Some(active) => active,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "function": "already_followed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_listed_deadlines_seen_at": {
+      "defect": "Dates an armed slot at the Unix epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "find": "    match fired {\n        Some(time) => time,\n        None => i64::MIN,\n    }\n",
+          "replace": "    match fired {\n        Some(time) => time,\n        None => 0,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
+          "function": "seen_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_lost_mark_belongs_to": {
+      "defect": "Accepts another database's incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "find": "    found == requested\n",
+          "replace": "    found != requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "function": "belongs_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_lost_mark_same_writer": {
+      "defect": "Suppresses a loss across distinct writer epochs.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "find": "    epoch == recorded\n",
+          "replace": "    epoch <= recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "function": "same_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_lost_mark_same_erase": {
+      "defect": "Reports absent erases as different.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "find": "    match (a, b) {\n        (Some(left), Some(right)) => left == right,\n        (None, None) => true,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n",
+          "replace": "    match (a, b) {\n        (Some(left), Some(right)) => left == right,\n        (None, None) => false,\n        (Some(_), None) | (None, Some(_)) => false,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "function": "same_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_lost_mark_same_log": {
+      "defect": "Overlooks a change in the told position.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "find": "    told == prior && same_erase(owed, old_owed)\n",
+          "replace": "    same_erase(owed, old_owed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "function": "same_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_lost_mark_same_ledger": {
+      "defect": "Ignores a change in retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "find": "    same_erase(newest, old_newest) && same_erase(retired, old_retired)\n",
+          "replace": "    same_erase(newest, old_newest)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "function": "same_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_lost_mark_repeat_loss": {
+      "defect": "Suppresses a newly silent loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "find": "    writer && log && ledger && silence && unresolved\n",
+          "replace": "    writer && log && ledger && unresolved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "function": "repeat_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_lost_mark_unsettled": {
+      "defect": "Reports a restored erase as silent.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "find": "    if undecided { silent } else { None }\n",
+          "replace": "    silent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "function": "unsettled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_lost_mark_report": {
+      "defect": "Suppresses even the first unresolved incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "find": "    !undecided || !repeated\n",
+          "replace": "    !undecided\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
+          "function": "report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_replaced_members_increment": {
+      "defect": "Reuses a bound handle.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "find": "    id + 1\n",
+          "replace": "    id\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "function": "increment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_replaced_members_next_binding": {
+      "defect": "Skips zero on wraparound.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "find": "    if id == u64::MAX { 0 } else { increment(id) }\n",
+          "replace": "    if id == u64::MAX { 1 } else { increment(id) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "function": "next_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_replaced_members_keep_binding": {
+      "defect": "Keeps only the released handle.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "find": "    bound != released\n",
+          "replace": "    bound == released\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "function": "keep_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_replaced_members_same_pool": {
+      "defect": "Confuses names in different domains.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "find": "    domain && pool\n",
+          "replace": "    pool\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "function": "same_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_replaced_members_same_scope": {
+      "defect": "Uses a handle from another cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "find": "    cell && same_pool(domain, pool)\n",
+          "replace": "    same_pool(domain, pool)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "function": "same_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_replaced_members_same_database": {
+      "defect": "Selects a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "find": "    local == requested\n",
+          "replace": "    local != requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "function": "same_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_replaced_members_can_ask": {
+      "defect": "Ignores the database identifier when choosing a handle.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "find": "    same_scope(cell, domain, pool) && same_database(local, requested)\n",
+          "replace": "    same_scope(cell, domain, pool)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "function": "can_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_replaced_members_previous_binding": {
+      "defect": "Starts the search past the last handle.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "find": "    if end == 0 { None } else { Some(end - 1) }\n",
+          "replace": "    if end == 0 { None } else { Some(end) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+          "function": "previous_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_size_fits": {
+      "defect": "Rejects an exact fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "find": "    bytes <= usize::MAX - sum\n",
+          "replace": "    bytes < usize::MAX - sum\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_size_add_bytes": {
+      "defect": "Loses the last page when the count saturates.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "find": "    if fits(sum, bytes) { sum + bytes } else { usize::MAX }\n",
+          "replace": "    if fits(sum, bytes) { sum + bytes } else { sum }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "function": "add_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_size_root_bytes": {
+      "defect": "Leaves the registers out of the memory requirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "find": "    add_bytes(add_bytes(schema, statistics), registers)\n",
+          "replace": "    add_bytes(schema, statistics)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "function": "root_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_size_large_page": {
+      "defect": "Warns at the threshold.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "find": "    bytes > threshold\n",
+          "replace": "    bytes >= threshold\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "function": "large_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_size_page_notice": {
+      "defect": "Reports a small page.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "find": "    if large_page(bytes, threshold) { largest } else { None }\n",
+          "replace": "    largest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "function": "page_notice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_size_memory_notice": {
+      "defect": "Reports a shortage on a node with room.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "find": "    !room && large_page(bytes, threshold)\n",
+          "replace": "    large_page(bytes, threshold)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "function": "memory_notice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_size_unreadable": {
+      "defect": "Diagnoses an unrelated error as an unreadable root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "find": "    match error {\n        Some((true, reason)) => Some(reason),\n        Some((false, _)) | None => None,\n    }\n",
+          "replace": "    match error {\n        Some((false, reason)) => Some(reason),\n        Some((true, _)) | None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "function": "unreadable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_size_raise_incident": {
+      "defect": "Raises an incident for an empty report.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "find": "    detail_bytes != 0\n",
+          "replace": "    detail_bytes == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
+          "function": "raise_incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_sizes_next_open": {
+      "defect": "Reuses an opening identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "find": "    next + 1\n",
+          "replace": "    next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "function": "next_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_sizes_advance": {
+      "defect": "Skips the first opening on wraparound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "find": "    if next < u64::MAX { next_open(next) } else { 0 }\n",
+          "replace": "    if next < u64::MAX { next_open(next) } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_sizes_reserve": {
+      "defect": "Assigns the successor to the current opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "find": "    (next, advance(next))\n",
+          "replace": "    (advance(next), advance(next))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_sizes_raises": {
+      "defect": "Selects a smaller root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "find": "    sample > held\n",
+          "replace": "    sample < held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "function": "raises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_sizes_larger": {
+      "defect": "Takes the minimum section size.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "find": "    if raises(held, sample) { sample } else { held }\n",
+          "replace": "    if raises(held, sample) { held } else { sample }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "function": "larger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_sizes_observe": {
+      "defect": "Drops the first sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "find": "    match held {\n        Some(value) => Some(larger(value, sample)),\n        None => Some(sample),\n    }\n",
+          "replace": "    match held {\n        Some(value) => Some(larger(value, sample)),\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "function": "observe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_sizes_complete": {
+      "defect": "Stops scanning before the peak is known.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "find": "    match held {\n        Some(value) => value == usize::MAX,\n        None => false,\n    }\n",
+          "replace": "    match held {\n        Some(value) => value != usize::MAX,\n        None => false,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c18_root_sizes_gauge": {
+      "defect": "Reports one byte without an open root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "find": "    match held {\n        Some(value) => value,\n        None => 0,\n    }\n",
+          "replace": "    match held {\n        Some(value) => value,\n        None => 1,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/root_sizes_step.rs",
+          "function": "gauge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

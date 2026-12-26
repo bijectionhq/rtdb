@@ -1,5 +1,9 @@
 //! Terminal Control facts at their first position in this database's log.
 
+#[path = "principal_revocations_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod principal_revocations_step;
+
 use std::sync::Arc;
 
 use prost::Message;
@@ -14,19 +18,24 @@ use uuid::Uuid;
 
 use crate::{proto, schemas::*};
 use super::DbHead;
+use principal_revocations_step::{may_follow, names_row, neighbours_climb, required, states_rows};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TrustRevocations(Arc<[TerminalPrincipalRevocation]>);
 
 impl TrustRevocations {
     pub fn new(rows: Vec<TerminalPrincipalRevocation>) -> Result<Option<Self>> {
-        if !rtdb_value::rows::climbs(&rows, |left, right| left.cell() == right.cell() && left.principal() < right.principal()) {
+        if !rtdb_value::rows::climbs(&rows, neighbours) {
             return Err(invalid());
         }
-        Ok((!rows.is_empty()).then_some(Self(rows.into())))
+        Ok(states_rows(rows.len()).then_some(Self(rows.into())))
     }
 
     pub fn rows(&self) -> &[TerminalPrincipalRevocation] { &self.0 }
+}
+
+fn neighbours(left: &TerminalPrincipalRevocation, right: &TerminalPrincipalRevocation) -> bool {
+    neighbours_climb(left.cell() == right.cell(), &left.principal(), &right.principal())
 }
 
 /// The rows of one cell, each with its first position in this log.
@@ -91,15 +100,15 @@ impl Schema for PrincipalRevocationCheckpoint {
         let mut held = RevocationRows::new();
         let mut last: Option<(String, Digest)> = None;
         for entry in wire.rows {
-            let row = from_wire(entry.row.ok_or_else(invalid)?)?;
-            let at = Version(entry.position.ok_or_else(invalid)?);
+            let row = from_wire(required(entry.row).map_err(|()| invalid())?)?;
+            let at = Version(required(entry.position).map_err(|()| invalid())?);
             let principal = row.principal();
-            if last.as_ref().is_some_and(|(_, last)| *last >= principal) { return Err(invalid()); }
+            if !may_follow(last.as_ref().map(|(_, last)| last), &principal) { return Err(invalid()); }
             let cell = last.map_or_else(|| row.cell().to_owned(), |(cell, _)| cell);
             if held.take(&cell, row, at) != Taken::Held { return Err(invalid()); }
             last = Some((cell, principal));
         }
-        if held.is_empty() { return Err(invalid()); }
+        if !states_rows(held.rows().len()) { return Err(invalid()); }
         Ok(Self(Arc::new(held)))
     }
 }
@@ -121,6 +130,7 @@ fn to_wire(row: &TerminalPrincipalRevocation) -> proto::PrincipalRevocation {
 }
 
 fn from_wire(row: proto::PrincipalRevocation) -> Result<TerminalPrincipalRevocation> {
+    if !names_row(row.principal.len(), row.revocation_id.len()) { return Err(invalid()); }
     let principal = row.principal.try_into().map_err(|_| invalid())?;
     let id = Uuid::from_slice(&row.revocation_id).map_err(|_| invalid())?;
     TerminalPrincipalRevocation::new(row.cell, principal, id)

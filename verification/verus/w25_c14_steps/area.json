@@ -1,0 +1,354 @@
+{
+  "summary": "Pure decisions for BM25 terms, retry keys, member account pages, prepared settings, mirror reads and unary requests.",
+  "caller_sources": [
+    "rust/crates/text/src/score/weights.rs",
+    "rust/crates/cell/src/lifecycle/key_holder.rs",
+    "rust/crates/identity/src/issuer_records/accounts.rs",
+    "rust/crates/plan/src/statement.rs",
+    "rust/crates/writer/src/exact_mirror.rs",
+    "rust/crates/adapter-server/src/data/service/unary.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::unary_step::expansion": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+    "proof::unary_step::needs_size": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+    "proof::unary_step::read_limited": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+    "proof::unary_step::read_check": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+    "proof::unary_step::reserve": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+    "proof::unary_step::charge_plan": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+    "proof::unary_step::after_handoff": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+    "proof::unary_step::outgoing_witness": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+    "proof::key_holder_step::can_state": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
+    "proof::key_holder_step::caller": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
+    "proof::key_holder_step::covered": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
+    "proof::key_holder_step::asker": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
+    "proof::key_holder_step::needs_pool": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
+    "proof::key_holder_step::pool_matches": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
+    "proof::key_holder_step::binding": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
+    "proof::key_holder_step::disclosed": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
+    "proof::accounts_step::within_limit": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::requested_size": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::page_limit": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::prefix_fits": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::has_prefix": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::suffix_start": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::member_account": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::listed": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+    "proof::statement_step::setting_width": "rust/crates/plan/src/statement_step.rs",
+    "proof::statement_step::widest": "rust/crates/plan/src/statement_step.rs",
+    "proof::statement_step::snapshot_width": "rust/crates/plan/src/statement_step.rs",
+    "proof::statement_step::query_width": "rust/crates/plan/src/statement_step.rs",
+    "proof::statement_step::fits": "rust/crates/plan/src/statement_step.rs",
+    "proof::statement_step::add_size": "rust/crates/plan/src/statement_step.rs",
+    "proof::statement_step::retain": "rust/crates/plan/src/statement_step.rs",
+    "proof::statement_step::payload": "rust/crates/plan/src/statement_step.rs",
+    "proof::term_weight_step::sign_clear": "rust/crates/text/src/score/term_weight_step.rs",
+    "proof::term_weight_step::absolute_bits": "rust/crates/text/src/score/term_weight_step.rs",
+    "proof::term_weight_step::zero_weight": "rust/crates/text/src/score/term_weight_step.rs",
+    "proof::term_weight_step::scoring_weight": "rust/crates/text/src/score/term_weight_step.rs",
+    "proof::term_weight_step::positive_average": "rust/crates/text/src/score/term_weight_step.rs",
+    "proof::term_weight_step::normalizer": "rust/crates/text/src/score/term_weight_step.rs",
+    "proof::term_weight_step::has_frequency": "rust/crates/text/src/score/term_weight_step.rs",
+    "proof::term_weight_step::weight_index": "rust/crates/text/src/score/term_weight_step.rs",
+    "proof::exact_mirror_step::fresh_probe": "rust/crates/writer/src/exact_mirror_step.rs",
+    "proof::exact_mirror_step::installed_head": "rust/crates/writer/src/exact_mirror_step.rs",
+    "proof::exact_mirror_step::same_database": "rust/crates/writer/src/exact_mirror_step.rs",
+    "proof::exact_mirror_step::check_database": "rust/crates/writer/src/exact_mirror_step.rs",
+    "proof::exact_mirror_step::comparable": "rust/crates/writer/src/exact_mirror_step.rs",
+    "proof::exact_mirror_step::reached": "rust/crates/writer/src/exact_mirror_step.rs",
+    "proof::exact_mirror_step::check_position": "rust/crates/writer/src/exact_mirror_step.rs",
+    "proof::exact_mirror_step::check_basis": "rust/crates/writer/src/exact_mirror_step.rs",
+    "proof::laws::a_normalizing_value_is_never_a_zero_weight": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::neither_signed_zero_contributes": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::a_proved_member_never_consults_the_pool": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::a_stated_binding_requires_a_pool_lookup": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::every_accepted_page_has_a_positive_bounded_size": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::only_one_prefix_of_a_given_length_can_match": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::an_absent_setting_cannot_increase_arity": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::retained_size_is_independent_of_payload_order": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::a_covered_cut_has_an_order": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::a_foreign_snapshot_cannot_serve_an_equal_cut": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::a_read_checks_the_same_bytes_it_charges": "verification/verus/w25_c14_steps/laws.rs",
+    "proof::laws::uncharged_requests_have_neither_limit_nor_reservation": "verification/verus/w25_c14_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c14_accounts_within_limit": {
+      "defect": "Rejects a full page.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "find": "    limit <= MAX_PAGE_SIZE\n",
+          "replace": "    limit < MAX_PAGE_SIZE\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "function": "within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_accounts_requested_size": {
+      "defect": "Turns a default page into an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "find": "    if limit == 0 { DEFAULT_PAGE_SIZE } else { limit }\n",
+          "replace": "    limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "function": "requested_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_accounts_page_limit": {
+      "defect": "Admits an oversized page.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "find": "    if within_limit(limit) { Some(requested_size(limit) as usize) } else { None }\n",
+          "replace": "    Some(requested_size(limit) as usize)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "function": "page_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_accounts_prefix_fits": {
+      "defect": "Rejects a prefix that occupies the entire key.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "find": "    prefix_len <= key_len\n",
+          "replace": "    prefix_len < key_len\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "function": "prefix_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_accounts_has_prefix": {
+      "defect": "Accepts a key shorter than the register prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "find": "    if !prefix_fits(key.len(), prefix.len()) { return false; }\n",
+          "replace": "    if !prefix_fits(key.len(), prefix.len()) { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "function": "has_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_accounts_suffix_start": {
+      "defect": "Includes the register prefix in the account identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "find": "    if has_prefix(key, prefix) { Some(prefix.len()) } else { None }\n",
+          "replace": "    if has_prefix(key, prefix) { Some(0) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "function": "suffix_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_accounts_member_account": {
+      "defect": "Lists only the home account.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "find": "    !home\n",
+          "replace": "    home\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "function": "member_account",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_accounts_listed": {
+      "defect": "Exposes the home account in a member page.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "find": "    if member_account(home) { Some(account) } else { None }\n",
+          "replace": "    Some(account)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_exact_mirror_fresh_probe": {
+      "defect": "Treats a fresh probe as unavailable.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "find": "    match probe { Some(p) => Ok(p), None => Err(Miss::NoProbe) }\n",
+          "replace": "    Err(Miss::NoProbe)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "function": "fresh_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_exact_mirror_installed_head": {
+      "defect": "Ignores an installed snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "find": "    match state { Some(s) => Ok(s), None => Err(Miss::NoHead) }\n",
+          "replace": "    Err(Miss::NoHead)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "function": "installed_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_exact_mirror_same_database": {
+      "defect": "Reverses the captured database check.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "find": "    asked == installed\n",
+          "replace": "    asked != installed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "function": "same_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_exact_mirror_check_database": {
+      "defect": "Accepts a foreign captured database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "find": "    if same_database(asked, installed) { Ok(()) } else { Err(Miss::Database) }\n",
+          "replace": "    Ok(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "function": "check_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_exact_mirror_comparable": {
+      "defect": "Equates cuts on unrelated version lines.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "find": "    match order { Some(o) => Ok(o), None => Err(Miss::Incomparable) }\n",
+          "replace": "    match order { Some(o) => Ok(o), None => Ok(Ordering::Equal) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "function": "comparable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_exact_mirror_reached": {
+      "defect": "Rejects an exact head match.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "find": "    matches!(order, Ordering::Less | Ordering::Equal)\n",
+          "replace": "    matches!(order, Ordering::Less)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_exact_mirror_check_position": {
+      "defect": "Lets a lagging head answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "find": "    if reached(order) { Ok(()) } else { Err(Miss::Behind) }\n",
+          "replace": "    Ok(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "function": "check_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c14_exact_mirror_check_basis": {
+      "defect": "Serves every comparable cut, including future ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "find": "    match comparable(order) {\n        Ok(position) => check_position(position),\n        Err(miss) => Err(miss),\n    }\n",
+          "replace": "    match comparable(order) { Ok(_) => Ok(()), Err(miss) => Err(miss) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "function": "check_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

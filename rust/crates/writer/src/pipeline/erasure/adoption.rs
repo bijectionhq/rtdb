@@ -1,3 +1,7 @@
+#[path = "adoption_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adoption_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -24,7 +28,7 @@ impl ProbeRound {
     }
 
     pub(in crate::pipeline) fn is_empty(&self) -> bool {
-        self.probes.is_empty()
+        adoption_step::empty_evidence(self.probes.len())
     }
 
     pub(in crate::pipeline) fn evidence(&self) -> AdoptionEvidence {
@@ -143,17 +147,24 @@ async fn source_path(
     store: &UnitStore, database: DatabaseId, through: Version, required: Option<DatabaseId>,
 ) -> Result<Option<BTreeMap<DatabaseId, Version>>> {
     let mut path = BTreeMap::from([(database, through)]);
-    let mut linked = required.is_none_or(|required| required == database);
+    let mut pending = adoption_step::start_path(
+        required.map(|id| id.uuid().as_u128()), database.uuid().as_u128(),
+    );
     let mut ancestry = lineage::Ancestry::of(store, database.uuid());
     while let Some(inherited) = ancestry.parent().await? {
-        if !linked && !lineage::has_child(store, inherited.birth.database, inherited.child).await? {
-            return Ok(None);
-        }
-        let parent = DatabaseId::from_uuid(inherited.birth.database);
-        path.insert(parent, through.min(Version(inherited.through)));
-        linked |= required == Some(parent);
+        let child = if adoption_step::needs_child(pending) {
+            Some(lineage::has_child(store, inherited.birth.database, inherited.child).await?)
+        } else {
+            None
+        };
+        let parent = inherited.birth.database;
+        let Some((remaining, cut)) = adoption_step::parent_step(
+            pending, child, parent.as_u128(), through.0, inherited.through,
+        ) else { return Ok(None); };
+        path.insert(DatabaseId::from_uuid(parent), Version(cut));
+        pending = remaining;
     }
-    Ok(linked.then_some(path))
+    Ok(adoption_step::finish_path(pending, path))
 }
 
 #[cfg(test)]

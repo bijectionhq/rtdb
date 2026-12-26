@@ -9,6 +9,11 @@ use tonic::Status;
 
 use super::{RefusalEffect, status::{internal_status, status_from_anomaly}};
 
+#[path = "release_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod release_step;
+use release_step as step;
+
 /// A unary reply as its handler answers it: an answer with its closure check and the release its read minted after
 /// re-checking the caller's authority, or a reply that carries no answer.
 /// Only the serving transport takes the reply by value, and only by spending its release.
@@ -23,7 +28,8 @@ impl<T> UnaryAnswer<T> {
     /// the custody the check left when it takes the reply.
     pub(crate) fn cleared(answer: Cleared<T>, release: AnswerRelease) -> Self {
         let (reply, closure) = answer.split();
-        Self { reply, released: Some((release, closure)) }
+        let (reply, released) = step::with_release(reply, release, closure);
+        Self { reply, released }
     }
 
     /// A reply that carries no answer: a refusal.
@@ -86,7 +92,7 @@ impl<T> UnaryAnswer<T> {
 
 impl<T: std::fmt::Debug> std::fmt::Debug for UnaryAnswer<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UnaryAnswer").field("reply", &self.reply).field("released", &self.released.is_some()).finish()
+        f.debug_struct("UnaryAnswer").field("reply", &self.reply).field("released", &step::holds_release(&self.released)).finish()
     }
 }
 
@@ -96,8 +102,11 @@ pub(crate) fn released_reply<T>(answer: UnaryAnswer<T>, monotonic: Arc<dyn Monot
     let UnaryAnswer { reply, released } = answer;
     let Some((release, closure)) = released else { return Ok(reply) };
     let refused = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
-    ReleasedFrames::cleared(closure.over(vec![reply]), release, monotonic, wall).map_err(refused)?
-        .next_frame()
-        .ok_or_else(|| internal_status("A released reply was lost before it entered its stream", RefusalEffect::NotApplied))?
-        .map_err(refused)
+    let frame = ReleasedFrames::cleared(closure.over(vec![reply]), release, monotonic, wall).map_err(refused)?
+        .next_frame();
+    match step::taken(frame) {
+        step::Taken::Reply(reply) => Ok(reply),
+        step::Taken::Lost => Err(internal_status("A released reply was lost before it entered its stream", RefusalEffect::NotApplied)),
+        step::Taken::Refused(error) => Err(refused(error)),
+    }
 }

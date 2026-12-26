@@ -9,17 +9,16 @@ mod number;
 mod routing;
 pub use routing::Cell;
 
+#[path = "cell_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cell_step;
+
 impl Cell {
     /// The cell of the row with `iid` at `place`: `Home` at `Home` (a home iid is a whole 16-byte digest, which names no
     /// cell), otherwise `iid[0..8]`. A placed iid starts with its place's four bytes.
     pub fn of(place: Place, iid: &Iid) -> Self {
-        match place {
-            Place::Home => Self::Home,
-            Place::At(prefix) => {
-                debug_assert_eq!(iid.0[..4], prefix, "a placed iid starts with its place");
-                Self::At(iid.cell())
-            }
-        }
+        debug_assert!(cell_step::at_place(&iid.0, place), "a placed iid starts with its place");
+        cell_step::cell_of(place, iid.cell())
     }
 
     /// The first eight bytes a unit minter writes, as a big-endian number.

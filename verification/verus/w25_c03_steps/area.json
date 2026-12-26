@@ -1,0 +1,453 @@
+{
+  "summary": "Compaction visits, bind-time folding, cap settlement, text erase evidence, complete group pages and operator request effects.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/compact/step.rs",
+    "rust/crates/eval/src/fold.rs",
+    "rust/crates/fold-persisted/src/history/settlement.rs",
+    "rust/crates/tx/src/text_erase.rs",
+    "rust/crates/typed/src/query/group_page.rs",
+    "rust/crates/cell/src/admin.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::visit_step::asks_cohort": "rust/crates/maintenance/src/compact/visit_step.rs",
+    "proof::visit_step::marker": "rust/crates/maintenance/src/compact/visit_step.rs",
+    "proof::visit_step::tied_time": "rust/crates/maintenance/src/compact/visit_step.rs",
+    "proof::visit_step::merged": "rust/crates/maintenance/src/compact/visit_step.rs",
+    "proof::visit_step::at_last_time": "rust/crates/maintenance/src/compact/visit_step.rs",
+    "proof::fold_step::selects": "rust/crates/eval/src/fold_step.rs",
+    "proof::fold_step::zone_free": "rust/crates/eval/src/fold_step.rs",
+    "proof::fold_step::evaluates_one": "rust/crates/eval/src/fold_step.rs",
+    "proof::fold_step::evaluates_pair": "rust/crates/eval/src/fold_step.rs",
+    "proof::fold_step::still_literal": "rust/crates/eval/src/fold_step.rs",
+    "proof::fold_step::runs_at_bind": "rust/crates/eval/src/fold_step.rs",
+    "proof::fold_step::evaluates_call": "rust/crates/eval/src/fold_step.rs",
+    "proof::fold_step::evaluates_cast": "rust/crates/eval/src/fold_step.rs",
+    "proof::settlement_step::inherits": "rust/crates/fold-persisted/src/history/settlement_step.rs",
+    "proof::settlement_step::archived_run": "rust/crates/fold-persisted/src/history/settlement_step.rs",
+    "proof::settlement_step::came_with_birth": "rust/crates/fold-persisted/src/history/settlement_step.rs",
+    "proof::settlement_step::catalog_file": "rust/crates/fold-persisted/src/history/settlement_step.rs",
+    "proof::settlement_step::is_free": "rust/crates/fold-persisted/src/history/settlement_step.rs",
+    "proof::settlement_step::asks_archive": "rust/crates/fold-persisted/src/history/settlement_step.rs",
+    "proof::settlement_step::awaits": "rust/crates/fold-persisted/src/history/settlement_step.rs",
+    "proof::text_erase_step::mark_version": "rust/crates/tx/src/text_erase_step.rs",
+    "proof::text_erase_step::asks_partials": "rust/crates/tx/src/text_erase_step.rs",
+    "proof::text_erase_step::still_held": "rust/crates/tx/src/text_erase_step.rs",
+    "proof::text_erase_step::corrects": "rust/crates/tx/src/text_erase_step.rs",
+    "proof::text_erase_step::still_live": "rust/crates/tx/src/text_erase_step.rs",
+    "proof::group_page_step::misshapen": "rust/crates/typed/src/query/group_page_step.rs",
+    "proof::group_page_step::held_or_full": "rust/crates/typed/src/query/group_page_step.rs",
+    "proof::group_page_step::pages": "rust/crates/typed/src/query/group_page_step.rs",
+    "proof::group_page_step::resumption": "rust/crates/typed/src/query/group_page_step.rs",
+    "proof::admin_step::mutates": "rust/crates/cell/src/admin_step.rs",
+    "proof::laws::a_cohort_is_asked_only_where_it_decides": "verification/verus/w25_c03_steps/laws.rs",
+    "proof::laws::a_covered_event_is_never_current": "verification/verus/w25_c03_steps/laws.rs",
+    "proof::laws::a_call_without_arguments_is_known": "verification/verus/w25_c03_steps/laws.rs",
+    "proof::laws::one_unknown_argument_keeps_the_call": "verification/verus/w25_c03_steps/laws.rs",
+    "proof::laws::a_condition_keeps_every_node": "verification/verus/w25_c03_steps/laws.rs",
+    "proof::laws::files_and_runs_agree_on_the_parent": "verification/verus/w25_c03_steps/laws.rs",
+    "proof::laws::what_the_parent_owns_has_no_gap": "verification/verus/w25_c03_steps/laws.rs",
+    "proof::laws::the_archive_is_asked_only_where_it_decides": "verification/verus/w25_c03_steps/laws.rs",
+    "proof::laws::a_checkpoint_keeps_its_correction": "verification/verus/w25_c03_steps/laws.rs",
+    "proof::laws::one_lost_history_corrects_nothing": "verification/verus/w25_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c03_visit_asks_cohort": {
+      "defect": "Asks the cohort of an erase and not that of a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/visit_step.rs",
+          "find": "    !erase\n",
+          "replace": "    erase\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/visit_step.rs",
+          "function": "asks_cohort",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_visit_marker": {
+      "defect": "Forgets that the event is an erase itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/visit_step.rs",
+          "find": "Some(erases) => erase || erases,",
+          "replace": "Some(erases) => erases,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/visit_step.rs",
+          "function": "marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_visit_tied_time": {
+      "defect": "Dates only an event without a position.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/visit_step.rs",
+          "find": "    if positioned { Some(at) } else { None }\n",
+          "replace": "    if positioned { None } else { Some(at) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/visit_step.rs",
+          "function": "tied_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_visit_merged": {
+      "defect": "Leaves an event that an erase covers in front of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/visit_step.rs",
+          "find": "    match answer {\n        None => (true, erase, None),\n        Some(until) => (false, erase, until),\n    }\n}\n\n/// Whether an event",
+          "replace": "    match answer {\n        None => (false, erase, None),\n        Some(until) => (false, erase, until),\n    }\n}\n\n/// Whether an event"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/visit_step.rs",
+          "function": "merged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_visit_at_last_time": {
+      "defect": "Takes the first time for the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/visit_step.rs",
+          "find": "    at == i64::MAX\n",
+          "replace": "    at == i64::MIN\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/visit_step.rs",
+          "function": "at_last_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_fold_selects": {
+      "defect": "Folds the branches of an OR.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "find": "    and || or\n",
+          "replace": "    and\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "function": "selects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_fold_zone_free": {
+      "defect": "Fixes an answer that depends on the session zone.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "find": "    !zoned\n",
+          "replace": "    zoned\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "function": "zone_free",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_fold_evaluates_one": {
+      "defect": "Evaluates an operand that is not known.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "find": "    unconditional && literal\n",
+          "replace": "    unconditional\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "function": "evaluates_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_fold_evaluates_pair": {
+      "defect": "Evaluates a node whose right operand is not known.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "find": "    unconditional && left && right\n",
+          "replace": "    unconditional && left\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "function": "evaluates_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_fold_still_literal": {
+      "defect": "Looks only at the last argument.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "find": "    before && literal\n",
+          "replace": "    literal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "function": "still_literal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_fold_runs_at_bind": {
+      "defect": "Runs a volatile dispatch at bind.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "find": "    immutable && zone_free(zoned)\n",
+          "replace": "    zone_free(zoned)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "function": "runs_at_bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_fold_evaluates_call": {
+      "defect": "Evaluates a call under a condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "find": "    unconditional && literals && runs_at_bind(immutable, zoned)\n",
+          "replace": "    literals && runs_at_bind(immutable, zoned)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "function": "evaluates_call",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_fold_evaluates_cast": {
+      "defect": "Runs a cast at bind that reads the session.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "find": "    unconditional && immutable\n",
+          "replace": "    unconditional\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/fold_step.rs",
+          "function": "evaluates_cast",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_text_erase_mark_version": {
+      "defect": "Gives every erase the version before all others.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "find": "{ tx_id as u64 } else { 0 }",
+          "replace": "{ 0 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "function": "mark_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_text_erase_asks_partials": {
+      "defect": "Reads the partials only where a checkpoint stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "find": "    !epochs\n",
+          "replace": "    epochs\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "function": "asks_partials",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_text_erase_still_held": {
+      "defect": "Drops the correction of a place that only partials hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "find": "Some(partials) => epochs || partials,",
+          "replace": "Some(_) => epochs,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "function": "still_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_text_erase_corrects": {
+      "defect": "Corrects a partial that lost nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "find": "    retired != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "function": "corrects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_text_erase_still_live": {
+      "defect": "Looks only at the last checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "find": "    before && live\n",
+          "replace": "    live\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_erase_step.rs",
+          "function": "still_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_group_page_misshapen": {
+      "defect": "Orders by a term that no group has.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "find": "        Some(Misshapen::Term)\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "function": "misshapen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_group_page_held_or_full": {
+      "defect": "Asks no budget for a size that overflows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "find": "None => u64::MAX,",
+          "replace": "None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "function": "held_or_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_group_page_pages": {
+      "defect": "Splits an answer while an erase is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "find": "    !pending_erasure\n",
+          "replace": "    pending_erasure\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "function": "pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_group_page_resumption": {
+      "defect": "Forbids the next page of a paged answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "find": "if paged { Resumption::Recomputes }",
+          "replace": "if paged { Resumption::Forbidden }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "function": "resumption",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c03_admin_mutates": {
+      "defect": "Lets a reader send a request whose effect is not known.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/admin_step.rs",
+          "find": "        Effect::Observes => false,\n        Effect::Decides | Effect::Unknown => true,\n",
+          "replace": "        Effect::Observes | Effect::Unknown => false,\n        Effect::Decides => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/admin_step.rs",
+          "function": "mutates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,258 @@
+{
+  "summary": "Pure steps for the build side and row counts of a join, the lane that a request names and the rest before a pass, and the exact order of two numbers.",
+  "caller_sources": [
+    "rust/crates/query/src/join.rs",
+    "rust/crates/budget/src/traffic_lane.rs",
+    "rust/crates/cell/src/passes.rs",
+    "rust/crates/value/src/order.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::join_step::build_side": "rust/crates/query/src/join_step.rs",
+    "proof::join_step::left_has_fewer": "rust/crates/query/src/join_step.rs",
+    "proof::join_step::literal_rows": "rust/crates/query/src/join_step.rs",
+    "proof::join_step::before_partitions": "rust/crates/query/src/join_step.rs",
+    "proof::join_step::added": "rust/crates/query/src/join_step.rs",
+    "proof::join_step::after_flushed": "rust/crates/query/src/join_step.rs",
+    "proof::join_step::after_partition": "rust/crates/query/src/join_step.rs",
+    "proof::label_step::named_lane": "rust/crates/budget/src/traffic_lane/label_step.rs",
+    "proof::due_step::news_of": "rust/crates/cell/src/passes/due_step.rs",
+    "proof::due_step::rests_first": "rust/crates/cell/src/passes/due_step.rs",
+    "proof::number::compare": "rust/crates/value/src/order/number.rs",
+    "proof::number::beside_double": "rust/crates/value/src/order/number.rs",
+    "proof::number::beside_decimal": "rust/crates/value/src/order/number.rs",
+    "proof::number::written": "rust/crates/value/src/order/number.rs",
+    "proof::laws::a_partial_count_overflows_only_with_the_whole": "verification/verus/w25_c10_steps/laws.rs",
+    "proof::laws::integers_stand_by_value": "verification/verus/w25_c10_steps/laws.rs",
+    "proof::laws::the_order_of_numbers_reverses": "verification/verus/w25_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c10_join_build_side": {
+      "defect": "A right join builds the right side at a tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "find": "JoinKind::Right => BuildSide::Fewer { level: true }",
+          "replace": "JoinKind::Right => BuildSide::Fewer { level: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "function": "build_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_join_left_has_fewer": {
+      "defect": "A tie never builds the left side.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "find": "if level { left <= right }",
+          "replace": "if level { left < right }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "function": "left_has_fewer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_join_literal_rows": {
+      "defect": "A literal relation beyond the range counts as unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "find": "if count as u128 > i64::MAX as u128 { Rows::TooMany }",
+          "replace": "if count as u128 > i64::MAX as u128 { Rows::Unknown }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "function": "literal_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_join_before_partitions": {
+      "defect": "A database without partitions holds no rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "find": "\n    if partitions == 0 { Rows::Unknown }",
+          "replace": "\n    if partitions == 0 { Rows::Total(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "function": "before_partitions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_join_added": {
+      "defect": "The added rows are dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "find": "Some(sum as i64)",
+          "replace": "Some(total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "function": "added",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_join_after_flushed": {
+      "defect": "A table that a partition does not know is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "find": "        None => Rows::Unknown,\n",
+          "replace": "        None => Rows::TooMany,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "function": "after_flushed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_join_after_partition": {
+      "defect": "The live rows are left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "find": "Some(sum) => after_flushed(sum, Some(live)),",
+          "replace": "Some(sum) => Rows::Total(sum),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_step.rs",
+          "function": "after_partition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_due_news_of": {
+      "defect": "A job that is over asks for another pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/passes/due_step.rs",
+          "find": "Due::Over => CadenceNews::Over,",
+          "replace": "Due::Over => CadenceNews::Due,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/passes/due_step.rs",
+          "function": "news_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_due_rests_first": {
+      "defect": "Only the first pass that is due at once waits for a rest.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/passes/due_step.rs",
+          "find": "let rests = !*at_once;",
+          "replace": "let rests = *at_once;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/passes/due_step.rs",
+          "function": "rests_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_number_compare": {
+      "defect": "The order of a double and an integer is not turned round.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "Some(scalar_order::reversed(scalar_order::int_float(b, a)))",
+          "replace": "Some(scalar_order::int_float(b, a))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_number_beside_double": {
+      "defect": "A decimal with places is read as a whole number.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "    if places != 0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number.rs",
+          "function": "beside_double",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_number_beside_decimal": {
+      "defect": "The two decimals change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "        (Some(one), Some(other)) => decimal_order::decimals(one, left_places, other, right_places),",
+          "replace": "        (Some(one), Some(other)) => decimal_order::decimals(other, right_places, one, left_places),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number.rs",
+          "function": "beside_decimal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c10_number_written": {
+      "defect": "The places of a binary fraction are dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number.rs",
+          "find": "of_five: true, times }), times as i64)",
+          "replace": "of_five: true, times }), 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

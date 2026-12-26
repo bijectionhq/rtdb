@@ -32,6 +32,11 @@ use super::*;
 use super::history_floor::{root_identity, root_serves_pruned_floor};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod root_objects_step;
+
+use root_objects_step::{Reference, Unnamed};
+
 /// How many closed names one pass pays for at once.
 const RESUMED_AT_ONCE: usize = 16;
 
@@ -148,7 +153,7 @@ pub(super) async fn retire_root_objects(
         .filter_map(|(key, _)| superseded_damaged(&ranking, key.clone(), durable_roots::root_key_identity(db, key)));
     for superseded in superseded_roots(&ranking).into_iter().chain(damaged) {
         let key = superseded.object().clone();
-        if before.is_some_and(|before| durable_roots::root_key_position(db, &key).is_none_or(|at| at.0 >= before)) { continue; }
+        if !root_objects_step::below_cut(before, durable_roots::root_key_position(db, &key).map(|at| at.0)) { continue; }
         // An intervening observation can change the ranking and the restore basis,
         // even if the candidate itself was never retained.
         let probe = RetirementProbe::begin(store.as_ref(), &key).await?;
@@ -172,20 +177,24 @@ pub(super) async fn retire_root_objects(
 
 /// The pruned root must have become a checked recovery basis before it can replace an older one.
 fn present_recovery_basis(head: &Versioned<Head>, newest: &durable_roots::RootRef) -> Result<bool> {
-    let matches_checkpoint = |checkpoint: &logkeeper_contract::Checkpoint| -> Result<bool> {
-        let body = ColdRoot::Root(newest.clone()).encode()?;
-        Ok(checkpoint.through == newest.through && checkpoint.root == logkeeper_contract::root_digest(&body))
-    };
     match &head.value {
-        Head::Hot { genesis, .. } => match &genesis.predecessor {
-            logkeeper_contract::Predecessor::Checkpoint(checkpoint)
-            | logkeeper_contract::Predecessor::Segment { checkpoint: Some(checkpoint), .. } => matches_checkpoint(checkpoint),
-            _ => Ok(false),
-        },
+        Head::Hot { genesis, .. } => follows_checkpoint_of(&genesis.predecessor, newest),
         Head::Cold(image) => Ok(image.cut.through == newest.through
             && image.root == ColdRoot::Root(newest.clone()).encode()?),
         Head::End { .. } => Ok(false),
     }
+}
+
+/// Whether the open segment follows a checkpoint of `newest`.
+fn follows_checkpoint_of(predecessor: &logkeeper_contract::Predecessor, newest: &durable_roots::RootRef) -> Result<bool> {
+    let checkpoint = match predecessor {
+        logkeeper_contract::Predecessor::Checkpoint(checkpoint)
+        | logkeeper_contract::Predecessor::Segment { checkpoint: Some(checkpoint), .. } => checkpoint,
+        _ => return Ok(false),
+    };
+    let body = ColdRoot::Root(newest.clone()).encode()?;
+    let same_root = checkpoint.root == logkeeper_contract::root_digest(&body);
+    Ok(root_objects_step::is_checkpoint(checkpoint.through.0, newest.through.0, same_root))
 }
 
 /// The roots that open fork edges pin and those that births name, from the whole list of births.
@@ -194,41 +203,56 @@ pub(super) async fn lineage_protected_roots(
 ) -> Result<Listing<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)>> {
     let lineage = Dated::read(rtdb_lineage::lineage::lineage(store, db)).await?;
     let fork_edge_roots: BTreeSet<(u64, [u8; 32])> = lineage.edges.values().flat_map(|edge| edge.pinned().copied()).collect();
-    let mut birth_roots = BTreeSet::new();
     let references = lineage::birth_root_references(store, db).await?;
+    let mut birth_roots = BTreeSet::new();
     for (&child, &reference) in references.iter() {
-        let recorded = lineage::lineage(store, child).await?;
-        if recorded.birth_refused() {
-            lineage::refuse_birth(store, db, child).await?;
-            continue;
-        }
-        if lineage::release_birth_root(store, db, child).await? { continue; }
-        let replaced = CollectionRecords::new(store).has_published_root(child).await?;
-        if !lineage::exists(store, child).await? && !lineage_secrets::has_birth(store, child).await? {
-            // A birth writes its record before its reference, so none is under way. The id is spent all the same before the
-            // reference goes, and no attempt can record a parent after that. A stored root says that the child was born and
-            // both records were lost. It is not refused then, and it still reads through the reference.
-            if !lineage::refuse_birth(store, db, child).await? && !replaced {
-                tracing::warn!(database = %db, %child,
-                    "Keeping a catalog for a born child that lost its lineage register and its birth record; no pass can release it");
-                birth_roots.insert(reference);
-            }
-        } else if !replaced {
-            birth_roots.insert(reference);
-        }
+        if protects_birth_root(store, db, child).await? { birth_roots.insert(reference); }
     }
     // A child whose reference is gone still reads the root that its register names. One whose register is gone too names none, and any
     // root could be its own.
     let unreferenced = lineage::births_without_reference(store, db, &references.keys().copied().collect()).await?;
-    for birth in unreferenced.iter() {
-        if CollectionRecords::new(store).has_published_root(birth.child).await? { continue; }
-        let Some(root) = birth.catalog else {
-            return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_REGISTER_LOST,
-                format!("No record names the catalog that {} was born on", birth.child)));
-        };
-        if root.owner == db { birth_roots.insert((root.at, root.digest)); }
-    }
+    for birth in unreferenced.iter() { birth_roots.extend(unreferenced_birth_root(store, db, birth).await?); }
     Ok(unreferenced.with((fork_edge_roots, birth_roots)).joined(references.since()).joined(lineage.since()))
+}
+
+/// Whether `child` still reads through the reference that it left on a root of `db`. This settles a birth that ended, which
+/// takes its reference away.
+async fn protects_birth_root(store: &UnitStore, db: Uuid, child: Uuid) -> Result<bool> {
+    if lineage::lineage(store, child).await?.birth_refused() {
+        lineage::refuse_birth(store, db, child).await?;
+        return Ok(false);
+    }
+    if lineage::release_birth_root(store, db, child).await? { return Ok(false); }
+    let replaced = CollectionRecords::new(store).has_published_root(child).await?;
+    let refusal = refuse_unrecorded(store, db, child).await?;
+    Ok(match root_objects_step::reference_of(refusal, replaced) {
+        Reference::Read => true,
+        Reference::Orphaned => {
+            tracing::warn!(database = %db, %child,
+                "Keeping a catalog for a born child that lost its lineage register and its birth record; no pass can release it");
+            true
+        }
+        Reference::Unread => false,
+    })
+}
+
+/// Refuses the birth of a child that has neither record, and says whether that was admitted. `None`: the child has one.
+///
+/// A birth writes its record before its reference, so none is under way. The id is spent all the same before the reference
+/// goes, and no attempt can record a parent after that. A stored root says that the child was born and both records were
+/// lost. It is not refused then, and it still reads through the reference.
+async fn refuse_unrecorded(store: &UnitStore, db: Uuid, child: Uuid) -> Result<Option<bool>> {
+    if lineage::exists(store, child).await? || lineage_secrets::has_birth(store, child).await? { return Ok(None); }
+    lineage::refuse_birth(store, db, child).await.map(Some)
+}
+
+/// The root of `db` that a child without a reference still reads.
+async fn unreferenced_birth_root(store: &UnitStore, db: Uuid, birth: &lineage::LiveBirth) -> Result<Option<(u64, [u8; 32])>> {
+    let replaced = CollectionRecords::new(store).has_published_root(birth.child).await?;
+    let named = birth.catalog.map(|root| (root.owner == db, (root.at, root.digest)));
+    root_objects_step::unreferenced_root(replaced, named).map_err(|Unnamed| Anomaly::from_code(
+        rtdb_lineage::errors::LINEAGE_REGISTER_LOST, format!("No record names the catalog that {} was born on", birth.child),
+    ))
 }
 
 #[cfg(test)]

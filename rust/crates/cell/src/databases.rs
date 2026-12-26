@@ -4,6 +4,10 @@
 //! assembles with `rtdb_host::process::node_domain`. A writer's seat comes from its own CAS on the head register
 //! (`SeatLifecycle::open_writer(Won)`), never from a keeper grant.
 
+#[path = "databases_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod databases_step;
+
 use std::sync::Arc;
 
 use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, Renewals, request_job};
@@ -20,7 +24,14 @@ use rtdb_domain::{names::NodeId};
 use rtdb_value::coord::DatabaseId;
 
 /// The name the node's catalog attaches a database id under, and the key `rank` orders candidates by: its simple hex.
-pub fn catalog_name(db_id: DatabaseId) -> String { db_id.to_string() }
+pub fn catalog_name(db_id: DatabaseId) -> String {
+    let mut name = String::with_capacity(databases_step::catalog_width(db_id.0.len()));
+    name.extend(db_id.0.into_iter().flat_map(|byte| {
+        let (high, low) = databases_step::catalog_pair(byte);
+        [char::from(high), char::from(low)]
+    }));
+    name
+}
 
 /// What the node needs from storage to build and dispose of databases.
 #[async_trait::async_trait]
@@ -167,7 +178,9 @@ impl JobWorkers for MemberWorkers {
     async fn request(
         &self, worker: NodeId, request: &JobRequest, renewals: &mut Renewals<'_>, cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<JobReply> {
-        let member = self.worker_peers().into_iter().find(|member| member.node() == worker)
+        let member = self.worker_peers().into_iter().find(|member| {
+            databases_step::selected_worker(member.node().as_uuid().as_u128(), worker.as_uuid().as_u128())
+        })
             .ok_or_else(|| worker_unreachable(format!("Worker {worker} is absent from the live pool membership")))?;
         tokio::select! {
             biased;

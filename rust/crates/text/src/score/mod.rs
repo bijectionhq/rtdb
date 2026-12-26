@@ -3,6 +3,9 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "The exact operand is an index into the query terms.")]
 mod score_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "The exact operand is an index into the query terms.")]
+mod operand_step;
 
 use std::collections::BTreeMap;
 
@@ -55,26 +58,23 @@ impl<Q> Scorer<Q> {
 
 impl Scorer {
     /// The corpus frequencies are in the order of `terms`, which includes any admitted expansions.
-    #[allow(clippy::indexing_slicing, reason = "An operand index of a query is below its number of terms.")]
     pub fn new(query: Query, terms: impl IntoIterator<Item = String>, statistics: &TextStatistics) -> Self {
         let absent = statistics.term_idf(0);
-        let mut idfs: Vec<_> = (0..query.terms().len()).map(|term| {
-            f64::from_bits(score_step::initial_weight(query.scores_term(term), absent.to_bits()))
+        let mut weights: Vec<_> = (0..query.terms().len()).map(|term| {
+            score_step::initial_weight(query.scores_term(term), absent.to_bits())
         }).collect();
         let mut expanded_idfs = query.has_patterns().then(BTreeMap::new);
         for (token, &df) in terms.into_iter().zip(&statistics.frequencies) {
             let idf = statistics.term_idf(df);
             let operand = query.exact_operand(&token).map(|term| (term, query.scores_term(term)));
-            if let Some(term) = score_step::scored_operand(operand) {
-                idfs[term] = idf;
-            }
+            operand_step::weigh_operand(&mut weights, score_step::scored_operand(operand), idf.to_bits());
             if let Some(expanded) = &mut expanded_idfs && query.scores_token(&token) {
                 expanded.insert(token, idf);
             }
         }
         Self {
             query: BoundQuery { query, expanded_idfs, absent_idf: absent },
-            weights: Weights::new(Some(statistics.average()), idfs),
+            weights: Weights::new(Some(statistics.average()), weights.into_iter().map(f64::from_bits).collect()),
         }
     }
 

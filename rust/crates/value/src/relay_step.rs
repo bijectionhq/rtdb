@@ -1,0 +1,81 @@
+//! Counted host time rounded toward a later relay observation.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn rounded(nanos: u32) -> int {
+    (nanos as int + 999) / 1_000
+}
+
+pub open spec fn span(seconds: u64, nanos: u32) -> int {
+    seconds as int * 1_000_000 + rounded(nanos)
+}
+
+pub open spec fn capped(us: int) -> u64 {
+    if us > u64::MAX { u64::MAX } else { us as u64 }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == seconds as int * 1_000_000,
+))]
+pub(crate) fn whole_us(seconds: u64) -> u128 {
+    seconds as u128 * 1_000_000
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == nanos as int + 999,
+))]
+pub(crate) fn rounded_numerator(nanos: u32) -> u64 {
+    nanos as u64 + 999
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == rounded(nanos),
+))]
+pub(crate) fn fraction_us(nanos: u32) -> u64 {
+    rounded_numerator(nanos) / 1_000
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == span(seconds, nanos),
+))]
+pub(crate) fn total_us(seconds: u64, nanos: u32) -> u128 {
+    whole_us(seconds) + fraction_us(nanos) as u128
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> us <= u64::MAX,
+))]
+pub(crate) fn fits(us: u128) -> bool {
+    us <= u64::MAX as u128
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if us <= u64::MAX { Some(us as u64) } else { None },
+))]
+pub(crate) fn checked_us(us: u128) -> Option<u64> {
+    if fits(us) { Some(us as u64) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match count { Some(us) => us, None => u64::MAX },
+))]
+pub(crate) fn on_overflow(count: Option<u64>) -> u64 {
+    match count {
+        Some(us) => us,
+        None => u64::MAX,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(span(seconds, nanos)),
+))]
+pub(crate) fn counted_us(seconds: u64, nanos: u32) -> u64 {
+    on_overflow(checked_us(total_us(seconds, nanos)))
+}

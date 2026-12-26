@@ -1,0 +1,593 @@
+{
+  "summary": "Pure steps for column gathers, limits of due acts, placed row writes, overlay patches and geodesic caps.",
+  "caller_sources": [
+    "rust/crates/columnar/src/gather.rs",
+    "rust/crates/cell-due/src/due_runner/limits.rs",
+    "rust/crates/resolve/src/resolver/transaction_writes.rs",
+    "rust/crates/unit-store/src/page_view.rs",
+    "rust/crates/geometry/src/construction.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "gather_step",
+    "--verify-module",
+    "limits_step",
+    "--verify-module",
+    "transaction_writes_step",
+    "--verify-module",
+    "page_view_step",
+    "--verify-module",
+    "construction_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::gather_step::is_span_held": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::charge": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::lends_column": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::reads_nulls": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::hides_bytes": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::metadata_after": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::is_whole_column": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::larger_backing": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::is_whole_page": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::selection_bytes": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::fragment_rows": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::has_columns": "rust/crates/columnar/src/gather_step.rs",
+    "proof::gather_step::gather_room": "rust/crates/columnar/src/gather_step.rs",
+    "proof::limits_step::are_ordered": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+    "proof::limits_step::whole_ms": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+    "proof::limits_step::step_ms": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+    "proof::limits_step::is_seen": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+    "proof::limits_step::may_ask": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+    "proof::limits_step::measured_from": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+    "proof::limits_step::stopped_short": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+    "proof::limits_step::minutes": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+    "proof::transaction_writes_step::placing": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
+    "proof::transaction_writes_step::states_place": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
+    "proof::transaction_writes_step::locality_id": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
+    "proof::page_view_step::is_empty_overlay": "rust/crates/unit-store/src/page_view_step.rs",
+    "proof::page_view_step::patch_slot": "rust/crates/unit-store/src/page_view_step.rs",
+    "proof::page_view_step::patch_number": "rust/crates/unit-store/src/page_view_step.rs",
+    "proof::page_view_step::named_patch": "rust/crates/unit-store/src/page_view_step.rs",
+    "proof::construction_step::stays": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::unsigned_zero": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::western_side": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::within_turn": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::frames_locally": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::is_capped": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::lies_opposite": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::holds": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::are_in_line": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::points_away": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::is_wider": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::is_unbounded": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::is_too_wide": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::opposite_longitude": "rust/crates/geometry/src/construction_step.rs",
+    "proof::construction_step::has_radius": "rust/crates/geometry/src/construction_step.rs",
+    "proof::laws::fragments_add_up": "verification/verus/w25_c08_steps/laws.rs",
+    "proof::laws::a_wider_source_has_every_position": "verification/verus/w25_c08_steps/laws.rs",
+    "proof::laws::a_charge_covers_its_parts": "verification/verus/w25_c08_steps/laws.rs",
+    "proof::laws::a_measured_step_is_seen": "verification/verus/w25_c08_steps/laws.rs",
+    "proof::laws::a_longer_step_counts_for_no_less": "verification/verus/w25_c08_steps/laws.rs",
+    "proof::laws::a_taken_slot_is_listed": "verification/verus/w25_c08_steps/laws.rs",
+    "proof::laws::a_plain_zero_stays_plain": "verification/verus/w25_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c08_limits_are_ordered": {
+      "defect": "Lets an act be dropped before it is asked to stop.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "find": "    turn < asked && asked < stopped\n",
+          "replace": "    turn < asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "function": "are_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_limits_whole_ms": {
+      "defect": "Counts a time that does not fit as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "find": "{ u64::MAX } else { millis as u64 }",
+          "replace": "{ 0 } else { millis as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "function": "whole_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_limits_step_ms": {
+      "defect": "Counts a short step as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "find": "if whole == 0 { 1 } else { whole }",
+          "replace": "if whole == 0 { 0 } else { whole }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "function": "step_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_limits_is_seen": {
+      "defect": "Tells of kinds that were never asked to stop.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "find": "    longest > 0\n",
+          "replace": "    longest == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "function": "is_seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_limits_may_ask": {
+      "defect": "Asks again and again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "find": "    !asked\n",
+          "replace": "    asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "function": "may_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_limits_measured_from": {
+      "defect": "Measures an act that never had its turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "find": "        Ending::Kept => None,\n",
+          "replace": "        Ending::Kept => asked,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "function": "measured_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_limits_stopped_short": {
+      "defect": "Says that a dropped act stopped at a step.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "find": "        Ending::Kept | Ending::Dropped => false,\n",
+          "replace": "        Ending::Kept | Ending::Dropped => short,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "function": "stopped_short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_limits_minutes": {
+      "defect": "Tells the seconds as minutes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "find": "    seconds / 60\n",
+          "replace": "    seconds\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/limits_step.rs",
+          "function": "minutes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_transaction_writes_placing": {
+      "defect": "Places a row of a home table by its class.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
+          "find": "    if home {\n",
+          "replace": "    if !home {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
+          "function": "placing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_transaction_writes_states_place": {
+      "defect": "Lets a null value place a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
+          "find": "    !null && !undefined\n",
+          "replace": "    !undefined\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
+          "function": "states_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_transaction_writes_locality_id": {
+      "defect": "Says that a value of a wrong type is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
+          "find": "        Some(Err(_)) => Err(LocalityRefusal::Untyped),\n        Some(Ok(id)) => Ok(id),\n    }\n}\n",
+          "replace": "        Some(Err(_)) => Err(LocalityRefusal::Needed),\n        Some(Ok(id)) => Ok(id),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
+          "function": "locality_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_page_view_is_empty_overlay": {
+      "defect": "Takes an overlay of one page for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "find": "    pages == 0\n",
+          "replace": "    pages <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "function": "is_empty_overlay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_page_view_patch_slot": {
+      "defect": "Lists a known patch again.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "find": "        Some(at) => Slot::Known(at),\n        None => Slot::Next(held),\n    }\n}\n",
+          "replace": "        Some(at) => Slot::Next(at),\n        None => Slot::Next(held),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "function": "patch_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_page_view_patch_number": {
+      "defect": "Refuses the last number.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "find": "if at <= 65_535 {",
+          "replace": "if at < 65_535 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "function": "patch_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_page_view_named_patch": {
+      "defect": "Finds no patch for a number that names one.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "find": "if at < held { Some(at) } else { None }",
+          "replace": "if at < held { None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view_step.rs",
+          "function": "named_patch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_stays": {
+      "defect": "Moves an empty value.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    empty || (at_most(distance, 0.0) && at_most(0.0, distance))\n",
+          "replace": "    at_most(distance, 0.0) && at_most(0.0, distance)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_unsigned_zero": {
+      "defect": "Keeps the sign of a zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "{ 0.0 } else { x }",
+          "replace": "{ x } else { x }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "unsigned_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_western_side": {
+      "defect": "Leaves the antimeridian on the eastern side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "{ lowered(longitude, 360.0) } else { longitude }",
+          "replace": "{ longitude } else { longitude }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "western_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_within_turn": {
+      "defect": "Writes a whole turn as 360.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "{ 0.0 } else { unsigned_zero(bearing) }",
+          "replace": "{ bearing } else { unsigned_zero(bearing) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "within_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_frames_locally": {
+      "defect": "Lays a frame over coordinates with a height.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    ellipsoid && ground\n",
+          "replace": "    ellipsoid\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "frames_locally",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_is_capped": {
+      "defect": "Bounds a planar value.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    geographic && ground\n",
+          "replace": "    ground\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "is_capped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_lies_opposite": {
+      "defect": "Gives an antipodal position a direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    at_most(limit, distance)\n",
+          "replace": "    !at_most(limit, distance)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "lies_opposite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_holds": {
+      "defect": "Leaves the points in the cap out.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    at_most(eased, cosine)\n",
+          "replace": "    !at_most(eased, cosine)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_are_in_line": {
+      "defect": "Takes a wide triangle for a line.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    is_above(1e-15, length)\n",
+          "replace": "    is_above(length, 1e-15)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "are_in_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_points_away": {
+      "defect": "Turns a normal that points to the points.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    is_above(0.0, cosine)\n",
+          "replace": "    is_above(cosine, 0.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "points_away",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_is_wider": {
+      "defect": "Takes the narrower cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    is_above(edge, other)\n",
+          "replace": "    is_above(other, edge)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "is_wider",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_is_unbounded": {
+      "defect": "Takes a small cap for a hemisphere.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    !is_above(edge, 0.0)\n",
+          "replace": "    is_above(edge, 0.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "is_unbounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_is_too_wide": {
+      "defect": "Bounds a value by a cap that is too wide.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    at_most(widest, angle)\n",
+          "replace": "    !at_most(widest, angle)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "is_too_wide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_opposite_longitude": {
+      "defect": "Answers the longitude itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "{ lowered(longitude, 180.0) } else { raised(longitude, 180.0) }",
+          "replace": "{ longitude } else { longitude }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "opposite_longitude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c08_construction_has_radius": {
+      "defect": "Gives one position a radius.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "find": "    is_above(radius, 0.0)\n",
+          "replace": "    !is_above(radius, 0.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "has_radius",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

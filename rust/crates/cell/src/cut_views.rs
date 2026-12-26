@@ -8,6 +8,10 @@
 //! - [`CutView`], [`ViewPermit`]: values a read holds until its last delivery; their fields are private, so a
 //!   one-off read-only seat is obtained only from [`CutViews::open_cut_view`].
 
+#[path = "cut_views_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cut_views_step;
+
 use std::sync::Arc;
 
 use logkeeper_contract::{Head, Versioned};
@@ -110,13 +114,14 @@ impl CutViews {
         cache_bytes: usize,
         max_views: usize,
     ) -> Self {
+        let (cache_bytes, permits) = cut_views_step::limits(cache_bytes, max_views, Semaphore::MAX_PERMITS);
         Self {
             pool,
             log,
             opener,
             analytical_memory,
-            cache_bytes: cache_bytes.max(1 << 20),
-            views: Arc::new(Semaphore::new(max_views.clamp(1, Semaphore::MAX_PERMITS))),
+            cache_bytes,
+            views: Arc::new(Semaphore::new(permits)),
         }
     }
 
@@ -138,14 +143,15 @@ impl CutViews {
     /// seat `selector` names, captures its replayed head once (CV2), and admits it under the floor in force and the
     /// committed family masks read from the register after the replay (CV1, CV5, CV6).
     pub async fn open_cut_view(&self, db_id: DatabaseId, selector: HeadSelector) -> Result<CutView> {
-        let permit = Arc::clone(&self.views).try_acquire_owned().map_err(|_| Anomaly::from_code(
+        let attempt = Arc::clone(&self.views).try_acquire_owned();
+        let permit = cut_views_step::acquired(attempt).ok_or_else(|| Anomaly::from_code(
             rtdb_cell_records::errors::ANALYTICAL_VIEWS_FULL,
             "The node holds its bound of open cut views",
         ))?;
         let log = self.log.database(db_id.uuid());
         let (seat, scope): (WriterHandle, Option<Arc<dyn ViewScope>>) = match selector {
             HeadSelector::Latest => self.live_seat(db_id, None).await?,
-            HeadSelector::Observed(head) => self.live_seat(db_id, Some(head)).await?,
+            HeadSelector::Observed(head) => self.live_seat(db_id, cut_views_step::observed(head)).await?,
             HeadSelector::Recorded(head) => (self.opener.recorded_reader_at_head(log, head).await?, None),
             HeadSelector::Sealed(hold) => (self.opener.sealed_reader_at_head(log, hold.into_head()).await?, None),
             HeadSelector::Ended(head) => (self.opener.ended_member_reader(log, head).await?, None),
@@ -160,7 +166,7 @@ impl CutViews {
         &self, db_id: DatabaseId, observed: Option<Versioned<Head>>,
     ) -> Result<(WriterHandle, Option<Arc<dyn ViewScope>>)> {
         let CheckedReader { seat, scope, .. } = checked_reader(&self.pool, &self.log, &self.opener, db_id, observed).await?;
-        Ok((seat, Some(scope as Arc<dyn ViewScope>)))
+        Ok(cut_views_step::live_seat(seat, scope as Arc<dyn ViewScope>))
     }
 
     /// Opens a cut view of `db_id` at its latest head and captures from it a cut-pinned [`StatelessAnalyticalReader`]

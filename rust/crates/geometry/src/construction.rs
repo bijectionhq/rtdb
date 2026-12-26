@@ -11,6 +11,11 @@ use crate::{
     Pos,
 };
 
+#[path = "construction_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod construction_step;
+use construction_step as step;
+
 pub(super) fn destination(
     value: Geometry,
     bearing_degrees: f64,
@@ -21,7 +26,7 @@ pub(super) fn destination(
     if value.kind != Kind::Point {
         return Err(crate::invalid("Destination requires a Point"));
     }
-    if value.is_empty() || distance_m == 0.0 {
+    if step::stays(value.is_empty(), distance_m) {
         return Ok(value);
     }
     let Coords::Point(origin) = value.coords else {
@@ -33,12 +38,6 @@ pub(super) fn destination(
         bearing_degrees.rem_euclid(360.0),
         distance_m,
     );
-    let longitude = if target.lon2 >= 180.0 {
-        target.lon2 - 360.0
-    } else {
-        target.lon2
-    };
-    let latitude = target.lat2;
     work.allocate(
         value
             .space
@@ -48,8 +47,8 @@ pub(super) fn destination(
     Ok(Geometry::new(
         Kind::Point,
         Coords::Point([
-            if longitude == 0.0 { 0.0 } else { longitude },
-            if latitude == 0.0 { 0.0 } else { latitude },
+            step::unsigned_zero(step::western_side(target.lon2)),
+            step::unsigned_zero(target.lat2),
         ]),
         value.space,
     ))
@@ -62,12 +61,7 @@ pub fn initial_bearing(from: Pos, to: Pos) -> f64 {
         return 0.0;
     }
     let degrees = geodesy::inverse(from[1], from[0], to[1], to[0]).azi1;
-    let bearing = (degrees + 360.0) % 360.0;
-    if bearing == 360.0 || bearing == 0.0 {
-        0.0
-    } else {
-        bearing
-    }
+    step::within_turn((degrees + 360.0) % 360.0)
 }
 
 /// The local azimuthal equidistant frame centred on `centre`: metres east and
@@ -79,7 +73,7 @@ pub fn local_frame(
     positions: &[Pos],
     work: &mut GeometryWork,
 ) -> Result<Vec<Pos>, GeometryRefusal> {
-    if space.frame != crate::CoordinateFrame::Wgs84 || !space.is_ground() {
+    if !step::frames_locally(space.frame == crate::CoordinateFrame::Wgs84, space.is_ground()) {
         return Err(crate::invalid(
             "A local frame requires WGS84 ground coordinates",
         ));
@@ -88,25 +82,28 @@ pub fn local_frame(
     work.allocate(positions.len().saturating_mul(std::mem::size_of::<Pos>()))?;
     positions
         .iter()
-        .map(|&position| {
-            work.charge(4)?;
-            crate::trajectory::validate_position(position)?;
-            if position == centre {
-                return Ok([0.0, 0.0]);
-            }
-            let line = geodesy::inverse(centre[1], centre[0], position[1], position[0]);
-            if line.s12 >= crate::predicates::MAX_POINT_DISTANCE_METRES - 1e-3 {
-                return Err(crate::invalid(
-                    "A position is antipodal to the frame centre",
-                ));
-            }
-            let (sine, cosine) = (
-                libm::sin(line.azi1.to_radians()),
-                libm::cos(line.azi1.to_radians()),
-            );
-            Ok([line.s12 * sine, line.s12 * cosine])
-        })
+        .map(|&position| framed(centre, position, work))
         .collect()
+}
+
+/// Metres east and north of `centre`.
+fn framed(centre: Pos, position: Pos, work: &mut GeometryWork) -> Result<Pos, GeometryRefusal> {
+    work.charge(4)?;
+    crate::trajectory::validate_position(position)?;
+    if position == centre {
+        return Ok([0.0, 0.0]);
+    }
+    let line = geodesy::inverse(centre[1], centre[0], position[1], position[0]);
+    if step::lies_opposite(line.s12, crate::predicates::MAX_POINT_DISTANCE_METRES - 1e-3) {
+        return Err(crate::invalid(
+            "A position is antipodal to the frame centre",
+        ));
+    }
+    let (sine, cosine) = (
+        libm::sin(line.azi1.to_radians()),
+        libm::cos(line.azi1.to_radians()),
+    );
+    Ok([line.s12 * sine, line.s12 * cosine])
 }
 
 /// A cap holding a value and every arc between its positions. Its centre is
@@ -124,12 +121,14 @@ pub enum BoundingCap {
     Degenerate,
 }
 
-#[allow(clippy::indexing_slicing, reason = "The points are not empty, and each index is below their number.")]
+/// A cap of the unit sphere: its centre, and the cosine of its angle.
+type UnitCap = ([f64; 3], f64);
+
 pub fn bounding_cap(
     value: &Geometry,
     work: &mut GeometryWork,
 ) -> Result<BoundingCap, GeometryRefusal> {
-    if !value.space.frame.is_geographic() || !value.space.is_ground() {
+    if !step::is_capped(value.space.frame.is_geographic(), value.space.is_ground()) {
         return Err(crate::invalid(
             "A bounding cap requires WGS84 or sphere ground coordinates",
         ));
@@ -137,116 +136,175 @@ pub fn bounding_cap(
     // A sphere frame's cap lives on its own sphere, where caps smaller than
     // a hemisphere hold the great-circle arcs between their positions.
     let sphere = value.space.frame.sphere_radius_m();
+    let points = shuffled_units(value, sphere.is_some(), work)?;
+    if points.is_empty() {
+        return Ok(BoundingCap::Degenerate);
+    }
+    let cap = smallest_cap(&points, work)?;
+    if is_beyond(&cap, &points) {
+        return Ok(BoundingCap::Extent);
+    }
+    let angle = widest_angle(&cap.0, &points);
+    let centre = cap_position(cap.0, sphere.is_some());
+    if step::is_too_wide(angle, std::f64::consts::FRAC_PI_2 * 0.99) || holds_outside(value, centre, work)? {
+        return Ok(BoundingCap::Extent);
+    }
+    Ok(cap_of(centre, metres_per_radian(sphere) * angle))
+}
+
+/// The most metres that a radian spans: the radius of a sphere, or the longer axis of the ellipsoid.
+fn metres_per_radian(sphere: Option<f64>) -> f64 {
+    match sphere {
+        Some(radius_m) => radius_m,
+        None => geodesy::SEMI_MAJOR_AXIS_METRES,
+    }
+}
+
+/// The positions of a value on the unit sphere.
+/// A fixed multiplicative hash of position order makes Welzl deterministic.
+fn shuffled_units(value: &Geometry, sphere: bool, work: &mut GeometryWork) -> Result<Vec<[f64; 3]>, GeometryRefusal> {
     work.allocate(value.position_count().saturating_mul(48))?;
     let mut keyed = Vec::new();
     let mut index = 0u32;
     value.for_each(|p| {
         index = index.wrapping_add(1);
-        keyed.push((
-            index.wrapping_mul(0x9e37_79b1),
-            match sphere {
-                Some(_) => crate::sphere::unit(*p),
-                None => crate::arcs::unit(crate::arcs::direction(*p)),
-            },
-        ));
+        keyed.push((index.wrapping_mul(0x9e37_79b1), unit_of(*p, sphere)));
     });
     work.charge(keyed.len().saturating_mul(4))?;
-    if keyed.is_empty() {
-        return Ok(BoundingCap::Degenerate);
-    }
-    // A fixed multiplicative hash of position order makes Welzl deterministic.
     keyed.sort_by_key(|(key, _)| *key);
-    let points: Vec<[f64; 3]> = keyed.into_iter().map(|(_, v)| v).collect();
-    let dot = |a: &[f64; 3], b: &[f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let cross = |a: &[f64; 3], b: &[f64; 3]| {
-        [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ]
-    };
-    let norm = |v: [f64; 3]| {
-        let l = dot(&v, &v).sqrt();
-        [v[0] / l, v[1] / l, v[2] / l]
-    };
-    let holds = |cap: &([f64; 3], f64), p: &[f64; 3]| dot(p, &cap.0) >= cap.1 - 1e-14;
-    let two = |a: &[f64; 3], b: &[f64; 3]| {
-        let c = norm([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
-        (c, dot(a, &c))
-    };
-    let three = |a: &[f64; 3], b: &[f64; 3], d: &[f64; 3]| {
-        let x = cross(
-            &[b[0] - a[0], b[1] - a[1], b[2] - a[2]],
-            &[d[0] - a[0], d[1] - a[1], d[2] - a[2]],
-        );
-        if dot(&x, &x).sqrt() < 1e-15 {
-            return [two(a, d), two(b, d)]
-                .into_iter()
-                .fold(two(a, b), |m, k| if k.1 < m.1 { k } else { m });
-        }
-        let mut c = norm(x);
-        if dot(&c, a) < 0.0 {
-            c = [-c[0], -c[1], -c[2]];
-        }
-        (c, dot(a, &c))
-    };
+    Ok(keyed.into_iter().map(|(_, v)| v).collect())
+}
+
+fn unit_of(position: Pos, sphere: bool) -> [f64; 3] {
+    if sphere {
+        crate::sphere::unit(position)
+    } else {
+        crate::arcs::unit(crate::arcs::direction(position))
+    }
+}
+
+fn dot(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn norm(v: [f64; 3]) -> [f64; 3] {
+    let l = dot(&v, &v).sqrt();
+    [v[0] / l, v[1] / l, v[2] / l]
+}
+
+fn holds(cap: &UnitCap, p: &[f64; 3]) -> bool {
+    step::holds(dot(p, &cap.0), cap.1)
+}
+
+fn cap_through_two(a: &[f64; 3], b: &[f64; 3]) -> UnitCap {
+    let c = norm([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+    (c, dot(a, &c))
+}
+
+fn cap_through_three(a: &[f64; 3], b: &[f64; 3], d: &[f64; 3]) -> UnitCap {
+    let x = cross(
+        &[b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+        &[d[0] - a[0], d[1] - a[1], d[2] - a[2]],
+    );
+    if step::are_in_line(dot(&x, &x).sqrt()) {
+        return [cap_through_two(a, d), cap_through_two(b, d)]
+            .into_iter()
+            .fold(cap_through_two(a, b), |m, k| if step::is_wider(m.1, k.1) { k } else { m });
+    }
+    let mut c = norm(x);
+    if step::points_away(dot(&c, a)) {
+        c = [-c[0], -c[1], -c[2]];
+    }
+    (c, dot(a, &c))
+}
+
+/// Welzl's smallest cap, whose three loops are this function and the two below.
+#[allow(clippy::indexing_slicing, reason = "The points are not empty, and each index is below their number.")]
+fn smallest_cap(points: &[[f64; 3]], work: &mut GeometryWork) -> Result<UnitCap, GeometryRefusal> {
     let mut cap = (points[0], 1.0);
     for i in 1..points.len() {
         work.charge(1)?;
-        if holds(&cap, &points[i]) {
-            continue;
-        }
-        cap = (points[i], 1.0);
-        for j in 0..i {
-            work.charge(1)?;
-            if holds(&cap, &points[j]) {
-                continue;
-            }
-            cap = two(&points[i], &points[j]);
-            for k in 0..j {
-                work.charge(1)?;
-                if !holds(&cap, &points[k]) {
-                    cap = three(&points[i], &points[j], &points[k]);
-                }
-            }
+        if !holds(&cap, &points[i]) {
+            cap = cap_on_one(&points[..i], &points[i], work)?;
         }
     }
-    if cap.1.is_nan() || cap.1 <= 0.0 || points.iter().any(|p| !holds(&cap, p)) {
-        return Ok(BoundingCap::Extent);
+    Ok(cap)
+}
+
+/// The smallest cap of `points` that has `a` on its edge.
+#[allow(clippy::indexing_slicing, reason = "Each index is below the number of the points.")]
+fn cap_on_one(points: &[[f64; 3]], a: &[f64; 3], work: &mut GeometryWork) -> Result<UnitCap, GeometryRefusal> {
+    let mut cap = (*a, 1.0);
+    for j in 0..points.len() {
+        work.charge(1)?;
+        if !holds(&cap, &points[j]) {
+            cap = cap_on_two(&points[..j], a, &points[j], work)?;
+        }
     }
-    let angle = points
+    Ok(cap)
+}
+
+/// The smallest cap of `points` that has `a` and `b` on its edge.
+fn cap_on_two(points: &[[f64; 3]], a: &[f64; 3], b: &[f64; 3], work: &mut GeometryWork) -> Result<UnitCap, GeometryRefusal> {
+    let mut cap = cap_through_two(a, b);
+    for point in points {
+        work.charge(1)?;
+        if !holds(&cap, point) {
+            cap = cap_through_three(a, b, point);
+        }
+    }
+    Ok(cap)
+}
+
+/// Whether no cap smaller than a hemisphere holds the points.
+fn is_beyond(cap: &UnitCap, points: &[[f64; 3]]) -> bool {
+    step::is_unbounded(cap.1) || points.iter().any(|p| !holds(cap, p))
+}
+
+fn widest_angle(centre: &[f64; 3], points: &[[f64; 3]]) -> f64 {
+    points
         .iter()
         .map(|p| {
-            let c = cross(p, &cap.0);
-            libm::atan2(dot(&c, &c).sqrt(), dot(p, &cap.0))
+            let c = cross(p, centre);
+            libm::atan2(dot(&c, &c).sqrt(), dot(p, centre))
         })
-        .fold(0.0, f64::max);
-    let centre = match sphere {
-        Some(_) => [
-            libm::atan2(cap.0[1], cap.0[0]).to_degrees(),
-            libm::atan2(cap.0[2], libm::hypot(cap.0[0], cap.0[1])).to_degrees(),
-        ],
-        None => crate::arcs::position(cap.0),
-    };
-    if angle >= std::f64::consts::FRAC_PI_2 * 0.99 {
-        return Ok(BoundingCap::Extent);
+        .fold(0.0, f64::max)
+}
+
+fn cap_position(centre: [f64; 3], sphere: bool) -> Pos {
+    if sphere {
+        [
+            libm::atan2(centre[1], centre[0]).to_degrees(),
+            libm::atan2(centre[2], libm::hypot(centre[0], centre[1])).to_degrees(),
+        ]
+    } else {
+        crate::arcs::position(centre)
     }
-    if crate::predicates::is_area(value) {
-        let turned = if centre[0] > 0.0 { centre[0] - 180.0 } else { centre[0] + 180.0 };
-        let opposite = Geometry::new(Kind::Point, Coords::Point([turned, -centre[1]]), value.space.clone());
-        if crate::predicates::covered_by(&opposite, value, work)? {
-            return Ok(BoundingCap::Extent);
-        }
+}
+
+/// Whether the value is an area that has all that lies outside the cap around `centre`.
+fn holds_outside(value: &Geometry, centre: Pos, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+    if !crate::predicates::is_area(value) {
+        return Ok(false);
     }
-    let reach = sphere.unwrap_or(geodesy::SEMI_MAJOR_AXIS_METRES) * angle;
-    Ok(if reach > 0.0 {
-        BoundingCap::Cap {
-            centre,
-            radius_m: reach,
-        }
+    let opposite = Geometry::new(Kind::Point, Coords::Point([step::opposite_longitude(centre[0]), -centre[1]]), value.space.clone());
+    crate::predicates::covered_by(&opposite, value, work)
+}
+
+fn cap_of(centre: Pos, radius_m: f64) -> BoundingCap {
+    if step::has_radius(radius_m) {
+        BoundingCap::Cap { centre, radius_m }
     } else {
         BoundingCap::Degenerate
-    })
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,16 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/cell/src/lifecycle/desk/reads_step.rs"]
+mod reads_step;
+#[path = "../../../rust/crates/index/src/zone_map_step.rs"]
+mod zone_map_step;
+#[path = "../../../rust/crates/pg-codec/src/errors_step.rs"]
+mod errors_step;
+#[path = "../../../rust/crates/writer/src/parked_floor_step.rs"]
+mod parked_floor_step;
+#[path = "../../../rust/crates/adapter-api/src/typed/duty_step.rs"]
+mod duty_step;
+
+mod laws;
+
+fn main() {}

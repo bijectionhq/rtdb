@@ -16,6 +16,10 @@ use crate::{
     total_rule::{self, Carry},
 };
 
+#[path = "total_basis_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod total_basis_step;
+
 pub struct TotalBasis<'a> {
     predicate: &'a Predicate,
     /// The places that the memberships of the predicate resolve to, where it has one.
@@ -44,7 +48,7 @@ impl<'a> TotalBasis<'a> {
         };
         Some(Self {
             predicate, members, access, place_is_label: visibility == Some(PLACE), folds,
-            carry: total_rule::carry(folds, *keeps_erased, !group_by.is_empty() || !sums.is_empty()),
+            carry: total_rule::carry(folds, *keeps_erased, total_basis_step::is_measured(group_by.len(), sums.len())),
             valid, live_at,
         })
     }
@@ -59,7 +63,7 @@ impl<'a> TotalBasis<'a> {
         let followed = footprint.summary_section()?;
         let (name, ..) = section_keys(def, generation).find(|(.., section)| section == followed)?;
         let frame = footprint.total_time().map(|time| time.frame);
-        let live_at = frame.map_or(witness.cut().system_time, |frame| frame.live_at);
+        let live_at = Timestamp(total_basis_step::clock_of(frame.map(|frame| frame.live_at.0), witness.cut().system_time.0));
         Self::new(&def.index(name)?.kind, predicate, None, frame, live_at, access, visibility)
     }
 
@@ -79,7 +83,7 @@ impl<'a> TotalBasis<'a> {
 
     /// Whether the total counts a stored row that the reader may see.
     pub(crate) fn counts(&self, row: &Row) -> bool {
-        self.window().width() > 0 && self.predicate.admits_place(&row.place) && self.valid.admits(&row.valid)
+        total_basis_step::is_open(self.window().width()) && self.predicate.admits_place(&row.place) && self.valid.admits(&row.valid)
             && total_rule::counts(self.folds, row.expires, self.live_at.0) && self.reaches(&row.place)
     }
 }

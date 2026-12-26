@@ -1,0 +1,854 @@
+{
+  "summary": "Pure disposal evidence, ledger ancestry, trace delivery, list sharing, unit evidence and database routing decisions.",
+  "caller_sources": [
+    "rust/crates/reclaim/src/disposal.rs",
+    "rust/crates/cell/src/lifecycle/ledger_loss.rs",
+    "rust/crates/host/src/tracing.rs",
+    "rust/crates/query-operators/src/list_collection.rs",
+    "rust/crates/value/src/unit_evidence.rs",
+    "rust/crates/adapter-server/src/protocol/database.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::database_step::id_width": "rust/crates/adapter-server/src/protocol/database_step.rs",
+    "proof::database_step::same_bytes": "rust/crates/adapter-server/src/protocol/database_step.rs",
+    "proof::database_step::matches_bound": "rust/crates/adapter-server/src/protocol/database_step.rs",
+    "proof::database_step::wire_id": "rust/crates/adapter-server/src/protocol/database_step.rs",
+    "proof::database_step::redirect": "rust/crates/adapter-server/src/protocol/database_step.rs",
+    "proof::database_step::admission": "rust/crates/adapter-server/src/protocol/database_step.rs",
+    "proof::database_step::rebound_scope": "rust/crates/adapter-server/src/protocol/database_step.rs",
+    "proof::database_step::ended_scope": "rust/crates/adapter-server/src/protocol/database_step.rs",
+    "proof::ledger_loss_step::search_ancestors": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+    "proof::ledger_loss_step::stop_at_ledger": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+    "proof::ledger_loss_step::needs_replay_root": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+    "proof::ledger_loss_step::missing_depth": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+    "proof::ledger_loss_step::replay_depth": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+    "proof::ledger_loss_step::parent_budget": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+    "proof::ledger_loss_step::expand_chain": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+    "proof::ledger_loss_step::other_ledger": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+    "proof::tracing_step::add_bytes": "rust/crates/host/src/tracing_step.rs",
+    "proof::tracing_step::settings_bytes": "rust/crates/host/src/tracing_step.rs",
+    "proof::tracing_step::batch_bytes": "rust/crates/host/src/tracing_step.rs",
+    "proof::tracing_step::reservation": "rust/crates/host/src/tracing_step.rs",
+    "proof::tracing_step::batch_has_room": "rust/crates/host/src/tracing_step.rs",
+    "proof::tracing_step::reported_rejections": "rust/crates/host/src/tracing_step.rs",
+    "proof::tracing_step::rejected_count": "rust/crates/host/src/tracing_step.rs",
+    "proof::tracing_step::delivery_counts": "rust/crates/host/src/tracing_step.rs",
+    "proof::tracing_step::warning_only": "rust/crates/host/src/tracing_step.rs",
+    "proof::list_collection_step::add_charge": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::field_charge": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::span_charge": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::list_charge": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::span_fits": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::view_layout": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::whole_array": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::requires_compaction": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::backing_bytes": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::share_source": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::share_child": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::list_collection_step::nullable": "rust/crates/query-operators/src/list_collection_step.rs",
+    "proof::disposal_step::initial_readers": "rust/crates/reclaim/src/disposal_step.rs",
+    "proof::disposal_step::initial_later_holds": "rust/crates/reclaim/src/disposal_step.rs",
+    "proof::disposal_step::initial_incident": "rust/crates/reclaim/src/disposal_step.rs",
+    "proof::disposal_step::initial_holds": "rust/crates/reclaim/src/disposal_step.rs",
+    "proof::disposal_step::initial_range": "rust/crates/reclaim/src/disposal_step.rs",
+    "proof::disposal_step::unknown_evidence": "rust/crates/reclaim/src/disposal_step.rs",
+    "proof::disposal_step::bind_observation": "rust/crates/reclaim/src/disposal_step.rs",
+    "proof::disposal_step::bind_read": "rust/crates/reclaim/src/disposal_step.rs",
+    "proof::unit_evidence::unit_evidence_step::clean_file": "rust/crates/value/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::damaged_file": "rust/crates/value/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::completed_read": "rust/crates/value/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::pending": "rust/crates/value/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::answered": "rust/crates/value/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::settles_search": "rust/crates/value/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::blocks_writes": "rust/crates/value/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::rows_read": "rust/crates/value/src/unit_evidence_step.rs",
+    "proof::unit_evidence::evidence": "rust/crates/value/src/unit_evidence.rs",
+    "proof::unit_evidence::holds_writes": "rust/crates/value/src/unit_evidence.rs",
+    "proof::unit_evidence::of_rows": "rust/crates/value/src/unit_evidence.rs",
+    "proof::unit_evidence::settles": "rust/crates/value/src/unit_evidence.rs",
+    "proof::laws::an_unobserved_range_cannot_excuse_a_drop": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::laws::the_bound_ledger_is_excluded_from_the_inherited_search": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::laws::a_parent_read_consumes_exactly_one_fork": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::laws::a_report_never_double_counts_a_span": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::laws::a_shareable_child_never_needs_compaction": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::laws::a_list_charge_covers_its_view": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::laws::only_a_pending_read_both_blocks_and_fails_to_settle": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::laws::completed_damage_never_requests_another_read": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::laws::a_wrong_width_request_is_redirected_to_the_bound_database": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::laws::a_redirected_request_is_admitted_when_reissued": "verification/verus/w25_c13_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c13_ledger_loss_search_ancestors": {
+      "defect": "Reads birth records despite a local refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "find": "    !found_local\n",
+          "replace": "    found_local\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "function": "search_ancestors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_ledger_loss_stop_at_ledger": {
+      "defect": "Skips the first inherited refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "find": "    found\n",
+          "replace": "    !found\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "function": "stop_at_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_ledger_loss_needs_replay_root": {
+      "defect": "Looks for a replay base only for original databases.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "find": "    born_of\n",
+          "replace": "    !born_of\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "function": "needs_replay_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_ledger_loss_missing_depth": {
+      "defect": "Gives a missing root a parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "find": "    match damage { Some(error) => Err(error), None => Ok(0) }\n",
+          "replace": "    match damage { Some(error) => Err(error), None => Ok(1) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "function": "missing_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_ledger_loss_replay_depth": {
+      "defect": "Ignores a damaged base when no older root remains.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "find": "    match root {\n        Some(depth) => depth,\n        None => missing_depth(damage),\n    }\n",
+          "replace": "    match root {\n        Some(depth) => depth,\n        None => Ok(0),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "function": "replay_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_ledger_loss_parent_budget": {
+      "defect": "Follows a parent without consuming a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "find": "    if remaining == 0 { None } else { Some(remaining - 1) }\n",
+          "replace": "    if remaining == 0 { None } else { Some(remaining) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "function": "parent_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_ledger_loss_expand_chain": {
+      "defect": "Skips the chain for a single ancestor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "find": "    ancestors != 0\n",
+          "replace": "    ancestors > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "function": "expand_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_ledger_loss_other_ledger": {
+      "defect": "Keeps only the ledger already read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "find": "    ledger != owner\n",
+          "replace": "    ledger == owner\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
+          "function": "other_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_tracing_add_bytes": {
+      "defect": "Drops the second allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "find": "    if left > usize::MAX - right { None } else { Some(left + right) }\n",
+          "replace": "    if left > usize::MAX - right { None } else { Some(left) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "function": "add_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_tracing_settings_bytes": {
+      "defect": "Omits the expansion of the settings.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "find": "    if length > usize::MAX / 8 { None } else { Some(length * 8) }\n",
+          "replace": "    if length > usize::MAX / 8 { None } else { Some(length) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "function": "settings_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_tracing_batch_bytes": {
+      "defect": "Omits the fixed export buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "find": "    if size > usize::MAX / MAX_BATCH_SPANS { return None; }\n    add_bytes(65_536, MAX_BATCH_SPANS * size)\n",
+          "replace": "    if size > usize::MAX / MAX_BATCH_SPANS { return None; }\n    add_bytes(0, MAX_BATCH_SPANS * size)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "function": "batch_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_tracing_reservation": {
+      "defect": "Forgets the batch reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "find": "    let Some(length) = add_bytes(endpoint, service) else { return None };\n    let Some(settings) = settings_bytes(length) else { return None };\n    let Some(batch) = batch_bytes(size) else { return None };\n    add_bytes(settings, batch)\n",
+          "replace": "    let Some(length) = add_bytes(endpoint, service) else { return None };\n    let Some(settings) = settings_bytes(length) else { return None };\n    let Some(batch) = batch_bytes(size) else { return None };\n    add_bytes(settings, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "function": "reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_tracing_batch_has_room": {
+      "defect": "Accepts another record at capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "find": "    count < MAX_BATCH_SPANS\n",
+          "replace": "    count <= MAX_BATCH_SPANS\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "function": "batch_has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_tracing_reported_rejections": {
+      "defect": "Invents a rejection for a nonpositive count.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "find": "    if count > 0 { count as u64 } else { 0 }\n",
+          "replace": "    if count > 0 { count as u64 } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "function": "reported_rejections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_tracing_rejected_count": {
+      "defect": "Loses oversized rejection reports.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "find": "    if reported > sent { sent } else { reported }\n",
+          "replace": "    if reported > sent { 0 } else { reported }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "function": "rejected_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_tracing_delivery_counts": {
+      "defect": "Omits failures from the delivery counters.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "find": "    let rejected = rejected_count(sent, reported);\n    (sent - rejected, rejected)\n",
+          "replace": "    let rejected = rejected_count(sent, reported);\n    (sent - rejected, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "function": "delivery_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_tracing_warning_only": {
+      "defect": "Warns only for an empty message.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "find": "    rejected == 0 && message_len != 0\n",
+          "replace": "    rejected == 0 && message_len == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/tracing_step.rs",
+          "function": "warning_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_add_charge": {
+      "defect": "Drops the extra reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    if extra > usize::MAX - base { None } else { Some(base + extra) }\n",
+          "replace": "    if extra > usize::MAX - base { None } else { Some(base) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "add_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_field_charge": {
+      "defect": "Charges the unexpanded field size.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    if size > usize::MAX / 8 { None } else { Some(size * 8) }\n",
+          "replace": "    if size > usize::MAX / 8 { None } else { Some(size) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "field_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_span_charge": {
+      "defect": "Shortens the view reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    match field_charge(size) {\n        Some(bytes) => add_charge(bytes, 512),\n        None => None,\n    }\n",
+          "replace": "    match field_charge(size) {\n        Some(bytes) => add_charge(bytes, 511),\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "span_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_list_charge": {
+      "defect": "Omits the fixed list allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    if rows > usize::MAX / 32 { return None; }\n    let Some(field) = field_charge(field_size) else { return None };\n    let Some(total) = add_charge(rows * 32, field) else { return None };\n    add_charge(total, 4096)\n",
+          "replace": "    if rows > usize::MAX / 32 { return None; }\n    let Some(field) = field_charge(field_size) else { return None };\n    let Some(total) = add_charge(rows * 32, field) else { return None };\n    add_charge(total, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "list_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_span_fits": {
+      "defect": "Refuses a span through the last row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    end <= length && same_type\n",
+          "replace": "    end < length && same_type\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "span_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_view_layout": {
+      "defect": "Allows a null layout to be retained.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    interleaves && !null_type\n",
+          "replace": "    interleaves || !null_type\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "view_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_whole_array": {
+      "defect": "Retains a whole array for a partial view.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    rows == length\n",
+          "replace": "    rows != length\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "whole_array",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_requires_compaction": {
+      "defect": "Retains one scalar null slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    scalar && nulls != 0\n",
+          "replace": "    scalar && nulls > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "requires_compaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_backing_bytes": {
+      "defect": "Uses the lesser estimate for backing.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    if buffers > charged { buffers } else { charged }\n",
+          "replace": "    if buffers > charged { charged } else { buffers }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "backing_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_share_source": {
+      "defect": "Shares a source of the wrong length.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    length == rows && has_backing\n",
+          "replace": "    length == rows || has_backing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "share_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_share_child": {
+      "defect": "Shares a child with a null slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": " fn share_child(scalar: bool, null_type: bool, nulls: usize) -> bool {\n    scalar && !null_type && nulls == 0\n}",
+          "replace": " fn share_child(scalar: bool, null_type: bool, nulls: usize) -> bool {\n    scalar && !null_type && nulls <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "share_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_list_collection_nullable": {
+      "defect": "Loses declared nullability when every list is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "find": "    declared || nulls != 0\n",
+          "replace": "    declared && nulls != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/list_collection_step.rs",
+          "function": "nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_disposal_initial_readers": {
+      "defect": "Treats an unread family register as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "    FamilyReaders::Unknown\n",
+          "replace": "    FamilyReaders::Nobody\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "function": "initial_readers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_disposal_initial_later_holds": {
+      "defect": "Rules out a hold acknowledged after the order.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "    LaterHolds::Possible\n",
+          "replace": "    LaterHolds::ClosedBeforeOrder\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "function": "initial_later_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_disposal_initial_incident": {
+      "defect": "Claims a durable incident without reading one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "    false\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "function": "initial_incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_disposal_initial_holds": {
+      "defect": "Closes the masking mark without evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "    (false, initial_later_holds())\n",
+          "replace": "    (true, initial_later_holds())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "function": "initial_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_disposal_initial_range": {
+      "defect": "Credits the unread range as accounted for.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "    (initial_incident(), initial_readers(), false)\n",
+          "replace": "    (initial_incident(), initial_readers(), true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "function": "initial_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_disposal_unknown_evidence": {
+      "defect": "Assumes a branch ended before its drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "    (initial_holds(), initial_range())\n",
+          "replace": "    ((false, LaterHolds::BranchEndedFirst), initial_range())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "function": "unknown_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_disposal_bind_observation": {
+      "defect": "Binds every observation to the nil database.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "    let binding = (database, observation);",
+          "replace": "    let binding = (0, observation);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "function": "bind_observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_disposal_bind_read": {
+      "defect": "Discards the requested database after a successful read.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "    match read {\n        Ok(observation) => Ok(bind_observation(database, observation)),\n        Err(error) => Err(error),\n    }\n",
+          "replace": "    match read {\n        Ok(observation) => Ok(bind_observation(0, observation)),\n        Err(error) => Err(error),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "function": "bind_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_unit_evidence_clean_file": {
+      "defect": "Sets a clean file aside.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "find": "    Evidence::Judged\n",
+          "replace": "    Evidence::Aside\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "function": "clean_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_unit_evidence_damaged_file": {
+      "defect": "Retries permanent damage.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "find": "    Evidence::Aside\n",
+          "replace": "    Evidence::Again\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "function": "damaged_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_unit_evidence_completed_read": {
+      "defect": "Reverses the outcome of a complete read.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "find": "    if damaged { damaged_file() } else { clean_file() }\n",
+          "replace": "    if damaged { clean_file() } else { damaged_file() }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "function": "completed_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_unit_evidence_pending": {
+      "defect": "Confuses damage and an unanswered read.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "find": "    matches!(evidence, Evidence::Again)\n",
+          "replace": "    matches!(evidence, Evidence::Aside)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_unit_evidence_answered": {
+      "defect": "Uses a pending read as a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "find": "    if pending(evidence) { None } else { Some(decision) }\n",
+          "replace": "    if pending(evidence) { Some(decision) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_unit_evidence_settles_search": {
+      "defect": "Treats an unanswered search as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "find": "    matches!(answer, Some(true))\n",
+          "replace": "    !matches!(answer, Some(false))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "function": "settles_search",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_unit_evidence_blocks_writes": {
+      "defect": "Releases writes on a pending read.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "find": "    !matches!(answer, Some(false))\n",
+          "replace": "    matches!(answer, Some(true))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "function": "blocks_writes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c13_unit_evidence_rows_read": {
+      "defect": "Judges a completed file with damage.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "find": "    completed_read(damage.is_some())",
+          "replace": "    completed_read(damage.is_none())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "function": "rows_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

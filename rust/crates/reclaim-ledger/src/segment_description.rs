@@ -15,6 +15,12 @@ use rtdb_unit_store::unit_store::UnitStore;
 
 use crate::seal_archive::Archive;
 
+#[path = "segment_description_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod segment_description_step;
+
+use segment_description_step::{Archived, Recall, Told};
+
 /// The archive of one domain, and the operator's records of keeper stores that no longer exist.
 #[derive(Clone, Copy)]
 pub struct SegmentDescriptions<'a> {
@@ -23,34 +29,46 @@ pub struct SegmentDescriptions<'a> {
     pub destroyed: &'a dyn DestroyedStores,
 }
 
+/// What one pass has proved of the segments that no keeper describes, by [`segment_description_step::proof_key`].
+struct Pass<'a> {
+    descriptions: SegmentDescriptions<'a>,
+    log: &'a DatabaseLog,
+    proofs: Mutex<BTreeMap<(u128, u64), UnheldSegment>>,
+}
+
+impl Pass<'_> {
+    fn remembered(&self, key: (u128, u64)) -> ReadResult<Option<UnheldSegment>> {
+        Ok(self.proofs.lock().map_err(|_| Refusal::Corrupted)?.get(&key).cloned())
+    }
+
+    fn remember(&self, key: (u128, u64), proof: &UnheldSegment) -> ReadResult<()> {
+        self.proofs.lock().map_err(|_| Refusal::Corrupted)?.insert(key, proof.clone());
+        Ok(())
+    }
+}
+
+impl UnheldSource for Pass<'_> {
+    fn lookup<'a>(&'a self, id: SegmentId, base: Lsn, end: Lsn) -> BoxFuture<'a, ReadResult<Option<UnheldSegment>>> {
+        Box::pin(async move {
+            let key = segment_description_step::proof_key(id.0, end.0);
+            let cached = self.remembered(key)?;
+            let held = cached.as_ref().map(|proof| proof.segment().genesis.base.0);
+            match segment_description_step::recall(held, base.0) {
+                Recall::Contradicted => return Err(Refusal::Corrupted),
+                Recall::Proven => return Ok(cached),
+                Recall::Unknown => {}
+            }
+            let proof = self.descriptions.unheld(self.log, id, base, end).await?;
+            if let Some(unheld) = &proof { self.remember(key, unheld)?; }
+            Ok(proof)
+        })
+    }
+}
+
 impl SegmentDescriptions<'_> {
     /// One reclamation pass can cross the same missing predecessor for a checkpoint,
     /// an older drop and the covered keys. Only complete proofs survive each lookup.
     pub fn source<'a>(&'a self, log: &'a DatabaseLog) -> impl UnheldSource + 'a {
-        struct Pass<'a> {
-            descriptions: SegmentDescriptions<'a>,
-            log: &'a DatabaseLog,
-            proofs: Mutex<BTreeMap<(u128, u64), UnheldSegment>>,
-        }
-
-        impl UnheldSource for Pass<'_> {
-            fn lookup<'a>(&'a self, id: SegmentId, base: Lsn, end: Lsn) -> BoxFuture<'a, ReadResult<Option<UnheldSegment>>> {
-                Box::pin(async move {
-                    let key = (id.0, end.0);
-                    let cached = self.proofs.lock().map_err(|_| Refusal::Corrupted)?.get(&key).cloned();
-                    if let Some(proof) = cached {
-                        if proof.segment().genesis.base != base { return Err(Refusal::Corrupted); }
-                        return Ok(Some(proof));
-                    }
-                    let proof = self.descriptions.unheld(self.log, id, base, end).await?;
-                    if let Some(unheld) = &proof {
-                        self.proofs.lock().map_err(|_| Refusal::Corrupted)?.insert(key, unheld.clone());
-                    }
-                    Ok(proof)
-                })
-            }
-        }
-
         Pass { descriptions: *self, log, proofs: Mutex::new(BTreeMap::new()) }
     }
 
@@ -95,14 +113,10 @@ impl SegmentDescriptions<'_> {
         &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn, described: ReadResult<Option<SegmentRef>>,
         source: &dyn UnheldSource,
     ) -> ReadResult<Option<SegmentRef>> {
-        if !matches!(&described, Ok(None) | Err(Refusal::Unreachable | Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed)) {
-            return described;
-        }
-        match self.archived(log, id, base, end, source).await? {
-            Some(SegmentRetirementProbe::Undropped { segment, .. } | SegmentRetirementProbe::Tombstoned { opened: Some(segment) }) =>
-                Ok(Some(segment)),
-            _ => described,
-        }
+        if !segment_description_step::asks_archive(told_of(&described)) { return described; }
+        let archived = self.archived(log, id, base, end, source).await?;
+        let segment = archived.map(archived_segment).and_then(segment_description_step::segment_of);
+        segment_description_step::or_keepers(segment, described)
     }
 
     async fn or_archived(
@@ -122,7 +136,8 @@ impl SegmentDescriptions<'_> {
         &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn, source: &dyn UnheldSource,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
         let Some(unheld) = source.lookup(id, base, end).await? else { return Ok(None) };
-        if unheld.segment().id != id || unheld.segment().genesis.base != base { return Err(Refusal::Corrupted); }
+        let found = unheld.segment();
+        if !segment_description_step::is_asked((found.id.0, found.genesis.base.0), (id.0, base.0)) { return Err(Refusal::Corrupted); }
         log.probe_unheld_retirement(&unheld).await.map(Some)
     }
 
@@ -139,5 +154,28 @@ impl SegmentDescriptions<'_> {
         if frame.witness.genesis.id() != id { return Ok(None); }
         if frame.witness.genesis.base != base { return Err(Refusal::Corrupted); }
         log.probe_stored_nowhere(id, end, frame.witness.genesis, self.destroyed).await
+    }
+}
+
+fn told_of(described: &ReadResult<Option<SegmentRef>>) -> Told {
+    match described {
+        Ok(segment) => segment_description_step::told(segment.is_some()),
+        Err(refusal) => told_by(refusal),
+    }
+}
+
+fn told_by(refusal: &Refusal) -> Told {
+    match refusal {
+        Refusal::Unreachable => Told::Unreachable,
+        Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed => Told::Gone,
+        _ => Told::Refused,
+    }
+}
+
+fn archived_segment(probe: SegmentRetirementProbe) -> Archived<SegmentRef> {
+    match probe {
+        SegmentRetirementProbe::Undropped { segment, .. } => Archived::Undropped(segment),
+        SegmentRetirementProbe::Tombstoned { opened } => Archived::Tombstoned(opened),
+        SegmentRetirementProbe::Unresolved { .. } => Archived::Unresolved,
     }
 }

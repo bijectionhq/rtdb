@@ -7,6 +7,10 @@
 //! [`NodeProbe`] rolls it for the other nodes of the pool, at most once a minute ([`pace`]). A roll that fails changes
 //! nothing but the probe log and what this object remembers, so the node serves on.
 
+#[path = "probe_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod probe_step;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -58,27 +62,22 @@ impl ProbeLog {
             None => match self.heads.birth(db, Birth::empty(db.db, Bytes::from_static(PROBE_ROOT))).await {
                 Ok(head) => head,
                 // Another roll can have won the birth, or this one landed without an answer.
-                Err(error) => self.reads.head(db).await.map_err(crate::log_error)?
-                    .ok_or_else(|| crate::write_error(error))?,
+                Err(error) => probe_step::after_birth(self.reads.head(db).await.map_err(crate::log_error)?, error)
+                    .map_err(crate::write_error)?,
             },
         };
-        let empty = Next::Hot { checkpoint: None, last_allowed: Some(Lsn(0)) };
+        let empty = Next::Hot { checkpoint: None, last_allowed: probe_step::empty_end().map(Lsn) };
         let sealed = self.heads.seal(SealEnvelope::new(db, head.version, empty)).await.map_err(crate::write_error)?;
         let (installed, writer) = sealed.into_parts();
-        let named = installed.value.segment().map(|segment| segment.id);
-        match writer {
-            Some(writer) if named == Some(writer.segment().id) => Ok(writer.segment().id),
-            _ => Err(Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The probe log's new segment has no writer")),
-        }
+        let named = installed.value.segment().map(|segment| segment.id.0);
+        let written = writer.as_ref().map(|owner| owner.segment().id.0);
+        probe_step::installed(named, written).map(SegmentId)
+            .ok_or_else(|| no_word("The probe log's new segment has no writer"))
     }
 }
 
 /// The last roll, and whether it is known that its segment was taken.
-#[derive(Clone, Copy)]
-struct Rolled {
-    began: HeldSince,
-    took: bool,
-}
+type Rolled = (HeldSince, bool);
 
 /// Monitor Object: what this node answers when another one of its pool asks whether the keepers take a new segment.
 pub struct NodeProbe {
@@ -101,18 +100,19 @@ impl NodeProbe {
         // One question at a time rolls, and those that waited get its answer.
         let _turn = self.turn.lock().await;
         let last = *self.last.lock();
-        let seen = last.map(|last| LastRoll {
-            age: u64::try_from(last.began.elapsed(self.clock.as_ref()).as_millis()).unwrap_or(u64::MAX), took: last.took,
+        let seen = last.map(|(began, took)| LastRoll {
+            age: probe_step::millis(began.elapsed(self.clock.as_ref()).as_millis()), took,
         });
-        match (reply(self.served.works(), seen), last) {
-            (Reply::Refuse, _) => return Err(no_word("The asked node's own served log does not work")),
-            (Reply::Repeat { took: true }, Some(last)) => return Ok(last.began.elapsed(self.clock.as_ref())),
-            (Reply::Repeat { .. }, _) => return Err(no_word("The last probe of the keepers failed")),
-            (Reply::Roll, _) => {}
+        match reply(self.served.works(), seen) {
+            Reply::Refuse => return Err(no_word("The asked node's own served log does not work")),
+            Reply::Repeat { took } => return probe_step::repeat(took, last)
+                .map(|(began, _)| began.elapsed(self.clock.as_ref()))
+                .ok_or_else(|| no_word("The last probe of the keepers failed")),
+            Reply::Roll => {}
         }
         let began = HeldSince::now(self.clock.as_ref());
         // Noted before the roll, so one whose question is cut off counts as failed and is not tried again at once.
-        *self.last.lock() = Some(Rolled { began, took: false });
+        *self.last.lock() = Some(probe_step::started(began));
         let rolled = match tokio::time::timeout(ROLL_WITHIN, self.log.roll()).await {
             Ok(rolled) => rolled,
             Err(_) => Err(no_word("The probe of the keepers took too long")),
@@ -121,7 +121,7 @@ impl NodeProbe {
             tracing::warn!(code = %error.code.name, "The keepers did not take a segment of this node's probe log");
             return Err(error);
         }
-        *self.last.lock() = Some(Rolled { began, took: true });
+        *self.last.lock() = Some(probe_step::confirmed(began));
         Ok(began.elapsed(self.clock.as_ref()))
     }
 }

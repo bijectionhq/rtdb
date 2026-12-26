@@ -1,3 +1,9 @@
+#[allow(clippy::indexing_slicing, reason = "The loop invariant bounds every byte index.")]
+#[path = "fences_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fences_step;
+use fences_step as step;
+
 use rtdb_adapter_api::{status::invalid_request_status, typed::fences};
 use rtdb_cell_records::fences::{FenceLineageProposal, FenceLineageSwap};
 use rtdb_typed::fence::{FenceActor, FenceLineageName, FenceNamespace};
@@ -18,8 +24,11 @@ pub fn proposal(request: &proto::SwapFenceLineageRequest) -> Result<FenceLineage
 
 /// The request's lineage name. A missing or malformed name refuses before any register I/O.
 pub fn lineage_name(wire: &str) -> Result<FenceLineageName, Status> {
-    FenceLineageName::new(wire)
-        .ok_or_else(|| invalid_request_status("A fence lineage name is 1 to 64 bytes of [0-9A-Za-z._-]"))
+    let invalid = || invalid_request_status("A fence lineage name is 1 to 64 bytes of [0-9A-Za-z._-]");
+    if !step::valid_name(wire.as_bytes(), FenceLineageName::MAX_BYTES) {
+        return Err(invalid());
+    }
+    FenceLineageName::new(wire).ok_or_else(invalid)
 }
 
 /// The stable fence actor a forced swap names: the digest `rtdb_auth::Principal::fence_actor` derives, the same one the
@@ -64,6 +73,17 @@ pub fn reply(actor: FenceActor, namespace: FenceNamespace, swap: FenceLineageSwa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wire_lineages_match_the_typed_alphabet_and_length_bounds() {
+        for byte in 0..=127u8 {
+            let name = char::from(byte).to_string();
+            assert_eq!(step::valid_name(name.as_bytes(), 64), FenceLineageName::new(&name).is_some());
+        }
+        assert!(lineage_name(&"a".repeat(64)).is_ok());
+        assert!(lineage_name(&"a".repeat(65)).is_err());
+        assert!(lineage_name("é").is_err());
+    }
 
     #[test]
     fn a_force_swap_requires_an_explicit_operator_actor_and_lineage_name() {

@@ -1,5 +1,9 @@
 //! Tells an operator how large the sections of a root are, and which of them to act on long before no root can be stored.
 
+#[path = "root_size_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod root_size_step;
+
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{
@@ -32,13 +36,14 @@ impl RootSize {
     /// Tells of the root that `written` stored from `image` or refused, and gives it back.
     pub(super) fn told(&self, image: &BoundedCatalog, written: Result<(ObjectRef, BoundedCatalog)>) -> Result<(ObjectRef, BoundedCatalog)> {
         let sizes = image.section_sizes();
-        let refused = written.as_ref().err().filter(|error| error.code == ROOT_PAGE_UNREADABLE).map(|error| format!(
+        let error = written.as_ref().err().map(|error| (error.code == ROOT_PAGE_UNREADABLE, error));
+        let refused = root_size_step::unreadable(error).map(|error| format!(
             "{error}. No new root is stored. The database opens from its last root and its log, and it takes writes until its \
              unpublished rows fill their limit."));
         let detail = refused.into_iter().chain(growing(&sizes))
             .chain(beyond_node(&sizes, image.follow_memory())).collect::<Vec<_>>().join(" ");
         self.sizes.set(sizes);
-        if !detail.is_empty() {
+        if root_size_step::raise_incident(detail.len()) {
             tracing::warn!(metric = ROOT_PAGE_LARGE_TOTAL, database = %self.database, %detail, "The root of a database is large");
             self.incidents.record(Incident::new(ROOT_PAGE_LARGE_TOTAL, ROOT_PAGE_UNREADABLE.name, detail).with_database(self.database.to_string()));
         }
@@ -50,7 +55,7 @@ impl RootSize {
 fn growing(sizes: &SectionSizes) -> impl Iterator<Item = String> {
     RootPage::ALL.into_iter().filter_map(move |page| {
         let bytes = sizes.on(page);
-        let (section, most) = sizes.largest_on(page).filter(|_| bytes > TOLD_FROM)?;
+        let (section, most) = root_size_step::page_notice(bytes, TOLD_FROM, sizes.largest_on(page))?;
         let part = match page {
             RootPage::Schema => format!("The schema pages of the root hold {bytes} bytes in total, which each node that opens the database keeps in memory"),
             RootPage::Statistics => format!("The statistics page of the root holds {bytes} bytes. Above {ROOT_PAGE_BYTES} no root is stored any more"),
@@ -63,19 +68,24 @@ fn growing(sizes: &SectionSizes) -> impl Iterator<Item = String> {
 /// The statement for a large root that the node has no room for. A small one passes in silence: it is a full node that
 /// refuses it then, and the next root asks again.
 fn beyond_node(sizes: &SectionSizes, has_room: bool) -> Option<String> {
-    let bytes = RootPage::ALL.into_iter().fold(0, |sum: usize, page| sum.saturating_add(sizes.on(page)));
-    (!has_room && bytes > TOLD_FROM).then(|| format!(
+    let [schema, statistics, registers] = RootPage::ALL.map(|page| sizes.on(page));
+    let bytes = root_size_step::root_bytes(schema, statistics, registers);
+    root_size_step::memory_notice(has_room, bytes, TOLD_FROM).then(|| format!(
         "The execution memory of the node has no room for the {bytes} bytes of the root. The database serves on. Once it is closed it \
          opens only on a node with room for them, so give the nodes more memory before the next restart."))
 }
 
+fn history_remedy(permanent_part: bool) -> &'static str {
+    if permanent_part { "Raise the history floor (RaiseFloor). A part of it stays for good." }
+    else { "Raise the history floor (RaiseFloor)." }
+}
+
 fn remedy(section: RootSection) -> &'static str {
     match section {
-        RootSection::RowAddresses | RootSection::OwnerCounters => "Raise the history floor (RaiseFloor).",
+        RootSection::RowAddresses | RootSection::OwnerCounters | RootSection::Erases => history_remedy(section == RootSection::Erases),
         RootSection::TextCounts => "Drop the text indexes of the tables whose rows change most. A raise of the history floor does not help.",
         RootSection::InstantSeries => "Erase units whose samples may go. Nothing else frees a sample, also not its removal or a raise of the history floor.",
         RootSection::Globals => "Nothing makes it smaller. Set globals less often.",
-        RootSection::Erases => "Raise the history floor (RaiseFloor). A part of it stays for good.",
         RootSection::Definitions | RootSection::Tables | RootSection::Statistics => "Drop tables that nobody needs.",
         RootSection::Retention => "Release pins, holds and forks that nobody needs.",
         RootSection::Other => "Nothing that an operator does makes it smaller. Report it to the developers of RTDB.",

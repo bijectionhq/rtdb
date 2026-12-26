@@ -7,6 +7,10 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod word;
+#[path = "last_word_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod last_word_step;
+use last_word_step as step;
 
 use std::collections::BTreeSet;
 
@@ -45,6 +49,22 @@ fn named(line: &MissingLine) -> Option<Uuid> {
     }
 }
 
+/// Whom the open lines `missing` wait for, now that `issuer` has ended.
+fn open_lines(missing: &BTreeSet<MissingLine>, issuer: DatabaseId) -> step::Open {
+    missing.iter().fold(step::nothing_open(), |open, line| {
+        let need = needs(line, issuer);
+        step::joined(open, step::Open {
+            issuer: need == Needs::Issuer, pass: need == Needs::Pass, elsewhere: need == Needs::Elsewhere,
+        })
+    })
+}
+
+/// The databases beside `issuer` that an open line names.
+fn relatives(missing: &BTreeSet<MissingLine>, issuer: Uuid) -> BTreeSet<Uuid> {
+    missing.iter().filter_map(|line| step::relative(issuer.as_u128(), named(line).map(|database| database.as_u128())))
+        .map(Uuid::from_u128).collect()
+}
+
 /// Ledger and progress records each have their own decoding error.
 fn record_repair(error: &Anomaly) -> Option<word::Repair> {
     word::repair(
@@ -69,6 +89,13 @@ fn way_out(position: u64, error: &Anomaly, repair: word::Repair) -> String {
     )
 }
 
+/// What a pass found of the ended issuer and its relatives, as [`Asked`] names it.
+struct Remains {
+    held: bool,
+    destroyed: bool,
+    read: bool,
+}
+
 impl Reclamation<'_> {
     /// Gives each erase of the ended `issuer` its last word where it has none, and answers whether one still waits, so that the
     /// ledger and the progress have to stay. `read` says that a relative can still read the ledger.
@@ -78,24 +105,13 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let records = ErasureRecords::new(store, self.storage.domain_name(), issuer, Some(marks));
         // A family without a birth record has lost the key that its records are sealed under, so they say nothing any more.
-        match rtdb_lineage::lineage_secrets::lineage_of(store, issuer).await {
-            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => return Ok(false),
-            founder => { founder?; }
-        }
-        let (mut owing, mut words) = (Vec::new(), Vec::new());
-        for &position in self.storage.active_erases(issuer).await?.listed.iter() {
-            match self.owing(&records, position).await {
-                Ok(owed) => owing.extend(owed),
-                Err(error) => words.push(self.set_aside(issuer, position, error)?),
-            }
-        }
+        let founder = rtdb_lineage::lineage_secrets::lineage_of(store, issuer).await;
+        let lost = founder.as_ref().is_err_and(|error| error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED);
+        if step::unless_absent(founder, lost)?.is_none() { return Ok(false); }
+        let (owing, mut words) = self.all_owing(&records, issuer).await?;
         if owing.is_empty() { return Ok(waits(&words)); }
         // Read once for all of them, after the last receipt that could be published was.
-        let held = match CollectionRecords::new(store).stored_ending(issuer).await? {
-            Some(ended) => CollectionRecords::new(store).loss_waits(&ended).await?,
-            None => true,
-        };
-        let gone = !held && self.nothing_left_to_read(issuer, log).await?;
+        let (held, gone) = self.remains(issuer, log).await?;
         for committed in &owing {
             words.push(match self.last_word(&records, issuer, committed, held, gone, read).await {
                 Ok(said) => said,
@@ -103,6 +119,29 @@ impl Reclamation<'_> {
             });
         }
         Ok(waits(&words))
+    }
+
+    /// Whether what `issuer` left is held, and whether all of it is gone.
+    async fn remains(&self, issuer: Uuid, log: Option<&DatabaseLog>) -> Result<(bool, bool)> {
+        let store = self.storage.store().as_ref();
+        let held = match CollectionRecords::new(store).stored_ending(issuer).await? {
+            Some(ended) => CollectionRecords::new(store).loss_waits(&ended).await?,
+            None => true,
+        };
+        let gone = !held && self.nothing_left_to_read(issuer, log).await?;
+        Ok((held, gone))
+    }
+
+    /// The erases of `issuer` that are owed a last word, and the wait of each one whose records cannot be read.
+    async fn all_owing(&self, records: &ErasureRecords<'_>, issuer: Uuid) -> Result<(Vec<CommittedErase>, Vec<Word>)> {
+        let (mut owing, mut words) = (Vec::new(), Vec::new());
+        for &position in self.storage.active_erases(issuer).await?.listed.iter() {
+            match self.owing(records, position).await {
+                Ok(owed) => owing.extend(owed),
+                Err(error) => words.push(self.set_aside(issuer, position, error)?),
+            }
+        }
+        Ok((owing, words))
     }
 
     /// The erase at `position` where it is committed and has no last word, once a receipt that could be published was.
@@ -130,27 +169,35 @@ impl Reclamation<'_> {
         let judged = records.debts(committed).await?;
         let missing = records.missing_lines(committed).await?;
         let ledger = CollectionRecords::new(self.storage.store().as_ref());
-        let others: BTreeSet<_> = missing.iter().filter_map(named).filter(|database| *database != issuer).collect();
+        let others = relatives(&missing, issuer);
         // A lost region that the family was imported from keeps its own copies until an operator states that its storage is
         // destroyed. The recovery line is no such doubt: it is about copies of keys, and what they opened is gone.
         let mut destroyed = word::issuer_destroyed(gone, missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. })));
         for database in others {
             destroyed = word::include_relative(destroyed, ledger.disposal_settled(database).await?.is_some());
         }
-        let open = |of: Needs| missing.iter().any(|line| needs(line, DatabaseId::from_uuid(issuer)) == of);
-        let erase_by = committed.entry().erase_by;
-        let said = word(Asked {
-            proved: false, held, destroyed, read, needs_issuer: open(Needs::Issuer), needs_pass: open(Needs::Pass), open_elsewhere: open(Needs::Elsewhere),
-            // With no witness nothing is late, and the next pass asks again.
-            late: word::past_deadline(self.witnessed_lower(issuer).await.map(|lower| lower.as_timestamp().0), erase_by.0),
-            given_up: records.receipt_given_up(committed).await?,
-        });
+        let said = self.judged(records, issuer, committed, &missing, Remains { held, destroyed, read }).await?;
         if said != Word::Unproven { return Ok(said); }
         Ok(match records.record_unproven(committed, missing, judged).await? {
             Some(GaveUp::GivenUp) => Word::Unproven,
             Some(GaveUp::OwedSince) => Word::Wait,
             Some(GaveUp::Published) | None => Word::Proved,
         })
+    }
+
+    /// The word on an erase whose open lines are `missing`.
+    async fn judged(
+        &self, records: &ErasureRecords<'_>, issuer: Uuid, committed: &CommittedErase, missing: &BTreeSet<MissingLine>, left: Remains,
+    ) -> Result<Word> {
+        let open = open_lines(missing, DatabaseId::from_uuid(issuer));
+        let erase_by = committed.entry().erase_by;
+        Ok(word(Asked {
+            proved: false, held: left.held, destroyed: left.destroyed, read: left.read,
+            needs_issuer: open.issuer, needs_pass: open.pass, open_elsewhere: open.elsewhere,
+            // With no witness nothing is late, and the next pass asks again.
+            late: word::past_deadline(self.witnessed_lower(issuer).await.map(|lower| lower.as_timestamp().0), erase_by.0),
+            given_up: records.receipt_given_up(committed).await?,
+        }))
     }
 
     /// Whether nothing of `issuer` can be read any more but the records of its erases: no object or claim is stored, and every key
@@ -175,18 +222,17 @@ impl Reclamation<'_> {
         &self, database: Uuid, log: Option<&DatabaseLog>,
     ) -> Result<Option<(u64, rtdb_log::WitnessedDeadline)>> {
         let Some(log) = log else { return Ok(None) };
-        let head = match log.head().await {
-            Ok(head) => head,
-            Err(logkeeper_contract::Refusal::NotFound) => return Ok(None),
-            Err(error) => return Err(rtdb_log::log_error(error)),
-        };
+        let read = log.head().await;
+        let absent = matches!(&read, Err(logkeeper_contract::Refusal::NotFound));
+        let Some(head) = step::unless_absent(read, absent).map_err(rtdb_log::log_error)? else { return Ok(None) };
         let lost = rtdb_log::lost_end::LostEnd::checked(database, &head.value)?;
         let lost = self.read_loss(database, log.surviving(&head, lost).await)?;
         if !self.retire_lost_log(log, lost).await? { return Ok(None); }
-        Ok(match CollectionRecords::new(self.storage.store().as_ref()).lost_log(log, &head).await? {
-            LostLog::Settled(deadline) => Some((lost.end(), deadline)),
+        let deadline = match CollectionRecords::new(self.storage.store().as_ref()).lost_log(log, &head).await? {
+            LostLog::Settled(deadline) => Some(deadline),
             LostLog::Unnamed | LostLog::Held => None,
-        })
+        };
+        Ok(step::settled_end(lost.end(), deadline))
     }
 }
 
@@ -277,6 +323,16 @@ mod tests {
         for code in [rtdb_blob::error::REMOTE, rtdb_blob::error::KEY_HOME_BUSY, rtdb_blob::error::MISSING_OBJECT] {
             assert!(record_repair(&Anomaly::from_code(code.clone(), "read")).is_none(), "the next pass can read it: {code:?}");
         }
+    }
+
+    #[test]
+    fn open_lines_join_whom_each_waits_for_and_name_the_relatives_alone() {
+        let none = open_lines(&BTreeSet::from([MissingLine::Log { database: ISSUER }]), ISSUER);
+        assert!(!none.issuer && !none.pass && !none.elsewhere);
+        let lines = BTreeSet::from([MissingLine::Files { database: ISSUER }, MissingLine::Audit, MissingLine::Search { database: FORK }]);
+        let open = open_lines(&lines, ISSUER);
+        assert!(open.issuer && open.pass && open.elsewhere);
+        assert_eq!(relatives(&lines, ISSUER.uuid()), BTreeSet::from([FORK.uuid()]));
     }
 
     #[test]

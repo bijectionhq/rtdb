@@ -3,6 +3,11 @@
 //! Collection and erasure passes need to inspect a parked (`Head::Cold`) database's retention floor
 //! and domain metadata without constructing a writer or calling back into [`crate::DatabaseOpener`].
 
+#[path = "parked_floor_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod parked_floor_step;
+use parked_floor_step as step;
+
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Versioned};
@@ -205,16 +210,18 @@ impl ParkedFloor {
         witnessed: rtdb_value::lapse::WitnessedLower,
     ) -> Result<RestorableFloor> {
         let (state, buffers) = self.committed(log, head).await?;
-        if log.move_control(head).await.map_err(log_error)?.is_some() {
-            return RestorableFloor::from_head(head).map_err(log_error);
-        }
+        let moving = log.move_control(head).await.map_err(log_error)?.is_some();
+        let witnessed = match step::floor(moving, witnessed) {
+            step::Floor::InForce => return RestorableFloor::from_head(head).map_err(log_error),
+            step::Floor::Project(lower) => step::projection_witness(lower),
+        };
         let fence = log.suspension_fence(head).await.map_err(log_error)?;
         let committed_head = state.transactions.head();
         let after = self.reaction_history_after(log, head, committed_head).await?;
         let snapshot = RetentionSnapshot { head: committed_head.clone(), buffers, stream: state.stream, end: state.head, fence };
         let (through, window) = (committed_head.cut().system_time, committed_head.meta.readable_window());
         let lane = snapshot.lane(snapshot.held_lane(after, through, window).await?).await?;
-        snapshot.project(through, window, Some(witnessed), lane).await
+        snapshot.project(through, window, witnessed, lane).await
     }
 
     /// The history window that the root of the checked cold `head` declares.
@@ -226,12 +233,7 @@ impl ParkedFloor {
     /// The state that the root of the checked cold `head` holds, and the pool that reads its files.
     async fn committed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<(Committed, Arc<BufferPool>)> {
         rtdb_log::checked_head(log, &head.value)?;
-        let image = match &head.value {
-            Head::Cold(..) => ColdImage::of_cold_head(&head.value).ok_or_else(rtdb_log::no_writer)?,
-            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => return Err(Anomaly::ended()),
-            Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
-            Head::Hot { .. } => return Err(rtdb_log::no_writer()),
-        };
+        let image = parked_image(&head.value)?;
         let root = image.opened()?;
         let db_id = log.database();
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
@@ -267,20 +269,29 @@ impl ParkedFloor {
         observed: &Versioned<Head>,
         head: &HeadState,
     ) -> Result<Option<Version>> {
-        if head.meta.placed() {
-            return Ok(None);
-        }
-        let Some(objects) = &self.row_deadline_store else {
+        let Some(objects) = step::deadline_source(head.meta.placed(), self.row_deadline_store.as_ref()) else {
             return Ok(None);
         };
-        let Some(slots) = log.retained_deadline_slots(observed).await.map_err(log_error)? else {
-            return Ok(None);
-        };
+        let retained = log.retained_deadline_slots(observed).await.map_err(log_error)?;
+        let Some((slots, fired)) = step::retained_roots(retained) else { return Ok(None); };
         let index = RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(head.snapshot().lineage_keys());
-        let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
-        index.reaction_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await
+        let (basis, floor) = step::history_versions(head.cut().basis.version(), head.meta.floor_version());
+        index.reaction_history_after(RowDeadlineRoots { slots, fired }, basis, floor).await
     }
+}
+
+fn parked_image(head: &Head) -> Result<ColdImage> {
+    let image = match head {
+        Head::Cold(..) => step::cold_image(ColdImage::of_cold_head(head)),
+        Head::End { cause, .. } => Err(step::end_refusal(matches!(cause, logkeeper_contract::EndCause::Split { .. }))),
+        Head::Hot { .. } => Err(step::Refusal::NoWriter),
+    };
+    image.map_err(|reason| match reason {
+        step::Refusal::NoWriter => rtdb_log::no_writer(),
+        step::Refusal::Ended => Anomaly::ended(),
+        step::Refusal::Gone => Anomaly::gone("The database has ended"),
+    })
 }
 
 #[cfg(test)]

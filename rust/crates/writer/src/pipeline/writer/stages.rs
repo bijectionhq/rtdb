@@ -1,6 +1,10 @@
 //! The writer queue pairs each staged decision with its waiting caller.
 //! Log confirmation binds that prefix to the interval released for Apply.
 
+#[path = "stages_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stages_step;
+
 pub(super) mod answer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod binding;
@@ -50,7 +54,7 @@ impl LoggedGroup {
     }
 
     pub(super) fn into_parts(self) -> (AppendAuthority, super::append::Accepted, Vec<Work>) {
-        (self.writer_epoch, self.accepted, self.waiters)
+        stages_step::logged(self.writer_epoch, self.accepted, self.waiters)
     }
 }
 
@@ -63,7 +67,10 @@ pub(in crate::pipeline) struct Published {
 }
 
 impl Published {
-    pub(super) fn new(released: Released, receipts: Vec<Receipt>) -> Self { Self { released, receipts } }
+    pub(super) fn new(released: Released, receipts: Vec<Receipt>) -> Self {
+        let (released, receipts) = stages_step::published(released, receipts);
+        Self { released, receipts }
+    }
 
     /// The answer of the one write a serial append carried: the only original receipt under `key` at `position`.
     pub(super) fn only(self, key: &RetryIdentity, position: Lsn) -> Option<Answer> {
@@ -124,32 +131,23 @@ impl BurstAnswers {
 }
 
 /// What a decision answers when it appends nothing.
-pub(in crate::pipeline) enum Unsent {
-    /// Already an answer: a stored receipt read with its evidence, or a decision whose prefix is acknowledged.
-    Current(Answer),
-    /// What the judge gave at its decision head: a refusal, a validation or a stored receipt it found.
-    Judged(Receipt),
-    /// A refusal opened with the evidence that its key is absent, or a validation, which records nothing and owes none.
-    /// It waits only for the version it was judged at.
-    Waiting(Receipt),
-}
+pub(in crate::pipeline) type Unsent = stages_step::Decision<Answer, Receipt>;
 
 impl Unsent {
     /// Whether this was judged at a cut of this database above the writer's acknowledged end. A stored receipt never waits,
     /// and neither does a cut of another database: it is refused at once.
     pub(super) fn awaits(&self, database: &WriterCore) -> bool {
-        match self {
-            Self::Judged(receipt) | Self::Waiting(receipt) if !receipt.replayed =>
-                AcknowledgedEnd::of(database).is_ok_and(|end| end.awaits(receipt.basis)),
-            Self::Current(_) | Self::Judged(_) | Self::Waiting(_) => false,
-        }
+        let Some(receipt) = stages_step::pending(self) else { return false; };
+        if !stages_step::check_prefix(receipt.replayed) { return false; }
+        let end = AcknowledgedEnd::of(database).map(|end| end.awaits(receipt.basis));
+        stages_step::awaits(end.ok())
     }
 
     /// Takes the evidence a judged receipt needs, at its decision and not later: the writer applies nothing in between.
     pub(super) async fn opened(self, database: &WriterCore) -> Result<Self> {
-        match self {
-            Self::Judged(receipt) => database.open_judged(receipt).await,
-            opened => Ok(opened),
+        match stages_step::opening(self) {
+            Err(receipt) => database.open_judged(receipt).await,
+            Ok(opened) => Ok(opened),
         }
     }
 
@@ -157,7 +155,7 @@ impl Unsent {
         match self.opened(database).await? {
             Self::Current(answer) => Ok(answer),
             Self::Judged(receipt) | Self::Waiting(receipt) =>
-                Answer::unappended(receipt, &AcknowledgedEnd::of(database)?).map_err(|_| no_writer()),
+                stages_step::unappended(Answer::unappended(receipt, &AcknowledgedEnd::of(database)?)).ok_or_else(no_writer),
         }
     }
 
@@ -172,23 +170,20 @@ impl Unsent {
 
 /// Apply output handed back to the burst loop to enqueue deferred full-pack evidence and answer
 /// waiting callers in exact submission order.
-pub(super) struct AppliedGroup {
-    published: Published,
-    full_evidence: Option<super::super::cut_evidence::FullEvidenceWork>,
-}
+pub(super) struct AppliedGroup(stages_step::Applied<Published, super::super::cut_evidence::FullEvidenceWork>);
 
 impl AppliedGroup {
     pub(super) fn new(
         published: Published,
         full_evidence: Option<super::super::cut_evidence::FullEvidenceWork>,
     ) -> Self {
-        Self { published, full_evidence }
+        Self(stages_step::applied(published, full_evidence))
     }
 
     pub(super) fn into_parts(
         self,
     ) -> (Published, Option<super::super::cut_evidence::FullEvidenceWork>) {
-        (self.published, self.full_evidence)
+        stages_step::release(self.0)
     }
 }
 

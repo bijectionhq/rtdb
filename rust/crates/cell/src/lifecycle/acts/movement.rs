@@ -1,13 +1,20 @@
 //! Lifecycle authority for handing a database between pools.
 
+#[path = "movement_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod movement_step;
+
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};
 use super::*;
 use rtdb_cell_due::due::Disposition;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{LifecycleOutcome, MoveAuthority, MoveGuard, MovePhase};
 use super::verbs::quarantined_during;
+
+fn quarantine(action: movement_step::Quarantine) -> Anomaly {
+    quarantined_during(movement_step::quarantine_verb(action))
+}
 
 impl LifecycleActs {
     /// Parks the source at a complete checkpoint before the destination pulls its head. A restore that another caller left
@@ -37,29 +44,31 @@ impl LifecycleActs {
         &self, db: Db, name: Option<&DatabaseName>, from_pool: Pool, authority: &MoveAuthority,
     ) -> Result<LifecycleOutcome> {
         let source_version = self.heads.prepared_move_version(db, &from_pool, authority).await?;
+        let (source, destination) = movement_step::adoption_pools(&self.pool, &from_pool);
         let guard = MoveGuard::new(
-            &self.records, &self.cell, db, &from_pool, &self.pool, authority, MovePhase::Adopt,
+            &self.records, &self.cell, db, source, destination, authority, MovePhase::Adopt,
         );
         guard.check().await?;
-        let version = next_u64(source_version, || rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
+        let (expected_version, version) = movement_step::adoption_versions(source_version)
+            .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
         let after = self.heads.derive(db, Disposition::Parked).await?;
         // No cover: the route still names the source, so a report before the seal would arm in its queue. The selected move
         // in the head stands for the dues until the adoption armed them here.
         let plan = SealPlan::unbracketed(
-            SealOp::Adopt { expected_version: source_version, from_pool: from_pool.clone(), authority: authority.clone() },
+            SealOp::Adopt { expected_version, from_pool: from_pool.clone(), authority: authority.clone() },
             after,
             version,
         );
-        let records = name.map(|name| PostSealRecord::Name(NameWrite::Adopt {
-            name: name.clone(), db, from: from_pool, authority: authority.clone(),
+        let records = movement_step::name_record(name, from_pool).map(|(name, from)| PostSealRecord::Name(NameWrite::Adopt {
+            name: name.clone(), db, from, authority: authority.clone(),
         }))
             .into_iter().collect();
-        match self.execute_seal_plan(db, plan, records).await? {
-            SealOutcome::Sealed { lsn, .. } => {
-                Ok(LifecycleOutcome::Moved { database: db, to_pool: self.pool.clone(), end_position: lsn })
-            }
-            SealOutcome::Equivocated(_) => Err(quarantined_during("pool adopt")),
-        }
+        let position = match self.execute_seal_plan(db, plan, records).await? {
+            SealOutcome::Sealed { lsn, .. } => Some(lsn),
+            SealOutcome::Equivocated(_) => None,
+        };
+        let end_position = movement_step::adoption_result(position).map_err(quarantine)?;
+        Ok(LifecycleOutcome::Moved { database: db, to_pool: self.pool.clone(), end_position })
     }
 
     /// Refuses an admitted move for good, or fails while the move can still be made or was made. The desk releases the route
@@ -67,14 +76,16 @@ impl LifecycleActs {
     pub async fn refuse_move(&self, db: Db, to_pool: Pool, authority: &MoveAuthority) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        match self.heads.apply_seal(db, SealOp::RefuseMove { to_pool, authority: authority.clone() }).await? {
-            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Refused {
-                code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),
-                message: format!("The source of {db} refused the Move for good before the destination adopted it. \
+        let sealed = match self.heads.apply_seal(db, SealOp::RefuseMove { to_pool, authority: authority.clone() }).await? {
+            SealOutcome::Sealed { .. } => true,
+            SealOutcome::Equivocated(_) => false,
+        };
+        movement_step::refusal_result(sealed).map_err(quarantine)?;
+        Ok(LifecycleOutcome::Refused {
+            code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),
+            message: format!("The source of {db} refused the Move for good before the destination adopted it. \
                     Unless the database ended, it stays in its pool, and a new Move can be ordered"),
-            }),
-            SealOutcome::Equivocated(_) => Err(quarantined_during("move refusal")),
-        }
+        })
     }
 
     /// Pool move, source side, last step: once the route names `to_pool`, `name`'s
@@ -82,8 +93,9 @@ impl LifecycleActs {
     pub async fn mark_moved(
         &self, db: Db, name: Option<&DatabaseName>, to_pool: Pool, authority: &MoveAuthority,
     ) -> Result<LifecycleOutcome> {
+        let (source, destination) = movement_step::marking_pools(&self.pool, &to_pool);
         let guard = MoveGuard::new(
-            &self.records, &self.cell, db, &self.pool, &to_pool, authority, MovePhase::MarkSource,
+            &self.records, &self.cell, db, source, destination, authority, MovePhase::MarkSource,
         );
         guard.check().await?;
         crate::lifecycle::begun();

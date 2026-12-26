@@ -1,0 +1,50 @@
+//! Composition of the decisions made at each production boundary.
+
+use std::cmp::Ordering;
+use vstd::prelude::*;
+
+verus! {
+
+
+
+
+
+proof fn every_accepted_page_has_a_positive_bounded_size(limit: u32)
+    requires accounts_step::page(limit) is Some,
+    ensures 1 <= accounts_step::size(limit) <= 256,
+        accounts_step::page(accounts_step::size(limit)) == accounts_step::page(limit),
+{
+}
+
+proof fn only_one_prefix_of_a_given_length_can_match(key: Seq<u8>, left: Seq<u8>, right: Seq<u8>)
+    requires
+        left.len() == right.len(),
+        accounts_step::prefixed(key, left),
+        accounts_step::prefixed(key, right),
+    ensures left == right,
+{
+    assert forall|i: int| 0 <= i < left.len() implies #[trigger] left[i] == right[i] by {
+        assert(key[i] == left[i]);
+        assert(key[i] == right[i]);
+    }
+    assert(left =~= right);
+}
+
+
+
+proof fn a_covered_cut_has_an_order(order: Option<Ordering>)
+    requires exact_mirror_step::covers(order),
+    ensures exact_mirror_step::available(order, exact_mirror_step::Miss::Incomparable) is Ok,
+        order != Some(Ordering::Greater),
+{
+}
+
+proof fn a_foreign_snapshot_cannot_serve_an_equal_cut(asked: u128, installed: u128)
+    requires asked != installed,
+    ensures exact_mirror_step::scope(asked, installed) is Err,
+{
+}
+
+
+
+}

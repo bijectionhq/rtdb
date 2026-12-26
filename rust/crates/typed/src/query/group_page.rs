@@ -18,6 +18,11 @@ use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
 use std::cmp::Ordering;
 
+#[path = "group_page_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod group_page_step;
+use group_page_step::{self as step, Misshapen, Resumption};
+
 pub use super::group_limits::{GroupOrder, GroupTerm};
 
 #[derive(Debug, PartialEq)]
@@ -40,7 +45,7 @@ pub fn checked_group_bytes(group: &Group) -> Result<u64> {
 
 /// The bytes one finished [`Group`] holds in memory, its own slot included.
 pub fn group_bytes(group: &Group) -> u64 {
-    checked_group_bytes(group).unwrap_or(u64::MAX)
+    step::held_or_full(checked_group_bytes(group).ok())
 }
 
 fn invalid(detail: &'static str) -> Anomaly {
@@ -63,18 +68,23 @@ fn compare(order: &[GroupOrder], a: &Group, b: &Group) -> Ordering {
         .unwrap_or(Ordering::Equal)
 }
 
+fn admit_shape(groups: &[Group], width: (usize, usize), order: &[GroupOrder]) -> Result<()> {
+    let terms_known = group_limits::first_invalid(order, width.0, width.1).is_none();
+    let arity_shared = groups.iter().all(|group| group_limits::matches_width(group.key.len(), group.measures.len(), width));
+    match step::misshapen(terms_known, arity_shared) {
+        None => Ok(()),
+        Some(Misshapen::Term) => Err(invalid("A group order names a key or measure of the group")),
+        Some(Misshapen::Arity) => Err(invalid("Every group shares the declared key and measure arity")),
+    }
+}
+
 /// Validate and order complete groups in the total order `order`, breaking
 /// every tie by the full group key ascending with nulls last. Refuses a term whose value has no order. A key may hold such a
 /// value, since a group asks only for equality.
 pub fn sort_complete_groups(
     mut groups: Vec<Group>, width: (usize, usize), order: &[GroupOrder],
 ) -> Result<Vec<Group>> {
-    if group_limits::first_invalid(order, width.0, width.1).is_some() {
-        return Err(invalid("A group order names a key or measure of the group"));
-    }
-    if groups.iter().any(|group| !group_limits::matches_width(group.key.len(), group.measures.len(), width)) {
-        return Err(invalid("Every group shares the declared key and measure arity"));
-    }
+    admit_shape(&groups, width, order)?;
     for group in &groups {
         for order in order { in_order(term(group, order.term)).map_err(NoOrder::into_anomaly)?; }
     }
@@ -112,6 +122,10 @@ pub fn order_groups(
     Ok(GroupPage { groups, resume })
 }
 
+fn column_name(names: &[String], kind: &str, at: usize) -> String {
+    names.get(at).cloned().unwrap_or_else(|| format!("{kind}_{at}"))
+}
+
 /// Delivered algebra properties of ordering and paging complete groups through [`order_groups`].
 /// Currently every resumed page recomputes the complete groups at the sealed cut, so `continuation`
 /// reports [`crate::algebra::Continuation::RecomputesPerPage`] unless pending erasures forbid it.
@@ -127,11 +141,12 @@ pub fn group_page_properties(
     let mut terms = Vec::with_capacity(order.len());
     for entry in order {
         let name = match entry.term {
-            GroupTerm::Key(at) => key_names.get(at).cloned().unwrap_or_else(|| format!("key_{at}")),
-            GroupTerm::Measure(at) => measure_names.get(at).cloned().unwrap_or_else(|| format!("measure_{at}")),
+            GroupTerm::Key(at) => column_name(key_names, "key", at),
+            GroupTerm::Measure(at) => column_name(measure_names, "measure", at),
         };
         terms.push(OrderTerm { column: name, descending: entry.descending, nulls_last: true });
     }
+    let paged = step::pages(pending_erasure);
     let mut props = compose_order_limit(
         input,
         OrderLimitSpec {
@@ -139,15 +154,14 @@ pub fn group_page_properties(
             tie_broken: true,
             clear_order_fields: input.disclosure.clear_fields_only,
             limit,
-            paged: !pending_erasure,
+            paged,
         },
     )?;
-    props.continuation = if pending_erasure {
-        Continuation::Forbidden
-    } else {
-        Continuation::RecomputesPerPage { binding: CursorBinding::FULL }
+    props.continuation = match step::resumption(paged) {
+        Resumption::Forbidden => Continuation::Forbidden,
+        Resumption::Recomputes => Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
     };
-    props.bounds.reply_byte_split = !pending_erasure;
+    props.bounds.reply_byte_split = paged;
     Ok(props)
 }
 

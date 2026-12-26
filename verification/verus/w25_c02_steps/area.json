@@ -1,0 +1,225 @@
+{
+  "summary": "Pure decisions for rank certificates, reaction retirements, unit bindings, pending deadline scopes and the carry of revocations.",
+  "caller_sources": [
+    "rust/crates/text/src/score/stability.rs",
+    "rust/crates/fold-persisted/src/history/reaction_retirement.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/binding.rs",
+    "rust/crates/typed/src/pending.rs",
+    "rust/crates/cell/src/control/revocation_carry.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::stability_step::boxing": "rust/crates/text/src/score/stability/stability_step.rs",
+    "proof::stability_step::every_count": "rust/crates/text/src/score/stability/stability_step.rs",
+    "proof::stability_step::raised": "rust/crates/text/src/score/stability/stability_step.rs",
+    "proof::stability_step::lower_weight": "rust/crates/text/src/score/stability/stability_step.rs",
+    "proof::reaction_retirement_step::is_named": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
+    "proof::reaction_retirement_step::identity": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
+    "proof::reaction_retirement_step::retires": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
+    "proof::reaction_retirement_step::is_whole": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
+    "proof::reaction_retirement_step::names_once": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
+    "proof::reaction_retirement_step::revision": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
+    "proof::binding_step::unit_status": "rust/crates/tx/src/transact/adapter_resolve/binding/binding_step.rs",
+    "proof::binding_step::standing": "rust/crates/tx/src/transact/adapter_resolve/binding/binding_step.rs",
+    "proof::binding_step::answered_unread": "rust/crates/tx/src/transact/adapter_resolve/binding/binding_step.rs",
+    "proof::pending_step::admits_owner": "rust/crates/typed/src/pending/pending_step.rs",
+    "proof::pending_step::admits_place": "rust/crates/typed/src/pending/pending_step.rs",
+    "proof::pending_step::reaction_slot": "rust/crates/typed/src/pending/pending_step.rs",
+    "proof::revocation_carry_step::tries_again_first": "rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs"
+  },
+  "controls": {
+    "w25_c02_text_boxing": {
+      "defect": "Boxes a rank whose center cannot carry a box.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "find": "        Boxing::Narrowed\n    } else {\n        Boxing::Exact\n",
+          "replace": "        Boxing::Exact\n    } else {\n        Boxing::Narrowed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "function": "boxing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c02_text_every_count": {
+      "defect": "Leaves the empty corpus out of the widest band.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "find": "-> (i128, i128) { (0, i128::MAX) }",
+          "replace": "-> (i128, i128) { (1, i128::MAX) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "function": "every_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c02_text_raised": {
+      "defect": "Loses the earlier total.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "find": "-> i128 { total + part }",
+          "replace": "-> i128 { part }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c02_text_lower_weight": {
+      "defect": "Gives every term the least weight.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "find": "        Some(weight) => weight,\n        None => least,\n",
+          "replace": "        Some(_) => least,\n        None => least,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "function": "lower_weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c02_tx_unit_status": {
+      "defect": "Keeps an erased unit open.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/binding/binding_step.rs",
+          "find": "    if erased { BindingUnitStatus::Closed } else { BindingUnitStatus::Open }\n}\n\n/// What the point",
+          "replace": "    if erased { BindingUnitStatus::Open } else { BindingUnitStatus::Open }\n}\n\n/// What the point"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/binding/binding_step.rs",
+          "function": "unit_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c02_tx_standing": {
+      "defect": "Calls the binding of a freezing unit live.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/binding/binding_step.rs",
+          "find": "        BindingUnitStatus::Freezing => Standing::Freezing,\n        BindingUnitStatus::Open => Standing::Live,\n    }\n}\n\n/// How many",
+          "replace": "        BindingUnitStatus::Freezing => Standing::Live,\n        BindingUnitStatus::Open => Standing::Live,\n    }\n}\n\n/// How many"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/binding/binding_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c02_tx_answered_unread": {
+      "defect": "Answers for a table that has rows to read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/binding/binding_step.rs",
+          "find": "    if has_table { None } else { Some(asked) }\n}",
+          "replace": "    if has_table { Some(asked) } else { Some(asked) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/binding/binding_step.rs",
+          "function": "answered_unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c02_typed_admits_owner": {
+      "defect": "Takes the rows of Home for another owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/pending/pending_step.rs",
+          "find": "        Some(owner) => owner == home,\n        None => true,",
+          "replace": "        Some(_) => true,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/pending/pending_step.rs",
+          "function": "admits_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c02_typed_admits_place": {
+      "defect": "Takes a coordinate outside the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/pending/pending_step.rs",
+          "find": "        Some(within) => within,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/pending/pending_step.rs",
+          "function": "admits_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c02_typed_reaction_slot": {
+      "defect": "Shows a reaction to a reader with limited labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/pending/pending_step.rs",
+          "find": "pub(crate) fn reaction_slot(addressed: bool, for_reaction: bool, unrestricted: bool) -> Option<bool> {\n    if addressed { Some(for_reaction && unrestricted) } else { None }\n}\n",
+          "replace": "pub(crate) fn reaction_slot(addressed: bool, for_reaction: bool, unrestricted: bool) -> Option<bool> {\n    if addressed { Some(for_reaction) } else { None }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/pending/pending_step.rs",
+          "function": "reaction_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c02_cell_tries_again_first": {
+      "defect": "Lets the first failure reach an operator.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs",
+          "find": "-> bool { every != 0 && every < patience }",
+          "replace": "-> bool { every != 0 && every <= patience }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs",
+          "function": "tries_again_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

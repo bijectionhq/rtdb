@@ -1,4 +1,8 @@
 //! What the unit evidence of a file says, held to the rows that a rewrite of the file reads.
+#[path = "held_units_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_units_step;
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::RecordBatch;
@@ -25,17 +29,22 @@ impl HeldUnits {
     /// Forgets what an earlier attempt read, which the next one reads again.
     pub(crate) fn restart(&mut self) { *self = Self::of(std::mem::take(&mut self.recorded)); }
 
-    pub(crate) fn is_recorded(&self) -> bool { !self.recorded.is_empty() }
+    pub(crate) fn is_recorded(&self) -> bool { held_units_step::has_evidence(self.recorded.is_empty()) }
 
     /// Holds the evidence to one row of the file, which carries `units`.
     pub(crate) fn hold_to(&mut self, units: impl IntoIterator<Item = UnitDigest>, closes: impl Fn(&UnitDigest) -> bool) {
         let mut missed = false;
-        for unit in units.into_iter().filter(|unit| self.recorded.misses(*unit)) {
-            missed = true;
-            if closes(&unit) { self.closed.insert(unit); }
-            else if self.open.len() < MissedUnits::MOST_OPEN { self.open.insert(unit); }
+        for unit in units {
+            let missing = self.recorded.misses(unit);
+            missed = held_units_step::row_missed(missed, missing);
+            if !missing { continue; }
+            match held_units_step::keep_closed(closes(&unit), self.open.len(), MissedUnits::MOST_OPEN) {
+                Some(true) => { self.closed.insert(unit); }
+                Some(false) => { self.open.insert(unit); }
+                None => {}
+            }
         }
-        self.rows += u64::from(missed);
+        self.rows = held_units_step::finish_row(self.rows, missed);
     }
 
     /// Holds the evidence to each row of a page whose units can be read. An erase that patches the page must not stop at another.
@@ -43,7 +52,8 @@ impl HeldUnits {
         if !self.is_recorded() { return; }
         let Ok(events) = EventBatch::new(page.clone()) else { return };
         for row in 0..events.len() {
-            if let Ok(units) = events.borrow_event(row).and_then(|event| rtdb_catalog::erasure_units_of(table, &event, memory)) {
+            let read = events.borrow_event(row).and_then(|event| rtdb_catalog::erasure_units_of(table, &event, memory));
+            if let Some(units) = held_units_step::readable_units(read) {
                 self.hold_to(units, &closes);
             }
         }
@@ -51,7 +61,7 @@ impl HeldUnits {
 
     /// What the evidence of `file` left out, `None` where it named every unit of the rows read.
     pub fn missed(&self, database: uuid::Uuid, table: &TableRef, file: &ObjectKey, by: EvidenceRewrite) -> Option<MissedUnits> {
-        (self.rows > 0).then(|| MissedUnits {
+        held_units_step::has_misses(self.rows).then(|| MissedUnits {
             database, table: table.clone(), file: file.to_string(), rows: self.rows, by, closed: self.closed.clone(), open: self.open.clone(),
         })
     }

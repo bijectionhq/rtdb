@@ -22,19 +22,17 @@ pub(crate) struct BoundLocal {
     monotonic: Arc<dyn Monotonic>,
 }
 
-enum Grpc {
-    Shared(Bound<rtdb_grpc::server::ServerHandle>),
-    Dedicated(crate::reactors::Reactors, MetricRegistration),
-}
+#[path = "local_listener_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod local_listener_step;
 
-struct Bound<S> {
-    listener: Box<dyn BoundListener>,
-    address: NetAddress,
-    service: S,
-    connections: usize,
-    metrics: Arc<AcceptMetrics>,
-    _registration: MetricRegistration,
-}
+type Grpc = local_listener_step::Grpc<
+    Bound<rtdb_grpc::server::ServerHandle>, crate::reactors::Reactors, MetricRegistration,
+>;
+type Bound<S> = local_listener_step::Bound<
+    Box<dyn BoundListener>, NetAddress, S, Arc<AcceptMetrics>, MetricRegistration,
+>;
+type AcceptLoop = BoxFuture<'static, Result<()>>;
 
 /// Binds each address `local` names to the service the node serves on it.
 /// - Errors: a named protocol the node does not serve, a failed bind, or a passwordless root over a bound address that
@@ -94,52 +92,72 @@ pub(crate) async fn bind(
 }
 
 impl BoundLocal {
-    pub(crate) fn pgwire_address(&self) -> Option<NetAddress> { self.pgwire.as_ref().map(|bound| bound.address.clone()) }
+    pub(crate) fn pgwire_address(&self) -> Option<NetAddress> {
+        local_listener_step::bound_address(self.pgwire.as_ref()).cloned()
+    }
 
-    pub(crate) fn grpc_address(&self) -> Option<NetAddress> { self.grpc.as_ref().map(|grpc| match grpc {
-        Grpc::Shared(bound) => bound.address.clone(),
-        Grpc::Dedicated(workers, _) => workers.address.into(),
-    }) }
+    pub(crate) fn grpc_address(&self) -> Option<NetAddress> {
+        let shared = local_listener_step::shared(self.grpc.as_ref());
+        let dedicated = local_listener_step::dedicated(self.grpc.as_ref());
+        local_listener_step::grpc_address(
+            local_listener_step::bound_address(shared).cloned(),
+            dedicated.map(|workers| workers.address.into()),
+        )
+    }
 
     /// The accept loops, each running until `cancellation` fires.
-    pub(crate) fn serve(self, memory: Arc<rtdb_budget::memory::MemoryBudget>, cancellation: CancellationToken) -> Vec<BoxFuture<'static, Result<()>>> {
-        let mut loops: Vec<BoxFuture<'static, Result<()>>> = Vec::new();
-        if let Some(bound) = self.pgwire {
-            let Bound { listener, service, connections, metrics, _registration, .. } = bound;
-            let accept = Listening::new(listener, ListenerMode::Plain, AcceptConfig { max_connections: connections, ..AcceptConfig::default() },
-                metrics, Arc::clone(&self.monotonic), cancellation.child_token());
-            loops.push(Box::pin(async move {
-                let _registration = _registration;
-                accept.run(
-                    move |stream| {
-                        let _ = service.serve_connection(stream);
-                        async {}
-                    },
-                    move |mut stream| {
-                        let memory = Arc::clone(&memory);
-                        async move { let _ = rtdb_pgwire::refuse_over_capacity(&mut stream, &memory).await; }
-                    },
-                ).await
-            }));
-        }
-        match self.grpc {
-            None => (),
-            Some(Grpc::Dedicated(workers, registration)) => loops.push(Box::pin(async move {
+    pub(crate) fn serve(
+        self, memory: Arc<rtdb_budget::memory::MemoryBudget>, cancellation: CancellationToken,
+    ) -> Vec<AcceptLoop> {
+        let count = local_listener_step::loop_count(self.pgwire.is_some(), self.grpc.is_some());
+        let (shared, dedicated) = local_listener_step::services(self.grpc);
+        let pgwire = self.pgwire.map(|bound| pgwire_loop(bound, memory, &self.monotonic, &cancellation));
+        let shared = shared.map(|bound| shared_loop(bound, &self.monotonic, &cancellation));
+        let dedicated = dedicated.map(|(workers, registration)| -> AcceptLoop {
+            Box::pin(async move {
                 let _registration = registration;
                 workers.run(cancellation.cancelled_owned()).await
-            })),
-            Some(Grpc::Shared(bound)) => {
-                let Bound { listener, service, connections, metrics, _registration, .. } = bound;
-                let accept = Listening::new(listener, ListenerMode::Plain, AcceptConfig { max_connections: connections, ..AcceptConfig::default() },
-                    metrics, Arc::clone(&self.monotonic), cancellation.child_token());
-                loops.push(Box::pin(async move {
-                    let _registration = _registration;
-                    service.listen(accept).await
-                }));
-            }
-        }
+            })
+        });
+        let mut loops = Vec::with_capacity(count);
+        loops.extend(local_listener_step::ordered(pgwire, shared, dedicated).into_iter().flatten());
         loops
     }
+}
+
+fn pgwire_loop(
+    bound: Bound<rtdb_pgwire::ServerHandle>, memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    monotonic: &Arc<dyn Monotonic>, cancellation: &CancellationToken,
+) -> AcceptLoop {
+    let Bound { listener, service, connections, metrics, _registration, .. } = bound;
+    let accept = Listening::new(listener, ListenerMode::Plain, AcceptConfig { max_connections: connections, ..AcceptConfig::default() },
+        metrics, Arc::clone(monotonic), cancellation.child_token());
+    Box::pin(async move {
+        let _registration = _registration;
+        accept.run(
+            move |stream| {
+                let _ = service.serve_connection(stream);
+                async {}
+            },
+            move |mut stream| {
+                let memory = Arc::clone(&memory);
+                async move { let _ = rtdb_pgwire::refuse_over_capacity(&mut stream, &memory).await; }
+            },
+        ).await
+    })
+}
+
+fn shared_loop(
+    bound: Bound<rtdb_grpc::server::ServerHandle>,
+    monotonic: &Arc<dyn Monotonic>, cancellation: &CancellationToken,
+) -> AcceptLoop {
+    let Bound { listener, service, connections, metrics, _registration, .. } = bound;
+    let accept = Listening::new(listener, ListenerMode::Plain, AcceptConfig { max_connections: connections, ..AcceptConfig::default() },
+        metrics, Arc::clone(monotonic), cancellation.child_token());
+    Box::pin(async move {
+        let _registration = _registration;
+        service.listen(accept).await
+    })
 }
 
 fn unserved(protocol: &str) -> Anomaly {

@@ -18,6 +18,8 @@ pub mod actor;
 pub mod buggify;
 #[cfg(any(test, feature = "deterministic"))]
 pub mod cancel;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod certificate_end_step;
 pub mod core_dumps;
 pub mod cpu;
 pub mod deterministic;
@@ -51,7 +53,8 @@ pub const HOST_WALL_BEHIND: Duration = Duration::from_micros(rtdb_value::lapse::
 /// The host wall reading from which a certificate that ends at `not_after` counts as expired, because the time can then be
 /// at its end (Lean `RTDB.Trust.CertificateEnd`).
 pub fn certificate_cutoff(not_after: WallTime) -> WallTime {
-    effects_step::expiry(not_after.checked_sub(HOST_WALL_BEHIND), WallTime::MIN)
+    let cutoff = certificate_end_step::earlier(not_after.as_micros(), rtdb_value::lapse::DEFAULT_MAX_BEHIND_US);
+    WallTime::from_micros(effects_step::expiry(cutoff, i64::MIN))
 }
 
 /// Root-assembled bundle of the runtime port's parts.

@@ -2,18 +2,23 @@
 //! The caller serializes access, retains the clock witness with each entry and supplies the durability barrier.
 //! Only the engine interprets register state, deadline slots and floor evidence.
 
+#[path = "clock_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod clock_step;
+
 use super::{MemoryDatabase, Result, ancestry, retention::Retention, snapshot::invalid};
 use super::control_step::{
     RegisterMotion, StationaryEntry, advanced_entry, advances_clock, basis_stands, body_end, collection_admitted,
     collection_request, fires, floor_agrees, follows, owes_firing, raises_floor, read_out, register_fits,
     register_floor, register_head, register_motion, same_digest, stationary_entry, witnessed_at,
 };
+use clock_step::{Control, all_held, carries_register, clock_move, control_code, may_fire, published_at, register_of_clock};
 use rtdb_history::{
     history_pin::{FloorClamp, RaisedFloor},
     row_deadline::{RowAddress, Slots},
 };
 use rtdb_index::read_token::{TokenPayload, TokenSealer};
-use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp};
+use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, hash::Digest, retry_identity::RetryIdentity, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 
@@ -24,11 +29,6 @@ impl TokenPayload for ControlDigest {
     const MAX_BYTES: usize = 32;
     fn invalid() -> Anomaly { invalid() }
 }
-
-const REGISTER: u8 = 1;
-const FIRING: u8 = 2;
-const COLLECTION: u8 = 3;
-const CLOCK: u8 = 4;
 
 /// The register before one pin or cursor operation, including stationary acknowledgements and refused placements.
 pub struct RegisterBasis {
@@ -52,7 +52,7 @@ impl MemoryDatabase {
         Ok(body)
     }
 
-    fn control_body<'a>(&self, bytes: &'a [u8], kind: u8) -> Result<&'a [u8]> {
+    fn control_body<'a>(&self, bytes: &'a [u8], kind: Control) -> Result<&'a [u8]> {
         self.require_live()?;
         let end = body_end(bytes.len(), ControlDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
         let (body, tag) = bytes.split_at(end);
@@ -61,7 +61,7 @@ impl MemoryDatabase {
         let mut input = body;
         let (action, prior, witness): (u8, Digest, Option<Timestamp>) = snapshot_read!(&mut input);
         let same_witness = witnessed_at(witness.map(|time| time.0), self.storage_witness().map(|time| time.0));
-        if !follows(action, kind, same_digest(&prior, &self.state.ancestry.0), same_witness) {
+        if !follows(action, control_code(kind), same_digest(&prior, &self.state.ancestry.0), same_witness) {
             return Err(invalid());
         }
         Ok(input)
@@ -71,36 +71,56 @@ impl MemoryDatabase {
     /// Include the register only if a hold lapses or a fence changes, and only the keys of retired receipts.
     pub fn journal_clock(&self, time: Timestamp) -> Result<Option<Vec<u8>>> {
         self.require_live()?;
-        if !advances_clock(self.storage_witness().map(|lower| lower.0), time.0) { return Ok(None); }
+        let Some(time) = self.clock_after(time) else { return Ok(None) };
         let mut next = self.retention.detach_snapshot();
         next.witness(time);
         let expired: Vec<_> = self.receipts.keys().filter(|key| key.expired(Some(time))).map(|key| key.as_bytes()).collect();
-        let changed = !self.retention.same_register(&next);
+        let changed = carries_register(self.retention.same_register(&next));
         let mut body = Vec::new();
-        snapshot_write!(&mut body, (CLOCK, self.state.ancestry.0, self.storage_witness(), time, expired, changed));
-        if changed {
-            let prior: Digest = Sha256::digest(self.register_bytes()?).into();
-            snapshot_write!(&mut body, prior);
-            next.freeze().encode(&mut body)?;
-        }
+        snapshot_write!(&mut body, (
+            control_code(Control::Clock), self.state.ancestry.0, self.storage_witness(), time, expired, changed,
+        ));
+        if changed { self.write_register(&mut body, &next)?; }
         self.seal_control(self.head, body).map(Some)
+    }
+
+    /// The lower bound that a clock record at `time` installs, where it moves the witness.
+    fn clock_after(&self, time: Timestamp) -> Option<Timestamp> {
+        clock_move(advances_clock(self.storage_witness().map(|lower| lower.0), time.0), time.0).map(Timestamp)
+    }
+
+    fn register_digest(&self) -> Result<Digest> { Ok(Sha256::digest(self.register_bytes()?).into()) }
+
+    /// Write `next` after the digest of the register that it replaces.
+    fn write_register(&self, body: &mut Vec<u8>, next: &Retention) -> Result<()> {
+        snapshot_write!(body, self.register_digest()?);
+        next.freeze().encode(body)
+    }
+
+    /// The register that a clock record at `time` carries over the present one.
+    fn read_register(&self, input: &mut &[u8], time: Timestamp) -> Result<Retention> {
+        let prior: Digest = snapshot_read!(input);
+        if !same_digest(&prior, &self.register_digest()?) { return Err(invalid()); }
+        let next = Retention::decode_snapshot(input, self.retention.floor, self.head)?;
+        if !register_of_clock(next.witnessed_lower().map(|lower| lower.0), time.0) { return Err(invalid()); }
+        Ok(next)
+    }
+
+    /// The receipts that a clock record names. Each of them has to be held.
+    fn retired_receipts(&self, expired: &[Vec<u8>]) -> Result<Vec<RetryIdentity>> {
+        let retired = expired.iter().map(|key| RetryIdentity::decode_ledger_bytes(key)).collect::<Result<Vec<_>>>()?;
+        let held: Vec<_> = retired.iter().map(|key| self.receipts.contains_key(key)).collect();
+        if !all_held(&held) { return Err(invalid()); }
+        Ok(retired)
     }
 
     /// Apply a recorded expiration without consulting a new clock, retry horizon or pin policy.
     pub fn install_clock(&mut self, bytes: &[u8]) -> Result<Timestamp> {
-        use rtdb_value::retry_identity::RetryIdentity;
-        let mut input = self.control_body(bytes, CLOCK)?;
+        let mut input = self.control_body(bytes, Control::Clock)?;
         let (time, expired, changed): (Timestamp, Vec<Vec<u8>>, bool) = snapshot_read!(&mut input);
-        if !advances_clock(self.storage_witness().map(|lower| lower.0), time.0) { return Err(invalid()); }
-        let retired = expired.iter().map(|key| RetryIdentity::decode_ledger_bytes(key)).collect::<Result<Vec<_>>>()?;
-        if retired.iter().any(|key| !self.receipts.contains_key(key)) { return Err(invalid()); }
-        let register = if changed {
-            let prior: Digest = snapshot_read!(&mut input);
-            if !same_digest(&prior, &Sha256::digest(self.register_bytes()?)) { return Err(invalid()); }
-            let next = Retention::decode_snapshot(&mut input, self.retention.floor, self.head)?;
-            if !witnessed_at(next.witnessed_lower().map(|lower| lower.0), Some(time.0)) { return Err(invalid()); }
-            Some(next)
-        } else { None };
+        let time = self.clock_after(time).ok_or_else(invalid)?;
+        let retired = self.retired_receipts(&expired)?;
+        let register = if changed { Some(self.read_register(&mut input, time)?) } else { None };
         if !read_out(input.len()) { return Err(invalid()); }
         if let Some(register) = register { self.retention.replace_register(register); }
         self.retention.install_witness(time);
@@ -147,14 +167,14 @@ impl MemoryDatabase {
             }
         };
         let mut body = Vec::new();
-        snapshot_write!(&mut body, (REGISTER, prior.ancestry.0, prior.witness, prior.floor, prior.digest, at));
+        snapshot_write!(&mut body, (control_code(Control::Register), prior.ancestry.0, prior.witness, prior.floor, prior.digest, at));
         body.extend_from_slice(&register);
         self.seal_control(prior.head, body).map(Some)
     }
 
     /// Install a register decision without a new grant, renewal, quota test or cursor handle.
     pub fn install_register(&mut self, bytes: &[u8]) -> Result<()> {
-        let mut input = self.control_body(bytes, REGISTER)?;
+        let mut input = self.control_body(bytes, Control::Register)?;
         let (floor, prior, at): (u64, Digest, Option<Timestamp>) = snapshot_read!(&mut input);
         if !register_floor(self.retention.floor, floor, self.head) || !same_digest(&prior, &Sha256::digest(self.register_bytes()?)) {
             return Err(invalid());
@@ -171,7 +191,7 @@ impl MemoryDatabase {
             self.apply_collection(observed);
         }
         self.retention.replace_register(next);
-        if let (Some(position), Some(time)) = (position, at) { self.publish_control(position, time); }
+        if let Some((position, time)) = published_at(position, at) { self.publish_control(position, time); }
         Ok(())
     }
 
@@ -187,17 +207,17 @@ impl MemoryDatabase {
     /// Select due slots once at the already folded witness. Persist their post-images before installation.
     pub fn journal_firing(&self) -> Result<Option<Vec<u8>>> {
         self.require_live()?;
-        if self.is_terminal() { return Err(invalid()); }
+        if !may_fire(self.is_terminal()) { return Err(invalid()); }
         let changes = self.due_changes()?;
         if !owes_firing(changes.len()) { return Ok(None); }
         let mut body = Vec::new();
-        snapshot_write!(&mut body, (FIRING, self.state.ancestry.0, self.storage_witness(), self.firing_basis(&changes)?, changes));
+        snapshot_write!(&mut body, (control_code(Control::Firing), self.state.ancestry.0, self.storage_witness(), self.firing_basis(&changes)?, changes));
         self.seal_control(self.head, body).map(Some)
     }
 
     pub fn install_firing(&mut self, bytes: &[u8]) -> Result<()> {
-        if self.is_terminal() { return Err(invalid()); }
-        let mut input = self.control_body(bytes, FIRING)?;
+        if !may_fire(self.is_terminal()) { return Err(invalid()); }
+        let mut input = self.control_body(bytes, Control::Firing)?;
         let (prior, changes): (Digest, BTreeMap<RowAddress, Slots>) = snapshot_read!(&mut input);
         if !fires(changes.len(), input.len()) || !same_digest(&prior, &self.firing_basis(&changes)?) { return Err(invalid()); }
         self.install_fired(changes);
@@ -211,7 +231,7 @@ impl MemoryDatabase {
         let raised = self.retention.collection_floor(requested.0, self.state.reaction_history_after());
         let mut body = Vec::new();
         snapshot_write!(&mut body, (
-            COLLECTION, self.state.ancestry.0, self.storage_witness(), requested.0, raised.floor, raised.clamp,
+            control_code(Control::Collection), self.state.ancestry.0, self.storage_witness(), requested.0, raised.floor, raised.clamp,
         ));
         self.seal_control(self.head, body)
     }
@@ -219,7 +239,7 @@ impl MemoryDatabase {
     /// Validate the recorded observation before discarding anything. Recovery can have extra history when
     /// it opened the old checkpoint, but it can neither move the cut nor silently substitute a different clamp.
     pub fn install_collection(&mut self, bytes: &[u8]) -> Result<RaisedFloor<TimedCut>> {
-        let mut input = self.control_body(bytes, COLLECTION)?;
+        let mut input = self.control_body(bytes, Control::Collection)?;
         let (requested, floor, clamp): (u64, u64, Option<FloorClamp>) = snapshot_read!(&mut input);
         let target = collection_request(self.retention.floor, floor, requested, self.head, input.len()).ok_or_else(invalid)?;
         let observed = self.retention.collection_floor(target, self.state.reaction_history_after());

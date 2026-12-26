@@ -14,6 +14,10 @@ use crate::decide::{self, Place};
 use crate::lifecycle::{OwnWrite, incident::continues_held, quarantine_bound::reaches_acknowledged};
 use rtdb_cell_records::records::QuarantineEvidenceRecord;
 
+#[path = "quarantine_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod quarantine_step;
+
 impl Seats {
     /// The position through which the keepers' recovered seal reseals the held batch `seal` of `db`'s
     /// quarantined segment: the held batch's own last position, or the evidence is refused. A head that already
@@ -22,14 +26,12 @@ impl Seats {
     pub async fn verify_quarantine_bound(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64> {
         let (segment, held) = self.quarantined(db, evidence, seal)?;
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
-        if continues_held(&observed.head.value, &segment.genesis, &held, self.own.verifier.as_ref()) {
-            return Ok(held.last.0);
+        let continues = continues_held(&observed.head.value, &segment.genesis, &held, self.own.verifier.as_ref());
+        if let Some(position) = quarantine_step::certified_bound(held.last.0, continues) {
+            return Ok(position);
         }
         let verified = self.own.segments.recovery_bound(&segment, &held).await.map_err(log_error)?;
-        if verified != held {
-            return Err(corrupt());
-        }
-        Ok(verified.last.0)
+        quarantine_step::recovered_bound(verified.last.0, verified == held).ok_or_else(corrupt)
     }
 
     /// Installs the exact successor of the held batch `seal` of `db`'s quarantined segment, at the verified head revision.
@@ -79,22 +81,20 @@ impl Seats {
     /// must end at or after everything the withdrawn writer may have acknowledged (`reaches_acknowledged`, over the
     /// predecessor end of the sent batch, which bounds those acknowledgements whenever the writer reported a held seal).
     fn quarantined(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<(SegmentRef, BatchSeal)> {
-        if evidence.database != db {
+        if !quarantine_step::names_database(evidence.database.0.as_u128(), db.0.as_u128()) {
             return Err(corrupt());
         }
-        if evidence.held.as_deref() != Some(seal) {
+        if !quarantine_step::recorded_seal(evidence.held.as_deref(), seal) {
             return Err(quarantined(db));
         }
         let segment = SegmentRef::new(SegmentGenesis::decode(&evidence.genesis).ok_or_else(corrupt)?);
         let held = BatchSeal::decode(seal).ok_or_else(corrupt)?;
-        if segment.db() != &self.log(db).db {
-            return Err(corrupt());
-        }
+        let same_log = segment.db() == &self.log(db).db;
+        let segment = quarantine_step::matching_segment(segment, same_log).ok_or_else(corrupt)?;
         let sent = BatchSeal::decode(&evidence.sent).ok_or_else(corrupt)?;
-        if !reaches_acknowledged(held.last.0, sent.previous_last.0) {
-            return Err(outside_bound(db, held.last));
-        }
-        Ok((segment, held))
+        let through = held.last;
+        let reaches = reaches_acknowledged(through.0, sent.previous_last.0);
+        quarantine_step::bounded_batch(segment, held, reaches).ok_or_else(|| outside_bound(db, through))
     }
 }
 

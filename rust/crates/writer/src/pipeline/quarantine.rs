@@ -1,3 +1,7 @@
+#[path = "quarantine_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod quarantine_step;
+
 use logkeeper_contract::BatchSeal;
 use rtdb_log::DatabaseLog;
 use rtdb_store::register::Db;
@@ -11,10 +15,7 @@ mod bound;
 impl WriterCore {
     pub(super) fn require_locally_clear(&self) -> Result<()> {
         Admission::require_clear(&self.seat.admission, Db(self.options.database))?;
-        match self.seat.phase.regressed() {
-            Some(error) => Err(error.clone()),
-            None => Ok(()),
-        }
+        quarantine_step::local_result(self.seat.phase.regressed().cloned())
     }
 
     pub(super) async fn check_quarantine(&self, _log: &DatabaseLog) -> Result<()> {
@@ -34,11 +35,12 @@ impl WriterCore {
     pub(super) async fn quarantine_writer(&mut self, held: Option<BatchSeal>, sent: BatchSeal) {
         let acknowledged = self.seat.phase.occupant().map(|occupant| occupant.writer.acknowledged.0);
         self.writes().withdraw_writer();
-        let held = held.filter(|_| bound::bounds(acknowledged, sent.previous_last.0));
+        let held = quarantine_step::reportable(held, bound::bounds(acknowledged, sent.previous_last.0));
         self.clear_exact_mirror();
         #[allow(clippy::expect_used, reason = "Only an append on a seat answers with an equivocation. Without its segment the incident has no report, so the withdrawn writer must end here.")]
         let seat = self.db_log.seat().expect("an equivocated append has a seat").clone();
-        if !self.seat.admission.quarantined {
+        if quarantine_step::first_report(self.seat.admission.quarantined) {
+            let (quarantined, recorded) = quarantine_step::new_incident();
             let bytes = |seal: BatchSeal| {
                 let mut bytes = Vec::new();
                 seal.put(&mut bytes);
@@ -48,10 +50,10 @@ impl WriterCore {
                 genesis: seat.segment().genesis.bytes(),
                 held: held.map(bytes),
                 sent: bytes(sent),
-                recorded: false,
+                recorded,
             });
             self.seat.phase.fail(Health::Unavailable);
-            self.seat.admission.quarantined = true;
+            self.seat.admission.quarantined = quarantined;
         }
         self.seat.phase.hand_off();
         self.record_equivocation().await;
@@ -60,8 +62,9 @@ impl WriterCore {
 
     /// The writer already admits and acknowledges nothing, so waiting here holds back only its own replies.
     async fn record_equivocation(&self) {
-        let Some(report) = self.seat.equivocation.unrecorded() else { return };
-        let Some(recorder) = self.options.equivocations.as_ref() else { return };
+        let Some((report, recorder)) = quarantine_step::recording(
+            self.seat.equivocation.unrecorded(), self.options.equivocations.as_ref(),
+        ) else { return };
         match recorder.record(Db(self.options.database), &report).await {
             Ok(()) => self.seat.equivocation.recorded(),
             Err(error) => tracing::error!(target: "rtdb::incident", database = %self.options.database, code = %error.code.name,
@@ -93,7 +96,10 @@ impl WriterEquivocation {
         let seal = |seal: &logkeeper_contract::BatchSeal| {
             let mut bytes = Vec::new();
             seal.put(&mut bytes);
-            bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+            bytes.into_iter().flat_map(|byte| {
+                let (high, low) = quarantine_step::seal_pair(byte);
+                [char::from(high), char::from(low)]
+            }).collect::<String>()
         };
         tracing::error!(target: "rtdb::incident", database = %self.database, code = rtdb_log::errors::WRITER_EQUIVOCATED.name,
             held = ?self.held.as_ref().map(seal), sent = %seal(&self.sent), unverified_after = self.sent.previous_last.0,

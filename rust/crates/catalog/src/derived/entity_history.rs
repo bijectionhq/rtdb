@@ -4,13 +4,17 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::FundedBatch;
 use rtdb_format::{batch::EventBatch, derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern}, entity_history::{HistoryRoot, HistoryWriter}};
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents};
 
+#[path = "entity_history_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod entity_history_step;
+
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     id: KindId::literal("entity-history"),
-    format: FormatGeneration::new(2).unwrap(),
+    format: FormatGeneration::new(entity_history_step::format_generation()).unwrap(),
 };
 
 #[derive(Clone, Copy, Default)]
@@ -28,7 +32,7 @@ impl EntityHistoryBuilder {
         let mut writer = HistoryWriter::new(sink, owner, memory)?;
         for page in pages {
             let (page, batch) = page?;
-            writer.append(page, &EventBatch::new(batch.as_record_batch().clone())?)?;
+            append_page(&mut writer, page, &batch)?;
         }
         writer.finish()
     }
@@ -47,15 +51,19 @@ impl DerivedBuilder for EntityHistoryBuilder {
     ) -> Result<BuiltDerived> {
         let mut writer = HistoryWriter::new(Vec::new(), owner.owner_digest, &owner.memory)?;
         for (page, batch) in &owner.pages {
-            if cancellation.is_cancelled() {
-                return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CANCELLED, "Entity history build cancelled"));
+            if let Some(text) = entity_history_step::ended_early(cancellation.is_cancelled()) {
+                return Err(Anomaly::from_code(crate::errors::CANCELLED, text));
             }
-            writer.append(*page, &EventBatch::new(batch.as_record_batch().clone())?)?;
+            append_page(&mut writer, *page, batch)?;
         }
         let (bytes, root) = writer.finish()?;
         let object = stager.stage_bytes(&bytes)?;
         Ok(BuiltDerived { object, read: ReadPattern::Ranged, receipt: root.encode() })
     }
+}
+
+fn append_page<W: Write>(writer: &mut HistoryWriter<W>, page: u32, batch: &FundedBatch) -> Result<()> {
+    writer.append(page, &EventBatch::new(batch.as_record_batch().clone())?)
 }
 
 #[cfg(test)]

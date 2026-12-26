@@ -14,12 +14,17 @@
 
 use crate::read::Admission;
 use crate::series_axis::{self, Misplaced};
-use crate::workspace::{checked_add_bytes, checked_mul_bytes, entry_bytes};
-use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, Result};
+use crate::workspace::{entry_bytes, exhausted};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 use std::collections::BTreeMap;
 use std::mem::size_of;
 
 pub use crate::series_axis::{MAX_FRAME_SAMPLES, Spacing};
+
+#[path = "series_frames_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_frames_step;
+use series_frames_step as step;
 
 fn incorrect(detail: &str) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), detail)
@@ -53,39 +58,23 @@ impl Frame {
 
     pub fn samples(&self) -> usize { self.samples }
 
-    /// The bytes the frame holds (checked against overflow).
-    pub fn checked_held_bytes(&self) -> Result<u64> {
-        let mut total = u64::try_from(size_of::<Self>())
-            .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame size overflow"))?;
+    /// The bytes the frame holds, or nothing where no word counts them.
+    fn counted_bytes(&self) -> Option<u64> {
+        let mut total = step::header_bytes(size_of::<Self>());
         if let Spacing::Offsets(offsets) = &self.spacing {
-            let count = u64::try_from(offsets.len())
-                .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame offset count overflow"))?;
-            let width = u64::try_from(size_of::<i64>())
-                .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame offset width overflow"))?;
-            total = checked_add_bytes(total, checked_mul_bytes(count, width)?)?;
+            total = step::with_numbers(total, offsets.len(), size_of::<i64>())?;
         }
-        let entry_overhead = u64::try_from(entry_bytes::<String, Vec<f64>>())
-            .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame entry overhead overflow"))?;
-        let val_width = u64::try_from(size_of::<f64>())
-            .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame value width overflow"))?;
-        for (name, column) in &self.columns {
-            let name_len = u64::try_from(name.len())
-                .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame column name overflow"))?;
-            let samples = u64::try_from(column.len())
-                .map_err(|_| Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "Frame column length overflow"))?;
-            let col_bytes = checked_add_bytes(
-                checked_add_bytes(entry_overhead, name_len)?,
-                checked_mul_bytes(samples, val_width)?,
-            )?;
-            total = checked_add_bytes(total, col_bytes)?;
-        }
-        Ok(total)
+        self.columns.iter().try_fold(total, |total, (name, column)| {
+            let more = step::column_bytes(entry_bytes::<String, Vec<f64>>(), name.len(), column.len(), size_of::<f64>())?;
+            step::added(total, more)
+        })
     }
 
+    /// The bytes the frame holds (checked against overflow).
+    pub fn checked_held_bytes(&self) -> Result<u64> { self.counted_bytes().ok_or_else(exhausted) }
+
     /// The bytes the frame holds.
-    pub fn held_bytes(&self) -> u64 {
-        self.checked_held_bytes().unwrap_or(u64::MAX)
-    }
+    pub fn held_bytes(&self) -> u64 { step::held_or_most(self.counted_bytes()) }
 
     /// The instant of sample `index`, which `new` admitted on the axis.
     fn instant(&self, index: usize) -> i64 { series_axis::instant(self.at, self.samples, &self.spacing, index) }
@@ -103,7 +92,8 @@ impl Sample<'_> {
 
     /// The number the sample holds in `field`: `None` when the frame has no such column or the number is NaN.
     pub fn number(&self, field: &str) -> Option<f64> {
-        self.frame.columns.get(field).and_then(|column| column.get(self.index).copied()).filter(|number| !number.is_nan())
+        let number = self.frame.columns.get(field).and_then(|column| column.get(self.index).copied());
+        step::present(number, number.is_some_and(f64::is_nan))
     }
 }
 
@@ -131,7 +121,7 @@ impl FrameWalk {
         }
         let new_bytes = frame.checked_held_bytes()?;
         memory.charge(new_bytes)?;
-        let end = frame.at;
+        let end = step::frame_end(Some(frame.at));
         match self.held.replace(frame) {
             Some(held) => {
                 if let Err(error) = self.emit(held, end, memory, emit) {
@@ -158,7 +148,7 @@ impl FrameWalk {
         mut self, memory: &mut A, emit: impl FnMut(&Sample<'_>, &mut A) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
         match self.held.take() {
-            Some(held) => self.emit(held, i64::MAX, memory, emit),
+            Some(held) => self.emit(held, step::frame_end(None), memory, emit),
             None => Ok(()),
         }
     }
@@ -181,6 +171,7 @@ mod tests {
     use crate::series_buckets::{BucketFold, Panes, SeriesMeasure};
     use crate::series_resample::{Basis, Instants, Method, Resampler};
     use crate::workspace::Workspace;
+    use rtdb_value::error::BusyKind;
 
     fn frame(at: i64, step: i64, values: &[f64]) -> Frame {
         Frame::new(at, values.len(), Spacing::Step(step), BTreeMap::from([("g".into(), values.to_vec())])).unwrap()

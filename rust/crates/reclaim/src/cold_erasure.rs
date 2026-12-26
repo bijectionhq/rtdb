@@ -2,7 +2,12 @@
 //! manifest's erase settlement is decided once, by
 //! `rtdb_catalog::ColdEraseSettlement::settle`.
 
-use std::collections::{BTreeMap, BTreeSet};
+#[path = "cold_erasure_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cold_erasure_step;
+use cold_erasure_step as step;
+
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use rtdb_blob::{Dated, Listing, key::ObjectKey};
 use uuid::Uuid;
@@ -62,27 +67,41 @@ impl ColdManifestInventory {
     /// Fails closed with [`MissingColdEvidence::ColdManifestObjects`] whenever a root or birth
     /// references a manifest whose object list is absent, so GC never deletes an uninspected cold run.
     pub fn project_into(&self, evidence: &mut ReachEvidence) -> Result<(), MissingColdEvidence> {
-        self.project_roots(evidence)?;
-        self.project_births(evidence)
-    }
-
-    fn register_objects(&mut self, manifest_key: ObjectKey, referenced_objects: BTreeSet<ObjectKey>) {
-        self.manifest_objects.entry(manifest_key).or_default().extend(referenced_objects);
-    }
-
-    fn project_roots(&self, evidence: &mut ReachEvidence) -> Result<(), MissingColdEvidence> {
-        for (root, manifests) in &self.root_manifests {
-            for manifest_key in manifests {
-                evidence.add_cold_manifest_for_root(*root, manifest_key.clone(), self.objects_of(manifest_key)?.iter().cloned());
-            }
+        let births = self.birth_manifests.len();
+        let mut pending = step::first_source(self.root_manifests.len(), births);
+        while let Some(source) = pending {
+            self.project_source(source, evidence)?;
+            pending = step::next_source(source, births);
         }
         Ok(())
     }
 
-    fn project_births(&self, evidence: &mut ReachEvidence) -> Result<(), MissingColdEvidence> {
-        for (birth, manifests) in &self.birth_manifests {
-            for manifest_key in manifests {
-                evidence.add_cold_manifest_for_birth(*birth, manifest_key.clone(), self.objects_of(manifest_key)?.iter().cloned());
+    fn register_objects(&mut self, manifest_key: ObjectKey, mut added: BTreeSet<ObjectKey>) {
+        // An empty list still records that the manifest was loaded.
+        let held = self.manifest_objects.entry(manifest_key).or_default();
+        match step::union_plan(held.len(), added.len()) {
+            step::Union::Keep => (),
+            step::Union::Adopt => *held = added,
+            step::Union::IntoHeld => held.extend(added),
+            step::Union::IntoAdded => {
+                std::mem::swap(held, &mut added);
+                held.extend(added);
+            }
+        }
+    }
+
+    fn project_source(&self, source: step::Source, evidence: &mut ReachEvidence) -> Result<(), MissingColdEvidence> {
+        let inventory = match source {
+            step::Source::Roots => &self.root_manifests,
+            step::Source::Births => &self.birth_manifests,
+        };
+        for (root, manifests) in inventory {
+            for key in manifests {
+                let objects = self.objects_of(key)?.iter().cloned();
+                match source {
+                    step::Source::Roots => evidence.add_cold_manifest_for_root(*root, key.clone(), objects),
+                    step::Source::Births => evidence.add_cold_manifest_for_birth(*root, key.clone(), objects),
+                }
             }
         }
         Ok(())
@@ -94,10 +113,13 @@ impl ColdManifestInventory {
     }
 
     /// `evidence` with every cold manifest projected into it.
-    fn projected(&self, evidence: &ReachEvidence) -> Result<ReachEvidence, MissingColdEvidence> {
+    fn projected<'a>(&self, evidence: &'a ReachEvidence) -> Result<Cow<'a, ReachEvidence>, MissingColdEvidence> {
+        if !step::needs_copy(self.root_manifests.len(), self.birth_manifests.len()) {
+            return Ok(Cow::Borrowed(evidence));
+        }
         let mut projected = evidence.clone();
         self.project_into(&mut projected)?;
-        Ok(projected)
+        Ok(Cow::Owned(projected))
     }
 }
 
@@ -157,6 +179,21 @@ mod tests {
 
     fn key(name: &str) -> ObjectKey {
         ObjectKey::new(name).unwrap()
+    }
+
+    #[test]
+    fn loaded_empty_manifests_and_repeated_registrations_preserve_the_union() {
+        let mut cold = ColdManifestInventory::default();
+        let manifest = key("cold/manifest");
+        cold.register_birth_manifest(BIRTH_ROOT, manifest.clone(), BTreeSet::new());
+        assert!(cold.objects_of(&manifest).unwrap().is_empty());
+        for objects in [vec![key("cold/a")], vec![key("cold/b"), key("cold/c")], vec![key("cold/d")], vec![]] {
+            cold.register_root_manifest(PARENT_ROOT, manifest.clone(), objects.into_iter().collect());
+        }
+        let projected = cold.projected(&ReachEvidence::default()).unwrap().into_owned();
+        assert_eq!(projected.root_objects.get(&PARENT_ROOT), Some(&BTreeSet::from([
+            manifest, key("cold/a"), key("cold/b"), key("cold/c"), key("cold/d"),
+        ])));
     }
 
     #[test]

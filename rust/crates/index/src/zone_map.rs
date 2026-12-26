@@ -3,6 +3,11 @@
 //! Uses the same domain-separated salted 64-bit label hashing (`rtdb/zone-map-label/v1\0`) as
 //! `rtdb-format`'s `PageZoneMap` so one reader clearance mask prunes both data pages and index sections.
 
+#[path = "zone_map_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod zone_map_step;
+use zone_map_step as step;
+
 use rtdb_value::index_key::split_ordered_place;
 use sha2::{Digest, Sha256};
 
@@ -12,10 +17,10 @@ use crate::section::{SignedEntry, ValidSlice};
 pub fn section_label_bit(zone_map_salt: &[u8; 32], label: &[u8]) -> u64 {
     let mut hash = Sha256::new_with_prefix(b"rtdb/zone-map-label/v1\0");
     hash.update(zone_map_salt);
-    hash.update((label.len() as u64).to_be_bytes());
+    hash.update(step::label_length(label.len()).to_be_bytes());
     hash.update(label);
     let [first, ..] = <[u8; 32]>::from(hash.finalize());
-    1u64 << (first & 63)
+    step::label_bit(step::label_slot(first))
 }
 
 /// Computes the 64-bit union mask of an iterator of place/label byte slices.
@@ -26,7 +31,7 @@ where
 {
     labels
         .into_iter()
-        .fold(0u64, |acc, label| acc | section_label_bit(zone_map_salt, label.as_ref()))
+        .fold(0u64, |acc, label| step::include_label(acc, section_label_bit(zone_map_salt, label.as_ref())))
 }
 
 pub use crate::zone_rules::SectionZoneMap;
@@ -38,11 +43,12 @@ impl SectionZoneMap {
         // Avoid re-decoding and re-hashing the same place on consecutive entries.
         let mut last_place: Option<(&[u8], u64)> = None;
         entries.iter().fold(Self::empty(), |map, entry| {
-            last_place = last_place.filter(|(prefix, _)| entry.key.starts_with(prefix)).or_else(|| {
-                let (place, rest) = split_ordered_place(&entry.key).filter(|(place, _)| !place.is_empty())?;
+            let same_place = last_place.is_some_and(|(prefix, _)| entry.key.starts_with(prefix));
+            last_place = step::reuse(last_place, same_place).or_else(|| {
+                let (place, rest) = split_ordered_place(&entry.key).filter(|(place, _)| step::placed(place.len()))?;
                 Some((entry.key.strip_suffix(rest)?, section_label_bit(zone_map_salt, &place)))
             });
-            let slice = entry.temporal_bounds().map(|(slice, _)| (slice.from, slice.to));
+            let slice = entry.temporal_bounds().map(|(slice, _)| step::interval(slice.from, slice.to));
             map.with(last_place.map(|(_, bit)| bit), slice)
         })
     }
@@ -51,10 +57,10 @@ impl SectionZoneMap {
     ///
     /// Guarantees zero false negatives.
     pub fn may_match(&self, clearance_mask: Option<u64>, valid_window: Option<ValidSlice>) -> bool {
-        if !self.is_empty && rtdb_effects::buggify!("index.zone_map.bypass_prune", 120_000) {
+        if step::bypass_allowed(self.is_empty) && rtdb_effects::buggify!("index.zone_map.bypass_prune", 120_000) {
             return true;
         }
-        self.may_count(clearance_mask, valid_window.map(|window| (window.from, window.to)))
+        self.may_count(clearance_mask, valid_window.map(|window| step::interval(window.from, window.to)))
     }
 }
 
@@ -84,6 +90,15 @@ mod tests {
             payload: i64::MAX.to_be_bytes().to_vec(),
             summary: Summary { rows: 1, length: 0, sums: Vec::new() },
         }
+    }
+
+    #[test]
+    fn repeated_labels_keep_the_same_single_bit() {
+        let salt = [0x93; 32];
+        let label = b"warehouse";
+        let bit = section_label_bit(&salt, label);
+        assert_eq!(bit.count_ones(), 1);
+        assert_eq!(section_label_mask(&salt, [label, label]), bit);
     }
 
     #[test]

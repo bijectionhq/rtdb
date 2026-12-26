@@ -4,12 +4,17 @@
 //! has and however long the database has been idle. The walk rests on the order of the fired index's writes
 //! ([`rtdb_cell_due::fired_dues`]): the entry stands before a fire can be claimed, and goes only after it ended.
 
+#[path = "fired_databases_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fired_databases_step;
+
 use std::collections::BTreeSet;
 
 use rtdb_cell_due::{fired_dues::{FiredDatabasePosition, LIST_PAGE, after_error}, listing_step::{AfterRefusal, SILENT_DATABASES, page_ends}};
 use rtdb_row_deadlines::TimerId;
 
 use super::{*, judge_step::{AtDatabase, at_database}, row_deadlines::{JudgedFired, unread_fired}};
+use fired_databases_step::{entries_wanted, first_untold, page_keeps, resumes_at, stands_within, walk_ends};
 
 /// One page of databases with a fired, unclaimed deadline, by database id, each with its first such deadline by timer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +40,15 @@ enum FirstFired {
     Stopped(TimerId),
 }
 
+/// The last name that the walk of the index passed, and the entry of that database behind which it goes on.
+fn walk_start(resume: &FiredDatabasePosition) -> (Option<String>, Option<(Db, TimerId)>) {
+    let (db, timer) = match resume {
+        FiredDatabasePosition::Past(db) => (*db, None),
+        FiredDatabasePosition::Within(db, timer) => (*db, Some(*timer)),
+    };
+    (Some(db.to_string()), stands_within(db, timer))
+}
+
 impl HeadAccess {
     /// One page of the databases of `pool` that hold a fired, unclaimed deadline, at most `limit` and at most
     /// [`FIRED_DEADLINE_SCAN`] examined entries. A database leaves the walk at its first pending deadline, so one with a
@@ -55,11 +69,7 @@ impl HeadAccess {
         let mut unjudged = BTreeSet::new();
         let (mut unnamed, mut examined, mut silent) = (0, 0, SILENT_DATABASES);
         // `scan` walks the index. `after` is the last database the caller may see, the only one a token names.
-        let (mut scan, mut within) = match resume {
-            None => (None, None),
-            Some(FiredDatabasePosition::Past(db)) => (Some(db.to_string()), None),
-            Some(FiredDatabasePosition::Within(db, timer)) => (Some(db.to_string()), Some((*db, *timer))),
-        };
+        let (mut scan, mut within) = resume.map_or((None, None), walk_start);
         let mut after = resume.copied();
         loop {
             let databases = match within.take() {
@@ -92,7 +102,7 @@ impl HeadAccess {
                     return Ok(FiredDatabasePage { dues, unjudged, unnamed, resume: after });
                 }
             }
-            if scan.is_none() { return Ok(FiredDatabasePage { dues, unjudged, unnamed, resume: None }); }
+            if walk_ends(scan.is_some()) { return Ok(FiredDatabasePage { dues, unjudged, unnamed, resume: None }); }
         }
     }
 
@@ -105,7 +115,7 @@ impl HeadAccess {
         let fired = self.registers.fired_dues();
         let mut scan = after.map(|timer| timer.to_string());
         loop {
-            let want = (FIRED_DEADLINE_SCAN - *examined).min(LIST_PAGE);
+            let want = entries_wanted(FIRED_DEADLINE_SCAN, *examined, LIST_PAGE);
             let page = fired.ids(pool, db, scan.as_deref(), want).await?;
             for timer in page.names {
                 let Some(timer) = timer else {
@@ -145,18 +155,22 @@ impl StandingDeadlines<FiredRowDue> {
     /// page's bound is read by the next page, which opens at least one, so no limit is too large. A database that could
     /// not be judged now ends nothing: the page names it.
     pub fn through_first_withheld(mut self, listed: &[(Db, TimerId)]) -> (Self, Option<FiredDatabasePosition>) {
-        let standing: BTreeSet<_> = self.deadlines.iter().map(|(due, _, _)| due.db).collect();
-        let withheld = listed.iter().find_map(|&(db, timer)| {
-            match at_database(standing.contains(&db), self.unjudged.contains(&db), self.beyond.contains(&db)) {
-                AtDatabase::Told => None,
-                AtDatabase::NextDue => Some((db, FiredDatabasePosition::Within(db, timer))),
-                AtDatabase::FromFirst => Some((db, FiredDatabasePosition::at(db))),
-            }
-        });
-        let Some((db, resume)) = withheld else { return (self, None) };
-        self.deadlines.retain(|(due, _, _)| due.db < db);
+        let places = self.places(listed);
+        let told: Vec<_> = places.iter().map(|place| matches!(place, AtDatabase::Told)).collect();
+        let withheld = first_untold(&told).and_then(|at| Some((listed.get(at)?, places.get(at)?)));
+        let Some((&(db, timer), place)) = withheld else { return (self, None) };
+        let from_first = matches!(place, AtDatabase::FromFirst);
+        self.deadlines.retain(|(due, _, _)| page_keeps(due.db.0.as_u128(), db.0.as_u128()));
         self.beyond.clear();
-        (self, Some(resume))
+        (self, Some(resumes_at(from_first, FiredDatabasePosition::at(db), FiredDatabasePosition::Within(db, timer))))
+    }
+
+    /// What the page does at each listed database.
+    fn places(&self, listed: &[(Db, TimerId)]) -> Vec<AtDatabase> {
+        let standing: BTreeSet<_> = self.deadlines.iter().map(|(due, _, _)| due.db).collect();
+        listed.iter()
+            .map(|(db, _)| at_database(standing.contains(db), self.unjudged.contains(db), self.beyond.contains(db)))
+            .collect()
     }
 }
 

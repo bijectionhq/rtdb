@@ -5,7 +5,12 @@
 //! either, so no write can join the bytes it judged to the tag or the key of another object, and a seal cannot reach a head
 //! whose mark was read from another object, or was never read.
 
+#[path = "replaced_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replaced_step;
+
 use bytes::Bytes;
+use replaced_step::Over;
 use logkeeper::{Condition, RegisterError, Tag};
 use logkeeper_contract::{Head, SealEnvelope};
 use logkeeper_proto::put_if_exact;
@@ -36,28 +41,19 @@ impl HeadObject {
     pub(super) fn into_tag(self) -> Tag { self.tag }
 }
 
-pub(super) struct Replaced<'a>(Over<'a>);
-
-enum Over<'a> {
-    Nothing(&'a str),
-    Unjudged(&'a HeadObject),
-    Judged(&'a HeadObject),
-}
+pub(super) struct Replaced<'a>(Over<&'a str, &'a HeadObject>);
 
 impl<'a> Replaced<'a> {
     /// For a create-only write at `key`, which replaces no head.
-    pub(super) fn nothing(key: &'a str) -> Self { Self(Over::Nothing(key)) }
+    pub(super) fn nothing(key: &'a str) -> Self { Self(replaced_step::nothing(key)) }
 
     /// For a write that seals nothing: an annex or control edit, birth evidence, and a private restore's staging,
     /// exposure or cancellation. `commit_head` refuses it if it changes the public tenure, and compares the segments it
     /// leaves open. A restore starts only over a head without a mark.
-    pub(super) fn unsealed(object: &'a HeadObject) -> Self { Self(Over::Unjudged(object)) }
+    pub(super) fn unsealed(object: &'a HeadObject) -> Self { Self(replaced_step::unsealed(object)) }
 
     fn object(&self) -> Option<&'a HeadObject> {
-        match self.0 {
-            Over::Nothing(_) => None,
-            Over::Unjudged(object) | Over::Judged(object) => Some(object),
-        }
+        replaced_step::object(self.0)
     }
 
     fn key(&self) -> &'a str {
@@ -71,19 +67,21 @@ impl<'a> Replaced<'a> {
 /// Whether `next` keeps the tenure that `before` shows the public, or publishes the private restore inside it.
 fn leaves_tenure(before: &[u8], next: &[u8]) -> Result<bool, RegisterError> {
     fn public(bytes: &[u8]) -> Result<(HeadRecord, (u64, u64), bool), RegisterError> {
-        let (selected, private) = restore::select(bytes, true).ok_or_else(malformed)?;
-        let (head, epoch, _, _, last_seal) = decode(selected).ok_or_else(malformed)?;
-        Ok((head, (epoch, last_seal.0), private.is_some()))
+        let (selected, private) = replaced_step::public_view(restore::select(bytes, true)).ok_or_else(malformed)?;
+        let (head, epoch, last_seal) = replaced_step::header(decode(selected)).ok_or_else(malformed)?;
+        Ok((head, replaced_step::tenure(epoch, last_seal.0), private))
     }
     let (held, at, was_private) = public(before)?;
     let (head, then, private) = public(next)?;
-    Ok(ownership::unsealed(at, then, held.db == head.db && held.head == head.head, was_private, private))
+    let same = replaced_step::same_head(held.db == head.db, held.head == head.head);
+    Ok(ownership::unsealed(at, then, same, was_private, private))
 }
 
 impl ScopedHeadRegisters {
     /// The head object at `key`, from one read.
     pub(super) async fn head_object(&self, key: &str) -> Result<Option<HeadObject>, RegisterError> {
-        Ok(self.store.get(key).await?.map(|(stored, tag)| HeadObject { key: key.to_owned(), stored, tag }))
+        let read = replaced_step::bind(key, self.store.get(key).await?);
+        Ok(read.map(|(key, stored, tag)| HeadObject { key: key.to_owned(), stored, tag }))
     }
 
     /// The revision comes from the complete object named by the condition.

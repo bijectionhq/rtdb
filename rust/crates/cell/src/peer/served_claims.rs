@@ -12,17 +12,24 @@ use logkeeper_contract::{BoxFuture, Lsn, SegmentId};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{Membership, PoolView, WriterPeer}};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_log::served::PoolClaims;
-use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{Answer, CANDIDATES, Dialer, Request};
 
+#[path = "served_claims_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod served_claims_step;
+
+use served_claims_step::{Fault, Heard, Reply, Wait, wait_seconds};
+
 /// How long one node may take to answer before the reader asks the next: every candidate is asked well within a claim's
 /// lease ([`rtdb_log::served::SERVED_CLAIM_LEASE`]).
-const KEEP_WITHIN: Duration = Duration::from_secs(3);
+const KEEP_WITHIN: Duration = Duration::from_secs(wait_seconds(Wait::Keep));
 /// How long a starting reader waits for a node of its pool to open its served log.
-const OPEN_WITHIN: Duration = Duration::from_secs(60);
-const OPEN_RETRY: Duration = Duration::from_secs(1);
+const OPEN_WITHIN: Duration = Duration::from_secs(wait_seconds(Wait::Open));
+const OPEN_RETRY: Duration = Duration::from_secs(wait_seconds(Wait::Retry));
+const _: () = assert!(served_claims_step::fits_lease(CANDIDATES, rtdb_log::served::SERVED_CLAIM_LEASE.as_secs()));
 
 /// Passive Object: the reader's end. It asks the pool's nodes in the order the database ranks them, so one node keeps a
 /// database's claims while the membership stands.
@@ -48,39 +55,69 @@ impl ServedByPool {
                 Ok(()) => return Ok(()),
                 Err(error) => error,
             };
-            if !within.retry_after(OPEN_RETRY).await { return Err(error); }
+            if served_claims_step::gives_up(within.retry_after(OPEN_RETRY).await) { return Err(error); }
         }
     }
 
     async fn nodes(&self, key: &str) -> Result<Vec<WriterPeer>> {
         let now = rtdb_cell_records::timing::wall_millis(self.dialer.wall());
-        let held = self.view.lock().clone().filter(|view| view.is_fresh(now));
-        let view = match held {
+        let view = match self.held(now) {
             Some(view) => view,
-            None => {
-                let read = Membership::published(&self.records, &self.pool).await?.map(Arc::new).ok_or_else(no_node)?;
-                *self.view.lock() = Some(Arc::clone(&read));
-                read
-            }
+            None => self.read_view().await?,
         };
         Ok(view.writer_peers(&self.cell, &self.pool, key, now, None))
     }
 
-    /// Asks the ranked nodes in turn. A node that refused may lack what the next one has, so each is asked.
+    fn held(&self, now: Millis) -> Option<Arc<PoolView>> {
+        let held = self.view.lock().clone();
+        let fresh = held.as_ref().is_some_and(|view| view.is_fresh(now));
+        served_claims_step::reused(held, fresh)
+    }
+
+    async fn read_view(&self) -> Result<Arc<PoolView>> {
+        let read = Membership::published(&self.records, &self.pool).await?.map(Arc::new).ok_or_else(no_node)?;
+        *self.view.lock() = Some(Arc::clone(&read));
+        Ok(read)
+    }
+
+    /// The next claim reads the membership again where no node kept this one: these nodes may be gone.
     async fn ask(&self, key: &str, request: &Request) -> Result<()> {
+        let nodes = self.nodes(key).await?;
+        let answer = self.ask_ranked(nodes, request).await;
+        if served_claims_step::forgets(answer.is_ok()) { *self.view.lock() = None; }
+        answer
+    }
+
+    /// Asks the ranked nodes in turn. A node that refused may lack what the next one has, so each is asked.
+    async fn ask_ranked(&self, nodes: Vec<WriterPeer>, request: &Request) -> Result<()> {
         let mut last = no_node();
-        for node in self.nodes(key).await?.into_iter().take(CANDIDATES) {
-            let budget = DispatchBudget::within(self.dialer.monotonic(), KEEP_WITHIN);
-            last = match self.dialer.request_writer_peer(&node, request, &budget).await {
-                Ok(Answer::Done) => return Ok(()),
-                Ok(Answer::Refused(error)) => error,
-                Ok(_) => Anomaly::from_code(rtdb_cell_records::errors::PEER_IDENTITY, "The node answered another request"),
-                Err(error) => error,
-            };
+        let asked = served_claims_step::asked_nodes(nodes.len(), CANDIDATES);
+        for node in nodes.into_iter().take(asked) {
+            match self.ask_node(&node, request).await {
+                Ok(()) => return Ok(()),
+                Err(error) => last = error,
+            }
         }
-        // The next claim reads the membership again: these nodes may be gone.
-        *self.view.lock() = None;
         Err(last)
+    }
+
+    async fn ask_node(&self, node: &WriterPeer, request: &Request) -> Result<()> {
+        let budget = DispatchBudget::within(self.dialer.monotonic(), KEEP_WITHIN);
+        let reply = reply_of(self.dialer.request_writer_peer(node, request, &budget).await);
+        match served_claims_step::heard(reply) {
+            Heard::Kept => Ok(()),
+            Heard::Failed(error) => Err(error),
+            Heard::Mistaken => Err(another_answer()),
+        }
+    }
+}
+
+fn reply_of(answer: Result<Answer>) -> Reply<Anomaly> {
+    match answer {
+        Ok(Answer::Done) => Reply::Kept,
+        Ok(Answer::Refused(error)) => Reply::Refused(error),
+        Ok(_) => Reply::AnotherAnswer,
+        Err(error) => Reply::Unreached(error),
     }
 }
 
@@ -95,5 +132,9 @@ impl PoolClaims for ServedByPool {
 }
 
 fn no_node() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, "No node of the pool keeps this reader's served claims")
+    Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, served_claims_step::text(Fault::NoNode))
+}
+
+fn another_answer() -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::PEER_IDENTITY, served_claims_step::text(Fault::AnotherAnswer))
 }

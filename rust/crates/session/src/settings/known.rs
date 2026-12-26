@@ -16,6 +16,11 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
+#[path = "known_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod known_step;
+use known_step as step;
+
 /// The settings that change plans, limits, messages, storage or the watch over a connection, and no answer.
 const WITHOUT_BEARING: &[&str] = &[
     "allow_in_place_tablespaces", "backend_flush_after", "backslash_quote", "check_function_bodies", "client_connection_check_interval",
@@ -39,9 +44,10 @@ const WITHOUT_BEARING: &[&str] = &[
 const FAMILIES_WITHOUT_BEARING: &[&str] = &["debug_", "enable_", "geqo", "jit", "log_", "trace_", "track_", "vacuum_"];
 
 fn is_kept(name: &str) -> bool {
-    let of_the_application = name.contains('.') && !name.starts_with("rtdb.");
-    of_the_application || super::is_identity(name) || WITHOUT_BEARING.contains(&name)
-        || FAMILIES_WITHOUT_BEARING.iter().any(|family| name.starts_with(family))
+    step::is_kept(
+        step::of_application(name.as_bytes(), "rtdb.".as_bytes()), super::is_identity(name), WITHOUT_BEARING.contains(&name),
+        FAMILIES_WITHOUT_BEARING.iter().any(|family| step::begins_with(name.as_bytes(), family.as_bytes())),
+    )
 }
 
 /// What the server says of itself or of the connection. No client sets it, and a server tells it once at the start.
@@ -53,71 +59,109 @@ pub(super) const READ_ONLY: &str = "default_transaction_read_only";
 /// Reads a boolean as PostgreSQL does: a word or any beginning of it that names no other one.
 pub(super) fn boolean(value: &str) -> Option<bool> {
     let value = value.trim().to_ascii_lowercase();
-    let begins = |word: &str, least: usize| value.len() >= least && word.starts_with(&value);
-    if value == "1" || begins("true", 1) || begins("yes", 1) || value == "on" { Some(true) }
-    else if value == "0" || begins("false", 1) || begins("no", 1) || begins("off", 2) { Some(false) }
-    else { None }
+    let begins = |word: &str, least: usize| step::abbreviates(word.as_bytes(), value.as_bytes(), least);
+    step::truth(
+        value == "1" || begins("true", 1) || begins("yes", 1) || value == "on",
+        value == "0" || begins("false", 1) || begins("no", 1) || begins("off", 2),
+    )
+}
+
+/// How the value of a name with a bearing is compared with the one that every session has.
+enum Rule {
+    Encoding,
+    Dates,
+    /// One of these words.
+    Words(&'static [&'static str]),
+    Switch(bool),
+    NoTimeout,
+}
+
+/// A client in SQL_ASCII asks for no conversion, so it takes the bytes that every client gets here.
+const ENCODINGS: [&str; 3] = ["utf8", "unicode", "sqlascii"];
+
+/// The order of day and month has no bearing: only ISO dates are written, and only they are read.
+const DATE_WORDS: [&str; 11] =
+    ["iso", "iso8601", "mdy", "dmy", "ymd", "us", "euro", "european", "noneuro", "noneuropean", "default"];
+
+/// The names whose value has a bearing, the value that every session has, and how another spelling of it is known.
+const STANDING: &[(&[&str], &str, Rule)] = &[
+    (&["client_encoding", "server_encoding"], "UTF8", Rule::Encoding),
+    (&["datestyle"], "ISO", Rule::Dates),
+    // It would change the text of an interval, and a client that reads only the style it asked for would misread ours.
+    (&["intervalstyle"], "iso_8601", Rule::Words(&["iso_8601"])),
+    (&["bytea_output"], "hex", Rule::Words(&["hex"])),
+    // From 1 on PostgreSQL writes the shortest text that reads back as the same number.
+    (&["extra_float_digits"], "1", Rule::Words(&["1", "2", "3"])),
+    (&["standard_conforming_strings", "array_nulls", "integer_datetimes"], "on", Rule::Switch(true)),
+    // With `off` PostgreSQL refuses a query whose rows a policy would filter. Here the labels always filter.
+    (&["row_security"], "on", Rule::Switch(true)),
+    (&["transform_null_equals"], "off", Rule::Switch(false)),
+    (&["session_replication_role"], "origin", Rule::Words(&["origin", "local"])),
+    (&["restrict_nonsystem_relation_kind"], "''", Rule::Words(&[""])),
+    (&["timezone_abbreviations"], "Default", Rule::Words(&["default"])),
+    (&["lc_monetary", "lc_numeric", "lc_time"], "C", Rule::Words(&["", "c", "posix", "c.utf-8", "c.utf8"])),
+    // Every transaction is at least as isolated as each of these asks.
+    (&["default_transaction_isolation", "transaction_isolation"], "serializable",
+        Rule::Words(&["serializable", "repeatable read", "read committed", "read uncommitted"])),
+    // A replication connection, and rows that a search in an index leaves out.
+    (&["replication"], "off", Rule::Switch(false)),
+    (&["gin_fuzzy_search_limit"], "0", Rule::Words(&["0"])),
+    (&["transaction_timeout"], "0", Rule::NoTimeout),
+];
+
+/// Whether `value` says what every session has anyway.
+fn agrees(rule: &Rule, value: &str) -> bool {
+    let word = value.trim().trim_matches(['"', '\'']).to_ascii_lowercase();
+    match rule {
+        Rule::Encoding => {
+            let letters: String = word.chars().filter(char::is_ascii_alphanumeric).collect();
+            ENCODINGS.contains(&letters.as_str())
+        }
+        Rule::Dates => word.split(',').map(str::trim).all(|part| DATE_WORDS.contains(&part)),
+        Rule::Words(words) => words.contains(&word.as_str()),
+        Rule::Switch(on) => step::says(boolean(value), *on),
+        Rule::NoTimeout => step::is_unlimited(super::parse_statement_timeout(value)),
+    }
 }
 
 /// The value that every session has, for the names whose value has a bearing, and whether `value` says the same.
 fn stands(name: &str, value: &str) -> Option<(&'static str, bool)> {
-    let word = value.trim().trim_matches(['"', '\'']).to_ascii_lowercase();
-    let one_of = |words: &[&str]| words.contains(&word.as_str());
-    Some(match name {
-        "client_encoding" | "server_encoding" => {
-            let letters: String = word.chars().filter(char::is_ascii_alphanumeric).collect();
-            // A client in SQL_ASCII asks for no conversion, so it takes the bytes that every client gets here.
-            ("UTF8", ["utf8", "unicode", "sqlascii"].contains(&letters.as_str()))
-        }
-        // The order of day and month has no bearing: only ISO dates are written, and only they are read.
-        "datestyle" => ("ISO", word.split(',').map(str::trim).all(|part| {
-            ["iso", "iso8601", "mdy", "dmy", "ymd", "us", "euro", "european", "noneuro", "noneuropean", "default"].contains(&part)
-        })),
-        // It would change the text of an interval, and a client that reads only the style it asked for would misread ours.
-        "intervalstyle" => ("iso_8601", word == "iso_8601"),
-        "bytea_output" => ("hex", word == "hex"),
-        // From 1 on PostgreSQL writes the shortest text that reads back as the same number.
-        "extra_float_digits" => ("1", one_of(&["1", "2", "3"])),
-        "standard_conforming_strings" | "array_nulls" | "integer_datetimes" => ("on", boolean(value) == Some(true)),
-        // With `off` PostgreSQL refuses a query whose rows a policy would filter. Here the labels always filter.
-        "row_security" => ("on", boolean(value) == Some(true)),
-        "transform_null_equals" => ("off", boolean(value) == Some(false)),
-        "session_replication_role" => ("origin", one_of(&["origin", "local"])),
-        "restrict_nonsystem_relation_kind" => ("''", word.is_empty()),
-        "timezone_abbreviations" => ("Default", word == "default"),
-        "lc_monetary" | "lc_numeric" | "lc_time" => ("C", one_of(&["", "c", "posix", "c.utf-8", "c.utf8"])),
-        // Every transaction is at least as isolated as each of these asks.
-        "default_transaction_isolation" | "transaction_isolation" => {
-            ("serializable", one_of(&["serializable", "repeatable read", "read committed", "read uncommitted"]))
-        }
-        // A replication connection, and rows that a search in an index leaves out.
-        "replication" => ("off", boolean(value) == Some(false)),
-        "gin_fuzzy_search_limit" => ("0", word == "0"),
-        "transaction_timeout" => ("0", super::parse_statement_timeout(value).is_ok_and(|limit| limit.is_none())),
-        _ => return None,
-    })
+    STANDING.iter().find(|(names, ..)| names.contains(&name)).map(|(_, only, rule)| (*only, agrees(rule, value)))
+}
+
+/// Whether the output format is one that a session can fall back to, or why it is refused.
+fn output_format(value: &str) -> std::result::Result<(), &'static str> {
+    match value.to_ascii_lowercase().as_str() {
+        "json" | "json-ld" | "json_ld" | "transit" => Ok(()),
+        _ => Err("it is json, json-ld or transit"),
+    }
+}
+
+/// The answer to a name that has another way to be set, or none at all.
+fn set_apart(name: &str, value: &str) -> Option<std::result::Result<(), &'static str>> {
+    match name {
+        "transaction_read_only" => Some(Err("SET TRANSACTION READ ONLY, or default_transaction_read_only for each new transaction, sets it")),
+        "seed" => Some(Err("the random functions take no seed")),
+        "fallback_output_format" => Some(output_format(value)),
+        name if FACTS.contains(&name) => Some(Err("the server alone tells it")),
+        _ => None,
+    }
 }
 
 /// Refuses a setting that would have to change what is allowed or what an answer means, and changes nothing here, and a name
 /// that nobody knows.
 pub(super) fn refuse_unobeyed(name: &str, value: &str) -> Result<()> {
     let name = name.to_ascii_lowercase();
-    let why = match name.as_str() {
-        "transaction_read_only" => "SET TRANSACTION READ ONLY, or default_transaction_read_only for each new transaction, sets it".to_owned(),
-        "seed" => "the random functions take no seed".to_owned(),
-        "fallback_output_format" => match value.to_ascii_lowercase().as_str() {
-            "json" | "json-ld" | "json_ld" | "transit" => return Ok(()),
-            _ => "it is json, json-ld or transit".to_owned(),
-        },
-        name if FACTS.contains(&name) => "the server alone tells it".to_owned(),
-        name => match stands(name, value) {
-            Some((_, true)) => return Ok(()),
-            None if is_kept(name) => return Ok(()),
-            None => {
+    let why = match set_apart(&name, value) {
+        Some(Ok(())) => return Ok(()),
+        Some(Err(why)) => why.to_owned(),
+        None => match step::verdict(stands(&name, value), is_kept(&name)) {
+            step::Verdict::Taken => return Ok(()),
+            step::Verdict::Unknown => {
                 return Err(Anomaly::from_code(crate::errors::UNKNOWN_SETTING, format!(
                     "This server has no setting \"{name}\". A setting of your application has a dot in its name")));
             }
-            Some((only, false)) => format!("this server has it at {only} and cannot change it"),
+            step::Verdict::Fixed(only) => format!("this server has it at {only} and cannot change it"),
         },
     };
     Err(Anomaly::from_code(crate::errors::UNOBEYED_SETTING, format!("\"{name}\" cannot be set to \"{value}\": {why}")))

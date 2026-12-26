@@ -1,4 +1,9 @@
 //! A bound reactor group owns its threads until shutdown or startup rollback.
+#[path = "reactors_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reactors_step;
+use reactors_step as step;
+
 use std::{future::Future, io, net::SocketAddr, num::NonZeroUsize, thread};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use rtdb_value::error::{Anomaly, Result};
@@ -112,10 +117,8 @@ impl Reactors {
 }
 
 pub(crate) fn quota(total: usize, count: NonZeroUsize, index: usize) -> Result<usize> {
-    if total < count.get() || total > tokio::sync::Semaphore::MAX_PERMITS {
-        return Err(Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, "Invalid connection budget for reactor count"));
-    }
-    Ok(total / count.get() + usize::from(index < total % count.get()))
+    step::quota(total, count.get(), index, tokio::sync::Semaphore::MAX_PERMITS)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, "Invalid connection budget for reactor count"))
 }
 
 #[cfg(test)]
@@ -129,6 +132,10 @@ mod tests {
         let topology = IngressTopology::ThreadPerCore(count);
         assert_eq!([0, 1, 2].map(|i| quota(10, count, i).unwrap()), [4, 3, 3]);
         assert!(quota(2, count, 0).is_err());
+        assert_eq!([0, 1, 2].map(|i| quota(3, count, i).unwrap()), [1, 1, 1]);
+        let limit = tokio::sync::Semaphore::MAX_PERMITS;
+        assert_eq!((0..3).map(|i| quota(limit, count, i).unwrap()).sum::<usize>(), limit);
+        assert!(quota(limit + 1, count, 0).is_err());
         assert_eq!([3, 4, 5].map(|i| topology.worker_for_shard(i)), [0, 1, 2]);
     }
 

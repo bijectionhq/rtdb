@@ -1,5 +1,10 @@
 //! Whether an erase ledger that lost an entry, or whose first entries cannot be read, keeps every writer of a database from opening.
 
+#[path = "ledger_loss_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ledger_loss_step;
+use ledger_loss_step as step;
+
 use logkeeper_contract::Head;
 use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
 use rtdb_fold_persisted::durable_roots::{self, ColdImage as RootImage};
@@ -28,9 +33,11 @@ impl<'a> LedgerReads<'a> {
     pub async fn lost_entry(self, db: Db, head: &Head) -> Result<Option<Anomaly>> {
         let Some(marks) = self.marks else { return Ok(None) };
         // Asked first, so that a loss is told also where the birth records cannot be read.
-        if let Some(lost) = erase_ledger::lost_entry(self.store, self.domain, marks, db.0).await? { return Ok(Some(lost)); }
+        let local = erase_ledger::lost_entry(self.store, self.domain, marks, db.0).await?;
+        if !step::search_ancestors(local.is_some()) { return Ok(local); }
         for ledger in self.inherited(db, head).await? {
-            if let Some(lost) = erase_ledger::lost_entry(self.store, self.domain, marks, ledger).await? { return Ok(Some(lost)); }
+            let refusal = erase_ledger::lost_entry(self.store, self.domain, marks, ledger).await?;
+            if step::stop_at_ledger(refusal.is_some()) { return Ok(refusal); }
         }
         Ok(None)
     }
@@ -40,9 +47,11 @@ impl<'a> LedgerReads<'a> {
     /// whether a later read can still end it.
     pub async fn unread_entry(self, db: Db, head: &Head) -> Result<Option<Anomaly>> {
         let Some(marks) = self.marks else { return Ok(None) };
-        if let Some(unread) = erase_ledger::unread_entry(self.store, self.domain, marks, db.0).await? { return Ok(Some(unread)); }
+        let local = erase_ledger::unread_entry(self.store, self.domain, marks, db.0).await?;
+        if !step::search_ancestors(local.is_some()) { return Ok(local); }
         for ledger in self.inherited(db, head).await? {
-            if let Some(unread) = erase_ledger::unread_entry(self.store, self.domain, marks, ledger).await? { return Ok(Some(unread)); }
+            let refusal = erase_ledger::unread_entry(self.store, self.domain, marks, ledger).await?;
+            if step::stop_at_ledger(refusal.is_some()) { return Ok(refusal); }
         }
         Ok(None)
     }
@@ -59,28 +68,31 @@ impl<'a> LedgerReads<'a> {
     /// records name them. A filtered fork records its parent and reads none of its ledger, and its root is no fork deep. A
     /// root that is no fork deep and succeeds a loss is left to the writer, which reads the ledger of the lost database.
     async fn inherited(self, db: Db, head: &Head) -> Result<Vec<Uuid>> {
-        let depth = match head {
-            Head::Cold(..) => RootImage::of_cold_head(head).map_or(Ok(0), |root| root.depth())?,
-            // Most databases are born of none, and their roots need no read.
-            Head::Hot { .. } if lineage::lineage(self.store, db.0).await?.born_of.is_some() => {
-                // Every root of a database is as many forks deep, so an older one answers too.
-                match durable_roots::newest_replay_base(self.store, db.0, None).await?.or_older() {
-                    (Some(root), _) => root.depth()?,
-                    (None, Some(damaged)) => return Err(damaged),
-                    (None, None) => 0,
-                }
-            }
-            Head::Hot { .. } | Head::End { .. } => 0,
-        };
+        let mut remaining = self.fork_depth(db, head).await?;
         let mut ancestors = Vec::new();
         let mut ancestry = Ancestry::of(self.store, db.0);
-        for _ in 0..depth {
+        while let Some(next) = step::parent_budget(remaining) {
             let Some(inherited) = ancestry.parent().await? else { break };
             ancestors.push(inherited.birth.database);
+            remaining = next;
         }
-        if ancestors.is_empty() { return Ok(ancestors); }
+        if !step::expand_chain(ancestors.len()) { return Ok(ancestors); }
         let mut chain = lineage::chain_of(self.store, db.0, Descent::unfolded(ancestors)).await?;
-        chain.retain(|ledger| *ledger != db.0);
+        chain.retain(|ledger| step::other_ledger(db.0.as_u128(), ledger.as_u128()));
         Ok(chain)
+    }
+
+    async fn fork_depth(self, db: Db, head: &Head) -> Result<u32> {
+        let (root, damage) = match head {
+            Head::Cold(..) => (RootImage::of_cold_head(head), None),
+            Head::Hot { .. } => {
+                let origin = lineage::lineage(self.store, db.0).await?.born_of;
+                if !step::needs_replay_root(origin.is_some()) { return Ok(0); }
+                // Every root of a database is as many forks deep, so an older one answers too.
+                durable_roots::newest_replay_base(self.store, db.0, None).await?.or_older()
+            }
+            Head::End { .. } => return Ok(0),
+        };
+        step::replay_depth(root.map(|image| image.depth()), damage)
     }
 }

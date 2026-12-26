@@ -45,12 +45,17 @@
 
 use std::{pin::pin, sync::atomic::{AtomicU64, Ordering}, time::Duration};
 
-use bijection_effects::Monotonic;
+use bijection_effects::{Monotonic, Tick};
 use rtdb_cell_records::errors::{DUE_STOPPED, TURN_KEPT};
 use rtdb_effects::act::{ActWatch, Turns};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::due_queue::DueKind;
+
+#[path = "limits_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod limits_step;
+use limits_step::{self as step, Ending};
 
 /// When an act is asked to stop. Most acts end within seconds. One that works for longer than this has a long list to go
 /// through, and holds one of the few wakes of the node and the one standby of its shard meanwhile.
@@ -65,7 +70,7 @@ pub const STOPPED_AFTER: Duration = Duration::from_secs(60 * 60);
 /// gained by waiting beside it.
 pub const TURN_WITHIN: Duration = Duration::from_secs(30);
 
-const _: () = assert!(ASKED_AFTER.as_secs() < STOPPED_AFTER.as_secs() && TURN_WITHIN.as_secs() < ASKED_AFTER.as_secs());
+const _: () = assert!(step::are_ordered(TURN_WITHIN.as_secs(), ASKED_AFTER.as_secs(), STOPPED_AFTER.as_secs()));
 
 /// The longest time for which one act keeps its due from every other node, on this node's clock: the due is indexed no later
 /// than this after the claim was sent. One request that renews can be on its way when the act is stopped, and lands in it.
@@ -82,12 +87,12 @@ static LONGEST_STEPS: [AtomicU64; KINDS] = [const { AtomicU64::new(0) }; KINDS];
 pub fn longest_steps() -> impl Iterator<Item = (&'static str, u64)> {
     DueKind::ALL.into_iter().zip(&LONGEST_STEPS)
         .map(|(kind, longest)| (kind.as_str(), longest.load(Ordering::Relaxed)))
-        .filter(|(_, longest)| *longest > 0)
+        .filter(|(_, longest)| step::is_seen(*longest))
 }
 
 #[allow(clippy::indexing_slicing, reason = "A kind numbers its place in `DueKind::ALL`, which the build checks.")]
-fn measure(kind: DueKind, step: Duration) {
-    LONGEST_STEPS[kind as usize].fetch_max(u64::try_from(step.as_millis()).unwrap_or(u64::MAX).max(1), Ordering::Relaxed);
+fn measure(kind: DueKind, rest: Duration) {
+    LONGEST_STEPS[kind as usize].fetch_max(step::step_ms(rest.as_millis()), Ordering::Relaxed);
 }
 
 /// How an act under the limits ended.
@@ -95,6 +100,12 @@ pub struct Ended<T> {
     pub result: Result<T>,
     /// It stopped at a step as it was asked, so the rest is owed whatever it answered.
     pub stopped_short: bool,
+}
+
+/// The end of an act of `kind` that was asked to stop at `asked`, with its last step measured.
+fn ended<T>(clock: &dyn Monotonic, kind: DueKind, ending: &Ending, asked: Option<Tick>, short: bool, result: Result<T>) -> Ended<T> {
+    if let Some(asked) = step::measured_from(ending, asked) { measure(kind, clock.now().saturating_duration_since(asked)); }
+    Ended { result, stopped_short: step::stopped_short(ending, short) }
 }
 
 /// Runs `act`, which serves a due of `kind`, under the limits of this module. `subject` names the due in the log.
@@ -111,22 +122,20 @@ pub async fn within_limits<T>(
     loop {
         tokio::select! {
             biased;
-            result = &mut act => {
-                if let Some(asked) = asked { measure(kind, clock.now().saturating_duration_since(asked)); }
-                return Ended { result, stopped_short: watch.stopped_short() };
-            }
+            result = &mut act => return ended(clock, kind, &Ending::Answered, asked, watch.stopped_short(), result),
             () = &mut kept => {
                 tracing::warn!(key = subject, "A due waited too long for the turn of its database; it goes back and comes again");
-                return Ended { result: Err(Anomaly::from_code(TURN_KEPT, "Another act has the turn of the database")), stopped_short: false };
+                let refusal = Anomaly::from_code(TURN_KEPT, "Another act has the turn of the database");
+                return ended(clock, kind, &Ending::Kept, asked, watch.stopped_short(), Err(refusal));
             }
             () = &mut stop => {
-                if let Some(asked) = asked { measure(kind, clock.now().saturating_duration_since(asked)); }
                 tracing::error!(target: "rtdb::incident", key = subject, kind = kind.as_str(), code = %DUE_STOPPED.name,
-                    minutes = STOPPED_AFTER.as_secs() / 60,
+                    minutes = step::minutes(STOPPED_AFTER.as_secs()),
                     "The act of a due did not end and was stopped. The due is tried again. If this comes again, look at what the act waits for");
-                return Ended { result: Err(Anomaly::from_code(DUE_STOPPED, "The act of the due did not end within its hard limit")), stopped_short: false };
+                let refusal = Anomaly::from_code(DUE_STOPPED, "The act of the due did not end within its hard limit");
+                return ended(clock, kind, &Ending::Dropped, asked, watch.stopped_short(), Err(refusal));
             }
-            () = &mut ask, if asked.is_none() => {
+            () = &mut ask, if step::may_ask(asked.is_some()) => {
                 watch.ask();
                 asked = Some(clock.now());
             }

@@ -1,0 +1,897 @@
+{
+  "summary": "Cold manifest projection, recovery pages, reactor quotas, batch policy, relay rounding and fence lineage names.",
+  "caller_sources": [
+    "rust/crates/reclaim/src/cold_erasure.rs",
+    "rust/crates/cell/src/lifecycle/seats/fence_recovery.rs",
+    "rust/crates/host/src/reactors.rs",
+    "rust/crates/query-operators/src/row_batch_policy.rs",
+    "rust/crates/value/src/relay.rs",
+    "rust/crates/adapter-server/src/protocol/fences.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::cold_erasure_step::populated": "rust/crates/reclaim/src/cold_erasure_step.rs",
+    "proof::cold_erasure_step::first_source": "rust/crates/reclaim/src/cold_erasure_step.rs",
+    "proof::cold_erasure_step::next_source": "rust/crates/reclaim/src/cold_erasure_step.rs",
+    "proof::cold_erasure_step::needs_copy": "rust/crates/reclaim/src/cold_erasure_step.rs",
+    "proof::cold_erasure_step::keep_held": "rust/crates/reclaim/src/cold_erasure_step.rs",
+    "proof::cold_erasure_step::can_adopt": "rust/crates/reclaim/src/cold_erasure_step.rs",
+    "proof::cold_erasure_step::larger_incoming": "rust/crates/reclaim/src/cold_erasure_step.rs",
+    "proof::cold_erasure_step::union_plan": "rust/crates/reclaim/src/cold_erasure_step.rs",
+    "proof::fence_recovery_step::successor": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+    "proof::fence_recovery_step::lower_bound": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+    "proof::fence_recovery_step::in_range": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+    "proof::fence_recovery_step::has_room": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+    "proof::fence_recovery_step::page_action": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+    "proof::fence_recovery_step::can_resume": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+    "proof::fence_recovery_step::last_index": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+    "proof::fence_recovery_step::resume_index": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+    "proof::reactors_step::covers_workers": "rust/crates/host/src/reactors_step.rs",
+    "proof::reactors_step::within_limit": "rust/crates/host/src/reactors_step.rs",
+    "proof::reactors_step::admit_budget": "rust/crates/host/src/reactors_step.rs",
+    "proof::reactors_step::base_share": "rust/crates/host/src/reactors_step.rs",
+    "proof::reactors_step::extras": "rust/crates/host/src/reactors_step.rs",
+    "proof::reactors_step::earns_extra": "rust/crates/host/src/reactors_step.rs",
+    "proof::reactors_step::worker_share": "rust/crates/host/src/reactors_step.rs",
+    "proof::reactors_step::quota": "rust/crates/host/src/reactors_step.rs",
+    "proof::row_batch_policy_step::fixed": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::try_direct": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::two_scans": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::predicate": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::direct_equality": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::computed_key": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::requires_limit": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+    "proof::row_batch_policy_step::scan_input": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+    "proof::relay_step::whole_us": "rust/crates/value/src/relay_step.rs",
+    "proof::relay_step::rounded_numerator": "rust/crates/value/src/relay_step.rs",
+    "proof::relay_step::fraction_us": "rust/crates/value/src/relay_step.rs",
+    "proof::relay_step::total_us": "rust/crates/value/src/relay_step.rs",
+    "proof::relay_step::fits": "rust/crates/value/src/relay_step.rs",
+    "proof::relay_step::checked_us": "rust/crates/value/src/relay_step.rs",
+    "proof::relay_step::on_overflow": "rust/crates/value/src/relay_step.rs",
+    "proof::relay_step::counted_us": "rust/crates/value/src/relay_step.rs",
+    "proof::fences_step::digit": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+    "proof::fences_step::uppercase": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+    "proof::fences_step::lowercase": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+    "proof::fences_step::letter": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+    "proof::fences_step::separator": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+    "proof::fences_step::name_byte": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+    "proof::fences_step::name_length": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+    "proof::fences_step::valid_name": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+    "proof::laws::inherited_manifests_follow_live_ones": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::nonempty_lists_are_both_retained": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::a_cursor_excludes_exactly_the_prefix": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::lookahead_resumes_at_the_last_returned_ledger": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::only_the_first_workers_gain_one": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::more_workers_cannot_repair_a_short_budget": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::a_direct_leaf_needs_both_scans_and_a_typed_crossing": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::an_extra_nanosecond_at_a_second_boundary_rounds_up": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::overflow_never_shortens_a_relay_observation": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::a_wire_name_contains_only_ascii": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::a_larger_limit_preserves_an_accepted_name": "verification/verus/w25_c12_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c12_cold_erasure_populated": {
+      "defect": "Skips the only root in a map.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "entries != 0",
+          "replace": "entries > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "function": "populated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_cold_erasure_first_source": {
+      "defect": "Projects births before roots and loses the root pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "if populated(roots) { Some(Source::Roots) }",
+          "replace": "if populated(roots) { Some(Source::Births) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "function": "first_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_cold_erasure_next_source": {
+      "defect": "Stops before inherited manifests are projected.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "Source::Roots if populated(births) => Some(Source::Births),",
+          "replace": "Source::Roots if populated(births) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "function": "next_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_cold_erasure_needs_copy": {
+      "defect": "Borrows unprojected evidence on a birth-only inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "matches!(first_source(roots, births), Some(_))",
+          "replace": "roots > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "function": "needs_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_cold_erasure_keep_held": {
+      "defect": "Ignores an incoming singleton.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "    added == 0\n",
+          "replace": "    added <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "function": "keep_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_cold_erasure_can_adopt": {
+      "defect": "Discards a previously registered singleton.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "    held == 0\n",
+          "replace": "    held <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "function": "can_adopt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_cold_erasure_larger_incoming": {
+      "defect": "Chooses the smaller set as the union base.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "    added > held\n",
+          "replace": "    added < held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "function": "larger_incoming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_cold_erasure_union_plan": {
+      "defect": "Drops the first list of loaded objects.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "else if can_adopt(held) { Union::Adopt }",
+          "replace": "else if can_adopt(held) { Union::Keep }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "function": "union_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fence_recovery_successor": {
+      "defect": "Wraps the last ledger back to the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "find": "{ None } else { Some(id + 1) }",
+          "replace": "{ Some(0) } else { Some(id + 1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fence_recovery_lower_bound": {
+      "defect": "Repeats the cursor on the next page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "find": "Some(id) => successor(id),",
+          "replace": "Some(id) => Some(id),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "function": "lower_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fence_recovery_in_range": {
+      "defect": "Skips the first eligible ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "find": "id >= low",
+          "replace": "id > low"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "function": "in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fence_recovery_has_room": {
+      "defect": "Overfills a page by one ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "find": "    used < limit\n",
+          "replace": "    used <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fence_recovery_page_action": {
+      "defect": "Skips a ledger that fits the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "find": "else if has_room(used, limit) { Action::Emit }",
+          "replace": "else if has_room(used, limit) { Action::Skip }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "function": "page_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fence_recovery_can_resume": {
+      "defect": "Advertises a cursor on the final page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "find": "more && used != 0",
+          "replace": "used != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "function": "can_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fence_recovery_last_index": {
+      "defect": "Points one past the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "find": "    used - 1\n",
+          "replace": "    used\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "function": "last_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fence_recovery_resume_index": {
+      "defect": "Resumes from the first ledger rather than the last.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "find": "Some(last_index(used))",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs",
+          "function": "resume_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_reactors_covers_workers": {
+      "defect": "Refuses a budget of one permit per worker.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "find": "count > 0 && total >= count",
+          "replace": "count > 0 && total > count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "function": "covers_workers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_reactors_within_limit": {
+      "defect": "Refuses the maximum semaphore budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "find": "    total <= limit\n",
+          "replace": "    total < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "function": "within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_reactors_admit_budget": {
+      "defect": "Accepts budgets beyond the semaphore limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "find": "covers_workers(total, count) && within_limit(total, limit)",
+          "replace": "covers_workers(total, count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "function": "admit_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_reactors_base_share": {
+      "defect": "Uses the remainder as every worker’s base.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "find": "    total / count\n",
+          "replace": "    total % count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "function": "base_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_reactors_extras": {
+      "defect": "Discards every surplus permit.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "find": "    total % count\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "function": "extras",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_reactors_earns_extra": {
+      "defect": "Awards one extra permit beyond the prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "find": "    index < remainder\n",
+          "replace": "    index <= remainder\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "function": "earns_extra",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_reactors_worker_share": {
+      "defect": "Drops the bonus of an eligible worker.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "find": "if earns_extra(index, remainder) && base < usize::MAX { base + 1 } else { base }",
+          "replace": "base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "function": "worker_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_reactors_quota": {
+      "defect": "Returns a usable quota for a refused configuration.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "find": "return None;",
+          "replace": "return Some(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/reactors_step.rs",
+          "function": "quota",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_row_batch_policy_fixed": {
+      "defect": "Fills a parameter table instead of limiting it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "find": "Fixed::Parameter => (false, true),",
+          "replace": "Fixed::Parameter => (true, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "function": "fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_row_batch_policy_try_direct": {
+      "defect": "Admits a nested join for direct execution.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "find": "conditioned && !nested && !cross",
+          "replace": "conditioned && !cross"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "function": "try_direct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_row_batch_policy_two_scans": {
+      "defect": "Treats a single scan as a scan pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "find": "    left && right\n",
+          "replace": "    left || right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "function": "two_scans",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_row_batch_policy_predicate": {
+      "defect": "Accepts a non-equality as an equality leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "find": "    else { Predicate::Refuse }",
+          "replace": "    else { Predicate::Equality }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "function": "predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_row_batch_policy_direct_equality": {
+      "defect": "Accepts an equality on one side of the join.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "find": "    typed && spans\n",
+          "replace": "    typed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "function": "direct_equality",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_row_batch_policy_computed_key": {
+      "defect": "Treats a column reference as computed.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "find": "    !column\n",
+          "replace": "    column\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "function": "computed_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_row_batch_policy_requires_limit": {
+      "defect": "Limits the compute expressions instead of the others.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "find": "    !computable\n",
+          "replace": "    computable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "function": "requires_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_row_batch_policy_scan_input": {
+      "defect": "Treats an absent input as a scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+          "function": "scan_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_relay_whole_us": {
+      "defect": "Counts milliseconds as microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "find": "seconds as u128 * 1_000_000",
+          "replace": "seconds as u128 * 1_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "function": "whole_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_relay_rounded_numerator": {
+      "defect": "Loses a single nanosecond past an exact microsecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "find": "nanos as u64 + 999",
+          "replace": "nanos as u64 + 998"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "function": "rounded_numerator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_relay_fraction_us": {
+      "defect": "Divides the fractional count by too many nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "find": "rounded_numerator(nanos) / 1_000",
+          "replace": "rounded_numerator(nanos) / 1_001"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "function": "fraction_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_relay_total_us": {
+      "defect": "Drops the fractional second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "find": "whole_us(seconds) + fraction_us(nanos) as u128",
+          "replace": "whole_us(seconds)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "function": "total_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_relay_fits": {
+      "defect": "Refuses the largest representable count.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "find": "us <= u64::MAX as u128",
+          "replace": "us < u64::MAX as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_relay_checked_us": {
+      "defect": "Reads overflow as zero elapsed time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "find": "if fits(us) { Some(us as u64) } else { None }",
+          "replace": "if fits(us) { Some(us as u64) } else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "function": "checked_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_relay_on_overflow": {
+      "defect": "Shortens an unrepresentable wait to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "find": "    None => u64::MAX,",
+          "replace": "    None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "function": "on_overflow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_relay_counted_us": {
+      "defect": "Rounds the elapsed time down to whole seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "find": "on_overflow(checked_us(total_us(seconds, nanos)))",
+          "replace": "on_overflow(checked_us(total_us(seconds, 0)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/relay_step.rs",
+          "function": "counted_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fences_digit": {
+      "defect": "Excludes the digit nine.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "find": "b <= b'9'",
+          "replace": "b < b'9'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "function": "digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fences_uppercase": {
+      "defect": "Excludes uppercase A.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "find": "b >= b'A'",
+          "replace": "b > b'A'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "function": "uppercase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fences_lowercase": {
+      "defect": "Excludes lowercase z.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "find": "b <= b'z'",
+          "replace": "b < b'z'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "function": "lowercase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fences_letter": {
+      "defect": "Rejects all uppercase lineage letters.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "find": "uppercase(b) || lowercase(b)",
+          "replace": "lowercase(b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "function": "letter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fences_separator": {
+      "defect": "Allows a path separator in place of an underscore.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "find": "b == b'_'",
+          "replace": "b == b'/'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "function": "separator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fences_name_byte": {
+      "defect": "Disallows all three valid punctuation marks.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "find": "letter(b) || digit(b) || separator(b)",
+          "replace": "letter(b) || digit(b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "function": "name_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fences_name_length": {
+      "defect": "Accepts the empty lineage name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "find": "length != 0 && length <= limit",
+          "replace": "length <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "function": "name_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_fences_valid_name": {
+      "defect": "Rejects a name after every byte passed inspection.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "find": "    true\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fences_step.rs",
+          "function": "valid_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

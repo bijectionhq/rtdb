@@ -1,12 +1,30 @@
+#[path = "restorable_floor_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod restorable_floor_step;
+
 use logkeeper_contract::{Head, Lsn, Refusal, SealSends, Versioned, WriteResult};
 
 use crate::{DatabaseLog, head_annex::HeadAnnex, scoped_head::HeadObservation};
 
 /// The inclusive restore boundary in the head annex.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestorableFloor {
     pub position: u64,
     pub time_micros: Option<i64>,
+}
+
+impl Default for RestorableFloor {
+    fn default() -> Self {
+        let (position, time_micros) = restorable_floor_step::empty_floor();
+        Self { position, time_micros }
+    }
+}
+
+fn decoded_snapshot(bytes: &[u8]) -> Option<restorable_floor_step::Snapshot> {
+    let annex = HeadAnnex::decode(bytes)?;
+    restorable_floor_step::snapshot(
+        annex.floor.position, annex.floor.time_micros, annex.floor_lsn.map(|at| at.0), annex.collected_before,
+    )
 }
 
 impl RestorableFloor {
@@ -16,26 +34,36 @@ impl RestorableFloor {
 
     /// The physical archive boundary carried by a checked floor raise.
     pub fn recorded_lsn(head: &Versioned<Head>) -> Result<Option<Lsn>, Refusal> {
-        Ok(HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?.floor_lsn)
+        let boundary = restorable_floor_step::archive(decoded_snapshot(&head.annex)).ok_or(Refusal::Corrupted)?;
+        Ok(boundary.map(Lsn))
     }
 
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
-        Some(HeadAnnex::decode(bytes)?.floor)
+        let (position, time_micros) = restorable_floor_step::floor(decoded_snapshot(bytes))?;
+        Some(Self { position, time_micros })
     }
 }
 
 /// One head observation of read admission and certified cryptographic collection.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RetainedHistory {
     pub in_force: RestorableFloor,
     /// Collection has settled the historical copies strictly below this position.
     pub collected_before: u64,
 }
 
+impl Default for RetainedHistory {
+    fn default() -> Self {
+        let ((position, time_micros), collected_before) = restorable_floor_step::empty_history();
+        Self { in_force: RestorableFloor { position, time_micros }, collected_before }
+    }
+}
+
 impl RetainedHistory {
     pub fn from_head(head: &Versioned<Head>) -> Result<Self, Refusal> {
-        let annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
-        Ok(Self { in_force: annex.floor, collected_before: annex.collected_before })
+        let ((position, time_micros), collected_before) =
+            restorable_floor_step::history(decoded_snapshot(&head.annex)).ok_or(Refusal::Corrupted)?;
+        Ok(Self { in_force: RestorableFloor { position, time_micros }, collected_before })
     }
 }
 

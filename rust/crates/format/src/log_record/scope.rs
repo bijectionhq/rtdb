@@ -4,6 +4,10 @@ use std::time::Duration;
 
 use super::record_step::{place_start, recorded_end, whole_places, wide_end};
 
+#[path = "scope_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scope_step;
+
 /// X8 bounds a coordinator's wait for participant answers.
 pub const SLOT_WINDOW_MAX: Duration = Duration::from_secs(5);
 
@@ -63,10 +67,9 @@ impl PlaceRange {
     /// and an empty range's, is empty.
     pub fn part(&self) -> Vec<u8> {
         let Some((first, end)) = self.cell_bounds() else { return Vec::new() };
-        let levels = if matches!(self, Self::Cells { .. }) { 32 } else { 16 };
-        let Some(last) = end.checked_sub(1).filter(|&last| last >= u128::from(first)).map(|last| last as u64) else { return Vec::new() };
-        let digit = |cell: u64, level: u32| ((cell >> (62 - 2 * level)) & 3) as u8;
-        (0..levels).map(|level| (digit(first, level), digit(last, level))).take_while(|(low, high)| low == high).map(|(low, _)| low).collect()
+        let Some(last) = scope_step::last_cell(first, end) else { return Vec::new() };
+        let levels = scope_step::path_levels(matches!(self, Self::Cells { .. }));
+        (0..scope_step::shared_levels(first, last, levels)).map(|level| scope_step::digit_at(first, level)).collect()
     }
 }
 
@@ -77,8 +80,7 @@ pub fn places_part(places: &[PlaceRange]) -> Vec<u8> {
     let mut parts = places.iter().map(PlaceRange::part);
     let Some(mut common) = parts.next() else { return Vec::new() };
     for part in parts {
-        let shared = common.iter().zip(&part).take_while(|(left, right)| left == right).count();
-        common.truncate(shared);
+        common.truncate(scope_step::shared_path(&common, &part));
     }
     common
 }

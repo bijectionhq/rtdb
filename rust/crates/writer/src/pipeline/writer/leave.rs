@@ -2,6 +2,10 @@
 //!
 //! Logkeeper sets no limit on that wait, and a full node is the one that an operator moves databases away from.
 
+#[path = "leave_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod leave_step;
+
 use std::sync::Arc;
 
 use tokio::sync::watch;
@@ -13,13 +17,17 @@ use super::{AttemptError, submission::withdrawn};
 pub(in crate::pipeline) struct LeaveAsks(Arc<watch::Sender<usize>>);
 
 impl Default for LeaveAsks {
-    fn default() -> Self { Self(Arc::new(watch::channel(0).0)) }
+    fn default() -> Self { Self(Arc::new(watch::channel(leave_step::initial()).0)) }
 }
 
 impl LeaveAsks {
     /// Raised before the command is sent, so a writer that waits for room comes to its commands.
     pub(super) fn ask(&self) -> Leaving {
-        self.0.send_modify(|asks| *asks += 1);
+        self.0.send_modify(|asks| {
+            #[allow(clippy::expect_used, reason = "Each outstanding ask owns a distinct strong reference to this sender.")]
+            let next = leave_step::begin(*asks).expect("a live sender has room for another guard");
+            *asks = next;
+        });
         Leaving(self.clone())
     }
 
@@ -48,7 +56,13 @@ impl LeaveAsks {
 pub(super) struct Leaving(LeaveAsks);
 
 impl Drop for Leaving {
-    fn drop(&mut self) { self.0.0.send_modify(|asks| *asks -= 1); }
+    fn drop(&mut self) {
+        self.0.0.send_modify(|asks| {
+            #[allow(clippy::expect_used, reason = "Only ask creates a guard and each guard is dropped once.")]
+            let next = leave_step::finish(*asks).expect("a leaving guard owns one ask");
+            *asks = next;
+        });
+    }
 }
 
 #[cfg(test)]

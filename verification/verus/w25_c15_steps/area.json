@@ -1,0 +1,760 @@
+{
+  "summary": "Claim bounds, desk replies, zone masks, codec diagnostics, parked retention and custody mutations.",
+  "caller_sources": [
+    "rust/crates/value/src/claim.rs",
+    "rust/crates/cell/src/lifecycle/desk/reads.rs",
+    "rust/crates/index/src/zone_map.rs",
+    "rust/crates/pg-codec/src/errors.rs",
+    "rust/crates/writer/src/parked_floor.rs",
+    "rust/crates/adapter-api/src/typed/duty.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::duty_step::require": "rust/crates/adapter-api/src/typed/duty_step.rs",
+    "proof::duty_step::enrollment": "rust/crates/adapter-api/src/typed/duty_step.rs",
+    "proof::duty_step::fired": "rust/crates/adapter-api/src/typed/duty_step.rs",
+    "proof::duty_step::wake_key": "rust/crates/adapter-api/src/typed/duty_step.rs",
+    "proof::duty_step::observed": "rust/crates/adapter-api/src/typed/duty_step.rs",
+    "proof::duty_step::put_row": "rust/crates/adapter-api/src/typed/duty_step.rs",
+    "proof::duty_step::deadline": "rust/crates/adapter-api/src/typed/duty_step.rs",
+    "proof::duty_step::delete_target": "rust/crates/adapter-api/src/typed/duty_step.rs",
+    "proof::reads_step::suspension": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+    "proof::reads_step::forks": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+    "proof::reads_step::loss_holds": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+    "proof::reads_step::request": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+    "proof::reads_step::take_head": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+    "proof::reads_step::take_page": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+    "proof::reads_step::take_holds": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+    "proof::reads_step::accept": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+    "proof::zone_map_step::label_length": "rust/crates/index/src/zone_map_step.rs",
+    "proof::zone_map_step::label_slot": "rust/crates/index/src/zone_map_step.rs",
+    "proof::zone_map_step::label_bit": "rust/crates/index/src/zone_map_step.rs",
+    "proof::zone_map_step::include_label": "rust/crates/index/src/zone_map_step.rs",
+    "proof::zone_map_step::reuse": "rust/crates/index/src/zone_map_step.rs",
+    "proof::zone_map_step::placed": "rust/crates/index/src/zone_map_step.rs",
+    "proof::zone_map_step::interval": "rust/crates/index/src/zone_map_step.rs",
+    "proof::zone_map_step::bypass_allowed": "rust/crates/index/src/zone_map_step.rs",
+    "proof::errors_step::numeric_class": "rust/crates/pg-codec/src/errors_step.rs",
+    "proof::errors_step::temporal_class": "rust/crates/pg-codec/src/errors_step.rs",
+    "proof::errors_step::allocation_class": "rust/crates/pg-codec/src/errors_step.rs",
+    "proof::errors_step::json_class": "rust/crates/pg-codec/src/errors_step.rs",
+    "proof::errors_step::invalid": "rust/crates/pg-codec/src/errors_step.rs",
+    "proof::errors_step::size_error": "rust/crates/pg-codec/src/errors_step.rs",
+    "proof::errors_step::numeric_overflow": "rust/crates/pg-codec/src/errors_step.rs",
+    "proof::errors_step::temporal_overflow": "rust/crates/pg-codec/src/errors_step.rs",
+    "proof::claim_step::bound_bytes": "rust/crates/value/src/claim_step.rs",
+    "proof::claim_step::range_sizes": "rust/crates/value/src/claim_step.rs",
+    "proof::claim_step::paired": "rust/crates/value/src/claim_step.rs",
+    "proof::claim_step::range_check": "rust/crates/value/src/claim_step.rs",
+    "proof::claim_step::reversed": "rust/crates/value/src/claim_step.rs",
+    "proof::claim_step::encoded_size": "rust/crates/value/src/claim_step.rs",
+    "proof::claim_step::measured": "rust/crates/value/src/claim_step.rs",
+    "proof::claim_step::oversized": "rust/crates/value/src/claim_step.rs",
+    "proof::parked_floor_step::cold_image": "rust/crates/writer/src/parked_floor_step.rs",
+    "proof::parked_floor_step::end_refusal": "rust/crates/writer/src/parked_floor_step.rs",
+    "proof::parked_floor_step::floor": "rust/crates/writer/src/parked_floor_step.rs",
+    "proof::parked_floor_step::projection_witness": "rust/crates/writer/src/parked_floor_step.rs",
+    "proof::parked_floor_step::deadline_source": "rust/crates/writer/src/parked_floor_step.rs",
+    "proof::parked_floor_step::slot_roots": "rust/crates/writer/src/parked_floor_step.rs",
+    "proof::parked_floor_step::retained_roots": "rust/crates/writer/src/parked_floor_step.rs",
+    "proof::parked_floor_step::history_versions": "rust/crates/writer/src/parked_floor_step.rs",
+    "proof::laws::raw_overflow_wins_even_with_two_bounds": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::unbounded_range_still_needs_measurement": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::a_missing_head_is_an_answer_but_not_a_page": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::only_one_reader_accepts_a_hold": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::repeating_a_label_preserves_the_mask": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::numeric_and_temporal_overflow_share_only_the_range_class": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::moving_keeps_the_old_floor_even_with_a_deadline_store": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::reaction_lookup_never_names_a_fired_root": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::both_enrollment_rows_have_distinct_selectors": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::missing_address_and_bad_wake_key_stay_distinct": "verification/verus/w25_c15_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c15_duty_require": {
+      "defect": "Collapses all missing inputs to the address refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "find": "    match value { None => Err(reason),",
+          "replace": "    match value { None => Err(Missing::Address),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "function": "require",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_duty_enrollment": {
+      "defect": "Reports Address for a missing Enrollment input.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "find": "    require(value, Missing::Enrollment)",
+          "replace": "    require(value, Missing::Address)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "function": "enrollment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_duty_fired": {
+      "defect": "Reports WakeKey for a missing Address input.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "find": "    require(value, Missing::Address)",
+          "replace": "    require(value, Missing::WakeKey)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "function": "fired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_duty_wake_key": {
+      "defect": "Reports Address for a missing WakeKey input.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "find": "    require(value, Missing::WakeKey)",
+          "replace": "    require(value, Missing::Address)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "function": "wake_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_duty_observed": {
+      "defect": "Reports Enrollment for a missing ObservedWake input.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "find": "    require(value, Missing::ObservedWake)",
+          "replace": "    require(value, Missing::Enrollment)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "function": "observed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_duty_put_row": {
+      "defect": "Drops the Arrow row selector.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "find": "    Some(index)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "function": "put_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_duty_deadline": {
+      "defect": "Arms every wake at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "find": "    (key, purpose, at_micros)",
+          "replace": "    (key, purpose, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "function": "deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_duty_delete_target": {
+      "defect": "Drops the row identity from a completion.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "find": "    Some((id, place))",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "function": "delete_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_reads_suspension": {
+      "defect": "Asks for loss holds in place of the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "find": "    Query::Suspension(db)",
+          "replace": "    Query::LossHolds(db)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "function": "suspension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_reads_forks": {
+      "defect": "Drops the fork page cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "find": "    Query::Forks(db, after)",
+          "replace": "    Query::Forks(db, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "function": "forks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_reads_loss_holds": {
+      "defect": "Asks for the head in place of loss holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "find": "    Query::LossHolds(db)",
+          "replace": "    Query::Suspension(db)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "function": "loss_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_reads_request": {
+      "defect": "Restarts pagination when binding a query to its pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "find": "    (pool, query)",
+          "replace": "    (pool, match query { Query::Forks(db, _) => Query::Forks(db, None), other => other })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "function": "request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_reads_take_head": {
+      "defect": "Rejects a matching head reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "find": "        Reply::Head(value) => Some(value),",
+          "replace": "        Reply::Head(value) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "function": "take_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_reads_take_page": {
+      "defect": "Rejects a matching page reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "find": "        Reply::Forks(value) => Some(value),",
+          "replace": "        Reply::Forks(value) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "function": "take_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_reads_take_holds": {
+      "defect": "Rejects a matching holds reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "find": "        Reply::LossHolds(value) => Some(value),",
+          "replace": "        Reply::LossHolds(value) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "function": "take_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_reads_accept": {
+      "defect": "Reports a mismatched reply as a missing record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "find": "None => Err(()), Some(value) => Ok(value)",
+          "replace": "None => Ok(None), Some(value) => Ok(value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
+          "function": "accept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_zone_map_label_length": {
+      "defect": "Hashes every label with an empty length.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "find": "    bytes as u64",
+          "replace": "    0u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "function": "label_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_zone_map_label_slot": {
+      "defect": "Clips the slot to the lower half of the mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "find": "    first & 63u8",
+          "replace": "    first & 31u8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "function": "label_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_zone_map_label_bit": {
+      "defect": "Drops the selected label bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "find": "    1u64 << slot",
+          "replace": "    0u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "function": "label_bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_zone_map_include_label": {
+      "defect": "Intersects consecutive labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "find": "    bits | bit",
+          "replace": "    bits & bit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "function": "include_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_zone_map_reuse": {
+      "defect": "Reuses a place after the prefix changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "find": "    if matches_prefix { prior }",
+          "replace": "    if !matches_prefix { prior }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "function": "reuse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_zone_map_placed": {
+      "defect": "Only hashes empty places.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "find": "    bytes != 0",
+          "replace": "    bytes == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_zone_map_interval": {
+      "defect": "Exchanges the two valid-time bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "find": "    (from, to)",
+          "replace": "    (to, from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "function": "interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_zone_map_bypass_allowed": {
+      "defect": "Allows a bypass only on empty sections.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "find": "    !empty",
+          "replace": "    empty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_map_step.rs",
+          "function": "bypass_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_errors_numeric_class": {
+      "defect": "Classifies a codec width fault as input overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "find": "    if !width_fault { Class::Overflow } else { Class::Internal }",
+          "replace": "    if !width_fault { Class::Overflow } else { Class::Overflow }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "function": "numeric_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_errors_temporal_class": {
+      "defect": "Classifies an invalid date as temporal overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "find": "    if !date { Class::Overflow } else { Class::Invalid }",
+          "replace": "    if !date { Class::Overflow } else { Class::Overflow }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "function": "temporal_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_errors_allocation_class": {
+      "defect": "Reports an exhausted list offset as an invalid value.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "find": "    if !offset { Class::Invalid } else { Class::ProgramLimit }",
+          "replace": "    if !offset { Class::Invalid } else { Class::Invalid }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "function": "allocation_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_errors_json_class": {
+      "defect": "Treats an unsupported JSON-LD type as malformed JSON.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "find": "    if !unsupported_type { Class::Invalid } else { Class::Unsupported }",
+          "replace": "    if !unsupported_type { Class::Invalid } else { Class::Invalid }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "function": "json_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_errors_invalid": {
+      "defect": "Attaches ValueSize to InvalidValue wording.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "find": "    (Reason::InvalidValue, message)",
+          "replace": "    (Reason::ValueSize, message)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "function": "invalid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_errors_size_error": {
+      "defect": "Attaches InvalidValue to ValueSize wording.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "find": "    (Reason::ValueSize, message)",
+          "replace": "    (Reason::InvalidValue, message)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "function": "size_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_errors_numeric_overflow": {
+      "defect": "Attaches TemporalOverflow to NumericOverflow wording.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "find": "    (Reason::NumericOverflow, message)",
+          "replace": "    (Reason::TemporalOverflow, message)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "function": "numeric_overflow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_errors_temporal_overflow": {
+      "defect": "Attaches NumericOverflow to TemporalOverflow wording.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "find": "    (Reason::TemporalOverflow, message)",
+          "replace": "    (Reason::NumericOverflow, message)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "function": "temporal_overflow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_parked_floor_cold_image": {
+      "defect": "Reports a missing image as a deleted database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "find": "    match image { None => Err(Refusal::NoWriter),",
+          "replace": "    match image { None => Err(Refusal::Gone),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "function": "cold_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_parked_floor_end_refusal": {
+      "defect": "Loses the split-specific refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "find": "    if split { Refusal::Ended }",
+          "replace": "    if split { Refusal::Gone }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "function": "end_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_parked_floor_floor": {
+      "defect": "Projects a fresh floor while moving.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "find": "    if !moving { Floor::Project(witnessed) }",
+          "replace": "    if moving { Floor::Project(witnessed) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_parked_floor_projection_witness": {
+      "defect": "Drops the keeper witness during projection.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "find": "    Some(witnessed)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "function": "projection_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_parked_floor_deadline_source": {
+      "defect": "Reads reaction history only for placed heads.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "find": "    if !placed { store }",
+          "replace": "    if placed { store }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "function": "deadline_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_parked_floor_slot_roots": {
+      "defect": "Reads retained slots as fired events.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "find": "    (Some(slots), None)",
+          "replace": "    (None, Some(slots))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "function": "slot_roots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_parked_floor_retained_roots": {
+      "defect": "Ignores all retained slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "find": "    match slots { Some(d) => Some(slot_roots(d)),",
+          "replace": "    match slots { Some(d) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "function": "retained_roots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_parked_floor_history_versions": {
+      "defect": "Interchanges the basis and the history floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "find": "    (basis, floor)",
+          "replace": "    (floor, basis)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "function": "history_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

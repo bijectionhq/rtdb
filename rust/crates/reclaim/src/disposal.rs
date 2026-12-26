@@ -1,5 +1,10 @@
 //! Stateless disposal verdict recomputed from fresh evidence (Pass D §2, §3.5, N7, N7a, N7b, X13-g'').
 
+#[path = "disposal_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod disposal_step;
+use disposal_step as step;
+
 use std::future::Future;
 
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -56,10 +61,8 @@ pub struct UnreadEvidence {
 impl UnreadEvidence {
     /// Nothing is known, so an uncovered range keeps the database.
     pub fn unknown() -> Self {
-        Self {
-            recorded: false, holds: OrderedHolds::Unknown, later_holds: LaterHolds::Possible, mark_closed: false,
-            readers: kernel_step::FamilyReaders::Unknown, accounted: false,
-        }
+        let ((mark_closed, later_holds), (recorded, readers, accounted)) = step::unknown_evidence();
+        Self { recorded, holds: OrderedHolds::Unknown, later_holds, mark_closed, readers, accounted }
     }
 
     fn facts(&self) -> kernel_step::UnreadFacts {
@@ -150,8 +153,9 @@ pub struct DisposalEvidence {
 
 impl DisposalEvidence {
     pub async fn read(database: Uuid, reader: &impl DisposalRead) -> Result<Self> {
-        let observation = reader.observe_disposal(database).await?;
-        Ok(Self { database, observation })
+        let read = reader.observe_disposal(database).await;
+        let (id, observation) = step::bind_read(database.as_u128(), read)?;
+        Ok(Self { database: Uuid::from_u128(id), observation })
     }
 }
 

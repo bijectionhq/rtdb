@@ -8,6 +8,10 @@
 //! An answer that arrives after the question timed out, or a member that comes back between its silence and the write, is
 //! not seen. No order of a question and a write in two places closes that.
 
+#[path = "replaced_members_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replaced_members_step;
+
 use std::sync::{Arc, Mutex};
 
 use logkeeper::RegisterError;
@@ -33,14 +37,14 @@ pub(crate) struct LossAskerGuard {
 impl Drop for LossAskerGuard {
     fn drop(&mut self) {
         let mut askers = self.askers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        askers.bound.retain(|(id, _)| *id != self.id);
+        askers.bound.retain(|(id, _)| replaced_members_step::keep_binding(*id, self.id));
     }
 }
 
 impl ScopedHeadRegisters {
     pub(crate) fn bind_loss_asker(&self, log: DatabaseLog) -> LossAskerGuard {
         let mut askers = self.loss_askers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        askers.next_id = askers.next_id.wrapping_add(1);
+        askers.next_id = replaced_members_step::next_binding(askers.next_id);
         let id = askers.next_id;
         askers.bound.push((id, log));
         LossAskerGuard { askers: Arc::clone(&self.loss_askers), id }
@@ -48,7 +52,17 @@ impl ScopedHeadRegisters {
 
     fn loss_asker(&self, db: &DbRef) -> Option<DatabaseLog> {
         let askers = self.loss_askers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        askers.bound.iter().rev().find(|(_, log)| log.db == *db).map(|(_, log)| log.clone())
+        let mut end = askers.bound.len();
+        while let Some(at) = replaced_members_step::previous_binding(end) {
+            let (_, log) = &askers.bound[at];
+            let bound = &log.db;
+            if replaced_members_step::can_ask(bound.cell == db.cell, bound.pool.domain == db.pool.domain,
+                bound.pool.name == db.pool.name, bound.db.0, db.db.0) {
+                return Some(log.clone());
+            }
+            end = at;
+        }
+        None
     }
 
     /// Refuses `next` if it ends the log without a root and a member of the segment that it gives up answers now. Silence

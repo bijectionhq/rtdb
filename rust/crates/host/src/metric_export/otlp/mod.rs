@@ -2,6 +2,8 @@
 mod wire;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod otlp_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publication_step;
 
 use std::{
     collections::BTreeMap,
@@ -52,11 +54,11 @@ impl Stats {
         registry.register_observed_counters(
             series.into(),
             Arc::new(move || {
-                vec![
+                publication_step::counters(
                     stats.exported.load(Ordering::Relaxed),
                     stats.failed.load(Ordering::Relaxed),
                     stats.errors.load(Ordering::Relaxed),
-                ]
+                ).into()
             }),
             MetricScope::Process,
         )
@@ -131,10 +133,9 @@ impl Publisher {
             }
             // Skip missed ticks. A slow destination never queues snapshots.
             let now = clock.now();
-            let next = if next <= now {
-                now.saturating_add(self.interval)
-            } else {
-                next
+            let next = match publication_step::pending_tick(next, next <= now) {
+                Some(pending) => pending,
+                None => now.saturating_add(self.interval),
             };
             tokio::select! {
                 biased;
@@ -197,13 +198,13 @@ impl Publisher {
 fn decode(body: &[u8]) -> Result<u64> {
     let response = OtlpExportMetricsResponse::decode(body)
         .map_err(|_| invalid("OTLP metrics endpoint returned invalid protobuf"))?;
-    let Some(partial) = response.partial_success else {
-        return Ok(0);
-    };
-    if !partial.error_message.is_empty() {
-        tracing::warn!("OTLP metrics response: {}", partial.error_message);
-    }
-    otlp_step::point_count(partial.rejected_data_points)
+    let partial = response.partial_success.map(|partial| {
+        if publication_step::warn_response(partial.error_message.len()) {
+            tracing::warn!("OTLP metrics response: {}", partial.error_message);
+        }
+        partial.rejected_data_points
+    });
+    otlp_step::point_count(publication_step::rejected(partial))
         .ok_or_else(|| invalid("Negative OTLP rejection count"))
 }
 
@@ -266,9 +267,8 @@ fn timer_point(
     buckets: &[u64],
 ) -> Result<OtlpHistogramPoint> {
     let count = otlp_step::point_count(count).ok_or_else(|| invalid("Negative timer count"))?;
-    if !otlp_step::buckets_hold(buckets, count) {
-        return Err(invalid("Inconsistent timer bucket counts"));
-    }
+    let count = publication_step::timer_count(count, otlp_step::buckets_hold(buckets, count))
+        .ok_or_else(|| invalid("Inconsistent timer bucket counts"))?;
     Ok(OtlpHistogramPoint {
         attributes,
         start,
@@ -291,10 +291,11 @@ fn summary_point(
     percentiles: [f64; 3],
 ) -> Result<OtlpSummaryPoint> {
     let count = otlp_step::point_count(count).ok_or_else(|| invalid("Negative summary count"))?;
-    let quantiles = [0.5, 0.95, 0.99]
-        .into_iter()
-        .zip(percentiles)
-        .map(|(quantile, value)| OtlpQuantile { quantile, value })
+    let quantiles = percentiles.into_iter().enumerate()
+        .map(|(slot, value)| OtlpQuantile {
+            quantile: f64::from(publication_step::quantile_percent(slot)) / 100.0,
+            value,
+        })
         .collect();
     Ok(OtlpSummaryPoint {
         attributes,
@@ -315,10 +316,10 @@ fn append_point(metric: &mut OtlpMetric, row: &CatalogMetric, start: u64, time: 
         .collect();
     match (metric.data.as_mut(), row) {
         (Some(OtlpMetricData::Gauge(gauge)), CatalogMetric::Gauge { value, .. }) => {
-            gauge.points.push(OtlpNumberPoint { attributes, start: 0, time, value: *value });
+            gauge.points.push(OtlpNumberPoint { attributes, start: publication_step::number_start(false, start), time, value: *value });
         }
         (Some(OtlpMetricData::Sum(sum)), CatalogMetric::Counter { count, .. }) => {
-            sum.points.push(OtlpNumberPoint { attributes, start, time, value: *count });
+            sum.points.push(OtlpNumberPoint { attributes, start: publication_step::number_start(true, start), time, value: *count });
         }
         (
             Some(OtlpMetricData::Histogram(histogram)),
@@ -355,7 +356,7 @@ fn encode(
             unit: unit.into(),
             data: Some(data),
         });
-        if metric.unit != unit {
+        if !publication_step::same_unit(metric.unit.as_bytes(), unit.as_bytes()) {
             return Err(invalid("Conflicting OTLP metric units"));
         }
         append_point(metric, row, start, time)?;

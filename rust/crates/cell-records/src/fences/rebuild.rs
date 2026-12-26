@@ -2,8 +2,8 @@
 
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
-use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
-use rtdb_store::register::{Attempts, CasOutcome, Expected, Ruling, Tag, Tagged};
+use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, ListingWalk};
+use rtdb_store::register::{Attempts, CasOutcome, Expected, RegisterKey, Ruling, Tag, Tagged};
 use rtdb_typed::fence::{FenceNamespace, LineageStamp};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,9 @@ use super::{
     mark_step::{Mark, OtherRebuild, began, complete_names, confirms_publication, marking, open_rebuild, usable},
     registers_unavailable, step, write_error,
 };
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod drain_step;
 
 const REBUILD_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
 
@@ -108,28 +111,24 @@ impl FenceLineages {
     pub async fn open_rebuilds(&self) -> Result<BTreeSet<Uuid>> {
         let prefix = self.rebuilds.prefix(self.cell.as_str(), &[])?;
         let mut open = BTreeSet::new();
-        let mut walk = rtdb_blob::ListingWalk::begin();
+        let mut walk = ListingWalk::begin();
         let mut cursor = None;
         loop {
             let page = self.rebuilds.list_children(&prefix, ChildRequest { limit: REBUILD_PAGE, cursor }).await.map_err(read_error)?;
             if !complete_names(page.unreadable, page.missing_names) { return Err(registers_unavailable()); }
             // The family also keeps the censuses and the cursor of the disposal index, which no lineage names.
             for key in page.keys.iter().filter(|key| key.as_str().strip_prefix(prefix.as_str()).and_then(parse_namespace).is_some()) {
-                let held = self.rebuilds.read(key).await.map_err(read_error)?;
-                if let Some(active) = open_rebuild(held.map(|row| row.value.mark())) {
-                    open.insert(Uuid::from_u128(active));
-                }
+                open.extend(self.draining(key).await?);
             }
-            cursor = match page.tail {
-                ChildTail::End => return Ok(open),
-                ChildTail::More(ChildCursor::Provider(token)) => {
-                    walk.advance(Some(token.clone()), None).map_err(|_| registers_unavailable())?;
-                    Some(ChildCursor::Provider(token))
-                }
-                ChildTail::More(cursor @ ChildCursor::Local(_)) => Some(cursor),
-                ChildTail::Unknown => return Err(registers_unavailable()),
-            };
+            cursor = next_cursor(&mut walk, page.tail)?;
+            if cursor.is_none() { return Ok(open); }
         }
+    }
+
+    /// The rebuild that drains the lineage of a listed mark.
+    async fn draining(&self, key: &RegisterKey) -> Result<Option<Uuid>> {
+        let held = self.rebuilds.read(key).await.map_err(read_error)?;
+        Ok(open_rebuild(held.map(|row| row.value.mark())).map(Uuid::from_u128))
     }
 
     pub(super) async fn require_available(&self, namespace: FenceNamespace) -> Result<Option<Tag>> {
@@ -160,19 +159,35 @@ impl FenceLineages {
             Ok(CasOutcome::Conflict) => registers_unavailable(),
             Err(error) => write_error(error),
         };
-        if let Ok(Some(Tagged { value: RebuildStatus::Published { rebuild: prior, lineage }, .. })) = self.rebuilds.read(&key).await {
-            let same_lineage = lineage.stamp().is_ok_and(|known| &known == stamp);
-            if confirms_publication(prior.as_u128(), rebuild.as_u128(), same_lineage) { return Ok(()); }
-        }
         // A write without an answer stays without one unless the read confirms it.
-        Err(refused)
+        if self.reads_published(&key, rebuild, stamp).await { Ok(()) } else { Err(refused) }
+    }
+
+    /// Whether the mark, read again, says that `rebuild` published `stamp`. A read that fails says nothing.
+    async fn reads_published(&self, key: &RegisterKey, rebuild: Uuid, stamp: &LineageStamp) -> bool {
+        let Ok(Some(Tagged { value: RebuildStatus::Published { rebuild: prior, lineage }, .. })) = self.rebuilds.read(key).await else {
+            return false;
+        };
+        let same_lineage = drain_step::is_own(lineage.stamp().ok().map(|known| &known == stamp));
+        confirms_publication(prior.as_u128(), rebuild.as_u128(), same_lineage)
     }
 
     async fn require_rebuild(&self, namespace: FenceNamespace, drain_tag: &Tag) -> Result<()> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
-        if self.rebuilds.read(&key).await.map_err(read_error)?.is_some_and(|held| &held.tag == drain_tag) {
-            return Ok(());
+        let held = self.rebuilds.read(&key).await.map_err(read_error)?;
+        if drain_step::is_own(held.map(|held| &held.tag == drain_tag)) { Ok(()) } else { Err(registers_unavailable()) }
+    }
+}
+
+/// Where the walk goes on behind a page, `None` at its end. A page that does not say where it ends refuses the walk.
+fn next_cursor(walk: &mut ListingWalk, tail: ChildTail) -> Result<Option<ChildCursor>> {
+    match tail {
+        ChildTail::End => Ok(None),
+        ChildTail::More(ChildCursor::Provider(token)) => {
+            walk.advance(Some(token.clone()), None).map_err(|_| registers_unavailable())?;
+            Ok(Some(ChildCursor::Provider(token)))
         }
-        Err(registers_unavailable())
+        ChildTail::More(cursor @ ChildCursor::Local(_)) => Ok(Some(cursor)),
+        ChildTail::Unknown => Err(registers_unavailable()),
     }
 }

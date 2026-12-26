@@ -1,3 +1,7 @@
+#[path = "profile_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod profile_step;
+
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -115,6 +119,15 @@ pub trait LocalFiles: Send + Sync {
     async fn open_local(&self, key: &ObjectKey) -> Result<LocalFile>;
 }
 
+fn format_report(report: profile_step::Report<'_>, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match report {
+        profile_step::Report::Observed(capability, text) => {
+            f.debug_struct(profile_step::observed_name(capability)).field("observed", &text).finish()
+        }
+        profile_step::Report::Opaque(capability) => f.write_str(profile_step::port_name(capability)),
+    }
+}
+
 /// Probed versioning capability of a storage provider (Pass L §3.1, decision 1).
 #[derive(Clone)]
 pub enum Versioning {
@@ -124,10 +137,11 @@ pub enum Versioning {
 
 impl std::fmt::Debug for Versioning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Unversioned { observed } => f.debug_struct("Unversioned").field("observed", observed).finish(),
-            Self::Versioned(_) => f.write_str("Versioned(..)"),
-        }
+        let report = match self {
+            Self::Unversioned { observed } => profile_step::unversioned(observed),
+            Self::Versioned(_) => profile_step::versioned(),
+        };
+        format_report(report, f)
     }
 }
 
@@ -140,10 +154,11 @@ pub enum Holds {
 
 impl std::fmt::Debug for Holds {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::None { observed } => f.debug_struct("None").field("observed", observed).finish(),
-            Self::Retention(_) => f.write_str("Retention(..)"),
-        }
+        let report = match self {
+            Self::None { observed } => profile_step::no_holds(observed),
+            Self::Retention(_) => profile_step::retention(),
+        };
+        format_report(report, f)
     }
 }
 
@@ -156,10 +171,11 @@ pub enum Locality {
 
 impl std::fmt::Debug for Locality {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Remote { observed } => f.debug_struct("Remote").field("observed", observed).finish(),
-            Self::LocalFiles(_) => f.write_str("LocalFiles(..)"),
-        }
+        let report = match self {
+            Self::Remote { observed } => profile_step::remote(observed),
+            Self::LocalFiles(_) => profile_step::local_files(),
+        };
+        format_report(report, f)
     }
 }
 

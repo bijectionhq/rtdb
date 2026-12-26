@@ -1,0 +1,894 @@
+{
+  "summary": "Cut view bounds, catalog keys, probe evidence, retained history, quarantine reports and leave commands.",
+  "caller_sources": [
+    "rust/crates/cell/src/cut_views.rs",
+    "rust/crates/cell/src/databases.rs",
+    "rust/crates/log/src/probe.rs",
+    "rust/crates/log/src/restorable_floor.rs",
+    "rust/crates/writer/src/pipeline/quarantine.rs",
+    "rust/crates/writer/src/pipeline/writer/leave.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::cut_views_step::cache_minimum": "rust/crates/cell/src/cut_views_step.rs",
+    "proof::cut_views_step::cache_bytes": "rust/crates/cell/src/cut_views_step.rs",
+    "proof::cut_views_step::nonzero_views": "rust/crates/cell/src/cut_views_step.rs",
+    "proof::cut_views_step::view_count": "rust/crates/cell/src/cut_views_step.rs",
+    "proof::cut_views_step::limits": "rust/crates/cell/src/cut_views_step.rs",
+    "proof::cut_views_step::acquired": "rust/crates/cell/src/cut_views_step.rs",
+    "proof::cut_views_step::observed": "rust/crates/cell/src/cut_views_step.rs",
+    "proof::cut_views_step::live_seat": "rust/crates/cell/src/cut_views_step.rs",
+    "proof::databases_step::catalog_width": "rust/crates/cell/src/databases_step.rs",
+    "proof::databases_step::high": "rust/crates/cell/src/databases_step.rs",
+    "proof::databases_step::low": "rust/crates/cell/src/databases_step.rs",
+    "proof::databases_step::decimal": "rust/crates/cell/src/databases_step.rs",
+    "proof::databases_step::letter": "rust/crates/cell/src/databases_step.rs",
+    "proof::databases_step::hex_digit": "rust/crates/cell/src/databases_step.rs",
+    "proof::databases_step::catalog_pair": "rust/crates/cell/src/databases_step.rs",
+    "proof::databases_step::selected_worker": "rust/crates/cell/src/databases_step.rs",
+    "proof::probe_step::empty_end": "rust/crates/log/src/probe_step.rs",
+    "proof::probe_step::after_birth": "rust/crates/log/src/probe_step.rs",
+    "proof::probe_step::named_writer": "rust/crates/log/src/probe_step.rs",
+    "proof::probe_step::installed": "rust/crates/log/src/probe_step.rs",
+    "proof::probe_step::millis": "rust/crates/log/src/probe_step.rs",
+    "proof::probe_step::repeat": "rust/crates/log/src/probe_step.rs",
+    "proof::probe_step::started": "rust/crates/log/src/probe_step.rs",
+    "proof::probe_step::confirmed": "rust/crates/log/src/probe_step.rs",
+    "proof::restorable_floor_step::empty_floor": "rust/crates/log/src/restorable_floor_step.rs",
+    "proof::restorable_floor_step::empty_history": "rust/crates/log/src/restorable_floor_step.rs",
+    "proof::restorable_floor_step::archive_allowed": "rust/crates/log/src/restorable_floor_step.rs",
+    "proof::restorable_floor_step::prefix_allowed": "rust/crates/log/src/restorable_floor_step.rs",
+    "proof::restorable_floor_step::snapshot": "rust/crates/log/src/restorable_floor_step.rs",
+    "proof::restorable_floor_step::floor": "rust/crates/log/src/restorable_floor_step.rs",
+    "proof::restorable_floor_step::archive": "rust/crates/log/src/restorable_floor_step.rs",
+    "proof::restorable_floor_step::history": "rust/crates/log/src/restorable_floor_step.rs",
+    "proof::quarantine_step::local_result": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+    "proof::quarantine_step::reportable": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+    "proof::quarantine_step::first_report": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+    "proof::quarantine_step::new_incident": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+    "proof::quarantine_step::recording": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+    "proof::quarantine_step::seal_digit": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+    "proof::quarantine_step::seal_nibbles": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+    "proof::quarantine_step::seal_pair": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+    "proof::leave_step::initial": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+    "proof::leave_step::pending": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+    "proof::leave_step::remaining": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+    "proof::leave_step::can_ask": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+    "proof::leave_step::increment": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+    "proof::leave_step::decrement": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+    "proof::leave_step::begin": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+    "proof::leave_step::finish": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+    "proof::laws::configured_limits_are_stable": "verification/verus/w25_c20_steps/laws.rs",
+    "proof::laws::catalog_and_evidence_agree": "verification/verus/w25_c20_steps/laws.rs",
+    "proof::laws::a_named_segment_has_only_one_writer": "verification/verus/w25_c20_steps/laws.rs",
+    "proof::laws::clamping_age_preserves_expiry": "verification/verus/w25_c20_steps/laws.rs",
+    "proof::laws::the_origin_has_no_archive_or_settled_prefix": "verification/verus/w25_c20_steps/laws.rs",
+    "proof::laws::raising_preserves_a_settled_prefix": "verification/verus/w25_c20_steps/laws.rs",
+    "proof::laws::checking_a_seal_twice_can_only_remove_evidence": "verification/verus/w25_c20_steps/laws.rs",
+    "proof::laws::dropping_one_guard_restores_the_count": "verification/verus/w25_c20_steps/laws.rs"
+  },
+  "controls": {
+    "w25_c20_cut_views_cache_minimum": {
+      "defect": "Reduces the cache minimum to one KiB.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "find": "    1_048_576\n}",
+          "replace": "    1_024\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "function": "cache_minimum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_cut_views_cache_bytes": {
+      "defect": "Accepts a cache below the minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "find": "    let minimum = cache_minimum();\n    if request < minimum { minimum } else { request }\n}",
+          "replace": "    let minimum = cache_minimum();\n    if request < minimum { request } else { request }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "function": "cache_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_cut_views_nonzero_views": {
+      "defect": "Allows an empty permit pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "find": "    if request == 0 { 1 } else { request }\n}",
+          "replace": "    if request == 0 { 0 } else { request }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "function": "nonzero_views",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_cut_views_view_count": {
+      "defect": "Exceeds the semaphore maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "find": "    let count = nonzero_views(request);\n    if count > maximum { maximum } else { count }\n}",
+          "replace": "    let count = nonzero_views(request);\n    if count > maximum { count } else { count }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "function": "view_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_cut_views_limits": {
+      "defect": "Uses a raw view limit in the shared configuration.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "find": "    (cache_bytes(bytes), view_count(views, maximum))\n}",
+          "replace": "    (cache_bytes(bytes), views)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "function": "limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_cut_views_acquired": {
+      "defect": "Refuses a successful permit acquisition.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "find": "    match attempt { Ok(permit) => Some(permit), Err(_) => None }\n}",
+          "replace": "    match attempt { Ok(permit) => None, Err(_) => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "function": "acquired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_cut_views_observed": {
+      "defect": "Reopens the latest version in place of the observed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "find": "    Some(head)\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "function": "observed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_cut_views_live_seat": {
+      "defect": "Drops the checked scope of a live seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "find": "    (seat, Some(scope))\n}",
+          "replace": "    (seat, None)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "function": "live_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_databases_catalog_width": {
+      "defect": "Reserves only half the catalog key width.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "find": "    bytes * 2\n}",
+          "replace": "    bytes * 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "function": "catalog_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_databases_high": {
+      "defect": "Uses the low nibble first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "find": "    byte / 16\n}",
+          "replace": "    byte % 16\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "function": "high",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_databases_low": {
+      "defect": "Repeats the high nibble.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "find": "    byte % 16\n}",
+          "replace": "    byte / 16\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "function": "low",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_databases_decimal": {
+      "defect": "Shifts decimal digits by one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "find": "    48 + n\n}",
+          "replace": "    49 + n\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "function": "decimal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_databases_letter": {
+      "defect": "Uppercases catalog letters.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "find": "    87 + n\n}",
+          "replace": "    55 + n\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "function": "letter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_databases_hex_digit": {
+      "defect": "Collapses all decimal digits to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "find": "    if n < 10 { decimal(n) } else { letter(n) }\n}",
+          "replace": "    if n < 10 { 48 } else { letter(n) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "function": "hex_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_databases_catalog_pair": {
+      "defect": "Duplicates the low nibble in the catalog name.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "find": "    (hex_digit(high(byte)), hex_digit(low(byte)))\n}",
+          "replace": "    (hex_digit(low(byte)), hex_digit(low(byte)))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "function": "catalog_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_databases_selected_worker": {
+      "defect": "Chooses a different member from the requested worker.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "find": "    published == requested\n}",
+          "replace": "    published != requested\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "function": "selected_worker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_probe_empty_end": {
+      "defect": "Allows a record into the empty probe segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "find": "    Some(0)\n}",
+          "replace": "    Some(1)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "function": "empty_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_probe_after_birth": {
+      "defect": "Refuses a birth recovered by read-back.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "find": "    match read { Some(head) => Ok(head), None => Err(failure) }\n}",
+          "replace": "    match read { Some(head) => Err(failure), None => Err(failure) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "function": "after_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_probe_named_writer": {
+      "defect": "Accepts a writer other than the installed segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "find": "    match writer { Some(id) => named == Some(id), None => false }\n}",
+          "replace": "    match writer { Some(id) => named != Some(id), None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "function": "named_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_probe_installed": {
+      "defect": "Reports an unconfirmed writer as installed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "find": "    if named_writer(named, writer) { writer } else { None }\n}",
+          "replace": "    if named_writer(named, writer) { writer } else { writer }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "function": "installed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_probe_millis": {
+      "defect": "Makes an unrepresentably old roll fresh again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "find": "    if elapsed > u64::MAX as u128 { u64::MAX } else { elapsed as u64 }\n}",
+          "replace": "    if elapsed > u64::MAX as u128 { 0 } else { elapsed as u64 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "function": "millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_probe_repeat": {
+      "defect": "Repeats a failed roll as evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "find": "    if took { last } else { None }\n}",
+          "replace": "    if !took { last } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "function": "repeat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_probe_started": {
+      "defect": "Treats a cancelled roll as successful.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "find": "    (began, false)\n}",
+          "replace": "    (began, true)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "function": "started",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_probe_confirmed": {
+      "defect": "Forgets a confirmed placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "find": "    (began, true)\n}",
+          "replace": "    (began, false)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/probe_step.rs",
+          "function": "confirmed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_restorable_floor_empty_floor": {
+      "defect": "Starts the floor after the origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "find": "    (0, None)\n}",
+          "replace": "    (1, None)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "function": "empty_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_restorable_floor_empty_history": {
+      "defect": "Starts with a certified prefix past the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "find": "    (empty_floor(), 0)\n}",
+          "replace": "    (empty_floor(), 1)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "function": "empty_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_restorable_floor_archive_allowed": {
+      "defect": "Rejects a raised floor with a physical boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "find": "    position != 0 || archive.is_none()\n}",
+          "replace": "    position != 0 && archive.is_none()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "function": "archive_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_restorable_floor_prefix_allowed": {
+      "defect": "Excludes a prefix settled exactly to the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "find": "    settled <= position\n}",
+          "replace": "    settled < position\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "function": "prefix_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_restorable_floor_snapshot": {
+      "defect": "Uses the collected prefix as the logical floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "find": "    if archive_allowed(position, archive) && prefix_allowed(position, settled) {\n        Some(((position, time), archive, settled))\n    } else {\n        None\n    }\n}",
+          "replace": "    if archive_allowed(position, archive) && prefix_allowed(position, settled) {\n        Some(((settled, time), archive, settled))\n    } else {\n        None\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "function": "snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_restorable_floor_floor": {
+      "defect": "Discards a valid logical floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "find": "    match decoded { Some(s) => Some(s.0), None => None }\n}",
+          "replace": "    match decoded { Some(s) => None, None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_restorable_floor_archive": {
+      "defect": "Confuses a malformed annex with a missing archive boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "find": "    match decoded { Some(s) => Some(s.1), None => None }\n}",
+          "replace": "    match decoded { Some(s) => Some(s.1), None => Some(None) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "function": "archive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_restorable_floor_history": {
+      "defect": "Certifies everything below an unsettled floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "find": "    match decoded { Some(s) => Some((s.0, s.2)), None => None }\n}",
+          "replace": "    match decoded { Some(s) => Some((s.0, s.0.0)), None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor_step.rs",
+          "function": "history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_quarantine_local_result": {
+      "defect": "Ignores a regressed writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "find": "    match regression { Some(error) => Err(error), None => Ok(()) }\n}",
+          "replace": "    match regression { Some(error) => Ok(()), None => Ok(()) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "function": "local_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_quarantine_reportable": {
+      "defect": "Offers a seal past the acknowledgement bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "find": "    if bounded { seal } else { None }\n}",
+          "replace": "    if !bounded { seal } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "function": "reportable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_quarantine_first_report": {
+      "defect": "Overwrites the report on repeated quarantine.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "find": "    !quarantined\n}",
+          "replace": "    quarantined\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "function": "first_report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_quarantine_new_incident": {
+      "defect": "Claims a new incident is already durable.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "find": "    (true, false)\n}",
+          "replace": "    (true, true)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "function": "new_incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_quarantine_recording": {
+      "defect": "Skips the pending report when the recorder exists.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "find": "    match (report, sink) {\n        (Some(r), Some(s)) => Some((r, s)),\n        _ => None,\n    }\n}",
+          "replace": "    match (report, sink) {\n        (Some(r), Some(s)) => None,\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "function": "recording",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_quarantine_seal_digit": {
+      "defect": "Uppercases incident evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "find": "    if n < 10 { n + 48 } else { n + 87 }\n}",
+          "replace": "    if n < 10 { n + 48 } else { n + 55 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "function": "seal_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_quarantine_seal_nibbles": {
+      "defect": "Drops the upper four bits of the seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "find": "    (byte / 16, byte % 16)\n}",
+          "replace": "    (byte % 16, byte % 16)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "function": "seal_nibbles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_quarantine_seal_pair": {
+      "defect": "Prints the high digit twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "find": "    let (high, low) = seal_nibbles(byte);\n    (seal_digit(high), seal_digit(low))\n}",
+          "replace": "    let (high, low) = seal_nibbles(byte);\n    (seal_digit(high), seal_digit(high))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine_step.rs",
+          "function": "seal_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_leave_initial": {
+      "defect": "Starts the writer with a phantom leave request.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "find": "    0\n}",
+          "replace": "    1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "function": "initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_leave_pending": {
+      "defect": "Allows the empty count to be released.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "find": "    count != 0\n}",
+          "replace": "    count == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_leave_remaining": {
+      "defect": "Confuses free space with occupied slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "find": "    usize::MAX - count\n}",
+          "replace": "    count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_leave_can_ask": {
+      "defect": "Refuses the final free count.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "find": "    remaining(count) > 0\n}",
+          "replace": "    remaining(count) > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "function": "can_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_leave_increment": {
+      "defect": "Loses a newly submitted command.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "find": "    count + 1\n}",
+          "replace": "    count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "function": "increment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_leave_decrement": {
+      "defect": "Keeps a completed command pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "find": "    count - 1\n}",
+          "replace": "    count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "function": "decrement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_leave_begin": {
+      "defect": "Issues a guard without counting it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "find": "    if can_ask(count) { Some(increment(count)) } else { None }\n}",
+          "replace": "    if can_ask(count) { Some(count) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c20_leave_finish": {
+      "defect": "Forgets to release the guard on drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "find": "    if pending(count) { Some(decrement(count)) } else { None }\n}",
+          "replace": "    if pending(count) { Some(count) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

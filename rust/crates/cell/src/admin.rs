@@ -12,6 +12,11 @@ use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_cell_records::extension::ExtensionPayload;
 pub use rtdb_cell_membership::membership::{AdvertisedMember, PoolPopulation};
 
+#[path = "admin_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admin_step;
+use admin_step::Effect;
+
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
@@ -168,16 +173,19 @@ pub enum Request {
 }
 
 impl Request {
-    pub(crate) fn mutates(&self) -> bool {
+    pub(crate) fn mutates(&self) -> bool { admin_step::mutates(self.effect()) }
+
+    fn effect(&self) -> Effect {
         match self {
             Self::RestorePoints { .. } | Self::Resolve { .. } | Self::ReadQuarantine { .. } | Self::PoolSigner { .. }
             | Self::ReadStaleWorkBound { .. } | Self::Members { .. } | Self::ReadLostErases { .. }
-            | Self::ReadPoolKek { .. } => false,
+            | Self::ReadPoolKek { .. } => Effect::Observes,
             Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
             | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
             | Self::SetHistoryWindow { .. } | Self::EditCensusRegister { .. } | Self::AcceptQuarantine { .. }
             | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. } | Self::SettleMember { .. }
-            | Self::RotatePoolKek { .. } | Self::Extension(_) => true,
+            | Self::RotatePoolKek { .. } => Effect::Decides,
+            Self::Extension(_) => Effect::Unknown,
         }
     }
 }

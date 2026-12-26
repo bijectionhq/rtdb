@@ -1,0 +1,940 @@
+{
+  "summary": "Lifecycle retries, retained bytes, ended logs, head replacement, import erases and writer handoffs.",
+  "caller_sources": [
+    "rust/crates/cell/src/control/act_sends.rs",
+    "rust/crates/cell/src/head_access/footprint.rs",
+    "rust/crates/log/src/ended_node.rs",
+    "rust/crates/log/src/scoped_head/replaced.rs",
+    "rust/crates/writer/src/pipeline/fork/import.rs",
+    "rust/crates/writer/src/pipeline/writer/stages.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::act_sends_step::fresh": "rust/crates/cell/src/control/act_sends_step.rs",
+    "proof::act_sends_step::delivery": "rust/crates/cell/src/control/act_sends_step.rs",
+    "proof::act_sends_step::after": "rust/crates/cell/src/control/act_sends_step.rs",
+    "proof::act_sends_step::needs_mark": "rust/crates/cell/src/control/act_sends_step.rs",
+    "proof::act_sends_step::route": "rust/crates/cell/src/control/act_sends_step.rs",
+    "proof::act_sends_step::remember": "rust/crates/cell/src/control/act_sends_step.rs",
+    "proof::act_sends_step::last": "rust/crates/cell/src/control/act_sends_step.rs",
+    "proof::act_sends_step::exhausted": "rust/crates/cell/src/control/act_sends_step.rs",
+    "proof::footprint_step::root_position": "rust/crates/cell/src/head_access/footprint_step.rs",
+    "proof::footprint_step::is_exact": "rust/crates/cell/src/head_access/footprint_step.rs",
+    "proof::footprint_step::same_size": "rust/crates/cell/src/head_access/footprint_step.rs",
+    "proof::footprint_step::matched_size": "rust/crates/cell/src/head_access/footprint_step.rs",
+    "proof::footprint_step::add_size": "rust/crates/cell/src/head_access/footprint_step.rs",
+    "proof::footprint_step::counted": "rust/crates/cell/src/head_access/footprint_step.rs",
+    "proof::footprint_step::full": "rust/crates/cell/src/head_access/footprint_step.rs",
+    "proof::footprint_step::keep_walking": "rust/crates/cell/src/head_access/footprint_step.rs",
+    "proof::footprint_step::changed": "rust/crates/cell/src/head_access/footprint_step.rs",
+    "proof::footprint_step::available": "rust/crates/cell/src/head_access/footprint_step.rs",
+    "proof::ended_node_step::can_take_over": "rust/crates/log/src/ended_node_step.rs",
+    "proof::ended_node_step::address": "rust/crates/log/src/ended_node_step.rs",
+    "proof::ended_node_step::settle_more": "rust/crates/log/src/ended_node_step.rs",
+    "proof::ended_node_step::next_round": "rust/crates/log/src/ended_node_step.rs",
+    "proof::ended_node_step::same_served_log": "rust/crates/log/src/ended_node_step.rs",
+    "proof::ended_node_step::owns_head": "rust/crates/log/src/ended_node_step.rs",
+    "proof::ended_node_step::waited_once": "rust/crates/log/src/ended_node_step.rs",
+    "proof::ended_node_step::is_own_log": "rust/crates/log/src/ended_node_step.rs",
+    "proof::replaced_step::nothing": "rust/crates/log/src/scoped_head/replaced_step.rs",
+    "proof::replaced_step::unsealed": "rust/crates/log/src/scoped_head/replaced_step.rs",
+    "proof::replaced_step::object": "rust/crates/log/src/scoped_head/replaced_step.rs",
+    "proof::replaced_step::bind": "rust/crates/log/src/scoped_head/replaced_step.rs",
+    "proof::replaced_step::public_view": "rust/crates/log/src/scoped_head/replaced_step.rs",
+    "proof::replaced_step::header": "rust/crates/log/src/scoped_head/replaced_step.rs",
+    "proof::replaced_step::tenure": "rust/crates/log/src/scoped_head/replaced_step.rs",
+    "proof::replaced_step::same_head": "rust/crates/log/src/scoped_head/replaced_step.rs",
+    "proof::import_step::publication": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::obligation": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::search": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::issuer": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::at_erase": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::candidate": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::complete": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::accept": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::stages_step::logged": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+    "proof::stages_step::published": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+    "proof::stages_step::pending": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+    "proof::stages_step::check_prefix": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+    "proof::stages_step::awaits": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+    "proof::stages_step::opening": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+    "proof::stages_step::unappended": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+    "proof::stages_step::applied": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+    "proof::stages_step::release": "rust/crates/writer/src/pipeline/writer/stages_step.rs"
+  },
+  "controls": {
+    "w25_c19_act_sends_fresh": {
+      "defect": "Starts with an unaccounted send.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "find": "    Trail { doubtful: false, last: None }\n",
+          "replace": "    Trail { doubtful: true, last: None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "function": "fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_act_sends_delivery": {
+      "defect": "Treats a lost reply as an unsent act.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "find": "    if marked { Delivery::Unanswered } else { Delivery::Unsent }\n",
+          "replace": "    if marked { Delivery::Unsent } else { Delivery::Unanswered }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "function": "delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_act_sends_after": {
+      "defect": "Forgets a previous uncertain send.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "find": "    prior || unknown\n",
+          "replace": "    unknown\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_act_sends_needs_mark": {
+      "defect": "Marks a clean refusal instead of an earlier uncertainty.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "find": "    prior && !marked\n",
+          "replace": "    !prior && !marked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "function": "needs_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_act_sends_route": {
+      "defect": "Passes a terminal refusal to the next node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "find": "    match turn {\n        Retry::Stop => Err(error),\n        Retry::Again | Retry::SameKey => Ok(error),\n    }\n",
+          "replace": "    match turn {\n        Retry::Stop => Ok(error),\n        Retry::Again | Retry::SameKey => Ok(error),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "function": "route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_act_sends_remember": {
+      "defect": "Drops the last retry refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "find": "    Trail { doubtful, last: Some(error) }\n",
+          "replace": "    Trail { doubtful, last: None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "function": "remember",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_act_sends_last": {
+      "defect": "Hides the last error from delay selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "find": "    match &trail.last {\n        Some(error) => Some(error),\n        None => None,\n    }\n",
+          "replace": "    match &trail.last {\n        Some(_) => None,\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "function": "last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_act_sends_exhausted": {
+      "defect": "Discards evidence when the pool runs out.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "find": "    trail.last\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/act_sends_step.rs",
+          "function": "exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_footprint_root_position": {
+      "defect": "Looks for a publication at the birth position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "find": "    if published { through } else { 0 }\n",
+          "replace": "    if published { 0 } else { through }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "function": "root_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_footprint_is_exact": {
+      "defect": "Claims an exact bound after the empty cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "find": "    empty && bare && through == 0\n",
+          "replace": "    empty && bare\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "function": "is_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_footprint_same_size": {
+      "defect": "Reads mismatched root lengths.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "find": "    size == expected\n",
+          "replace": "    size != expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "function": "same_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_footprint_matched_size": {
+      "defect": "Counts a different root object.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "find": "    if equal { Some(size) } else { None }\n",
+          "replace": "    if equal { None } else { Some(size) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "function": "matched_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_footprint_add_size": {
+      "defect": "Loses the final increment when a sum saturates.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "find": "    if size > u64::MAX - bytes { u64::MAX } else { bytes + size }\n",
+          "replace": "    if size > u64::MAX - bytes { bytes } else { bytes + size }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "function": "add_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_footprint_counted": {
+      "defect": "Loses the first object when the root was missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "find": "    match bytes {\n        Some(n) => Some(add_size(n, size)),\n        None => Some(size),\n    }\n",
+          "replace": "    match bytes {\n        Some(n) => Some(add_size(n, size)),\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_footprint_full": {
+      "defect": "Walks beyond the last allowed object.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "find": "    seen == limit\n",
+          "replace": "    seen > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_footprint_keep_walking": {
+      "defect": "Stops after a readable index page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "find": "    found || !index\n",
+          "replace": "    found && !index\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "function": "keep_walking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_footprint_changed": {
+      "defect": "Accepts a stale head version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "find": "    observed != version\n",
+          "replace": "    observed == version\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_footprint_available": {
+      "defect": "Hides a measured bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "find": "    match measured {\n        Some(bound) => bound,\n        None => unavailable,\n    }\n",
+          "replace": "    match measured {\n        Some(_) => unavailable,\n        None => unavailable,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/footprint_step.rs",
+          "function": "available",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_ended_node_can_take_over": {
+      "defect": "Allows a node to settle itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "find": "    local != ended\n",
+          "replace": "    local == ended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "function": "can_take_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_ended_node_address": {
+      "defect": "Spends the wrong log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "find": "    if is_served { served } else { probe }\n",
+          "replace": "    if is_served { probe } else { served }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "function": "address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_ended_node_settle_more": {
+      "defect": "Allows a settlement beyond its budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "find": "    round < limit\n",
+          "replace": "    round <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "function": "settle_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_ended_node_next_round": {
+      "defect": "Never consumes a settlement round.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "find": "    round + 1\n",
+          "replace": "    round\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "function": "next_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_ended_node_same_served_log": {
+      "defect": "Uses the replay of another served log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "find": "    replayed == served\n",
+          "replace": "    replayed != served\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "function": "same_served_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_ended_node_owns_head": {
+      "defect": "Ends the log under another writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "find": "    writer == local\n",
+          "replace": "    writer != local\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "function": "owns_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_ended_node_waited_once": {
+      "defect": "Forgets a completed wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "find": "    waits + 1\n",
+          "replace": "    waits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "function": "waited_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_ended_node_is_own_log": {
+      "defect": "Requires both node log names to match.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "find": "    probe || served\n",
+          "replace": "    probe && served\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended_node_step.rs",
+          "function": "is_own_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_replaced_nothing": {
+      "defect": "Creates at the empty key.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "find": "    Over::Nothing(key)\n",
+          "replace": "    Over::Nothing(\"\")\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "function": "nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_replaced_unsealed": {
+      "defect": "Treats an unsealed write as already judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "find": "    Over::Unjudged(object)\n",
+          "replace": "    Over::Judged(object)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "function": "unsealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_replaced_object": {
+      "defect": "Drops the comparison object of an unsealed write.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "find": "    match over {\n        Over::Nothing(_) => None,\n        Over::Unjudged(value) | Over::Judged(value) => Some(value),\n    }\n",
+          "replace": "    match over {\n        Over::Nothing(_) => None,\n        Over::Unjudged(_) => None,\n        Over::Judged(value) => Some(value),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "function": "object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_replaced_bind": {
+      "defect": "Treats an existing tagged object as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "find": "    match read {\n        Some((bytes, tag)) => Some((key, bytes, tag)),\n        None => None,\n    }\n",
+          "replace": "    match read {\n        Some(_) => None,\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "function": "bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_replaced_public_view": {
+      "defect": "Reverses the private restore flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "find": "    match selected {\n        Some((bytes, pending)) => Some((bytes, pending.is_some())),\n        None => None,\n    }\n",
+          "replace": "    match selected {\n        Some((bytes, pending)) => Some((bytes, pending.is_none())),\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "function": "public_view",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_replaced_header": {
+      "defect": "Erases the writer epoch of a decoded head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "find": "    match decoded {\n        Some((head, epoch, _, _, seal)) => Some((head, epoch, seal)),\n        None => None,\n    }\n",
+          "replace": "    match decoded {\n        Some((head, _, _, _, seal)) => Some((head, 0, seal)),\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "function": "header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_replaced_tenure": {
+      "defect": "Reverses the epoch and seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "find": "    (epoch, last_seal)\n",
+          "replace": "    (last_seal, epoch)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "function": "tenure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_replaced_same_head": {
+      "defect": "Accepts a changed head of the same database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "find": "    database && head\n",
+          "replace": "    database || head\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/replaced_step.rs",
+          "function": "same_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_import_publication": {
+      "defect": "Refuses an opened base publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    match root {\n        Some(value) => Ok(value),\n        None => Err(()),\n    }\n",
+          "replace": "    match root {\n        Some(_) => Err(()),\n        None => Err(()),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_import_obligation": {
+      "defect": "Requires a second seal for a continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    if resolves != 0 || continuation { Obligation::Inherited } else { Obligation::Own }\n",
+          "replace": "    if resolves != 0 && continuation { Obligation::Inherited } else { Obligation::Own }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "obligation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_import_search": {
+      "defect": "Searches for a seal even for a whole-row erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    matches!(need, Obligation::Own) && units != 0\n",
+          "replace": "    matches!(need, Obligation::Own)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "search",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_import_issuer": {
+      "defect": "Accepts a closure of another source.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    issued_by == source\n",
+          "replace": "    issued_by != source\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_import_at_erase": {
+      "defect": "Uses a later closure as evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    position == erase\n",
+          "replace": "    position >= erase\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "at_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_import_candidate": {
+      "defect": "Searches a closure at the wrong position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    source && position\n",
+          "replace": "    source || position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_import_complete": {
+      "defect": "Accepts a closure missing a unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    missing.is_none()\n",
+          "replace": "    missing.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_import_accept": {
+      "defect": "Refuses a fully sealed source erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    matches!(need, Obligation::Inherited) || found\n",
+          "replace": "    matches!(need, Obligation::Inherited) && found\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "accept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_stages_logged": {
+      "defect": "Loses all waiters at the handoff to Apply.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "    (writer, accepted, waiters)\n",
+          "replace": "    (writer, accepted, Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "function": "logged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_stages_published": {
+      "defect": "Drops the original receipts of a publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "    (group, receipts)\n",
+          "replace": "    (group, Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "function": "published",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_stages_pending": {
+      "defect": "Treats an opened waiter as a current answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "    match decision {\n        Decision::Current(_) => None,\n        Decision::Judged(receipt) | Decision::Waiting(receipt) => Some(receipt),\n    }\n",
+          "replace": "    match decision {\n        Decision::Current(_) | Decision::Waiting(_) => None,\n        Decision::Judged(receipt) => Some(receipt),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_stages_check_prefix": {
+      "defect": "Checks only replayed receipts.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "    !replayed\n",
+          "replace": "    replayed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "function": "check_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_stages_awaits": {
+      "defect": "Delays a receipt that is already covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "    matches!(end, Some(true))\n",
+          "replace": "    matches!(end, Some(false))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "function": "awaits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_stages_opening": {
+      "defect": "Skips opening evidence for a fresh judgment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "    match decision {\n        Decision::Judged(receipt) => Err(receipt),\n        opened => Ok(opened),\n    }\n",
+          "replace": "    match decision {\n        Decision::Judged(receipt) => Ok(Decision::Waiting(receipt)),\n        opened => Ok(opened),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_stages_unappended": {
+      "defect": "Rejects an answer backed by the acknowledged prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "    match checked {\n        Ok(answer) => Some(answer),\n        Err(_) => None,\n    }\n",
+          "replace": "    match checked {\n        Ok(_) => None,\n        Err(_) => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "function": "unappended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_stages_applied": {
+      "defect": "Fails to enqueue deferred pack evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "    Applied { published, evidence }\n",
+          "replace": "    Applied { published, evidence: None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "function": "applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c19_stages_release": {
+      "defect": "Drops pack evidence when releasing answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "find": "    (group.published, group.evidence)\n",
+          "replace": "    (group.published, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

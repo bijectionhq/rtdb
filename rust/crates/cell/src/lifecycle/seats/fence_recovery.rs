@@ -1,5 +1,10 @@
 //! Pool-side fence loss operations on an observed home writer epoch or committed fold.
 
+#[path = "fence_recovery_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fence_recovery_step;
+use fence_recovery_step as step;
+
 use bijection_effects::WallClock;
 use rtdb_typed::fence::{FenceNamespace, FenceRegister};
 
@@ -94,9 +99,21 @@ impl Seats {
 }
 
 fn scan_page(ordered: impl Iterator<Item = DatabaseId>, after: Option<DatabaseId>) -> (Vec<DatabaseId>, Option<DatabaseId>) {
-    let mut ids = ordered.filter(|id| after.is_none_or(|after| *id > after));
-    let page: Vec<_> = ids.by_ref().take(SCAN_PAGE).collect();
-    let next = ids.next().and_then(|_| page.last().copied());
+    // DatabaseId orders its bytes lexicographically.
+    let first = step::lower_bound(after.map(|id| u128::from_be_bytes(id.0)));
+    let mut page = Vec::new();
+    let mut more = false;
+    for id in ordered {
+        match step::page_action(first, u128::from_be_bytes(id.0), page.len(), SCAN_PAGE) {
+            step::Action::Skip => continue,
+            step::Action::Emit => page.push(id),
+            step::Action::More => {
+                more = true;
+                break;
+            }
+        }
+    }
+    let next = step::resume_index(page.len(), more).and_then(|i| page.get(i).copied());
     (page, next)
 }
 
@@ -108,6 +125,17 @@ mod tests {
     use uuid::Uuid;
     use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
     use super::super::movement::tests::TestDatabases;
+
+    #[test]
+    fn ledger_pages_exclude_the_cursor_and_only_resume_with_lookahead() {
+        let ids = (0..=SCAN_PAGE).map(|i| DatabaseId((i as u128).to_be_bytes()));
+        let (first, cursor) = scan_page(ids.clone(), None);
+        assert_eq!(first.len(), SCAN_PAGE);
+        assert_eq!(cursor, first.last().copied());
+        assert_eq!(scan_page(ids.clone(), cursor), (ids.skip(SCAN_PAGE).collect(), None));
+        let end = DatabaseId([255; 16]);
+        assert_eq!(scan_page([end].into_iter(), Some(end)), (Vec::new(), None));
+    }
 
     /// The home's writer is gone and has no member record, so its absence is certain either way. Only the mark decides
     /// whether the rebuild may seal over it.

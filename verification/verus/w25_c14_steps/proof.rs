@@ -1,0 +1,10 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/identity/src/issuer_records/accounts_step.rs"]
+mod accounts_step;
+#[path = "../../../rust/crates/writer/src/exact_mirror_step.rs"]
+mod exact_mirror_step;
+
+mod laws;
+
+fn main() {}

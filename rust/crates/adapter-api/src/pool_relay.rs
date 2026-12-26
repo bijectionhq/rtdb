@@ -1,6 +1,10 @@
 //! The `rtdb.data.v1.Data` paths one pool may carry for another, and the relay feature a target pool advertises before
 //! it serves each.
 
+#[path = "pool_relay_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_relay_step;
+
 use crate::data_paths;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -10,7 +14,17 @@ use route_step::{PoolRpc, ingress_only, owner_feed, pool_feature};
 /// The feature a pool advertises to serve an owner-scoped feed routed through a certified home pool.
 pub const OWNER_RELAY_FEATURE: &str = "changes.owner-relay";
 /// The feature a pool advertises to serve family member exchanges routed through the client's authorized root pool.
-pub const FAMILY_RELAY_FEATURE: &str = "typed.family-member-relay";
+pub const FAMILY_RELAY_FEATURE: &str = pool_relay_step::family_feature();
+
+// The allowlists below match literal paths. A collision would grant the earlier arm's authority.
+const _: () = {
+    let feeds = (data_paths::CHANGES.as_bytes(), data_paths::SEALED_CHANGES.as_bytes());
+    let private = (data_paths::FAMILY_SCAN.as_bytes(), data_paths::FAMILY_RELAY_CAPABILITIES.as_bytes());
+    let exchanges = (data_paths::FAMILY_MEMBER_PAGE.as_bytes(), data_paths::DESCENDANT_BINDING_PROBE.as_bytes());
+    assert!(pool_relay_step::family_paths(private, exchanges));
+    assert!(pool_relay_step::owner_paths(feeds, private, exchanges));
+    assert!(pool_relay_step::distinct_features(OWNER_RELAY_FEATURE.as_bytes(), FAMILY_RELAY_FEATURE.as_bytes()));
+};
 
 fn rpc(path: &str) -> PoolRpc {
     match path {

@@ -1,3 +1,8 @@
+#[path = "tracing_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tracing_step;
+use tracing_step as step;
+
 pub use crate::metrics::trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
     OtlpExportTraceResponse, OtlpValue, TraceRecorder,
@@ -13,8 +18,8 @@ use rtdb_outbound::binding::Otlp;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-/// The most spans one OTLP request carries.
-const MAX_BATCH_SPANS: usize = 64;
+use step::MAX_BATCH_SPANS;
+
 /// How long a batch waits for more spans after its first.
 const BATCH_WINDOW: Duration = Duration::from_millis(250);
 
@@ -40,8 +45,9 @@ impl TraceExporter {
         entropy: Arc<dyn Entropy>,
         export: Otlp,
     ) -> Result<(TraceExportHandle, Self)> {
-        let batch = MAX_BATCH_SPANS * std::mem::size_of::<TraceRecord>();
-        let reservation = memory.reserve(settings.endpoint.len().checked_add(settings.service_name.len()).and_then(|bytes| bytes.checked_mul(8)).and_then(|bytes| bytes.checked_add(65_536 + batch)).ok_or_else(size_error)?)?;
+        let bytes = step::reservation(settings.endpoint.len(), settings.service_name.len(), std::mem::size_of::<TraceRecord>())
+            .ok_or_else(size_error)?;
+        let reservation = memory.reserve(bytes)?;
         let (recorder, receiver) = TraceRecorder::new(Arc::clone(&memory), 1024, settings.query_tracing, settings.transaction_tracing, Arc::clone(&monotonic), wall, entropy)?;
         let handle = TraceExportHandle { recorder, drain: CancellationToken::new() };
         Ok((handle.clone(), Self { handle, receiver, export, monotonic, service: settings.service_name.clone(), memory, _reservation: reservation }))
@@ -69,7 +75,7 @@ impl TraceExporter {
         while let Some(first) = self.receiver.next().await {
             batch.push(first);
             let deadline = self.monotonic.now().saturating_add(BATCH_WINDOW);
-            while batch.len() < MAX_BATCH_SPANS {
+            while step::batch_has_room(batch.len()) {
                 if let Some(record) = self.receiver.try_next() { batch.push(record); continue; }
                 tokio::select! {
                     biased;
@@ -78,15 +84,22 @@ impl TraceExporter {
                 }
             }
             let count = batch.len() as u64;
-            match self.export(&batch).await {
-                Ok(rejected) => {
-                    let rejected = rejected.min(count);
-                    self.receiver.exported_batch(count - rejected);
-                    self.receiver.failed_batch(rejected);
-                }
-                Err(error) => { self.receiver.failed_batch(count); ::tracing::warn!(count, code = %error.code.name, "Trace export failed"); }
-            }
+            let result = self.export(&batch).await;
+            self.account_batch(count, result);
             batch.clear();
+        }
+    }
+    fn account_batch(&mut self, count: u64, result: Result<u64>) {
+        match result {
+            Ok(reported) => {
+                let (exported, rejected) = step::delivery_counts(count, reported);
+                self.receiver.exported_batch(exported);
+                self.receiver.failed_batch(rejected);
+            }
+            Err(error) => {
+                self.receiver.failed_batch(count);
+                ::tracing::warn!(count, code = %error.code.name, "Trace export failed");
+            }
         }
     }
     /// Sends `records` as one OTLP request and returns how many of them the endpoint rejected.
@@ -98,9 +111,9 @@ impl TraceExporter {
 fn decode(body: &[u8]) -> Result<u64> {
     let response = crate::metrics::decode_trace_response(body).map_err(|_| invalid("OTLP endpoint returned invalid protobuf"))?;
     let Some(partial) = response.partial_success else { return Ok(0) };
-    let rejected = u64::try_from(partial.rejected_spans).unwrap_or(0);
+    let rejected = step::reported_rejections(partial.rejected_spans);
     if rejected > 0 { ::tracing::warn!("OTLP rejected {rejected} span(s): {}", partial.error_message); }
-    else if !partial.error_message.is_empty() { ::tracing::warn!("OTLP export warning: {}", partial.error_message); }
+    else if step::warning_only(rejected, partial.error_message.len()) { ::tracing::warn!("OTLP export warning: {}", partial.error_message); }
     Ok(rejected)
 }
 impl Drop for TraceExporter { fn drop(&mut self) { self.handle.close(); } }
