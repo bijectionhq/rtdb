@@ -81537,9 +81537,13 @@
         "rtdb_tx::adapter::frame::frame_step::order_stands": "rust/crates/tx/src/adapter/frame/frame_step.rs",
         "rtdb_tx::adapter::frame::frame_step::rises": "rust/crates/tx/src/adapter/frame/frame_step.rs",
         "rtdb_tx::adapter::frame::frame_step::was_armed": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+        "rtdb_tx::claim_step::answer_only": "rust/crates/tx/src/claim_step.rs",
+        "rtdb_tx::claim_step::covered": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::crosses_boundary": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::entry_after": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::erase_after": "rust/crates/tx/src/claim_step.rs",
+        "rtdb_tx::claim_step::failed_claim": "rust/crates/tx/src/claim_step.rs",
+        "rtdb_tx::claim_step::resolution": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::unchanged": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::written_after": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::decide::decide_step::bounded_write": "rust/crates/tx/src/decide_step.rs",
@@ -82660,6 +82664,30 @@
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
           "find": "    } else if has_existing_visibility || holds_rows {\n        VisibilityDeclareAction::RefuseImmutableOrNonEmpty\n    } else {",
           "replace": "    } else if has_existing_visibility {\n        VisibilityDeclareAction::RefuseImmutableOrNonEmpty\n    } else {"
+        },
+        "claim_step_answer_only": {
+          "function": "rtdb_tx::claim_step::answer_only",
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "validation || (missed && resolution)",
+          "replace": "validation || missed"
+        },
+        "claim_step_covered": {
+          "function": "rtdb_tx::claim_step::covered",
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "matches!(order, Some(Ordering::Less | Ordering::Equal))",
+          "replace": "matches!(order, Some(Ordering::Less))"
+        },
+        "claim_step_failed_claim": {
+          "function": "rtdb_tx::claim_step::failed_claim",
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "if local && unknown { Ok(false) }",
+          "replace": "if local { Ok(false) }"
+        },
+        "claim_step_resolution": {
+          "function": "rtdb_tx::claim_step::resolution",
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "single && empty && digest",
+          "replace": "single && empty"
         },
         "claim_step_crosses_boundary_ignores_upper": {
           "function": "rtdb_tx::claim_step::crosses_boundary",

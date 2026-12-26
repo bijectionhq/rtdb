@@ -1,5 +1,19 @@
 [
   {
+    "name": "ignore_alternative_writes",
+    "file": "rust/crates/tx/src/claim_step.rs",
+    "find": "digest && single && empty",
+    "replace": "digest && single",
+    "theorem": "link_resolution_spec"
+  },
+  {
+    "name": "skip_a_successful_session_receipt",
+    "file": "rust/crates/tx/src/claim_step.rs",
+    "find": "validation || (resolution && missed)",
+    "replace": "validation || resolution",
+    "theorem": "link_vacant_spec"
+  },
+  {
     "name": "the_commit_instant_is_outside",
     "file": "rust/crates/tx/src/claim_step.rs",
     "find": "{ start < edge && edge <= end }",

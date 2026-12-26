@@ -4072,7 +4072,7 @@ rust/crates/tx/src/adapter/frame/frame_step.rs	rust/crates/tx	kernel	14	13	0	0	0
 rust/crates/tx/src/adapter/tests.rs	rust/crates/tx	test	244	0	0	0	0	0	0	0	244	0	0	0	-
 rust/crates/tx/src/adapter/tests/bounds.rs	rust/crates/tx	test	121	0	0	0	0	0	0	0	121	0	0	0	-
 rust/crates/tx/src/anchors.rs	rust/crates/tx	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
-rust/crates/tx/src/claim_step.rs	rust/crates/tx	kernel	6	1	4	0	0	0	0	0	0	1	5	0	claim_step
+rust/crates/tx/src/claim_step.rs	rust/crates/tx	kernel	10	3	6	0	0	0	0	0	0	1	9	0	claim_step
 rust/crates/tx/src/decide.rs	rust/crates/tx	kernel+test	34	0	0	7	0	1	0	8	16	2	0	0	-
 rust/crates/tx/src/decide_step.rs	rust/crates/tx	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w22_c12_steps
 rust/crates/tx/src/ended_label_step.rs	rust/crates/tx	kernel+test	7	2	0	0	0	0	0	0	2	3	2	0	ended_label_step
@@ -4228,7 +4228,7 @@ rust/crates/tx/src/transact/cut_step.rs	rust/crates/tx	kernel	4	0	3	0	0	0	0	0	0	
 rust/crates/tx/src/transact/dated_work.rs	rust/crates/tx	kernel	5	0	0	1	0	0	0	4	0	0	0	0	-
 rust/crates/tx/src/transact/db_writer.rs	rust/crates/tx	kernel+test	126	0	0	12	0	2	0	102	7	3	0	0	-
 rust/crates/tx/src/transact/db_writer/writer_step.rs	rust/crates/tx	kernel	22	19	0	0	0	0	0	0	0	3	19	0	fold_tx_engine_steps
-rust/crates/tx/src/transact/decide.rs	rust/crates/tx	kernel	14	0	0	0	0	13	0	0	0	1	0	0	-
+rust/crates/tx/src/transact/decide.rs	rust/crates/tx	kernel+test	15	0	0	0	0	6	0	7	1	1	0	0	-
 rust/crates/tx/src/transact/decide/author.rs	rust/crates/tx	kernel	7	0	0	2	0	0	0	5	0	0	0	0	-
 rust/crates/tx/src/transact/decide/author_step.rs	rust/crates/tx	kernel	11	9	0	0	0	0	0	0	0	2	9	0	w24_c15_steps
 rust/crates/tx/src/transact/decide/held_copies.rs	rust/crates/tx	kernel+test	18	0	0	0	0	5	0	7	6	0	0	0	-

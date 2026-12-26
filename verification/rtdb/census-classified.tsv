@@ -37793,6 +37793,13 @@ rust/crates/tx/src/founder_authority.rs	positive	shell	maps a refused NonZeroU64
 rust/crates/tx/src/founder_authority.rs	signing_bytes	shell	supplies the signature domain and nonzero trust revision to signed_body
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staged_guard_reads	shell	requests the definition registry for the first guard round
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staging_unit_reads	shell	derives marker IIDs under the held lineage and emits the distinct read plan
+rust/crates/tx/src/transact/decide.rs	count_at_most	shell	clears open support before requesting the count from Rows
+rust/crates/tx/src/transact/decide.rs	history_stands	shell	decodes every stored expiry before passing positions and intervals to claim_step::unchanged
+rust/crates/tx/src/transact/decide.rs	names	shell	looks up the exact table and entity in the authorized write set
+rust/crates/tx/src/transact/decide.rs	names_iid	shell	projects only successfully keyed authorized writes into the claimed table and IID lookup
+rust/crates/tx/src/transact/decide.rs	require_version	shell	passes the declared label of a present image to decision visibility
+rust/crates/tx/src/transact/decide.rs	session_resolution	shell	projects the intent digest, sole unchanged guard and empty alternative to claim_step::resolution
+rust/crates/tx/src/transact/decide.rs	validate_written_basis	shell	passes basis order to claim_step::covered and maps rejection to WRITTEN_BASIS
 rust/crates/tx/src/transact/decide/author.rs	names_a_unit	shell	applies the erased unit check to a stored units cell
 rust/crates/tx/src/transact/decide/author.rs	of	shell	checks table clearance, projects the units and id kinds of each put into untyped_put and maps its typed refusal before retaining the arm
 rust/crates/tx/src/transact/decide/author.rs	stages	shell	maps the staging refusal to invalid_record

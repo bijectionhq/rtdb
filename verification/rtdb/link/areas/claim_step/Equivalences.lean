@@ -23,6 +23,16 @@ theorem link_later (position : Nat) (time : Int) (written : Option Nat) (written
       SessionClaim.later position time ⟨key, stamp written writtenAt, validFrom, validTo⟩ := by
   cases written <;> simp [later, stamp, SessionClaim.later]
 
+theorem link_resolution_spec (digest single empty : Bool) :
+    resolution_spec digest single empty ↔ SessionClaim.resolution digest single empty := by
+  cases digest <;> cases single <;> cases empty <;> simp [resolution_spec, SessionClaim.resolution]
+
+theorem link_vacant_spec (validation session missed : Bool) :
+    vacant_spec validation session missed ↔ SessionClaim.vacant validation session missed := by
+  cases validation <;> cases session <;> cases missed <;> simp [vacant_spec, SessionClaim.vacant]
+
+#print axioms link_resolution_spec
+#print axioms link_vacant_spec
 #print axioms link_crosses
 #print axioms link_boundary
 #print axioms link_later

@@ -11,6 +11,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::claim_step::resolution": "rust/crates/tx/src/claim_step.rs",
+    "proof::claim_step::covered": "rust/crates/tx/src/claim_step.rs",
+    "proof::claim_step::failed_claim": "rust/crates/tx/src/claim_step.rs",
+    "proof::claim_step::answer_only": "rust/crates/tx/src/claim_step.rs",
+    "proof::laws::a_missed_resolution_consumes_no_key": "verification/verus/claim_step/laws.rs",
     "proof::claim_step::crosses_boundary": "rust/crates/tx/src/claim_step.rs",
     "proof::claim_step::written_after": "rust/crates/tx/src/claim_step.rs",
     "proof::laws::a_quiet_span_shows_the_same_version": "verification/verus/claim_step/laws.rs",
@@ -24,6 +29,31 @@
     "proof::laws::a_claim_that_moves_with_its_decision_holds_at_the_new_time": "verification/verus/claim_step/laws.rs"
   },
   "controls": {
+    "a_foreign_cut_is_covered": {
+      "defect": "A written guard accepts a basis from another history.",
+      "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"matches!(order, Some(Ordering::Less | Ordering::Equal))","replace":"!matches!(order, Some(Ordering::Greater))"}],
+      "expect": [{"file":"rust/crates/tx/src/claim_step.rs","function":"covered","category":"postcondition not satisfied"}]
+    },
+    "a_foreign_basis_is_a_miss": {
+      "defect": "An unknown foreign basis silently selects the other arm.",
+      "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"if local && unknown { Ok(false) }","replace":"if unknown { Ok(false) }"}],
+      "expect": [{"file":"rust/crates/tx/src/claim_step.rs","function":"failed_claim","category":"postcondition not satisfied"}]
+    },
+    "an_otherwise_edit_is_a_resolution": {
+      "defect": "A request with real alternative writes is treated as an internal retry.",
+      "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"single && empty && digest","replace":"single && digest"}],
+      "expect": [{"file":"rust/crates/tx/src/claim_step.rs","function":"resolution","category":"postcondition not satisfied"}]
+    },
+    "a_successful_resolution_is_not_recorded": {
+      "defect": "Even a successful session write leaves the key vacant.",
+      "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"validation || (missed && resolution)","replace":"validation || resolution"}],
+      "expect": [{"file":"rust/crates/tx/src/claim_step.rs","function":"answer_only","category":"postcondition not satisfied"}]
+    },
+    "a_guard_miss_suppresses_every_receipt": {
+      "defect": "The caller substitutes a session marker for every failed guard.",
+      "mutate": [{"file":"verification/verus/claim_step/laws.rs","find":"claim_step::answer_only(false, resolution, true)","replace":"claim_step::answer_only(false, true, true)"}],
+      "expect": [{"file":"verification/verus/claim_step/laws.rs","function":"a_missed_resolution_consumes_no_key","category":"assertion failed"}]
+    },
     "a_version_that_ends_in_the_span_is_missed": {
       "defect": "Only the beginning of a valid time counts, so a version that ended before the commit still holds the claim.",
       "mutate": [

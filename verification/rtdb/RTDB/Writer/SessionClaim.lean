@@ -5,6 +5,23 @@ import RTDB.Writer.Window
 
 namespace RTDB.Writer.SessionClaim
 
+def resolution (digest single empty : Bool) : Prop :=
+  digest = true ∧ single = true ∧ empty = true
+
+def vacant (validation session missed : Bool) : Prop :=
+  validation = true ∨ (session = true ∧ missed = true)
+
+/-- Of the decisions for an ordinary write, only a session miss can leave its intent key unused. -/
+theorem retry_iff_resolution_missed (digest single empty session missed : Bool)
+    (shape : session = true ↔ resolution digest single empty) :
+    vacant false session missed ↔
+      digest = true ∧ single = true ∧ empty = true ∧ missed = true := by
+  simp [vacant, shape, resolution, and_assoc]
+
+theorem alternative_writes_consume_the_key (digest single session missed : Bool)
+    (shape : session = true ↔ resolution digest single false) : ¬ vacant false session missed := by
+  simp [vacant, shape, resolution]
+
 def keyInRange (lower upper : Option Int) (key : Int) : Prop :=
   (lower.map (· ≤ key)).getD True ∧ (upper.map (key < ·)).getD True
 

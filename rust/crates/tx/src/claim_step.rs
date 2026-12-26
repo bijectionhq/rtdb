@@ -16,6 +16,7 @@ use vstd::prelude::*;
 use rtdb_typed::model::live;
 
 use rtdb_typed::model::expiry_live_at;
+use std::cmp::Ordering;
 
 /// The cut of a claim, the instants its statements judged rows at, and the commit time.
 pub struct Judged {
@@ -93,7 +94,48 @@ pub open spec fn taken_since(position: u64, time: i64, seen: EraseSeen) -> bool 
     }
 }
 
+// lean-link: claim_step = RTDB.Writer.SessionClaim.resolution
+pub open spec fn resolution_spec(digest: bool, single: bool, empty: bool) -> bool {
+    digest && single && empty
+}
+
+// lean-link: claim_step = RTDB.Writer.SessionClaim.vacant
+pub open spec fn vacant_spec(validation: bool, resolution: bool, missed: bool) -> bool {
+    validation || (resolution && missed)
+}
+
 } // verus!
+
+/// A written basis or declaration is covered only by a comparable cut at or above it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (order == Some(Ordering::Less) || order == Some(Ordering::Equal)),
+))]
+pub(crate) fn covered(order: Option<Ordering>) -> bool {
+    matches!(order, Some(Ordering::Less | Ordering::Equal))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == resolution_spec(digest, single, empty),
+))]
+pub(crate) fn resolution(digest: bool, single: bool, empty: bool) -> bool {
+    single && empty && digest
+}
+
+/// Only a missing local basis can count as a missed guard after the token is verified.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if unknown && local { Ok(false) } else { Err(error) },
+))]
+pub(crate) fn failed_claim<E>(unknown: bool, local: bool, error: E) -> Result<bool, E> {
+    if local && unknown { Ok(false) } else { Err(error) }
+}
+
+/// The resolution of a session can change on retry without consuming its intent key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == vacant_spec(validation, resolution, missed),
+))]
+pub(crate) fn answer_only(validation: bool, resolution: bool, missed: bool) -> bool {
+    validation || (missed && resolution)
+}
 
 /// Whether an end of the valid time `[lower, upper)` lies after `start` and no later than `end`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

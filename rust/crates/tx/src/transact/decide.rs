@@ -41,9 +41,9 @@ pub(crate) struct TypedArtifacts {
 }
 
 fn session_resolution(request: &GuardedWrite) -> bool {
-    request.request_digest.is_some()
-        && matches!(request.guards.as_slice(), [Guard::Unchanged(_)])
-        && request.otherwise.is_empty()
+    claim_step::resolution(
+        request.request_digest.is_some(), matches!(request.guards.as_slice(), [Guard::Unchanged(_)]), request.otherwise.is_empty(),
+    )
 }
 
 pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision<'v>> {
@@ -141,8 +141,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
     // A session owns one key for the logical intent. Its internal
     // unchanged guard tests this resolution only, so another resolution
     // of an unread transaction may still use the key.
-    let resolution_missed = session_resolution(request) && matches!(&outcome, Outcome::Otherwise { .. });
-    let answer_only = validation || resolution_missed;
+    let answer_only = claim_step::answer_only(validation, session_resolution(request), matches!(&outcome, Outcome::Otherwise { .. }));
     let answer_cut = if answer_only { head } else { cut };
     let receipt = Receipt {
         key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
@@ -223,9 +222,11 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
             let claim = claims.verify(token)?;
             match claim_unchanged(view, &claim, time, visibility, &written) {
                 // A verified resolution without a usable local cut cannot establish that its inputs still hold.
-                Err(error) if error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS
-                    && claim.basis.database_id() == view.cut.basis.database_id() => false,
-                result => result?,
+                Err(error) => claim_step::failed_claim(
+                    error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS,
+                    claim.basis.database_id() == view.cut.basis.database_id(), error,
+                )?,
+                Ok(holds) => holds,
             }
         } else {
             evaluate(guard, view)?
@@ -279,7 +280,7 @@ impl Guard {
 }
 
 fn validate_written_basis(head: Cut, basis: Basis) -> Result<()> {
-    if basis.order(head.basis).is_none_or(std::cmp::Ordering::is_gt) {
+    if !claim_step::covered(basis.order(head.basis)) {
         return Err(Anomaly::from_code(crate::errors::WRITTEN_BASIS, "The written basis is not an applied cut of this history"));
     }
     Ok(())
@@ -382,9 +383,9 @@ pub(super) fn claim_unchanged(
         }
         Ok(!history_stands(&judged, history)?)
     };
-    let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at.order(basis).is_none_or(std::cmp::Ordering::is_gt));
+    let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| !claim_step::covered(at.order(basis)));
     let Some(regions) = claim.footprint.regions() else {
-        if meta.changed_catalog().is_some_and(|at| at.order(basis).is_none_or(std::cmp::Ordering::is_gt)) { return Ok(false); }
+        if meta.changed_catalog().is_some_and(|at| !claim_step::covered(at.order(basis))) { return Ok(false); }
         let tables: BTreeSet<_> = meta.tables(meta.head().basis).map(|(table, _)| table)
             .chain(rows.reads().head().snapshot().table_names()).collect();
         for table in tables {
@@ -426,4 +427,21 @@ pub(super) fn claim_unchanged(
         }
     }
     Ok(true)
+}
+
+#[test]
+fn only_a_missed_local_resolution_leaves_the_write_key_unused() {
+    use std::cmp::Ordering;
+
+    assert!(!claim_step::covered(None));
+    assert!(!claim_step::covered(Some(Ordering::Greater)));
+    assert!(claim_step::covered(Some(Ordering::Equal)));
+    assert!(claim_step::covered(Some(Ordering::Less)));
+    assert_eq!(claim_step::failed_claim(true, true, 7), Ok(false));
+    assert_eq!(claim_step::failed_claim(true, false, 7), Err(7));
+    assert_eq!(claim_step::failed_claim(false, true, 8), Err(8));
+    let session = claim_step::resolution(true, true, true);
+    assert!(claim_step::answer_only(false, session, true));
+    assert!(!claim_step::answer_only(false, session, false));
+    assert!(!claim_step::answer_only(false, claim_step::resolution(true, true, false), true));
 }

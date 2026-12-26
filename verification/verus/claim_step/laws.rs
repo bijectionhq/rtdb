@@ -1,9 +1,23 @@
 // What the time rules of a session's claim give (Lean `RTDB.Writer.SessionClaim`).
-use crate::claim_step::{boundary, crosses_boundary, later, stands, taken_since, unchanged, EraseSeen, Judged, Seen};
+use crate::claim_step::{self, boundary, crosses_boundary, later, stands, taken_since, unchanged, EraseSeen, Judged, Seen};
 use crate::liveness::live;
 use vstd::prelude::*;
 
 verus! {
+
+fn a_missed_resolution_consumes_no_key(digest: bool, single: bool, empty: bool, unknown: bool, local: bool, reason: u64) {
+    let resolution = claim_step::resolution(digest, single, empty);
+    let no_key = claim_step::answer_only(false, resolution, true);
+    let committed = claim_step::answer_only(false, resolution, false);
+    assert(no_key <==> digest && single && empty);
+    assert(!committed);
+    if resolution {
+        match claim_step::failed_claim(unknown, local, reason) {
+            Ok(holds) => assert(!holds && unknown && local && no_key),
+            Err(error) => assert(reason == error && (!unknown || !local)),
+        }
+    }
+}
 
 /// Without a boundary between the read and the commit, a version is valid at both instants or at neither.
 pub fn a_quiet_span_shows_the_same_version(start: i64, end: i64, lower: i64, upper: i64)
