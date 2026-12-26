@@ -1,12 +1,16 @@
 {
-  "summary": "Routing a typed mutation preserves every submitted slot exactly once in its lane and keeps terminal erases after ordinary and deadline edits.",
+  "summary": "Typed routing preserves each submitted slot in its lane and keeps terminal erases after ordinary and deadline edits. Guard refusals recover the original position within the selected part.",
   "caller_sources": [
+    "rust/crates/typed/src/submit.rs",
     "rust/crates/typed/src/submit/envelope.rs",
     "rust/crates/typed/src/submit/ordinal.rs",
     "rust/crates/adapter-api/src/typed/publication.rs"
   ],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::guard_order::part_of": "rust/crates/typed/src/submit/guard_order.rs",
+    "proof::guard_order::start": "rust/crates/typed/src/submit/guard_order.rs",
+    "proof::laws::guard_position": "verification/verus/submit_order/laws.rs",
     "proof::order::bounded_slot": "rust/crates/typed/src/submit/order.rs",
     "proof::order::submitted_slot": "rust/crates/typed/src/submit/order.rs",
     "proof::order::mixed_erase": "rust/crates/typed/src/submit/order.rs",
@@ -17,6 +21,24 @@
     "proof::laws::partition": "verification/verus/submit_order/laws.rs"
   },
   "controls": {
+    "primary_ends_one_guard_late": {
+      "defect": "The first alternative observation is charged to the primary arm.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/submit/guard_order.rs",
+        "find": "index - selection < primary",
+        "replace": "index - selection <= primary"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/submit/guard_order.rs", "function": "part_of", "category": "postcondition not satisfied"}]
+    },
+    "saturation_restarts_guard_numbering": {
+      "defect": "When the two preceding lengths overflow, the alternative starts at zero.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/submit/guard_order.rs",
+        "find": "Part::Alternative => selection.saturating_add(primary),",
+        "replace": "Part::Alternative => if primary > usize::MAX - selection { 0 } else { selection + primary },"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/submit/guard_order.rs", "function": "start", "category": "postcondition not satisfied"}]
+    },
     "one_past_the_arm": {
       "defect": "The original index can equal the number of submitted mutations.",
       "mutate": [{
