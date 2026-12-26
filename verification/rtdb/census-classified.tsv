@@ -3868,6 +3868,7 @@ rust/crates/cell-records/src/fences/rebuild.rs	require_available	shell	usable de
 rust/crates/cell-records/src/fences/rebuild.rs	require_known	shell	rebuilt judges the standing and recovered store epochs before marking
 rust/crates/cell-records/src/fences/rebuild.rs	stamp	shell	reads the underlying rebuild stamp
 rust/crates/cell-records/src/fences/rebuild.rs	start_rebuild	shell	change applies the marking ruling and translates the refused or missing mark to unavailability
+rust/crates/cell-records/src/floor_evidence.rs	exact_floor_frame	shell	passes the observed head, optional archive and requested version to floor_frame and maps absence to SEAL_UNAVAILABLE
 rust/crates/cell-records/src/floor_evidence.rs	floor_unavailable	shell	constructs SEAL_UNAVAILABLE for missing floor evidence
 rust/crates/cell-records/src/grant_roots.rs	activate_signer	shell	TrustRootAdmin::activate_signer decides
 rust/crates/cell-records/src/grant_roots.rs	apply	shell	TrustRootAdmin::apply decides
@@ -4488,7 +4489,15 @@ rust/crates/cell-records/src/records/terminal_principal_revocations.rs	unavailab
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	verify_revocation_row	shell	identified_row checks identity and cell before the exact principal key is compared
 rust/crates/cell-records/src/registers.rs	in_memory	shell	wraps SharedRegisters::in_memory
 rust/crates/cell-records/src/registers.rs	new	shell	wraps SharedRegisters::new for the supplied space
+rust/crates/cell-records/src/seal_history.rs	archive	shell	opens the history archive for this store, domain, database and current replication policy
+rust/crates/cell-records/src/seal_history.rs	batch	shell	requires a present seal that passes nonempty and VerifiedSeal::verify for the supplied genesis
+rust/crates/cell-records/src/seal_history.rs	check_anchor	shell	usable_genesis and held_anchor check the witness while probe dispatches lookups at the same signed end
 rust/crates/cell-records/src/seal_history.rs	kept_any_birth	shell	passes the archive of the log to archived_birth; open callees: archived_birth (fold-persisted/src/history/evidence.rs)
+rust/crates/cell-records/src/seal_history.rs	kept_birth	shell	passes the retained birth and its fork status to fork_birth
+rust/crates/cell-records/src/seal_history.rs	kept_frame	shell	reads the requested archived frame and delegates lineage membership to same_database
+rust/crates/cell-records/src/seal_history.rs	page	shell	projects the start position and checks the head before and after the read, including failures; open callees: check_head (this file), read_page (this file)
+rust/crates/cell-records/src/seal_history.rs	page_seals	shell	dispatches probe_page at fixed physical bounds and maps an exhausted search to Unsealable; open callees: live_seals (this file)
+rust/crates/cell-records/src/seal_history.rs	predecessor	shell	asks restore_marker for the exact version and maps a missing opening to Unsealable
 rust/crates/cell-records/src/standing/mod.rs	act	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 4 <= 8)
 rust/crates/cell-records/src/standing/mod.rs	act_quarantine	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 4 <= 8)
 rust/crates/cell-records/src/standing/mod.rs	act_service	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 8 <= 8)

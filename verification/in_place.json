@@ -15788,6 +15788,8 @@
         "rtdb_cell_records::seal_history::page_step::nonempty": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::opens": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::opens_at": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::probe": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::probe_page": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::remaining": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::same_history": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::starts_at": "rust/crates/cell-records/src/seal_history/page_step.rs",
@@ -16150,6 +16152,24 @@
           "file": "rust/crates/cell-records/src/records/roster_step.rs",
           "find": "Some(seat) => seat.expires_at_millis <= now_millis,",
           "replace": "Some(seat) => seat.expires_at_millis < now_millis,"
+        },
+        "history_stops_during_roll": {
+          "function": "rtdb_cell_records::seal_history::page_step::probe",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "(Source::Live, None) => Probe::Read(Source::Recheck),",
+          "replace": "(Source::Live, None) => Probe::Missing,"
+        },
+        "history_search_never_ends": {
+          "function": "rtdb_cell_records::seal_history::page_step::probe",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "(Source::Recheck, None) => Probe::Missing,",
+          "replace": "(Source::Recheck, None) => Probe::Read(Source::Live),"
+        },
+        "history_empty_page_is_found": {
+          "function": "rtdb_cell_records::seal_history::page_step::probe_page",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "if page.is_empty() { probe(source, None) }",
+          "replace": "if page.is_empty() { Probe::Found(page) }"
         },
         "history_accepts_conflicting_batch": {
           "function": "rtdb_cell_records::seal_history::page_step::live_batch",

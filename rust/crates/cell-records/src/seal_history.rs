@@ -14,7 +14,7 @@ mod page_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore_walk;
 
-use page_step::{Begin, begin, ends, follows};
+use page_step::{Begin, Probe, Source, begin, ends, follows, probe, probe_page};
 use restore_walk::{Next, RestoreWalk};
 
 pub struct SealHistory {
@@ -169,19 +169,7 @@ impl SealHistory {
         };
         let mut result = Vec::new();
         while let Some(count) = page_step::remaining(at.0, through.0, result.len(), max) {
-            let kept = archive.seals_after(at, through, count).await?;
-            let next = if kept.is_empty() {
-                let read = Self::live_seals(log, at, count).await?;
-                if read.is_empty() {
-                    // A roll can publish the pack and remove its key during the keeper read.
-                    archive.seals_after(at, through, count).await?
-                } else {
-                    read
-                }
-            } else {
-                kept
-            };
-            if next.is_empty() { return Err(HistoryError::Unsealable); }
+            let next = Self::page_seals(archive, log, at, through, count).await?;
             for seal in next {
                 let signed = batch(seal.witness())?;
                 let linked = match &after {
@@ -198,6 +186,23 @@ impl SealHistory {
             }
         }
         Ok(result)
+    }
+
+    async fn page_seals(
+        archive: &Archive<'_>, log: &DatabaseLog, at: Lsn, through: Lsn, count: usize,
+    ) -> Result<Vec<SealedFrames>, HistoryError> {
+        let mut source = Source::Archive;
+        loop {
+            let seals = match source {
+                Source::Archive | Source::Recheck => archive.seals_after(at, through, count).await?,
+                Source::Live => Self::live_seals(log, at, count).await?,
+            };
+            match probe_page(source, seals) {
+                Probe::Found(page) => return Ok(page),
+                Probe::Read(next) => source = next,
+                Probe::Missing => return Err(HistoryError::Unsealable),
+            }
+        }
     }
 
     async fn check_genesis(
@@ -229,14 +234,19 @@ impl SealHistory {
         if !page_step::usable_genesis(after.genesis.db.same_database(&log.db), after.genesis.well_formed()) {
             return Err(HistoryError::Discontinuous);
         }
-        let held = match archive.cut(at).await? {
-            Some(cut) => Some(cut.witness),
-            None => match log.seal_holding(at).await.map_err(log_error)?.into_option_or_loss()? {
-                Some((genesis, seal)) => Some(WriterSeal { genesis, seal: Some(seal) }),
-                None => archive.cut(at).await?.map(|cut| cut.witness),
-            },
+        let mut source = Source::Archive;
+        let held = loop {
+            let witness = match source {
+                Source::Archive | Source::Recheck => archive.cut(at).await?.map(|cut| cut.witness),
+                Source::Live => log.seal_holding(at).await.map_err(log_error)?.into_option_or_loss()?
+                    .map(|(genesis, seal)| WriterSeal { genesis, seal: Some(seal) }),
+            };
+            match probe(source, witness) {
+                Probe::Found(held) => break held,
+                Probe::Read(next) => source = next,
+                Probe::Missing => return Err(HistoryError::Unsealable),
+            }
         };
-        let held = held.ok_or(HistoryError::Unsealable)?;
         if !page_step::held_anchor(held.genesis == after.genesis, signed.reseals(batch(&held)?)) {
             return Err(HistoryError::Discontinuous);
         }

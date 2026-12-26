@@ -6,6 +6,24 @@ use crate::page_step::*;
 
 verus! {
 
+fn a_roll_has_one_last_chance_to_supply_the_archive(recheck: Option<u64>) {
+    let first = probe::<u64>(Source::Archive, None);
+    assert(first == Probe::Read(Source::Live));
+    let second = probe::<u64>(Source::Live, None);
+    assert(second == Probe::Read(Source::Recheck));
+    let last = probe(Source::Recheck, recheck);
+    assert(!(last is Read));
+    assert(last is Missing <==> recheck is None);
+    assert(last matches Probe::Found(held) ==> recheck == Some(held));
+}
+
+fn only_a_nonempty_page_can_end_the_read(source: Source, page: Vec<u64>) {
+    let found = probe_page(source, page);
+    assert(found is Found <==> page@.len() > 0);
+    assert(found is Missing <==> page@.len() == 0 && source is Recheck);
+    assert(found matches Probe::Found(seals) ==> seals@ == page@);
+}
+
 /// Checking the first frame of a nonempty genesis page and opening the page select the same position.
 fn the_opening_is_the_first_boundary(at: u64, through: u64, base: u64, same_segment: bool, starts_chain: bool)
     requires 0 < at < through,

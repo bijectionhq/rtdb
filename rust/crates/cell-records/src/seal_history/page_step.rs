@@ -6,6 +6,47 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Source { Archive, Live, Recheck }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Probe<T> { Found(T), Read(Source), Missing }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn missed<T>(source: Source) -> Probe<T> {
+    match source {
+        Source::Archive => Probe::Read(Source::Live),
+        Source::Live => Probe::Read(Source::Recheck),
+        Source::Recheck => Probe::Missing,
+    }
+}
+
+}
+
+/// A roll can publish a pack and remove its key between the archive and keeper reads.
+/// A second archive miss ends the search. An error is never a miss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match held { Some(value) => Probe::Found(value), None => missed(source) },
+))]
+pub(super) fn probe<T>(source: Source, held: Option<T>) -> Probe<T> {
+    match (source, held) {
+        (_, Some(value)) => Probe::Found(value),
+        (Source::Archive, None) => Probe::Read(Source::Live),
+        (Source::Live, None) => Probe::Read(Source::Recheck),
+        (Source::Recheck, None) => Probe::Missing,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if page@.len() == 0 { missed(source) } else { Probe::Found(page) },
+))]
+pub(super) fn probe_page<T>(source: Source, page: Vec<T>) -> Probe<Vec<T>> {
+    if page.is_empty() { probe(source, None) } else { probe(source, Some(page)) }
+}
+
 /// Where a page of restores begins, which is read from the newest restore back.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -187,6 +228,17 @@ pub(super) fn genesis_limit(position: u64) -> Option<(u64, usize)> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_roll_gets_one_archive_recheck_after_the_live_miss() {
+        assert!(matches!(probe_page::<u8>(Source::Archive, vec![]), Probe::Read(Source::Live)));
+        assert!(matches!(probe::<u8>(Source::Live, None), Probe::Read(Source::Recheck)));
+        assert!(matches!(probe_page::<u8>(Source::Recheck, vec![]), Probe::Missing));
+        for source in [Source::Archive, Source::Live, Source::Recheck] {
+            assert!(matches!(probe(source, Some(7)), Probe::Found(7)));
+            assert!(matches!(probe_page(source, vec![7, 8]), Probe::Found(held) if held == [7, 8]));
+        }
+    }
 
     #[test]
     fn a_final_singleton_batch_has_one_opening_without_wrapping() {

@@ -1337,8 +1337,21 @@ class ProtocolsShellTests(ShellCase):
             ("the fixed header keeps each physical endpoint typed",
              "pub(super) first: Lsn,", "pub(super) first: u64,"),
             ("kept evidence paging uses the observed physical end",
-             "let kept = archive.seals_after(at, through, count).await?;",
-             "let kept = archive.seals_after(at, Lsn(history_version.0), count).await?;"),
+             "archive.seals_after(at, through, count).await?",
+             "archive.seals_after(at, Lsn(history_version.0), count).await?"),
+            ("kept evidence paging uses the observed physical end",
+             "Self::page_seals(archive, log, at, through, count)", "Self::page_seals(archive, log, at, through, max)"),
+            ("kept evidence paging uses the observed physical end",
+             "match probe_page(source, seals)", "match probe_page(Source::Recheck, seals)"),
+            ("an anchor rechecks the same signed end after a live miss",
+             "archive.cut(at).await?.map(|cut| cut.witness)", "archive.cut(signed.previous_last).await?.map(|cut| cut.witness)"),
+            ("an anchor rechecks the same signed end after a live miss",
+             "match probe(source, witness)", "match probe(Source::Archive, witness)"),
+            ("an anchor rechecks the same signed end after a live miss",
+             "signed.reseals(batch(&held)?)", "true"),
+            ("a history page rechecks its head before returning even a failed read",
+             "Self::read_page(&archive, log, &start, at, through, max).await;",
+             "Self::read_page(&archive, log, &start, at, through, max).await; if page.is_err() { return page; }"),
         ):
             self.check_rejected_replacements("archive-floor-coordinates", law, original, (mutant,))
         self.check_rejected_replacements(
