@@ -5,6 +5,7 @@
     "rust/crates/fold-persisted/src/history/reservation.rs",
     "rust/crates/sql-syntax/src/lexer.rs",
     "rust/crates/adapter-api/src/lib.rs",
+    "rust/crates/adapter-api/src/evidence/retired_wire.rs",
     "rust/crates/fold-persisted/src/census.rs",
     "rust/crates/query-operators/src/keys/equality.rs"
   ],
@@ -51,6 +52,7 @@
     "proof::lexer_step::lead": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
     "proof::lexer_step::quoted": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
     "proof::lexer_step::unescaped": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
+    "proof::message_step::request_charge": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::conditions": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
@@ -677,6 +679,23 @@
         {
           "file": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
           "function": "unescaped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c05_message_request_charge": {
+      "defect": "Leaves retained request bytes out of the memory reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "walked.saturating_add(frame)",
+          "replace": "walked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "function": "request_charge",
           "category": "postcondition not satisfied"
         }
       ]

@@ -42,3 +42,13 @@ pub(crate) fn conditions(guards: usize, claims: usize, expectations: usize) -> u
 pub(crate) fn may_have_applied(recorded: bool, uncertain: bool) -> bool {
     uncertain && !recorded
 }
+
+/// Charge the retained frame alongside the decoded message, its allocation overhead and the field walk.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        walked + frame + message + overhead <= usize::MAX ==> out == walked + frame + message + overhead,
+        walked + frame + message + overhead > usize::MAX ==> out == usize::MAX,
+))]
+pub(crate) fn request_charge(walked: usize, frame: usize, message: usize, overhead: usize) -> usize {
+    walked.saturating_add(frame).saturating_add(message).saturating_add(overhead)
+}

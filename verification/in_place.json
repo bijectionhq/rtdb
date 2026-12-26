@@ -63,6 +63,7 @@
         "rtdb_adapter_api::evidence::recovery_certificate_step::writer_fence_loss_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::message_step::conditions": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
+        "rtdb_adapter_api::message_step::request_charge": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::components_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::corpus_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
@@ -1078,6 +1079,13 @@
           "find": "    uncertain && !recorded\n",
           "replace": "    uncertain\n",
           "defect": "Calls a recorded refusal uncertain."
+        },
+        "w17_c05_message_request_charge": {
+          "function": "rtdb_adapter_api::message_step::request_charge",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "walked.saturating_add(frame)",
+          "replace": "walked",
+          "defect": "Leaves retained request bytes out of the memory reservation."
         },
         "w17_c05_message_with_list": {
           "function": "rtdb_adapter_api::message_step::with_list",

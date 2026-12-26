@@ -111,8 +111,8 @@ fn check(bytes: &[u8], schema: &'static MessageSchema, mode: Check) -> Result<Wa
 pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
     let walked = check(bytes, schema::<M>()?, Check::Request)?;
     // The bytes of a request may stay with the message, whose fields point into them.
-    let own = bytes.len().saturating_add(size_of::<M>() + TEXT_BYTES);
-    Ok(Walked { memory: walked.memory.saturating_add(own), ..walked })
+    let memory = crate::message_step::request_charge(walked.memory, bytes.len(), size_of::<M>(), TEXT_BYTES);
+    Ok(Walked { memory, ..walked })
 }
 
 /// Before decoding metadata or a reply assembled from pages, admit its fields as for a single reply frame.
