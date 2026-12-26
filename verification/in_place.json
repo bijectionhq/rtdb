@@ -64521,6 +64521,7 @@
         "rtdb_writer::pipeline::fork::sealed_step::masked_through": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
         "rtdb_writer::pipeline::fork::sealed_step::published_end": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
         "rtdb_writer::pipeline::fork::sealed_step::scan_start": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+        "rtdb_writer::pipeline::fresh::confirm_step::confirm_reader": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
         "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::database": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
         "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::held_by": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
         "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::through": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
@@ -65162,6 +65163,12 @@
         "rtdb_writer::speculation::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs"
       },
       "controls": {
+        "fresh_cut_a_hot_reader_uses_an_unready_prefix": {
+          "function": "rtdb_writer::pipeline::fresh::confirm_step::confirm_reader",
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "Round::Hot { .. } => ready,",
+          "replace": "Round::Hot { .. } => prefix,"
+        },
         "log_relief_projected_relief_boundary": {
           "function": "rtdb_writer::pipeline::log_pressure::relief_step::projected_relief",
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",

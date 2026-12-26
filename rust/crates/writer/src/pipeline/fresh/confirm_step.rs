@@ -87,7 +87,10 @@ impl ReadThrough {
         out is Answer && owns is Some ==> owns == Some(true) && round is Hot,
         owns is Some && !(owns == Some(true) && round is Hot) ==> out is Superseded,
         out is Superseded ==> owns is Some,
-        out is CatchUp ==> owns is None && round is Hot,
+        (out is CatchUp) == (owns is None && round is Hot && !(applied matches Some(at) && round.head() <= at)),
+        (out is Uncommitted) == (owns == Some(true) && round is Hot && !(applied matches Some(at) && round.head() <= at)),
+        (out is Parked) == (owns is None && round is Cold && applied != Some(round.head())),
+        (out is Superseded) == (owns is Some && !(owns == Some(true) && round is Hot)),
 ))]
 pub(super) fn confirm(owns: Option<bool>, applied: Option<u64>, round: Round, database: DatabaseId) -> Confirm {
     match (owns, round) {
@@ -105,6 +108,23 @@ pub(super) fn confirm(owns: Option<bool>, applied: Option<u64>, round: Round, da
             _ => Confirm::Parked,
         },
     }
+}
+
+/// A hot reader needs a ready prefix. A cold reader may use a retained prefix at the exact parked root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        round is Hot ==> ((out is Answer) == (ready matches Some(at) && round.head() <= at)),
+        round is Cold ==> ((out is Answer) == (prefix == Some(round.head()))),
+        out matches Confirm::Answer(read) ==> read.owner() == database && read.at() == round.head(),
+        (out is CatchUp) == (round is Hot && !(out is Answer)),
+        (out is Parked) == (round is Cold && !(out is Answer)),
+))]
+pub(super) fn confirm_reader(ready: Option<u64>, prefix: Option<u64>, round: Round, database: DatabaseId) -> Confirm {
+    let applied = match round {
+        Round::Hot { .. } => ready,
+        Round::Cold { .. } => prefix,
+    };
+    confirm(None, applied, round, database)
 }
 
 /// The head a writer answers at with no round. `head` is what its lease lent it before it read `applied`, the position
@@ -133,6 +153,9 @@ fn a_database_answers_only_from_a_prefix_that_holds_the_head() {
     let database = DatabaseId([1; 16]);
     let hot = Round::Hot { target: 7 };
     let cold = Round::Cold { through: 7 };
+    assert!(matches!(confirm_reader(None, Some(7), hot, database), Confirm::CatchUp));
+    assert!(matches!(confirm_reader(None, Some(7), cold, database), Confirm::Answer(_)));
+    assert!(matches!(confirm_reader(None, Some(8), cold, database), Confirm::Parked));
     let judge = |owns, applied, round| confirm(owns, applied, round, database);
     let answers = |step| matches!(step, Confirm::Answer(read) if read.held_by(database, 7) && !read.held_by(database, 6));
     assert!(answers(judge(Some(true), Some(7), hot)));

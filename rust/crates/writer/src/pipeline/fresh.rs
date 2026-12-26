@@ -150,10 +150,10 @@ impl SeatLifecycle<'_> {
             }
         } else {
             // The fresh round can complete before the actor applies more of the same log. A covered cut needs no replay.
-            let mut step = confirm_step::confirm(None, self.reader_applied(cut), round_of(cut), self.database_id());
+            let mut step = self.reader_confirmation(cut);
             if let (Confirm::CatchUp, FreshCut::Hot { target, .. }) = (&step, cut) {
                 self.database.catch_up(target).await?;
-                step = confirm_step::confirm(None, self.reader_applied(cut), round_of(cut), self.database_id());
+                step = self.reader_confirmation(cut);
             }
             let Confirm::Answer(read) = step else {
                 return Err(match cut {
@@ -178,12 +178,14 @@ impl SeatLifecycle<'_> {
         self.database.erasure_work().refresh_ledgers_now().await
     }
 
-    /// The prefix a reader has applied that may answer `cut`: a parked root answers without the reader being ready.
-    fn reader_applied(&self, cut: FreshCut) -> Option<u64> {
-        match cut {
-            FreshCut::Hot { .. } => self.database.seat.phase.ready().map(|state| state.head.0),
-            FreshCut::Cold { .. } => self.database.seat.phase.prefix().map(|state| state.head.0),
-        }
+    fn reader_confirmation(&self, cut: FreshCut) -> Confirm {
+        let phase = &self.database.seat.phase;
+        confirm_step::confirm_reader(
+            phase.ready().map(|state| state.head.0),
+            phase.prefix().map(|state| state.head.0),
+            round_of(cut),
+            self.database_id(),
+        )
     }
 }
 

@@ -19,7 +19,8 @@
     "proof::turns::Turns::drop_unheard": "rust/crates/database/src/view_cache/turns.rs",
     "proof::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs",
     "proof::turns::Turns::land": "rust/crates/database/src/view_cache/turns.rs",
-    "proof::laws::a_promoted_round_serves_all_its_joiners": "verification/verus/fresh_cut/laws.rs"
+    "proof::laws::a_promoted_round_serves_all_its_joiners": "verification/verus/fresh_cut/laws.rs",
+    "proof::confirm_step::confirm_reader": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs"
   },
   "controls": {
     "a_read_joins_the_first_round": {
@@ -324,6 +325,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
           "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hot_reader_uses_an_unready_prefix": {
+      "defect": "A reader answers from a retained but unavailable prefix on a hot round.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "Round::Hot { .. } => ready,",
+          "replace": "Round::Hot { .. } => prefix,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "confirm_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_withdraws_on_its_own_lag": {
+      "defect": "An unapplied record on the current segment fences its own writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "_ => Confirm::Uncommitted,",
+          "replace": "_ => Confirm::Superseded,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "confirm",
           "category": "postcondition not satisfied"
         }
       ]
