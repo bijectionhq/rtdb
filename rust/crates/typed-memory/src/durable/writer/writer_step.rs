@@ -110,6 +110,27 @@ pub(super) fn receipt_origin(log: bool, pos: u64, time: i64, head: u64, stamp: i
     log && pos != 0 && if pos == head { time == stamp } else { pos < head && time < stamp }
 }
 
+/// Resolving an erase can consume an intervening position.
+/// Only the empty database has no predecessor clock to exceed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same && previous < next && (previous == 0 || time < stamp)),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.submissionAdvance
+pub(super) fn submission_advance(same: bool, previous: u64, time: i64, next: u64, stamp: i64) -> bool {
+    if !same || next <= previous { return false; }
+    previous == 0 || stamp > time
+}
+
+/// Of the controls, only a register can advance, and only by one position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (register && next as nat == previous as nat + 1),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.registerAdvance
+pub(super) fn register_advance(register: bool, previous: u64, next: u64) -> bool {
+    if !register { return false; }
+    match following(previous) { Some(position) => position == next, None => false }
+}
+
 /// Whether a field of a decision states anything. An absent field has no bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> field@.len() > 0))]
 pub(super) fn states(field: &[u8]) -> bool {
@@ -152,6 +173,19 @@ pub(super) fn before_seal(entry: &[u8], length: usize) -> &[u8] {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_register_takes_one_position_and_a_submission_can_follow_an_intervening_erase() {
+        assert!(submission_advance(true, 0, i64::MAX, 1, i64::MIN));
+        assert!(submission_advance(true, 4, -1, 6, 0));
+        assert!(!submission_advance(true, 4, 0, 5, 0));
+        assert!(!submission_advance(false, 4, 0, 5, 1));
+        assert!(!submission_advance(true, 4, 0, 4, 1));
+        assert!(register_advance(true, 4, 5));
+        assert!(!register_advance(true, 4, 6));
+        assert!(!register_advance(false, 4, 5));
+        assert!(!register_advance(true, u64::MAX, 0));
+    }
 
     #[test]
     fn an_effect_carries_the_clock_and_a_clock_alone_is_written_once() {

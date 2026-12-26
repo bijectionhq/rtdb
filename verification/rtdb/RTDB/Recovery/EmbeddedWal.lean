@@ -64,6 +64,21 @@ of which frames still have retained payload. -/
 def receiptOrigin (sameLog : Bool) (pos : Nat) (time : Int) (head : Nat) (stamp : Int) : Prop :=
   sameLog = true ∧ 0 < pos ∧ ((pos = head ∧ time = stamp) ∨ (pos < head ∧ time < stamp))
 
+def submissionAdvance (same : Bool) (previous : Nat) (time : Int) (next : Nat) (stamp : Int) : Prop :=
+  same = true ∧ previous < next ∧ (previous = 0 ∨ time < stamp)
+
+def registerAdvance (register : Bool) (previous next : Nat) : Prop :=
+  register = true ∧ next = previous + 1
+
+theorem prior_receipt_survives {same : Bool} {previous next : Nat} {time stamp : Int}
+    (advance : submissionAdvance same previous time next stamp) (recorded : 0 < previous) :
+    receiptOrigin same previous time next stamp := by
+  exact ⟨advance.1, recorded, Or.inr ⟨advance.2.1, advance.2.2.resolve_left (Nat.ne_of_gt recorded)⟩⟩
+
+theorem no_intervening_register {previous next : Nat} (skipped : previous + 1 < next) :
+    ¬ registerAdvance true previous next := by
+  simp [registerAdvance, Nat.ne_of_gt skipped]
+
 theorem receipt_at_head {sameLog : Bool} {pos head : Nat} {time stamp : Int}
     (origin : receiptOrigin sameLog pos time head stamp) : pos = head ↔ time = stamp := by
   rcases origin.2.2 with ⟨h, t⟩ | ⟨h, t⟩

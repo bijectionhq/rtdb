@@ -130,15 +130,16 @@ impl Transition {
     pub fn advanced(self) -> bool { self.before != self.after }
 
     fn submission(before: TimedCut, after: TimedCut, sequence: Option<u64>) -> io::Result<Self> {
-        // Resolving a family erase can take a position before the submission.
-        require!(after.follows(before) && (before.basis.position() == 0 || before.system_time < after.system_time),
-            "submission did not advance its database and clock");
+        require!(writer_step::submission_advance(
+            before.basis.database_id() == after.basis.database_id(),
+            before.basis.position(), before.system_time.0, after.basis.position(), after.system_time.0,
+        ), "submission did not advance its database and clock");
         Ok(Self { before, after, sequence })
     }
 
     fn control(before: TimedCut, after: TimedCut, sequence: Option<u64>, register: bool) -> io::Result<Self> {
         if before == after { return Ok(Self { before, after, sequence }); }
-        require!(register && writer_step::following(before.basis.position()) == Some(after.basis.position()),
+        require!(writer_step::register_advance(register, before.basis.position(), after.basis.position()),
             "unexpected control motion");
         Self::submission(before, after, sequence)
     }

@@ -156,6 +156,12 @@ class StorageShellTests(ShellCase):
              "self.flush()?;\n        Ok(value)", "Ok(value)"),
             ("recovery checks the native transition at each authenticated sequence",
              "db.open_entry(sequence, entry)", "db.open_entry(checkpoint, entry)"),
+            ("a moving control needs the next register position and the submission clock check",
+             "register_advance(register, before.basis.position()", "register_advance(true, before.basis.position()"),
+            ("a submission tests the actual database positions and clocks",
+             "before.basis.database_id() == after.basis.database_id()", "true"),
+            ("a submission tests the actual database positions and clocks",
+             "after.basis.position(), after.system_time.0,", "after.basis.position(), before.system_time.0,"),
             ("retirement follows the sealed publication decision",
              "self.publish(Decision::Publication(&bytes), &[])?", "self.publish(Decision::Collection(&bytes), &[])?"),
         ):

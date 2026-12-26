@@ -4435,8 +4435,8 @@ rust/crates/typed-memory/src/durable/local_step.rs	rust/crates/typed-memory	kern
 rust/crates/typed-memory/src/durable/maintenance.rs	rust/crates/typed-memory	kernel	3	0	0	0	0	1	0	1	0	1	0	0	-
 rust/crates/typed-memory/src/durable/stored.rs	rust/crates/typed-memory	kernel	3	1	0	0	0	0	0	0	0	2	1	0	canonical_codec
 rust/crates/typed-memory/src/durable/wal.rs	rust/crates/typed-memory	kernel+test	31	23	2	0	0	0	0	0	3	3	25	0	embedded_wal
-rust/crates/typed-memory/src/durable/writer.rs	rust/crates/typed-memory	kernel+test	75	0	0	18	0	31	0	14	9	3	0	0	-
-rust/crates/typed-memory/src/durable/writer/writer_step.rs	rust/crates/typed-memory	kernel+test	15	8	2	0	0	0	0	0	3	2	10	0	w22_c02_steps
+rust/crates/typed-memory/src/durable/writer.rs	rust/crates/typed-memory	kernel+test	75	0	0	18	0	23	0	22	9	3	0	0	-
+rust/crates/typed-memory/src/durable/writer/writer_step.rs	rust/crates/typed-memory	kernel+test	18	8	4	0	0	0	0	0	4	2	12	0	w22_c02_steps
 rust/crates/typed-memory/src/memory.rs	rust/crates/typed-memory	kernel+test	233	0	0	12	0	11	0	194	3	13	0	0	-
 rust/crates/typed-memory/src/memory/ancestry.rs	rust/crates/typed-memory	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
 rust/crates/typed-memory/src/memory/clock_step.rs	rust/crates/typed-memory	kernel+test	9	5	2	0	0	0	0	0	1	1	7	0	embedded_wal;w25_c01_steps

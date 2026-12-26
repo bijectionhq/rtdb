@@ -6,6 +6,16 @@ use vstd::prelude::*;
 
 verus! {
 
+fn advancing_preserves_the_prior_receipt(same: bool, previous: u64, time: i64, next: u64, stamp: i64) {
+    let advance = writer_step::submission_advance(same, previous, time, next, stamp);
+    let prior = writer_step::receipt_origin(same, previous, time, next, stamp);
+    let current = writer_step::receipt_origin(same, next, stamp, next, stamp);
+    let register = writer_step::register_advance(true, previous, next);
+    assert(advance ==> current && (prior == (previous != 0)));
+    assert(advance && register ==> previous < u64::MAX && next == previous + 1);
+    assert(advance && !register ==> previous + 1 < next);
+}
+
 /// An empty roll promotes exactly its own matching roster. A delayed installation cannot
 /// demote the resulting record, and a roll cannot recreate a handed-over entry.
 fn empty_predecessor(base: u64, next: u64, id: u128, stored: u128, here: bool, agrees: bool) {

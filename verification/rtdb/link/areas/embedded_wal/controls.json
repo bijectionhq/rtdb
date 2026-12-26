@@ -1,5 +1,19 @@
 [
   {
+    "name": "spec_reuse_prior_time",
+    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "find": "previous == 0 || time < stamp",
+    "replace": "previous == 0 || time <= stamp",
+    "theorem": "link_submission_advance"
+  },
+  {
+    "name": "spec_advance_stationary_control",
+    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "find": "register && next as nat == previous as nat + 1",
+    "replace": "register && next as nat >= previous as nat + 1",
+    "theorem": "link_register_advance"
+  },
+  {
     "name": "spec_skip_record_length",
     "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "find": "if decoded as nat + 29 <= room as nat",

@@ -20,6 +20,9 @@
     "proof::writer_step::owed": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::following": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::group_covers": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::submission_advance": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::register_advance": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::laws::advancing_preserves_the_prior_receipt": "verification/verus/w22_c02_steps/laws.rs",
     "proof::writer_step::receipt_origin": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::decisions_since": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
@@ -123,6 +126,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "reuse_prior_time": {
+      "defect": "A nonempty log may advance at its predecessor timestamp.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"previous == 0 || stamp > time","replace":"previous == 0 || stamp >= time"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"submission_advance","category":"postcondition not satisfied"}]
+    },
+    "advance_stationary_control": {
+      "defect": "A stationary control takes the next register position.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"if !register { return false; }","replace":"if !register { return true; }"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"register_advance","category":"postcondition not satisfied"}]
     },
     "w22_c02_writer_receipt_origin": {
       "defect": "Sign a receipt for another log at the same head.",

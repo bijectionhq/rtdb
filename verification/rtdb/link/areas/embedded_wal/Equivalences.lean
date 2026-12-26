@@ -77,6 +77,19 @@ theorem link_receipt_origin (log : Bool) (pos : Nat) (time : Int) (head : Nat) (
 
 #print axioms link_group_covers
 #print axioms link_receipt_origin
+
+theorem link_submission_advance (same : Bool) (previous : Nat) (time : Int) (next : Nat) (stamp : Int) :
+    submission_advance same previous time next stamp ↔ EmbeddedWal.submissionAdvance same previous time next stamp := by
+  simp [submission_advance, EmbeddedWal.submissionAdvance, and_assoc]
+
+theorem link_register_advance (register : Bool) (previous next : Nat) :
+    register_advance register previous next ↔ EmbeddedWal.registerAdvance register previous next := by
+  simp [register_advance, EmbeddedWal.registerAdvance]
+
+#print axioms link_submission_advance
+#print axioms link_register_advance
+#print axioms EmbeddedWal.prior_receipt_survives
+#print axioms EmbeddedWal.no_intervening_register
 #print axioms EmbeddedWal.group_covers_iff
 #print axioms EmbeddedWal.release_exact
 

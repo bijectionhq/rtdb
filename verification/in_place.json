@@ -110219,6 +110219,8 @@
         "rtdb_typed_memory::durable::writer::writer_step::judged": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::owed": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::pending_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::durable::writer::writer_step::submission_advance": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::durable::writer::writer_step::register_advance": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::receipt_origin": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::memory::clock_step::all_held": "rust/crates/typed-memory/src/memory/clock_step.rs",
@@ -111769,6 +111771,18 @@
           "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
           "find": "        Some(bytes) => bytes.as_slice(),\n",
           "replace": "        Some(_) => &[],\n"
+        },
+        "w22_c02_writer_reuse_prior_time": {
+          "function": "rtdb_typed_memory::durable::writer::writer_step::submission_advance",
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "previous == 0 || stamp > time",
+          "replace": "previous == 0 || stamp >= time"
+        },
+        "w22_c02_writer_advance_stationary_control": {
+          "function": "rtdb_typed_memory::durable::writer::writer_step::register_advance",
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "if !register { return false; }",
+          "replace": "if !register { return true; }"
         },
         "w22_c02_writer_receipt_origin": {
           "function": "rtdb_typed_memory::durable::writer::writer_step::receipt_origin",
