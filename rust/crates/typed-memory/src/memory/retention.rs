@@ -9,7 +9,7 @@ use rtdb_history::history_pin::{
     settle_pin, settling_key,
 };
 use rtdb_history::restored_claims::pin_stays;
-use rtdb_index::read_token::{AnswerHandle, DerivedReadToken, TokenPayload};
+use rtdb_index::read_token::{AnswerHandle, DerivedReadToken, TokenPayload, TokenSealer};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Overload},
@@ -54,6 +54,16 @@ impl RegistryHistory for EmbeddedRegistryHistory<'_> {
         let observed = selection.registry_at(&source, definitions, cut, self.scope, &mut self.budget).await?;
         Ok(RegistrySnapshot::new(cut, BTreeMap::from([(id, observed)])))
     }
+}
+
+/// A refusal can release an armed placement and fence its key without taking a log position.
+/// Bind that in-place turn to the exact predecessor and the pin register's scoped request.
+struct RefusedPins;
+
+impl TokenPayload for RefusedPins {
+    const PURPOSE: &'static str = "rtdb.typed-memory/refused-pins/v1";
+    const MAX_BYTES: usize = 64;
+    fn invalid() -> Anomaly { super::snapshot::invalid() }
 }
 
 /// How an incremental checkpoint may recover a cursor without granting a new lease.
@@ -657,6 +667,32 @@ impl MemoryDatabase {
     /// The settling digest of a submission's pins: its receipt key, scoped to the principal as the adapter scopes it.
     fn settling_request(principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity) -> [u8; 32] {
         settling_key(rtdb_typed::submit::receipt_key(principal, retry_key).as_bytes())
+    }
+
+    /// Called only when a detached ordering attempt returned no decided submission.
+    /// If it settled armed pins in place, the owner journals this record before installing that settlement.
+    pub fn journal_refused_pins(
+        &self, proposal: &Self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity,
+    ) -> Result<Option<Vec<u8>>> {
+        if self.retention.armed.is_empty() { return Ok(None); }
+        let request = Self::settling_request(principal, retry_key);
+        if !self.retention.armed.contains_key(&request) || proposal.retention.armed.contains_key(&request) { return Ok(None); }
+        if self.id != proposal.id || self.head != proposal.head || self.state.ancestry != proposal.state.ancestry {
+            return Err(RefusedPins::invalid());
+        }
+        let payload = [self.state.ancestry.0, request].concat();
+        Ok(Some(TokenSealer::new(self.id).seal::<RefusedPins>(self.head, &self.key, &payload)?.into_bytes()))
+    }
+
+    /// Restore the same placement releases and key fence, without rejudging a refused submission.
+    pub fn restore_refused_pins(&mut self, record: &[u8]) -> Result<()> {
+        self.require_live()?;
+        let payload = TokenSealer::new(self.id).open::<RefusedPins>(self.head, &self.key, record)?;
+        let request: &Digest = payload.strip_prefix(self.state.ancestry.0.as_slice())
+            .and_then(|bytes| bytes.try_into().ok()).ok_or_else(RefusedPins::invalid)?;
+        if !self.retention.armed.contains_key(request) { return Err(RefusedPins::invalid()); }
+        self.retention.settle_refused(request);
+        Ok(())
     }
 
     /// Settles the pins armed on the submission from its receipt (`rtdb_history::history_pin::settle_pin`).

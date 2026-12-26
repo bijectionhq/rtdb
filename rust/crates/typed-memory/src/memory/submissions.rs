@@ -125,6 +125,7 @@ impl MemoryDatabase {
     ///
     /// The engine must not go on with a decision its journal does not hold. An owner decides on a
     /// [`fork_snapshot`](Self::fork_snapshot), journals the record and then calls [`install_decided`](Self::install_decided).
+    /// When no record is returned an armed pin can still settle. Check [`journal_refused_pins`](Self::journal_refused_pins).
     /// An owner that decides here and cannot tell that the record was written calls [`fence`](Self::fence).
     #[allow(clippy::too_many_arguments)]
     pub fn submit_ordered_recording(

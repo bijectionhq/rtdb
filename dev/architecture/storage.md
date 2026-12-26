@@ -825,6 +825,13 @@ A process that loses a barrier must reopen and retry with the same key.
 After failed creation, inspect the directory before choosing a new one.
 
 Embedders with an existing transaction envelope can supply their own decision payload and directory port.
+On an independent database, call `submit_ordered_recording` on a detached snapshot.
+Keep `DecidedSubmit::encode` for each positioned decision, including refusals.
+Install it with `install_decided` at the matching predecessor on both the live writer and recovery.
+The record exposes the exact submitted custody cover, including an observed zero, for projecting host metadata.
+When no position was taken, use `journal_refused_pins` on the original writer with that proposal and request identity.
+If present, journal and install this in-place settlement using `restore_refused_pins` at the same head.
+Do not publish replies or expose installed changes before the group crosses its barrier.
 For recorded reads, sync the opaque record from `MemoryDatabase::journal_answers` before returning handles.
 Replay it with `restore_journal_answers` at the issuing head, before replaying later submissions.
 The record covers the returned answers and fused inputs and needs the same protection and erasure policy as a snapshot.

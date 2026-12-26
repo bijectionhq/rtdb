@@ -185,6 +185,25 @@ fn pin(db: &mut MemoryDatabase) {
 }
 
 #[test]
+fn an_unrecorded_refusal_releases_armed_pins_and_fences_the_key_across_recovery() {
+    let mut before = seated();
+    pin(&mut before);
+    let mut proposal = before.fork_snapshot();
+    let request = arms_a_deadline(); // No upper window, outside the pin's fence.
+    let (answer, decision) = decide_at(&mut proposal, &request, 4);
+    assert!(matches!(answer, SubmitOrder::Refused(Refusal::OutsideWindow(_))));
+    assert!(decision.is_none());
+    let record = before.journal_refused_pins(&proposal, &PRINCIPAL, &request.retry_key).unwrap().unwrap();
+    let mut recovered = MemoryDatabase::from_full_snapshot_bytes(KEY, &whole(&before)).unwrap();
+    assert!(recovered.restore_refused_pins(&record[..record.len() - 1]).is_err());
+    assert!(whole(&before) == whole(&recovered));
+    recovered.restore_refused_pins(&record).unwrap();
+    assert!(whole(&proposal) == whole(&recovered));
+    assert!(recovered.restore_refused_pins(&record).is_err());
+    assert!(recovered.pin_request_refused(&PRINCIPAL, &request.retry_key));
+}
+
+#[test]
 fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
     let base = seated();
     for pinned in [false, true] {
@@ -204,6 +223,7 @@ fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
             assert_eq!(decided.head().cut.through.0, time as u64, "{name}");
             let journaled = DecidedSubmit::decode(&decided.encode().unwrap()).unwrap();
             assert_eq!(journaled, decided, "{name}");
+            assert_eq!(journaled.custody_cover(), Some(7), "{name}");
             for engine in [&mut follower, &mut reopened] {
                 let installed = engine.install_decided(&journaled).unwrap();
                 assert_eq!(format!("{installed:?}"), format!("{answer:?}"), "{name}");

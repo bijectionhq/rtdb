@@ -5,6 +5,9 @@
 -- A due deadline firing survives recovery even when the head position stands still.
 -- An embedded writer acknowledges a group only after both the active file and any recovery mirror have crossed their barriers.
 -- A failed barrier stops that writer until a fresh opening.
+-- A recorded submission exposes the custody position its fingerprint binds, distinguishing zero from absence.
+-- A definite refusal without a recorded position can still settle armed pins and fence their request.
+-- An incremental journal installs that in-place settlement only at the same database, head and predecessor, without the refused request.
 -- Recovery checks every complete frame including the covered prefix, permits only a readable torn tail, and rejects gaps or divergent replay.
 -- The checkpoint name must be durable before retiring its prefix.
 -- The standalone writer binds each retained image to the original database and token key and never initializes a missing database on open.

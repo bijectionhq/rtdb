@@ -121,6 +121,9 @@ impl DecidedSubmit {
 
     pub fn fingerprint(&self) -> &Digest { &self.fingerprint }
 
+    /// The custody position bound by the submitted fingerprint. An observed zero is distinct from no observation.
+    pub fn custody_cover(&self) -> Option<u64> { self.cover }
+
     fn receipt_key(&self) -> RetryIdentity { rtdb_typed::submit::receipt_key(&self.principal, &self.request.retry_key) }
 
     /// The digests of the units it closed, those no stored row carried included.
