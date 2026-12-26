@@ -36,6 +36,8 @@
     "proof::aligned_step::entry_at": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::growth": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::field_limit": "rust/crates/value/src/aligned_step.rs",
+    "proof::trace_step::counter_name": "rust/crates/query-operators/src/trace_step.rs",
+    "proof::trace_step::flag_name": "rust/crates/query-operators/src/trace_step.rs",
     "proof::trace_step::byte_counter": "rust/crates/query-operators/src/trace_step.rs",
     "proof::trace_step::inner_executions": "rust/crates/query-operators/src/trace_step.rs",
     "proof::trace_step::unnest_counter": "rust/crates/query-operators/src/trace_step.rs",
@@ -421,6 +423,40 @@
         {
           "file": "rust/crates/value/src/aligned_step.rs",
           "function": "field_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trace_wrong_replay_side": {
+      "defect": "Report probe replays as build replays even with a correct name for each side.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "find": "OperatorCounter::JoinSpillProbeReplayFrames => join_replay(true),",
+          "replace": "OperatorCounter::JoinSpillProbeReplayFrames => join_replay(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "function": "counter_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trace_wrong_sort_flag": {
+      "defect": "Lose the spill indication when dispatching a columnar sort flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "find": "OperatorFlag::SortColumnarSpill => sort_flag(true),",
+          "replace": "OperatorFlag::SortColumnarSpill => sort_flag(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "function": "flag_name",
           "category": "postcondition not satisfied"
         }
       ]

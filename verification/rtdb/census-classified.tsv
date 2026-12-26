@@ -23032,7 +23032,6 @@ rust/crates/query-operators/src/theta.rs	theta_value	shell	reads the operand of 
 rust/crates/query-operators/src/theta.rs	zoned_microsecond_arrow	shell	reads a cell as a point of time
 rust/crates/query-operators/src/trace.rs	add_counter	shell	The default observer discards counter increments
 rust/crates/query-operators/src/trace.rs	discarding_operator_observation	shell	Initializes the stateless discarding observer once and clones its shared handle
-rust/crates/query-operators/src/trace.rs	name	shell	Selects the trace attribute family and projects the counter or flag variant into its name step
 rust/crates/query-operators/src/trace.rs	observe_stage	shell	The default observer accepts stage timings without retaining them
 rust/crates/query-operators/src/trace.rs	record	shell	Passes the selected name and typed value to the trace span
 rust/crates/query-operators/src/trace.rs	set_flag	shell	The default observer discards flags

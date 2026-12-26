@@ -60185,6 +60185,8 @@
         "rtdb_query_operators::theta::theta_step::shared_kind": "rust/crates/query-operators/src/theta/theta_step.rs",
         "rtdb_query_operators::theta::theta_step::test_bytes": "rust/crates/query-operators/src/theta/theta_step.rs",
         "rtdb_query_operators::trace::trace_step::byte_counter": "rust/crates/query-operators/src/trace_step.rs",
+        "rtdb_query_operators::trace::trace_step::counter_name": "rust/crates/query-operators/src/trace_step.rs",
+        "rtdb_query_operators::trace::trace_step::flag_name": "rust/crates/query-operators/src/trace_step.rs",
         "rtdb_query_operators::trace::trace_step::inner_executions": "rust/crates/query-operators/src/trace_step.rs",
         "rtdb_query_operators::trace::trace_step::join_replay": "rust/crates/query-operators/src/trace_step.rs",
         "rtdb_query_operators::trace::trace_step::mark_replay": "rust/crates/query-operators/src/trace_step.rs",
@@ -63109,6 +63111,18 @@
           "file": "rust/crates/query-operators/src/window/top_k_step.rs",
           "find": "    current.checked_add(additional)",
           "replace": "    Some(current)"
+        },
+        "trace_wrong_replay_side": {
+          "function": "rtdb_query_operators::trace::trace_step::counter_name",
+          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "find": "OperatorCounter::JoinSpillProbeReplayFrames => join_replay(true),",
+          "replace": "OperatorCounter::JoinSpillProbeReplayFrames => join_replay(false),"
+        },
+        "trace_wrong_sort_flag": {
+          "function": "rtdb_query_operators::trace::trace_step::flag_name",
+          "file": "rust/crates/query-operators/src/trace_step.rs",
+          "find": "OperatorFlag::SortColumnarSpill => sort_flag(true),",
+          "replace": "OperatorFlag::SortColumnarSpill => sort_flag(false),"
         },
         "w22_c20_trace_byte_counter": {
           "function": "rtdb_query_operators::trace::trace_step::byte_counter",

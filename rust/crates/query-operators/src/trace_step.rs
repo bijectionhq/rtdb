@@ -6,6 +6,32 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum OperatorCounter {
+    PeakMemoryBytes,
+    InnerExecutions,
+    LeftUnnestCandidates,
+    LeftUnnestSurvivors,
+    SpillBytesWritten,
+    InputOrderReused,
+    RowNumberLimit,
+    JoinSpillBuildReplayFrames,
+    JoinSpillProbeReplayFrames,
+    JoinSpillPeakBuildPartitionRows,
+    MarkSpillCandidateReplayFrames,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum OperatorFlag {
+    UnionAllColumnar,
+    SortColumnar,
+    SortColumnarSpill,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn byte_counter_name(spilled: bool) -> Seq<char> {
@@ -90,4 +116,50 @@ pub(crate) fn union_flag() -> &'static str {
 ))]
 pub(crate) fn sort_flag(spilled: bool) -> &'static str {
     if spilled { "sort_columnar_spill" } else { "sort_columnar" }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == (match counter {
+        OperatorCounter::PeakMemoryBytes => "cursor.peak_memory_bytes"@,
+        OperatorCounter::InnerExecutions => "cursor.apply.inner_executions"@,
+        OperatorCounter::LeftUnnestCandidates => "cursor.left_unnest.candidates"@,
+        OperatorCounter::LeftUnnestSurvivors => "cursor.left_unnest.survivors"@,
+        OperatorCounter::SpillBytesWritten => "cursor.spill.bytes_written"@,
+        OperatorCounter::InputOrderReused => "cursor.window.input_order_reused"@,
+        OperatorCounter::RowNumberLimit => "cursor.window.row_number_limit"@,
+        OperatorCounter::JoinSpillBuildReplayFrames => "cursor.join_spill.build_replay_frames"@,
+        OperatorCounter::JoinSpillProbeReplayFrames => "cursor.join_spill.probe_replay_frames"@,
+        OperatorCounter::JoinSpillPeakBuildPartitionRows => "cursor.join_spill.peak_build_partition_rows"@,
+        OperatorCounter::MarkSpillCandidateReplayFrames => "cursor.mark_spill.candidate_replay_frames"@,
+    }),
+))]
+pub(crate) fn counter_name(counter: OperatorCounter) -> &'static str {
+    match counter {
+        OperatorCounter::PeakMemoryBytes => byte_counter(false),
+        OperatorCounter::InnerExecutions => inner_executions(),
+        OperatorCounter::LeftUnnestCandidates => unnest_counter(false),
+        OperatorCounter::LeftUnnestSurvivors => unnest_counter(true),
+        OperatorCounter::SpillBytesWritten => byte_counter(true),
+        OperatorCounter::InputOrderReused => window_counter(false),
+        OperatorCounter::RowNumberLimit => window_counter(true),
+        OperatorCounter::JoinSpillBuildReplayFrames => join_replay(false),
+        OperatorCounter::JoinSpillProbeReplayFrames => join_replay(true),
+        OperatorCounter::JoinSpillPeakBuildPartitionRows => peak_partition(),
+        OperatorCounter::MarkSpillCandidateReplayFrames => mark_replay(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == (match flag {
+        OperatorFlag::UnionAllColumnar => "union_all_columnar"@,
+        OperatorFlag::SortColumnar => "sort_columnar"@,
+        OperatorFlag::SortColumnarSpill => "sort_columnar_spill"@,
+    }),
+))]
+pub(crate) fn flag_name(flag: OperatorFlag) -> &'static str {
+    match flag {
+        OperatorFlag::UnionAllColumnar => union_flag(),
+        OperatorFlag::SortColumnar => sort_flag(false),
+        OperatorFlag::SortColumnarSpill => sort_flag(true),
+    }
 }

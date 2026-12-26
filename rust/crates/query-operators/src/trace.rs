@@ -7,40 +7,11 @@ use std::{sync::{Arc, OnceLock}, time::Duration};
 use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_value::error::Result;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum OperatorCounter {
-    PeakMemoryBytes,
-    InnerExecutions,
-    LeftUnnestCandidates,
-    LeftUnnestSurvivors,
-    SpillBytesWritten,
-    InputOrderReused,
-    RowNumberLimit,
-    JoinSpillBuildReplayFrames,
-    JoinSpillProbeReplayFrames,
-    JoinSpillPeakBuildPartitionRows,
-    MarkSpillCandidateReplayFrames,
-}
+pub use trace_step::{OperatorCounter, OperatorFlag};
 
 impl OperatorCounter {
     pub fn name(self) -> &'static str {
-        match self {
-            Self::PeakMemoryBytes | Self::SpillBytesWritten => {
-                trace_step::byte_counter(self == Self::SpillBytesWritten)
-            }
-            Self::InnerExecutions => trace_step::inner_executions(),
-            Self::LeftUnnestCandidates | Self::LeftUnnestSurvivors => {
-                trace_step::unnest_counter(self == Self::LeftUnnestSurvivors)
-            }
-            Self::InputOrderReused | Self::RowNumberLimit => {
-                trace_step::window_counter(self == Self::RowNumberLimit)
-            }
-            Self::JoinSpillBuildReplayFrames | Self::JoinSpillProbeReplayFrames => {
-                trace_step::join_replay(self == Self::JoinSpillProbeReplayFrames)
-            }
-            Self::JoinSpillPeakBuildPartitionRows => trace_step::peak_partition(),
-            Self::MarkSpillCandidateReplayFrames => trace_step::mark_replay(),
-        }
+        trace_step::counter_name(self)
     }
 
     pub fn record(self, span: &mut dyn TraceSpan, value: u64) {
@@ -48,21 +19,9 @@ impl OperatorCounter {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum OperatorFlag {
-    UnionAllColumnar,
-    SortColumnar,
-    SortColumnarSpill,
-}
-
 impl OperatorFlag {
     pub fn name(self) -> &'static str {
-        match self {
-            Self::UnionAllColumnar => trace_step::union_flag(),
-            Self::SortColumnar | Self::SortColumnarSpill => {
-                trace_step::sort_flag(self == Self::SortColumnarSpill)
-            }
-        }
+        trace_step::flag_name(self)
     }
 
     pub fn record(self, span: &mut dyn TraceSpan, value: bool) {
@@ -98,6 +57,23 @@ pub fn discarding_operator_observation() -> Arc<dyn OperatorObservation> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paired_operator_observations_keep_their_own_attribute_names() {
+        use OperatorCounter::*;
+        use OperatorFlag::*;
+
+        assert_eq!(PeakMemoryBytes.name(), "cursor.peak_memory_bytes");
+        assert_eq!(SpillBytesWritten.name(), "cursor.spill.bytes_written");
+        assert_eq!(LeftUnnestCandidates.name(), "cursor.left_unnest.candidates");
+        assert_eq!(LeftUnnestSurvivors.name(), "cursor.left_unnest.survivors");
+        assert_eq!(InputOrderReused.name(), "cursor.window.input_order_reused");
+        assert_eq!(RowNumberLimit.name(), "cursor.window.row_number_limit");
+        assert_eq!(JoinSpillBuildReplayFrames.name(), "cursor.join_spill.build_replay_frames");
+        assert_eq!(JoinSpillProbeReplayFrames.name(), "cursor.join_spill.probe_replay_frames");
+        assert_eq!(SortColumnar.name(), "sort_columnar");
+        assert_eq!(SortColumnarSpill.name(), "sort_columnar_spill");
+    }
 
     #[test]
     fn discarding_operator_observation_accepts_every_report() {
