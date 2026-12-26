@@ -97,8 +97,8 @@ rust/crates/adapter-api/src/evidence/certificate.rs	verify_owner_change_page	she
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_owner_pass_cut	shell	covers_database, verify_wire and core::verify_single_log_owner_cut decide
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_read_page	shell	refuses another database and hands the page to the judge of its evidence
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_wire	shell	version_agrees and core::verify_single_log_owner_cut decide; picks the decoder by the kind of read
-rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	signed_cut decides over the fields that the evidence must hold; open callees: required (adapter-api/src/evidence/certificate.rs), signed_cut (this file), present (this file)
-rust/crates/adapter-api/src/evidence/cut.rs	read_page	shell	signed_cut decides over the fields that the page must hold; open callees: signed_cut (this file), present (this file), required (adapter-api/src/evidence/certificate.rs)
+rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	passes the required answer fields to signed_cut, whose held-segment selection remains open
+rust/crates/adapter-api/src/evidence/cut.rs	read_page	shell	passes the requested page evidence and held segment to signed_cut, whose held-segment selection remains open
 rust/crates/adapter-api/src/evidence/database_end.rs	drop_ordered	shell	order_item selects no order or the fixed-width digest to read after a non-null marker
 rust/crates/adapter-api/src/evidence/database_end.rs	or_null	shell	reads a CBOR null marker or one field before nullable distinguishes omission from a failed read
 rust/crates/adapter-api/src/evidence/database_end.rs	sign_database_end	shell	packages the statement with the signer version and returns its signed bytes
@@ -34199,14 +34199,11 @@ rust/crates/adapter-api/src/evidence/clock_bounds.rs	refused	shell	one typed ref
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	seal	shell	signs the fields that pool_step lays out, of bounds that the proved seals admits
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	verify	shell	opens the signature and compares each field; pool_step and the proved binds decide
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	verify_unsealed	shell	decodes the bounds after the proved unsealed admits the empty seal
-rust/crates/adapter-api/src/evidence/cut.rs	committed	shell	Maps the writer standing to a signed answer or a downgrade.
-rust/crates/adapter-api/src/evidence/cut.rs	erase_issuer	shell	Collects certified births for the position check and ancestry decision.
-rust/crates/adapter-api/src/evidence/cut.rs	pending_erase	shell	Opens the pending variant and checks its issuer, signature and cut.
+rust/crates/adapter-api/src/evidence/cut.rs	pending_erase	shell	opens the pending variant and delegates issuer, signature and cut checks. The issuer walk remains open in erase_issuer
 rust/crates/adapter-api/src/evidence/cut.rs	pin_register	shell	Checks the request and reply scope before verifying the register.
 rust/crates/adapter-api/src/evidence/cut.rs	pool_page	shell	Checks the page origin, continuation and signature before returning its position.
 rust/crates/adapter-api/src/evidence/cut.rs	present	shell	Maps absent requested evidence to the downgrade anomaly.
 rust/crates/adapter-api/src/evidence/cut.rs	purged_erase	shell	Opens either receipt variant and checks the sealed origin and erasure.
-rust/crates/adapter-api/src/evidence/cut.rs	signed_cut	shell	Resolves the certified segment and applies the segment and tip checks before reaches.
 rust/crates/adapter-api/src/evidence/cut.rs	signed_tip	shell	Dispatches the admitted tip shape to the segment proof or floor check.
 rust/crates/adapter-api/src/evidence/cut.rs	unproven_erase	shell	Requires missing lines before opening the issuer, signature and evidence.
 rust/crates/adapter-api/src/evidence/member_read.rs	decode_cbor	shell	reads the scope and exact digest and checks the end of input
@@ -34220,15 +34217,12 @@ rust/crates/adapter-api/src/evidence/member_read.rs	require_live	shell	maps the 
 rust/crates/adapter-api/src/evidence/member_read.rs	seal	shell	opens the proved actor before signing the scope and digest
 rust/crates/adapter-api/src/evidence/member_read.rs	verify	shell	verifies the pool signature and delegated binding before opening the actor
 rust/crates/adapter-api/src/evidence/publication.rs	append	shell	Resolves the part address and appends the normalized span after CellRange validation.
-rust/crates/adapter-api/src/evidence/publication.rs	check_request	shell	Compares the bound digest with the canonical request digest.
 rust/crates/adapter-api/src/evidence/publication.rs	commitment_digest	shell	Checks the commitment shape and hashes the encoding without its seal.
 rust/crates/adapter-api/src/evidence/publication.rs	decode_cbor	shell	Reads one seal with the checked arity and rejects trailing bytes.
 rust/crates/adapter-api/src/evidence/publication.rs	encode_cbor	shell	Writes the fields with the verified seal arity.
 rust/crates/adapter-api/src/evidence/publication.rs	invalid	shell	Constructs the typed invalid commitment anomaly.
-rust/crates/adapter-api/src/evidence/publication.rs	open	shell	Checks the complete payload and decoded reply before admitting a refusal.
 rust/crates/adapter-api/src/evidence/publication.rs	request_digest	shell	Hashes the canonical protobuf request.
 rust/crates/adapter-api/src/evidence/publication.rs	seal	shell	Encodes and signs the commitment for the active pool.
-rust/crates/adapter-api/src/evidence/publication.rs	verify	shell	Checks the signature, activation and digest against the selected slot.
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	census_drop	shell	decodes a hold decision after valid_drop pairs it with the epoch
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	census_member	shell	encodes the member and receipt using member_epoch and disposal_pending
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	database_id	shell	decodes the fixed width identifier and checks named_database
