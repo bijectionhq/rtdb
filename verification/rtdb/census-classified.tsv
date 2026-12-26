@@ -21368,7 +21368,10 @@ rust/crates/query-operators/src/mark.rs	select_key_source	shell	thin mark operat
 rust/crates/query-operators/src/mark.rs	settled	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	value	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/materialized.rs	cancelled	shell	Constructs the fixed QUERY_CANCELLED anomaly for the replay state
+rust/crates/query-operators/src/materialized.rs	columns	shell	Reserves the binding and wraps the input and schema in the unopened state.
 rust/crates/query-operators/src/materialized.rs	new	shell	opens the spilled file for reading
+rust/crates/query-operators/src/materialized.rs	next_batch	shell	Polls and validates the input, delegates to the let body or spill reader, or commits replay_page's successor after the memory clone succeeds.
+rust/crates/query-operators/src/materialized.rs	open_columns	shell	Wraps the replay chosen by the binding in the corresponding memory or spill cursor.
 rust/crates/query-operators/src/reduction.rs	add	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query-operators/src/reduction.rs	add_decimal	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query-operators/src/reduction.rs	add_decimal_float	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step

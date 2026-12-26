@@ -52034,6 +52034,8 @@
         "rtdb_query_operators::batch_shape::key_span": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::product_rows": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::replay_page": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::retain_page": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::spill_distinct": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batches_step::child_number": "rust/crates/query-operators/src/batches_step.rs",
@@ -52817,6 +52819,24 @@
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "find": "    hash ^ (hash >> 33)",
           "replace": "    hash"
+        },
+        "replay_drops_header": {
+          "function": "rtdb_query_operators::batch_shape::retain_page",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "held.bytes.saturating_add(page.bytes).saturating_add(header)",
+          "replace": "held.bytes.saturating_add(page.bytes)"
+        },
+        "replay_spills_at_row_limit": {
+          "function": "rtdb_query_operators::batch_shape::retain_page",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "if rows > limit.rows || bytes > limit.bytes",
+          "replace": "if rows >= limit.rows || bytes > limit.bytes"
+        },
+        "replay_stalls": {
+          "function": "rtdb_query_operators::batch_shape::replay_page",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some((&pages[at], at + 1))",
+          "replace": "Some((&pages[at], at))"
         },
         "coalesce_late": {
           "function": "rtdb_query_operators::batch_shape::full",

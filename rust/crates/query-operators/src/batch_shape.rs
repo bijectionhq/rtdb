@@ -58,6 +58,51 @@ pub(crate) fn coalesce(seen: usize, buffered: usize, len: usize) -> Coalesce {
     if len == 0 { Coalesce::SkipEmpty } else { Coalesce::Gather }
 }
 
+/// Buffered rows and bytes are charged together, including the descriptor of every page.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct ReplaySize {
+    pub(crate) rows: usize,
+    pub(crate) bytes: usize,
+}
+
+/// A saturated counter only fits an unlimited budget.
+/// The page crossing either bound goes to the spill file after the buffered prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (
+            (limit.rows == usize::MAX || held.rows + page.rows <= limit.rows)
+            && (limit.bytes == usize::MAX || held.bytes + page.bytes + header <= limit.bytes)
+        ),
+        out matches Some(next) ==> (
+            next.rows == (if held.rows + page.rows > usize::MAX { usize::MAX as int } else { held.rows + page.rows })
+            && next.bytes == (if held.bytes + page.bytes + header > usize::MAX {
+                usize::MAX as int
+            } else {
+                held.bytes + page.bytes + header
+            })
+        ),
+))]
+pub(crate) fn retain_page(held: ReplaySize, page: ReplaySize, header: usize, limit: ReplaySize) -> Option<ReplaySize> {
+    let rows = held.rows.saturating_add(page.rows);
+    let bytes = held.bytes.saturating_add(page.bytes).saturating_add(header);
+    if rows > limit.rows || bytes > limit.bytes { None } else { Some(ReplaySize { rows, bytes }) }
+}
+
+/// Commit the returned cursor only after the caller has cloned the requested page.
+#[allow(clippy::indexing_slicing, reason = "The index is below the replay length.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> at < pages@.len(),
+        out matches Some((page, next)) ==> (
+            at < pages@.len() && *page == pages@[at as int] && next == at + 1 && next <= pages@.len()
+        ),
+))]
+pub(crate) fn replay_page<T>(pages: &[T], at: usize) -> Option<(&T, usize)> {
+    if at < pages.len() { Some((&pages[at], at + 1)) } else { None }
+}
+
 /// A run returned by columnar picks can borrow this single batch only on page zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -197,6 +242,29 @@ pub(crate) fn ordinal_bytes(rows: usize, width: usize, name: usize) -> Option<us
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod expansion_tests {
     use super::*;
+
+    #[test]
+    fn replay_charges_empty_pages_and_spills_after_either_limit() {
+        let held = ReplaySize { rows: 4, bytes: 120 };
+        let limit = ReplaySize { rows: 7, bytes: 200 };
+        let page = ReplaySize { rows: 3, bytes: 64 };
+        assert_eq!(retain_page(held, page, 16, limit), Some(limit));
+        assert_eq!(retain_page(held, page, 17, limit), None);
+        assert_eq!(retain_page(held, ReplaySize { rows: 4, ..page }, 16, limit), None);
+        assert_eq!(retain_page(limit, ReplaySize { rows: 0, bytes: 0 }, 1, limit), None);
+        let max = ReplaySize { rows: usize::MAX, bytes: usize::MAX };
+        assert_eq!(retain_page(held, max, 16, max), Some(max));
+        assert_eq!(retain_page(held, max, 16, ReplaySize { bytes: usize::MAX - 1, ..max }), None);
+    }
+
+    #[test]
+    fn replay_yields_exactly_one_successor_per_page() {
+        let pages = [7, 9];
+        assert_eq!(replay_page(&pages, 0), Some((&7, 1)));
+        assert_eq!(replay_page(&pages, 1), Some((&9, 2)));
+        assert_eq!(replay_page(&pages, 2), None);
+        assert_eq!(replay_page(&pages, usize::MAX), None);
+    }
 
     #[test]
     fn borrowed_keys_require_the_right_page_and_a_funded_layout() {

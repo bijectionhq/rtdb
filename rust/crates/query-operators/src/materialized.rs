@@ -8,6 +8,7 @@ use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
+    batch_shape::{ReplaySize, replay_page, retain_page},
     invalid,
     spill::{SpillFile, SpillReader, SpillWriter},
 };
@@ -111,33 +112,28 @@ impl ReplayBinding {
     async fn write(&self, mut input: BoxBatchCursor, schema: Schema) -> Result<Replay> {
         let memory = self.context.memory();
         let schema = Arc::new(schema);
-        let spill_rows = self.context.materialized_spill_rows();
-        let memory_bytes = self.context.materialized_memory_bytes();
+        let limit = ReplaySize {
+            rows: self.context.materialized_spill_rows(),
+            bytes: self.context.materialized_memory_bytes(),
+        };
         let mut buffered = PaidVec::new(memory);
-        let mut rows = 0usize;
-        let mut bytes = 0usize;
+        let mut held = ReplaySize { rows: 0, bytes: 0 };
         while let Some(batch) = self.next_batch(&mut input).await? {
-            rows = rows.saturating_add(batch.len);
-            let retained = batch.working_set_bytes(memory)?;
-            bytes = bytes.saturating_add(retained).saturating_add(std::mem::size_of::<ColumnBatch>());
-            // XTDB's let spills past a row threshold alone; a budget that cannot hold the buffered pages fails the query.
-            let spill = if rows > spill_rows || bytes > memory_bytes {
-                Some(batch)
-            } else {
+            let page = ReplaySize { rows: batch.len, bytes: batch.working_set_bytes(memory)? };
+            if let Some(next) = retain_page(held, page, std::mem::size_of::<ColumnBatch>(), limit) {
                 buffered.push(batch)?;
-                None
-            };
-            if let Some(batch) = spill {
-                let mut writer = self.context.create_spill().await?;
-                for batch in buffered.into_iter().chain(std::iter::once(batch)) {
-                    self.context.check_cancelled()?;
-                    writer.write_columns(batch, Arc::clone(&schema), memory).await?;
-                }
-                while let Some(batch) = self.next_batch(&mut input).await? {
-                    writer.write_columns(batch, Arc::clone(&schema), memory).await?;
-                }
-                return writer.finish().await.map(Replay::Spill);
+                held = next;
+                continue;
             }
+            let mut writer = self.context.create_spill().await?;
+            for batch in buffered.into_iter().chain(std::iter::once(batch)) {
+                self.context.check_cancelled()?;
+                writer.write_columns(batch, Arc::clone(&schema), memory).await?;
+            }
+            while let Some(batch) = self.next_batch(&mut input).await? {
+                writer.write_columns(batch, Arc::clone(&schema), memory).await?;
+            }
+            return writer.finish().await.map(Replay::Spill);
         }
         Ok(Replay::Memory(Arc::new(buffered)))
     }
@@ -161,9 +157,9 @@ struct MemoryReference {
 impl BatchCursor for MemoryReference {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.context.check_cancelled()?;
-        let Some(batch) = self.replay.get(self.next) else { return Ok(None); };
+        let Some((batch, next)) = replay_page(&self.replay, self.next) else { return Ok(None); };
         let batch = batch.try_clone(self.context.memory())?;
-        self.next += 1;
+        self.next = next;
         Ok(Some(batch))
     }
 }
