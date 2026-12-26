@@ -37394,10 +37394,13 @@ rust/crates/writer/src/pipeline/writer/firing_sources.rs	within	shell	takes at m
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	writer_ordinal	shell	writer_change_ordinal decides; a key of no writer has none
 rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	check	shell	projects the permit target and authority into permit_target_matches and epoch_matches, propagating adapter refusal
 rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	execute	shell	checks the consumed permit and passes its own request to apply_serial_transaction, projecting the receipt
+rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	expire_index_stage	shell	Projects the writer epoch and fresh entropy into the nominated expiry permit posted to call_after_cut, propagating failure
 rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	maintenance_required	shell	constructs the typed PermissionDenied anomaly for host maintenance
+rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	mint	shell	Passes the nominated database log and sweep principal to adapter_admitted and bundles its request with the database and epoch
 rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	order_bound_reclaim	shell	forwards ledger rows under the current authority to the permit executor after page_key succeeds
 rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	order_bound_seed	shell	forwards the bound page under the current authority to the permit executor after page_key succeeds
 rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	order_expiry_sweep	shell	forwards expiry entries under the current authority to the permit executor after page_key succeeds
+rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	page_key	shell	Reads the history window, keeper lower bound and fresh entropy for maintenance_key and propagates each failure
 rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	require_public_submit	shell	passes the four typed operation lookups to public_submit_allowed and maps rejection to maintenance_required
 rust/crates/writer/src/pipeline/writer/ports.rs	abandon_publication	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	accept_job	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step

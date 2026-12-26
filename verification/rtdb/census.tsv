@@ -5536,7 +5536,7 @@ rust/crates/writer/src/pipeline/writer/future_size_tests.rs	rust/crates/writer	t
 rust/crates/writer/src/pipeline/writer/inquiry.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_boundary
 rust/crates/writer/src/pipeline/writer/leave.rs	rust/crates/writer	kernel+test	6	0	0	0	0	0	1	4	1	0	0	0	-
 rust/crates/writer/src/pipeline/writer/leave_step.rs	rust/crates/writer	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c20_steps
-rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	rust/crates/writer	kernel+test	11	0	0	0	0	3	0	7	1	0	0	0	-
+rust/crates/writer/src/pipeline/writer/maintenance_authority.rs	rust/crates/writer	kernel+test	11	0	0	0	0	0	0	10	1	0	0	0	-
 rust/crates/writer/src/pipeline/writer/member_start.rs	rust/crates/writer	kernel+test	5	0	0	0	0	3	0	0	2	0	0	0	-
 rust/crates/writer/src/pipeline/writer/park_step.rs	rust/crates/writer	kernel	2	2	0	0	0	0	0	0	0	0	2	0	park_step
 rust/crates/writer/src/pipeline/writer/plan_step.rs	rust/crates/writer	kernel	24	21	0	0	0	0	0	0	0	3	21	0	writer_pipeline_steps
