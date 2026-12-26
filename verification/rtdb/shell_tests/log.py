@@ -1552,6 +1552,29 @@ class LogShellTests(ShellCase):
         ):
             self.check_forbidden_replacements("restorable-floor", law, original, (replacement,))
 
+    def test_unheld_proofs_are_pass_local_and_preserve_inconclusive_results(self):
+        cache = "a pass caches only a complete proof of this segment and end and refuses a different base"
+        proof = "retirement requires an unheld proof with the requested identifier and base"
+        keeper = "a missing archived genesis preserves the original keeper result"
+        verdict = "only unreachable or absent keeper data can redirect a failed genesis read"
+        for law, original, replacement in (
+            ("each log pass starts with an empty proof cache",
+             "proofs: Mutex::new(BTreeMap::new())", "proofs: shared"),
+            (cache, "proof_key(id.0, end.0)", "proof_key(id.0, base.0)"),
+            (cache, "self.remembered(key)?", "self.remembered(key).unwrap_or(None)"),
+            (cache, "Recall::Contradicted => return Err(Refusal::Corrupted)", "Recall::Contradicted => return Ok(cached)"),
+            (cache, "unheld(self.log, id, base, end).await?", "unheld(self.log, id, base, base).await?"),
+            (proof, "source.lookup(id, base, end).await?", "source.lookup(id, base, base).await?"),
+            (proof, "(found.id.0, found.genesis.base.0)", "(id.0, base.0)"),
+            (keeper, "asks_archive(told_of(&described))", "asks_archive(Told::Gone)"),
+            (keeper, "or_keepers(segment, described)", "or_keepers(segment, Ok(None))"),
+            (verdict, "told(segment.is_some())", "told(false)"),
+            (verdict, "_ => Told::Refused,", "_ => Told::Unreachable,"),
+            ("the archive describes a segment only where no keeper does and its key lives",
+             "or_keepers(archived, probe)", "or_keepers(archived, Ok(None))"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+
     def test_no_record_goes_before_the_archive_accounts_for_its_segment(self):
         for law, original, replacement in (
             ("a still-needed refusal withdraws only an attempt with no competing sender",

@@ -25888,6 +25888,7 @@ rust/crates/reclaim-ledger/src/segment_description.rs	probe_predecessor	shell	pr
 rust/crates/reclaim-ledger/src/segment_description.rs	recorded	shell	reads the segment at its base and passes the answer to or_stored
 rust/crates/reclaim-ledger/src/segment_description.rs	remember	shell	inserts a complete proof under its key
 rust/crates/reclaim-ledger/src/segment_description.rs	remembered	shell	copies the proof under its key from the lock
+rust/crates/reclaim-ledger/src/segment_description.rs	source	shell	Starts each log pass with its own empty proof cache (shells/restorable-floor.json).
 rust/crates/reclaim-ledger/src/segment_description.rs	told_by	shell	names the four refusals under which the archive may describe a segment
 rust/crates/reclaim-ledger/src/segment_description.rs	told_of	shell	names what the keepers answered for asks_archive
 rust/crates/reclaim-ledger/src/segment_description.rs	unheld	shell	reads the genesis at the base and asks for the proof of every store (shells/restorable-floor.json)

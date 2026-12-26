@@ -9,6 +9,7 @@ use vstd::prelude::*;
 /// What a pass remembers of a segment.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: segment_archive
 pub(super) enum Recall {
     Unknown,
     Proven,
@@ -19,6 +20,7 @@ pub(super) enum Recall {
 /// What the keepers told of a segment.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: segment_archive
 pub(super) enum Told {
     Described,
     Nothing,
@@ -41,14 +43,24 @@ pub(super) enum Archived<T> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: segment_archive = RTDB.Reclaim.SegmentArchive.cacheDecision
 pub(super) open spec fn recalled(held: Option<u64>, asked: u64) -> Recall {
     match held {
         None => Recall::Unknown,
-        Some(base) => if base == asked { Recall::Proven } else { Recall::Contradicted },
+        Some(start) => if start == asked { Recall::Proven } else { Recall::Contradicted },
     }
 }
 
-pub(super) open spec fn silent(told: Told) -> bool { !(told is Described) && !(told is Refused) }
+// lean-link: segment_archive = RTDB.Reclaim.SegmentArchive.mayConsult
+pub(super) open spec fn silent(told: Told) -> bool {
+    match told {
+        Told::Described => false,
+        Told::Nothing => true,
+        Told::Unreachable => true,
+        Told::Gone => true,
+        Told::Refused => false,
+    }
+}
 
 pub(super) open spec fn segment_in<T>(archived: Archived<T>) -> Option<T> {
     match archived {
@@ -58,8 +70,9 @@ pub(super) open spec fn segment_in<T>(archived: Archived<T>) -> Option<T> {
     }
 }
 
+// lean-link: segment_archive = RTDB.Reclaim.SegmentArchive.answer
 pub(super) open spec fn answer<T, E>(archived: Option<T>, keepers: Result<Option<T>, E>) -> Result<Option<T>, E> {
-    if archived is Some { Ok(archived) } else { keepers }
+    match archived { Some(named) => Ok(Some(named)), None => keepers }
 }
 
 }
@@ -134,5 +147,17 @@ mod tests {
         assert!(matches!(recall(None, 3), Recall::Unknown));
         assert!(matches!(recall(Some(3), 3), Recall::Proven));
         assert!(matches!(recall(Some(4), 3), Recall::Contradicted));
+    }
+
+    #[test]
+    fn no_keeper_description_or_refusal_is_overridden_by_an_empty_archive() {
+        assert!(!asks_archive(told(true)));
+        assert!(!asks_archive(Told::Refused));
+        assert!(asks_archive(told(false)));
+        assert!(asks_archive(Told::Unreachable));
+        assert!(asks_archive(Told::Gone));
+        assert_eq!(or_keepers(None, Ok::<_, ()>(Some(7))), Ok(Some(7)));
+        assert_ne!(proof_key(1, 7), proof_key(1, 8));
+        assert_ne!(proof_key(1, 7), proof_key(2, 7));
     }
 }

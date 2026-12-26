@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_different_base_hits_the_cache",
+    "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+    "find": "if start == asked { Recall::Proven }",
+    "replace": "if start != asked { Recall::Proven }",
+    "theorem": "link_recalled"
+  },
+  {
+    "name": "an_archive_overrides_a_refusal",
+    "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+    "find": "        Told::Refused => false,",
+    "replace": "        Told::Refused => true,",
+    "theorem": "link_silent"
+  },
+  {
+    "name": "a_missing_archive_swallows_the_keeper_error",
+    "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+    "find": "Some(named) => Ok(Some(named)), None => keepers",
+    "replace": "Some(named) => Ok(Some(named)), None => Ok(None)",
+    "theorem": "link_answer"
+  }
+]

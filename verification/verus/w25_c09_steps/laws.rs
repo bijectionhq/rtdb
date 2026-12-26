@@ -82,6 +82,17 @@ proof fn an_unnamed_tombstone_leaves_the_keepers_answer<T, E>(keepers: Result<Op
 {
 }
 
+/// A cache hit needs the same identifier and end, and a proof of exactly the requested base.
+pub(crate) fn a_cache_hit_requires_the_same_extent(
+    held_id: u128, held_base: u64, held_end: u64, id: u128, base: u64, end: u64,
+) {
+    let held = segment_description_step::proof_key(held_id, held_end);
+    let asked = segment_description_step::proof_key(id, end);
+    let read = segment_description_step::recall(Some(held_base), base);
+    let same = segment_description_step::is_asked((held_id, held_base), (id, base));
+    assert((held == asked && read is Proven) <==> (same && held_end == end));
+}
+
 /// A proof under one key that is of the asked base is never one of another base.
 proof fn a_remembered_proof_has_one_base(held: u64, first: u64, second: u64)
     requires

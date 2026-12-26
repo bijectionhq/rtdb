@@ -126,10 +126,8 @@ impl SegmentDescriptions<'_> {
         if !matches!(&probe, Ok(Some(SegmentRetirementProbe::Unresolved { key: SegmentKeyState::Live, .. })) | Err(Refusal::Unreachable)) {
             return probe;
         }
-        match self.archived(log, id, base, end, source).await? {
-            Some(described) => Ok(Some(described)),
-            None => probe,
-        }
+        let archived = self.archived(log, id, base, end, source).await?;
+        segment_description_step::or_keepers(archived, probe)
     }
 
     async fn archived(

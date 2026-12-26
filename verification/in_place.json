@@ -78642,6 +78642,13 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_in_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::segment_description::segment_description_step::asks_archive": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+        "rtdb_reclaim_ledger::segment_description::segment_description_step::is_asked": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+        "rtdb_reclaim_ledger::segment_description::segment_description_step::or_keepers": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+        "rtdb_reclaim_ledger::segment_description::segment_description_step::proof_key": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+        "rtdb_reclaim_ledger::segment_description::segment_description_step::recall": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+        "rtdb_reclaim_ledger::segment_description::segment_description_step::segment_of": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
+        "rtdb_reclaim_ledger::segment_description::segment_description_step::told": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
         "rtdb_reclaim_ledger::held_answers::held_answers_step::cut_end": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
         "rtdb_reclaim_ledger::held_answers::held_answers_step::ends_any": "rust/crates/reclaim-ledger/src/held_answers_step.rs"
       },

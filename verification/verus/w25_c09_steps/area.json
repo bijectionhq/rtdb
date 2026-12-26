@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_cache_hit_requires_the_same_extent": "verification/verus/w25_c09_steps/laws.rs",
     "proof::certificate_end_step::earlier": "rust/crates/effects/src/certificate_end_step.rs",
     "proof::served_claims_step::wait_seconds": "rust/crates/cell/src/peer/served_claims_step.rs",
     "proof::served_claims_step::fits_lease": "rust/crates/cell/src/peer/served_claims_step.rs",
@@ -44,6 +45,11 @@
     "proof::entity_history_step::ended_early": "rust/crates/catalog/src/derived/entity_history_step.rs"
   },
   "controls": {
+    "a_cache_hit_reuses_another_end": {
+      "defect": "The pass looks up the remembered end in place of the requested end.",
+      "mutate": [{"file":"verification/verus/w25_c09_steps/laws.rs","find":"let asked = segment_description_step::proof_key(id, end);","replace":"let asked = segment_description_step::proof_key(id, held_end);"}],
+      "expect": [{"file":"verification/verus/w25_c09_steps/laws.rs","function":"a_cache_hit_requires_the_same_extent","category":"assertion failed"}]
+    },
     "w25_c09_certificate_end_earlier": {
       "defect": "Expires a certificate only at its end, as if no clock were behind.",
       "mutate": [
